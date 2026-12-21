@@ -36,7 +36,7 @@ import {
   settingsDialogSignal$,
 } from "../../../../signals/okou-page/settings/settings-dialog.ts";
 import {
-  clearPendingLogo$,
+  discardProfileChanges$,
   profileName$,
   setProfileName$,
   pendingLogoFile$,
@@ -253,7 +253,7 @@ function ProfileSection({
   const [saveLoadable, saveProfile] = useLoadableSet(saveOrgProfile$);
   const saving = saveLoadable.state === "loading";
   const pendingLogoFile = useGet(pendingLogoFile$);
-  const clearPendingLogo = useSet(clearPendingLogo$);
+  const discardProfileChanges = useSet(discardProfileChanges$);
   const modalSignal = useGet(settingsDialogSignal$);
   const hasChanges = name !== (org.name ?? "") || !!pendingLogoFile;
 
@@ -316,8 +316,7 @@ function ProfileSection({
             size="sm"
             className="rounded-lg text-muted-foreground"
             onClick={() => {
-              setName(org.name ?? "");
-              clearPendingLogo();
+              discardProfileChanges(org.name ?? "");
             }}
             disabled={saving}
           >

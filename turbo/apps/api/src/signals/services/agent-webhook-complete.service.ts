@@ -579,14 +579,17 @@ export const dispatchCompleteSideEffectsCore$ = command(
   ): Promise<void> => {
     // Both the requesting Run's terminal status and the released chat slot
     // participate in authorization card eligibility, even without appended events.
-    const approvalOwnerId =
+    const approvalOwner =
       input.kind === "terminal"
-        ? input.deliveryNotification?.userId
+        ? input.deliveryNotification
         : input.chatThreadId !== null
-          ? input.userId
+          ? input
           : undefined;
-    if (approvalOwnerId !== undefined) {
-      await publishDesktopShellAuthorizationChangedSafely(approvalOwnerId);
+    if (approvalOwner) {
+      await publishDesktopShellAuthorizationChangedSafely({
+        userId: approvalOwner.userId,
+        orgId: input.orgId,
+      });
       signal.throwIfAborted();
     }
     if (

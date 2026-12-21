@@ -101,12 +101,6 @@ async fn run_scenario(scenario: Scenario) -> Result<(), Box<dyn std::error::Erro
             .header("Content-Type", "application/json")
             .json_body(json!({}));
     });
-    let _telemetry = server.mock(|when, then| {
-        when.method(POST).path("/api/webhooks/run/telemetry");
-        then.status(200)
-            .header("Content-Type", "application/json")
-            .json_body(json!({}));
-    });
 
     let combined_complete_order = Arc::clone(&request_order);
     let combined_complete = server.mock(move |when, then| {

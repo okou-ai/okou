@@ -415,7 +415,7 @@ function createRecoveryExecution(ports: RecoveryPorts, graph: RecoveryState) {
             return false;
           }
           finishRecovery(completion, { status: "exhausted", error: lastError });
-          set(ports.reset$, AbortSignal.abort(cancelled()));
+          set(ports.reset$);
           return true;
         },
         1000,
@@ -536,21 +536,7 @@ function createManualRecovery(
   const join$ = command(
     async (_, operation: RecoveryOperation, signal: AbortSignal) => {
       signal.throwIfAborted();
-      const interrupted = createDeferredPromise<never>(
-        { rejection: "owner" },
-        signal,
-      );
-      using _interrupted = {
-        [Symbol.dispose]() {
-          if (!interrupted.settled()) {
-            interrupted.reject(cancelled());
-          }
-        },
-      };
-      const result = await Promise.race([
-        operation.completion.promise,
-        interrupted.promise,
-      ]);
+      const result = await operation.completion.promise;
       signal.throwIfAborted();
       if (result.status !== "restored") {
         const fault = new CdpFault(result.error.kind, result.error.message);
@@ -598,7 +584,7 @@ function createRecoveryObservation(
           active.nodes !== view.nodes ||
           !compatibleBinding(active.binding, view.binding))
       ) {
-        set(ports.reset$, AbortSignal.abort(cancelled()));
+        set(ports.reset$);
       }
       if (paused && !view.paused) {
         set(graph.stopped$, null);
@@ -646,7 +632,7 @@ function createRecoveryWatch(
       () => {
         if (get(graph.lifetime$) === lifetime) {
           set(graph.lifetime$, null);
-          set(ports.reset$, AbortSignal.abort(cancelled()));
+          set(ports.reset$);
           set(ports.restoration$, null);
         }
       },

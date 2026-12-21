@@ -23,18 +23,16 @@ import {
   hostAvailabilityFields,
 } from "./computer-use.service";
 import {
-  supportsServiceSessions,
   NODE_SCREEN_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
   NODE_TERMINAL_CAPABILITY,
-  NODE_TUNNEL_CAPABILITY,
-  NODE_TUNNEL_V3_CAPABILITY,
+  supportsTunnelV3,
+  supportsV3ServiceSessions,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { nowDate } from "../../lib/time";
 import { command } from "ccstate";
 import { db$ } from "../external/db";
-import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
-import { isTunnelV3Enabled } from "./iroh-transport";
+
 import type { RemoteDeviceOwner } from "./remote-device-access";
 
 export function connectionFields() {
@@ -79,7 +77,6 @@ const sharedDevices$ = command(
     { get, set },
     owner: RemoteDeviceOwner,
     runActive: SQL | undefined,
-    tunnelV3Enabled: boolean,
     signal: AbortSignal,
   ) => {
     const db = get(db$);
@@ -127,13 +124,9 @@ const sharedDevices$ = command(
           id: host.id,
           displayName: host.displayName,
           sharedWithMe: true,
-          ...(supportsServiceSessions(host.capabilities)
-            ? { serviceSessions: true }
-            : {}),
+          ...sessionFeatures(host.capabilities),
           ...(!runActive ? softwareFields(host.appVersion, true, false) : {}),
-          ...(!runActive
-            ? browserFeatures(host.capabilities, tunnelV3Enabled)
-            : {}),
+          ...(!runActive ? browserFeatures(host.capabilities) : {}),
           managed: true,
           services,
           accessAllowed: services.some((policy) => {
@@ -148,7 +141,7 @@ const sharedDevices$ = command(
               lastSeenAt: host.lastSeenAt.toISOString(),
               supportsRemoteDesktop:
                 !runActive &&
-                host.capabilities.includes(NODE_TUNNEL_CAPABILITY) &&
+                supportsTunnelV3(host.capabilities) &&
                 host.capabilities.includes(NODE_SCREEN_CAPABILITY),
               ...terminalFeatures(host.capabilities, runActive),
               sshDependencyIds: [],
@@ -161,12 +154,19 @@ const sharedDevices$ = command(
   },
 );
 
+function sessionFeatures(capabilities: readonly string[]) {
+  return {
+    supportsTunnelV3: supportsTunnelV3(capabilities),
+    serviceSessions: supportsV3ServiceSessions(capabilities),
+  };
+}
+
 function terminalFeatures(
   capabilities: readonly string[],
   runActive: SQL | undefined,
 ) {
   return !runActive &&
-    capabilities.includes(NODE_TUNNEL_CAPABILITY) &&
+    supportsTunnelV3(capabilities) &&
     capabilities.includes(NODE_TERMINAL_CAPABILITY)
     ? { supportsTerminal: true }
     : {};
@@ -174,27 +174,13 @@ function terminalFeatures(
 
 function browserFeatures(
   capabilities: readonly string[],
-  tunnelV3Enabled: boolean,
-): Pick<
-  RemoteDeviceDirectoryItem,
-  | "ownerAccess"
-  | "desktopUpdateRequired"
-  | "supportsResources"
-  | "supportsTunnelV3"
-> {
-  if (!capabilities.includes(NODE_TUNNEL_CAPABILITY)) {
+): Pick<RemoteDeviceDirectoryItem, "ownerAccess" | "supportsResources"> {
+  if (!supportsTunnelV3(capabilities)) {
     return {};
   }
-  const outdatedScreen =
-    capabilities.includes("node.screen.v1") &&
-    !capabilities.includes(NODE_SCREEN_CAPABILITY);
   return {
     ownerAccess: true,
-    ...(outdatedScreen ? { desktopUpdateRequired: true } : {}),
     supportsResources: capabilities.includes(NODE_RESOURCES_CAPABILITY),
-    ...(tunnelV3Enabled && capabilities.includes(NODE_TUNNEL_V3_CAPABILITY)
-      ? { supportsTunnelV3: true }
-      : {}),
   };
 }
 
@@ -256,24 +242,22 @@ function directoryDevice(
     runActive,
     includeDetails,
     includeSoftware,
-    tunnelV3Enabled,
     saved,
     share,
   }: {
     runActive: SQL | undefined;
     includeDetails: boolean;
     includeSoftware: boolean;
-    tunnelV3Enabled: boolean;
     saved: (typeof remoteServiceGrants.$inferSelect)[] | undefined;
     share: typeof remoteShares.$inferSelect | undefined;
   },
 ): RemoteDeviceDirectoryItem {
-  const supported = row.capabilities.includes(NODE_TUNNEL_CAPABILITY);
+  const supported = supportsTunnelV3(row.capabilities);
   const supportsRemoteDesktop =
     supported && row.capabilities.includes(NODE_SCREEN_CAPABILITY);
   const node = row.sessionId && isNodeHostSessionId(row.sessionId);
   const managed = node && row.capabilities.includes(REMOTE_SHARE_CAPABILITY);
-  const features = browserFeatures(row.capabilities, tunnelV3Enabled);
+  const features = browserFeatures(row.capabilities);
   const batch = node === false;
   const services = supported
     ? servicePolicies(supportsRemoteDesktop, saved ?? [], row, nowDate(), {
@@ -283,9 +267,7 @@ function directoryDevice(
   return {
     id: row.id,
     displayName: row.displayName,
-    ...(supportsServiceSessions(row.capabilities)
-      ? { serviceSessions: true }
-      : {}),
+    ...sessionFeatures(row.capabilities),
     ...(!runActive ? features : {}),
     ...(includeDetails && includeSoftware
       ? softwareFields(
@@ -337,14 +319,6 @@ export const readRemoteDeviceDirectory$ = command(
     const db = get(db$);
     const devices: RemoteDeviceDirectoryItem[] = [];
     signal.throwIfAborted();
-    const featureFlags = await set(
-      loadUserFeatureSwitchContext$,
-      owner.orgId,
-      owner.userId,
-      signal,
-    );
-    signal.throwIfAborted();
-    const tunnelV3Enabled = isTunnelV3Enabled(featureFlags);
     const ownedShares = await db
       .select({ share: remoteShares })
       .from(remoteShares)
@@ -389,16 +363,13 @@ export const readRemoteDeviceDirectory$ = command(
         runActive,
         includeDetails: !run || requested,
         includeSoftware: run ? run.includeSoftware : true,
-        tunnelV3Enabled,
         saved: byHost.get(row.id),
         share: audiences.get(row.id),
       });
       // Each availability check revalidates host authority through the database.
       if (requested && host) {
         const result = await settle(
-          set(computerUseHostAvailability$, host, nowDate(), signal, {
-            v3: tunnelV3Enabled,
-          }),
+          set(computerUseHostAvailability$, host, signal),
           signal,
         );
         signal.throwIfAborted();
@@ -421,9 +392,7 @@ export const readRemoteDeviceDirectory$ = command(
         devices.push(device);
       }
     }
-    devices.push(
-      ...(await set(sharedDevices$, owner, runActive, tunnelV3Enabled, signal)),
-    );
+    devices.push(...(await set(sharedDevices$, owner, runActive, signal)));
     signal.throwIfAborted();
     return devices.sort((a, b) => {
       return (

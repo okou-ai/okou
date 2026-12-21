@@ -38,7 +38,6 @@ function header(name: string) {
 
 export const authorization$ = header("authorization");
 export const cookie$ = header("cookie");
-export const cfIpCountry$ = header("cf-ipcountry");
 
 // Request
 export const requestBodyPolicy$ = computed((get) => {

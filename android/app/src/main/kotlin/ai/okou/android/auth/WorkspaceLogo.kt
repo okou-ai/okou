@@ -1,15 +1,11 @@
 package ai.okou.android.auth
 
+import ai.okou.android.OkouMonogramAvatar
 import ai.okou.android.R
 import ai.okou.android.rememberDestinationActivated
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -17,16 +13,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.ScaleFactor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
@@ -47,9 +40,15 @@ internal fun WorkspaceLogo(
     uploadedImageUrl: String?,
     size: Dp,
 ) {
-    val modifier = Modifier.size(size).clip(CircleShape)
     val initial = remember(name) { name?.let(::workspaceInitial) }
     val ratio = if (initial != null && wideScript.containsMatchIn(initial)) 0.44f else 0.5f
+    val fontSize = with(LocalDensity.current) { (size * ratio).toSp() }
+    val initialStyle =
+        MaterialTheme.typography.titleMedium.copy(
+            fontSize = if (uploadedImageUrl == null) fontSize else minOf(16f, fontSize.value).sp,
+            fontWeight = FontWeight.SemiBold,
+            lineHeight = TextUnit.Unspecified,
+        )
     if (uploadedImageUrl != null) {
         val colors = MaterialTheme.colorScheme
         val context = LocalPlatformContext.current
@@ -65,11 +64,12 @@ internal fun WorkspaceLogo(
                     )
                     .build()
             }
-        val maxFontSize = with(LocalDensity.current) { (size * ratio).toSp() }
-        // The containing row or button supplies the complete workspace name.
-        Box(
-            modifier.background(colors.surfaceContainerHighest).clearAndSetSemantics {},
-            contentAlignment = Alignment.Center,
+        OkouMonogramAvatar(
+            initial = initial.takeIf { loadFailed },
+            size = size,
+            contentColor = colors.onSurface,
+            containerColor = colors.surfaceContainerHighest,
+            initialStyle = initialStyle,
         ) {
             CompositionLocalProvider(
                 LocalAsyncImageModelEqualityDelegate provides
@@ -85,47 +85,23 @@ internal fun WorkspaceLogo(
                     onError = { if (currentAllowNetwork) loadFailed = true },
                 )
             }
-            if (loadFailed && initial != null) {
-                Text(
-                    initial,
-                    color = colors.onSurface,
-                    fontSize = minOf(16f, maxFontSize.value).sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.sp,
-                    style =
-                        MaterialTheme.typography.titleMedium.copy(
-                            lineHeight = TextUnit.Unspecified,
-                        ),
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
         }
         return
     }
 
     val colorway = remember(id) { workspaceColorway(id) }
-    // The containing row or button supplies the complete workspace name.
-    Box(modifier.clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+    OkouMonogramAvatar(
+        initial = initial,
+        size = size,
+        contentColor = colorway.letter,
+        initialStyle = initialStyle,
+    ) {
         Image(
             painterResource(colorway.texture),
             contentDescription = null,
             modifier = Modifier.matchParentSize(),
             contentScale = workspaceTextureCrop,
         )
-        if (initial != null) {
-            Text(
-                initial,
-                color = colorway.letter,
-                fontSize = with(LocalDensity.current) { (size * ratio).toSp() },
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.sp,
-                style =
-                    MaterialTheme.typography.titleMedium.copy(lineHeight = TextUnit.Unspecified),
-                maxLines = 1,
-                softWrap = false,
-            )
-        }
     }
 }
 

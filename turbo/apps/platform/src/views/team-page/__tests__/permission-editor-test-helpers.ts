@@ -143,7 +143,11 @@ export function allowDuration(
 export async function chooseAllowDuration(
   container: HTMLElement,
   permission: string,
-  option: "Allow for 1h" | "Allow for 24h" | "Allow for 7d" | "Allow always",
+  option:
+    | "Allow for 1 hour"
+    | "Allow for 24 hours"
+    | "Allow for 7 days"
+    | "Allow always",
 ): Promise<void> {
   const trigger = allowDuration(container, permission);
   if (!trigger) {

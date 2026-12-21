@@ -58,7 +58,7 @@ class ConversationQueueTest {
                         2 -> listOf(HistoryBlock(HistoryBlockKind.Text, multiline))
                         else -> entry.message.blocks
                     }
-                entry.copy(message = entry.message.copy(blocks = blocks))
+                ConversationMessage(entry.message.copy(blocks = blocks))
             }
         show(mutableStateOf(rows))
 

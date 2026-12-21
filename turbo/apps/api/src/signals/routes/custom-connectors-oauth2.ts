@@ -3,7 +3,11 @@ import {
   nativeConnectorCallbackResponse,
   nativeConnectorReturn,
 } from "./connector-native-app-authorization";
-import { connectorCallbackResultUrl } from "../services/connector-native-return";
+import {
+  connectorCallbackResultUrl,
+  connectorNativeDirectCallbackUrl,
+} from "../services/connector-native-return";
+import { connectorNativeCallbackSchema } from "@okouai/api-contracts/validators/connectors";
 import { waitUntil } from "../context/wait-until";
 import { refreshGetStartedTask$ } from "../services/get-started-task-facts.service";
 import { prepareCustomConnectorNetworkFetch$ } from "../services/custom-connector-network-authority.service";
@@ -164,6 +168,9 @@ const startOAuth2Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
     appOrigin(),
   ).toString();
   const okouClientMetadata = okouMcpOAuthClientMetadata(get(request$).raw);
+  const nativeCallbackHeader = connectorNativeCallbackSchema.safeParse(
+    get(request$).raw.headers.get("x-okou-native-connector-callback"),
+  );
   const result = await set(
     startCustomConnectorOAuth2$,
     {
@@ -177,11 +184,9 @@ const startOAuth2Inner$ = command(async ({ get, set }, signal: AbortSignal) => {
         dcrClientMetadata: okouMcpOAuthDynamicClientMetadata(get(request$).raw),
       },
       account: body.data.account,
-      nativeCallback:
-        get(request$).raw.headers.get("x-okou-native-connector-callback") ===
-        "ios-https"
-          ? "ios-https"
-          : undefined,
+      nativeCallback: nativeCallbackHeader.success
+        ? nativeCallbackHeader.data
+        : undefined,
     },
     signal,
   );
@@ -273,7 +278,7 @@ const persistCustomConnectorOAuth2Connection$ = command(
       signal,
     );
     if (result.kind === "stored") {
-      await publishCustomConnectorChanged(args.userId, args.connectorId);
+      await publishCustomConnectorChanged(args, args.connectorId);
     }
     await set(publishBestEffortConnectorRuntimeWakeups$, {
       scope: { orgId: args.orgId, userId: args.userId },
@@ -354,22 +359,6 @@ function safeAutomaticOAuthCallbackErrorMessage(
   }
 }
 
-function safeCustomConnectorNetworkCallbackErrorMessage(
-  error: CustomConnectorNetworkError,
-): string {
-  switch (error.reason) {
-    case "changed": {
-      return "Custom connector network configuration changed during authorization - please try again";
-    }
-    case "scope": {
-      return "OAuth token URL is outside the custom connector's allowed network scope";
-    }
-    case "unavailable": {
-      return "Custom connector network authentication is unavailable - check the connector network settings";
-    }
-  }
-}
-
 function safeCustomOAuthCallbackErrorMessage(error: unknown): string {
   const oauthError =
     error instanceof OAuthError
@@ -421,7 +410,7 @@ function safeCustomOAuthCallbackErrorMessage(error: unknown): string {
     return "Could not reach the OAuth provider token endpoint - please try again";
   }
   if (error instanceof CustomConnectorNetworkError) {
-    return safeCustomConnectorNetworkCallbackErrorMessage(error);
+    return "Custom connector network authentication is unavailable - check the connector network settings";
   }
   return GENERIC_OAUTH_TOKEN_EXCHANGE_FAILURE_MESSAGE;
 }
@@ -776,13 +765,15 @@ const callbackOAuth2$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (query.responseMode !== "json") {
     const nativeReturn = nativeConnectorReturn(response);
     if (nativeReturn) {
-      response.headers.set(
-        "Location",
-        connectorCallbackResultUrl(
-          "custom",
-          callbackResultFromRedirect(response),
-        ),
-      );
+      const callbackResult = callbackResultFromRedirect(response);
+      const resultUrl =
+        connectorNativeDirectCallbackUrl(callbackResult) ??
+        connectorCallbackResultUrl("custom", callbackResult);
+      const nativeResponse = connectorOAuthRedirectResponse(resultUrl);
+      nativeResponse.headers.set("Cache-Control", "no-store");
+      nativeResponse.headers.set("Referrer-Policy", "no-referrer");
+      clearConnectorOAuthCookies(nativeResponse);
+      return nativeResponse;
     }
     return response;
   }

@@ -58,6 +58,10 @@ if okou data call "$required_tool" --input '{}' --json >"$result"; then
     exit 1
 fi
 # The call prints a summary; the rejected MCP result itself is the saved body.
+if [ ! -s "$result" ]; then
+    echo "okou data call $required_tool failed before returning an MCP error summary" >&2
+    exit 1
+fi
 body=$(jq -er 'select(.status >= 400) | .file' "$result")
 jq -e '.isError == true and any(.content[]; .type == "text" and (.text | length > 0))' "$body" >/dev/null
 printf 'DATA_ROUTER_DIRECT_OK\n'
@@ -73,7 +77,7 @@ EOF
     run jq -e '.status == "completed"' <<<"$output"
     assert_success
 
-    run runner_e2e_wait_for_chat_text "$THREAD_ID" "$RUN_ID" DATA_ROUTER_DIRECT_OK 30
+    run _wait_for_runner_chat_output "$THREAD_ID" "$RUN_ID" DATA_ROUTER_DIRECT_OK 30
     assert_success
 
     run runner_e2e_wait_for_firewall_log \

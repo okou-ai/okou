@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.requireRequest
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -19,181 +20,149 @@ class RemoteDeviceApprovalApiTest {
     private val legacyDeviceId = "22222222-2222-4222-8222-222222222222"
 
     @Test
-    fun declinedReverificationStopsApprovalBeforeWriting() = runTest {
+    fun declinedReverificationStopsApprovalBeforeWriting() {
         var reverifyCalls = 0
-        MockWebServer().use { server ->
-            ApiTransport(
-                    server.url("/"),
-                    WorkspaceTokenProvider { "test-session" },
-                    version = "0.1.0",
-                    allowLoopbackCleartext = true,
+        withApprovalService(
+            token = "test-session",
+            reverify = {
+                reverifyCalls++
+                throw IllegalArgumentException("cancelled")
+            },
+        ) { server, service ->
+            val connectionResult = runCatching {
+                service.approveRemoteConnection(threadId, deviceId)
+            }
+            assertEquals("cancelled", connectionResult.exceptionOrNull()?.message)
+            val serviceResult = runCatching {
+                service.approveRemoteDeviceService(
+                    deviceId,
+                    RemoteDeviceAccessTarget.EXEC,
+                    threadId,
                 )
-                .use { transport ->
-                    val service =
-                        CanonicalRemoteDeviceActionService(transport) {
-                            reverifyCalls++
-                            throw IllegalArgumentException("cancelled")
-                        }
-                    val connectionResult = runCatching {
-                        service.approveRemoteConnection(threadId, deviceId)
-                    }
-                    assertEquals("cancelled", connectionResult.exceptionOrNull()?.message)
-                    val serviceResult = runCatching {
-                        service.approveRemoteDeviceService(
-                            deviceId,
-                            RemoteDeviceAccessTarget.EXEC,
-                            threadId,
-                        )
-                    }
-                    assertEquals("cancelled", serviceResult.exceptionOrNull()?.message)
-                    assertEquals(2, reverifyCalls)
-                    assertEquals(0, server.requestCount)
-                }
+            }
+            assertEquals("cancelled", serviceResult.exceptionOrNull()?.message)
+            assertEquals(2, reverifyCalls)
+            assertEquals(0, server.requestCount)
         }
     }
 
     @Test
-    fun remoteDeviceDirectoryDecodesDevicesWithAndWithoutServices() = runTest {
-        MockWebServer().use { server ->
-            val expiry = "2026-12-13T12:00:00.000Z"
-            server.enqueue(
-                MockResponse()
-                    .setResponseCode(200)
-                    .setBody(
-                        """
+    fun remoteDeviceDirectoryDecodesDevicesWithAndWithoutServices() {
+        val expiry = "2026-12-13T12:00:00.000Z"
+        withApprovalService(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """
+                    {
+                      "devices": [
                         {
-                          "devices": [
+                          "id": "$deviceId",
+                          "displayName": "Build Mac",
+                          "accessAllowed": true,
+                          "accessExpiresAt": null,
+                          "connections": [
                             {
                               "id": "$deviceId",
+                              "kind": "desktop",
                               "displayName": "Build Mac",
-                              "accessAllowed": true,
-                              "accessExpiresAt": null,
-                              "connections": [
-                                {
-                                  "id": "$deviceId",
-                                  "kind": "desktop",
-                                  "displayName": "Build Mac",
-                                  "lastSeenAt": "$expiry",
-                                  "supportsRemoteDesktop": true,
-                                  "sshDependencyIds": []
-                                }
-                              ],
-                              "ownerAccess": true,
-                              "supportsResources": true,
-                              "unifiedAccess": true,
-                              "services": [
-                                {"service": "exec", "action": "allow", "expiresAt": "$expiry"},
-                                {"service": "fs", "action": "ask", "expiresAt": null},
-                                {"service": "forward", "action": "deny", "expiresAt": null},
-                                {"service": "desktop", "action": "ask", "expiresAt": null}
-                              ],
-                              "resourcePolicy": {"action": "ask", "expiresAt": null}
-                            },
+                              "lastSeenAt": "$expiry",
+                              "supportsRemoteDesktop": true,
+                              "sshDependencyIds": []
+                            }
+                          ],
+                          "ownerAccess": true,
+                          "supportsResources": true,
+                          "unifiedAccess": true,
+                          "services": [
+                            {"service": "exec", "action": "allow", "expiresAt": "$expiry"},
+                            {"service": "fs", "action": "ask", "expiresAt": null},
+                            {"service": "forward", "action": "deny", "expiresAt": null},
+                            {"service": "desktop", "action": "ask", "expiresAt": null}
+                          ],
+                          "resourcePolicy": {"action": "ask", "expiresAt": null}
+                        },
+                        {
+                          "id": "$legacyDeviceId",
+                          "displayName": "Office Mac",
+                          "accessAllowed": false,
+                          "accessExpiresAt": null,
+                          "connections": [
                             {
                               "id": "$legacyDeviceId",
+                              "kind": "desktop",
                               "displayName": "Office Mac",
-                              "accessAllowed": false,
-                              "accessExpiresAt": null,
-                              "connections": [
-                                {
-                                  "id": "$legacyDeviceId",
-                                  "kind": "desktop",
-                                  "displayName": "Office Mac",
-                                  "lastSeenAt": null,
-                                  "sshDependencyIds": []
-                                }
-                              ]
+                              "lastSeenAt": null,
+                              "sshDependencyIds": []
                             }
                           ]
                         }
-                        """
-                            .trimIndent(),
+                      ]
+                    }
+                    """
+                        .trimIndent(),
+                ),
+        ) { server, api ->
+            val directory = api.remoteDeviceDirectory()
+            assertEquals(2, directory.devices.size)
+            val desktop = directory.devices[0]
+            assertEquals(deviceId, desktop.id)
+            assertEquals(
+                listOf(
+                    RemoteDeviceServicePolicy(
+                        RemoteDevicePolicyService.EXEC,
+                        RemoteDevicePolicyAction.ALLOW,
+                        expiry,
                     ),
+                    RemoteDeviceServicePolicy(
+                        RemoteDevicePolicyService.FS,
+                        RemoteDevicePolicyAction.ASK,
+                        null,
+                    ),
+                    RemoteDeviceServicePolicy(
+                        RemoteDevicePolicyService.FORWARD,
+                        RemoteDevicePolicyAction.DENY,
+                        null,
+                    ),
+                    RemoteDeviceServicePolicy(
+                        RemoteDevicePolicyService.DESKTOP,
+                        RemoteDevicePolicyAction.ASK,
+                        null,
+                    ),
+                ),
+                desktop.services,
             )
-            ApiTransport(
-                    server.url("/"),
-                    WorkspaceTokenProvider { "test-token" },
-                    version = "0.1.0",
-                    allowLoopbackCleartext = true,
-                )
-                .use { transport ->
-                    val api = CanonicalRemoteDeviceActionService(transport) {}
-                    val directory = api.remoteDeviceDirectory()
-                    assertEquals(2, directory.devices.size)
-                    val desktop = directory.devices[0]
-                    assertEquals(deviceId, desktop.id)
-                    assertEquals(
-                        listOf(
-                            RemoteDeviceServicePolicy(
-                                RemoteDevicePolicyService.EXEC,
-                                RemoteDevicePolicyAction.ALLOW,
-                                expiry,
-                            ),
-                            RemoteDeviceServicePolicy(
-                                RemoteDevicePolicyService.FS,
-                                RemoteDevicePolicyAction.ASK,
-                                null,
-                            ),
-                            RemoteDeviceServicePolicy(
-                                RemoteDevicePolicyService.FORWARD,
-                                RemoteDevicePolicyAction.DENY,
-                                null,
-                            ),
-                            RemoteDeviceServicePolicy(
-                                RemoteDevicePolicyService.DESKTOP,
-                                RemoteDevicePolicyAction.ASK,
-                                null,
-                            ),
-                        ),
-                        desktop.services,
-                    )
-                    assertEquals(true, desktop.unifiedAccess)
-                    assertEquals(
-                        RemoteDeviceResourcePolicy(RemoteDevicePolicyAction.ASK, null),
-                        desktop.resourcePolicy,
-                    )
-                    val legacyDevice = directory.devices[1]
-                    assertEquals(legacyDeviceId, legacyDevice.id)
-                    assertNull(legacyDevice.unifiedAccess)
-                    assertNull(legacyDevice.services)
-                    assertNull(legacyDevice.resourcePolicy)
-                }
-            val recorded = server.requireRequest()
-            assertEquals("GET", recorded.method)
-            assertEquals("/api/remote-devices/directory", recorded.path)
-            assertEquals("Bearer test-token", recorded.getHeader("Authorization"))
+            assertEquals(true, desktop.unifiedAccess)
+            assertEquals(
+                RemoteDeviceResourcePolicy(RemoteDevicePolicyAction.ASK, null),
+                desktop.resourcePolicy,
+            )
+            val legacyDevice = directory.devices[1]
+            assertEquals(legacyDeviceId, legacyDevice.id)
+            assertNull(legacyDevice.unifiedAccess)
+            assertNull(legacyDevice.services)
+            assertNull(legacyDevice.resourcePolicy)
+            server.assertAuthorizedRequest("GET", "/api/remote-devices/directory")
         }
     }
 
     @Test
-    fun approveRemoteConnectionPostsCanonicalConnectionApprovalRoute() = runTest {
-        MockWebServer().use { server ->
-            val expiry = "2026-12-13T12:00:00.000Z"
-            server.enqueue(
-                MockResponse()
-                    .setResponseCode(200)
-                    .setBody(
-                        """{"id":"$deviceId","displayName":"Build Mac","accessAllowed":true,"accessExpiresAt":"$expiry"}""",
-                    ),
-            )
-            ApiTransport(
-                    server.url("/"),
-                    WorkspaceTokenProvider { "test-token" },
-                    version = "0.1.0",
-                    allowLoopbackCleartext = true,
+    fun approveRemoteConnectionPostsCanonicalConnectionApprovalRoute() {
+        val expiry = "2026-12-13T12:00:00.000Z"
+        withApprovalService(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody(
+                    """{"id":"$deviceId","displayName":"Build Mac","accessAllowed":true,"accessExpiresAt":"$expiry"}""",
+                ),
+        ) { server, api ->
+            val device = api.approveRemoteConnection(threadId, deviceId)
+            assertEquals(ApprovedRemoteDevice(deviceId, "Build Mac", true, expiry), device)
+            val recorded =
+                server.assertAuthorizedRequest(
+                    "POST",
+                    "/api/chat-threads/$threadId/remote-connection-approval",
                 )
-                .use { transport ->
-                    val api = CanonicalRemoteDeviceActionService(transport) {}
-                    val device = api.approveRemoteConnection(threadId, deviceId)
-                    assertEquals(
-                        ApprovedRemoteDevice(deviceId, "Build Mac", true, expiry),
-                        device,
-                    )
-                }
-            val recorded = server.requireRequest()
-            assertEquals("POST", recorded.method)
-            assertEquals("/api/chat-threads/$threadId/remote-connection-approval", recorded.path)
-            assertEquals("Bearer test-token", recorded.getHeader("Authorization"))
             val body = Json.parseToJsonElement(recorded.body.readUtf8()).jsonObject
             assertEquals(setOf("deviceId"), body.keys)
             assertEquals(deviceId, body.getValue("deviceId").jsonPrimitive.content)
@@ -201,7 +170,7 @@ class RemoteDeviceApprovalApiTest {
     }
 
     @Test
-    fun approveRemoteDeviceServicePutsCanonicalApprovePayloadForEveryService() = runTest {
+    fun approveRemoteDeviceServicePutsCanonicalApprovePayloadForEveryService() {
         val cases =
             listOf(
                 RemoteDeviceAccessTarget.CONTROL to "control",
@@ -212,29 +181,124 @@ class RemoteDeviceApprovalApiTest {
                 RemoteDeviceAccessTarget.RESOURCES to "resources",
                 RemoteDeviceAccessTarget.MAC to "mac",
             )
+        withApprovalService(
+            *Array(cases.size) { MockResponse().setResponseCode(204) },
+        ) { server, api ->
+            for ((target, wireValue) in cases) {
+                api.approveRemoteDeviceService(deviceId, target, threadId)
+                val recorded =
+                    server.assertAuthorizedRequest(
+                        "PUT",
+                        "/api/remote-devices/$deviceId/service-access",
+                    )
+                val body = Json.parseToJsonElement(recorded.body.readUtf8()).jsonObject
+                assertEquals(setOf("service", "action", "threadId"), body.keys)
+                assertEquals(wireValue, body.getValue("service").jsonPrimitive.content)
+                assertEquals("approve", body.getValue("action").jsonPrimitive.content)
+                assertEquals(threadId, body.getValue("threadId").jsonPrimitive.content)
+            }
+        }
+    }
+
+    @Test
+    fun approveRemoteDeviceServiceMapsEveryRemoteDeviceDurationForServiceAndBatch() {
+        val batchRequest =
+            RemoteDeviceRequest(
+                threadId = threadId,
+                deviceId = deviceId,
+                actionId = "33333333-3333-4333-8333-333333333333",
+                reason = "Build",
+                callbackPrompt = "Resume",
+                service = RemoteDeviceService.CONTROL,
+                batch =
+                    RemoteBatch(
+                        encoded = "[]",
+                        items =
+                            listOf(
+                                RemoteBatchItem(
+                                    deviceId = deviceId,
+                                    service = RemoteDeviceService.CONTROL,
+                                    reason = "Build",
+                                    operations = listOf(RemoteDeviceService.EXEC),
+                                ),
+                            ),
+                    ),
+            )
+        val durations = RemoteDeviceDuration.entries
+        withApprovalService(
+            *Array(durations.size * 2) { MockResponse().setResponseCode(204) },
+        ) { server, api ->
+            for (duration in durations) {
+                api.approveRemoteDeviceService(
+                    deviceId = deviceId,
+                    target = RemoteDeviceAccessTarget.EXEC,
+                    threadId = threadId,
+                    duration = duration,
+                )
+                val singleRecorded =
+                    server.assertAuthorizedRequest(
+                        "PUT",
+                        "/api/remote-devices/$deviceId/service-access",
+                    )
+                val singleBody = Json.parseToJsonElement(singleRecorded.body.readUtf8()).jsonObject
+                if (duration == RemoteDeviceDuration.HOUR_1) {
+                    assertNull(singleBody["expiresIn"])
+                } else {
+                    assertEquals(
+                        duration.wireValue,
+                        singleBody.getValue("expiresIn").jsonPrimitive.content,
+                    )
+                }
+
+                api.approveRemoteDeviceService(
+                    deviceId = deviceId,
+                    target = RemoteDeviceAccessTarget.CONTROL,
+                    threadId = threadId,
+                    duration = duration,
+                    batch = batchRequest,
+                )
+                val batchRecorded =
+                    server.assertAuthorizedRequest(
+                        "POST",
+                        "/api/remote-devices/batch-approval",
+                    )
+                val batchBody = Json.parseToJsonElement(batchRecorded.body.readUtf8()).jsonObject
+                assertEquals(
+                    duration.wireValue,
+                    batchBody.getValue("expiresIn").jsonPrimitive.content,
+                )
+            }
+        }
+    }
+
+    private fun withApprovalService(
+        vararg responses: MockResponse,
+        token: String = "test-token",
+        reverify: suspend () -> Unit = {},
+        block: suspend (MockWebServer, CanonicalRemoteDeviceActionService) -> Unit,
+    ) = runTest {
         MockWebServer().use { server ->
-            repeat(cases.size) { server.enqueue(MockResponse().setResponseCode(204)) }
+            responses.forEach(server::enqueue)
             ApiTransport(
                     server.url("/"),
-                    WorkspaceTokenProvider { "test-token" },
+                    WorkspaceTokenProvider { token },
                     version = "0.1.0",
                     allowLoopbackCleartext = true,
                 )
                 .use { transport ->
-                    val api = CanonicalRemoteDeviceActionService(transport) {}
-                    for ((target, wireValue) in cases) {
-                        api.approveRemoteDeviceService(deviceId, target, threadId)
-                        val recorded = server.requireRequest()
-                        assertEquals("PUT", recorded.method)
-                        assertEquals("/api/remote-devices/$deviceId/service-access", recorded.path)
-                        assertEquals("Bearer test-token", recorded.getHeader("Authorization"))
-                        val body = Json.parseToJsonElement(recorded.body.readUtf8()).jsonObject
-                        assertEquals(setOf("service", "action", "threadId"), body.keys)
-                        assertEquals(wireValue, body.getValue("service").jsonPrimitive.content)
-                        assertEquals("approve", body.getValue("action").jsonPrimitive.content)
-                        assertEquals(threadId, body.getValue("threadId").jsonPrimitive.content)
-                    }
+                    block(server, CanonicalRemoteDeviceActionService(transport, reverify))
                 }
         }
     }
+
+    private fun MockWebServer.assertAuthorizedRequest(
+        method: String,
+        path: String,
+        token: String = "test-token",
+    ) =
+        requireRequest().also { recorded ->
+            assertEquals(method, recorded.method)
+            assertEquals(path, recorded.path)
+            assertEquals("Bearer $token", recorded.getHeader("Authorization"))
+        }
 }

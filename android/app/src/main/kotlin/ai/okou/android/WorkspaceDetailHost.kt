@@ -11,7 +11,7 @@ internal fun workspaceDetailContent(
     backStack: List<WorkspaceDetailRoute>,
     animate: Boolean,
     onBack: (() -> Unit)?,
-    content: @Composable ColumnScope.(WorkspaceDetailPage) -> Unit,
+    content: @Composable ColumnScope.(WorkspaceDetailRoute) -> Unit,
 ): @Composable (Modifier) -> Unit = { modifier ->
     OkouNavDisplay(
         backStack = backStack,
@@ -29,7 +29,7 @@ internal fun workspaceDetailContent(
             Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            content(entry.page)
+            content(entry)
         }
     }
 }
@@ -48,8 +48,8 @@ internal fun WorkspaceOuterHost(
         enabled = animate,
         contentKey = WorkspaceScreen::key,
         onBack = onBack,
-        transition = { from, to ->
-            workspaceScreenDirection(from, to)?.let(::WorkspacePageTransition)
+        transition = { from, to, stackDirection ->
+            (stackDirection ?: workspaceScreenDirection(from, to))?.let(::WorkspacePageTransition)
         },
         content = content,
     )

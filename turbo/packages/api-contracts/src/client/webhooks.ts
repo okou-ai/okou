@@ -22,7 +22,6 @@ import type {
   webhookStripeConnectContract as OriginalWebhookStripeConnectContract,
   webhookStripeContract as OriginalWebhookStripeContract,
   webhookSubscriptionUsageContract as OriginalWebhookSubscriptionUsageContract,
-  webhookTelemetryContract as OriginalWebhookTelemetryContract,
   webhookUsageEventContract as OriginalWebhookUsageEventContract,
   webhookWorkflowAutomationContract as OriginalWebhookWorkflowAutomationContract,
 } from "../contracts/webhooks";
@@ -119,17 +118,6 @@ export const runWebhookContract: ClientDescriptor<
       400: true,
       401: true,
       503: true,
-    },
-  },
-  telemetry: {
-    method: "POST",
-    path: "/api/webhooks/run/telemetry",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      404: true,
-      500: true,
     },
   },
   storagePrepare: {
@@ -453,22 +441,6 @@ export const webhookSubscriptionUsageContract: ClientDescriptor<
       200: true,
       400: true,
       401: true,
-      500: true,
-    },
-  },
-};
-
-export const webhookTelemetryContract: ClientDescriptor<
-  typeof OriginalWebhookTelemetryContract
-> = {
-  send: {
-    method: "POST",
-    path: "/api/webhooks/run/telemetry",
-    statuses: {
-      200: true,
-      400: true,
-      401: true,
-      404: true,
       500: true,
     },
   },

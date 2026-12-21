@@ -1,19 +1,11 @@
+import { GrantDurationSelect } from "../components/permission-grant-duration-select.tsx";
 import { useLoadableSet } from "ccstate-react/experimental";
 import type {
   BankingWorkspaceStatus,
   WorkspaceBankingConnectSessionRequest,
   BankingGrantDuration,
 } from "@okouai/api-contracts/contracts/banking";
-import {
-  Button,
-  Checkbox,
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-  cn,
-} from "@okouai/ui";
+import { Button, Checkbox, cn } from "@okouai/ui";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import {
   AlertCircle,
@@ -83,12 +75,6 @@ function errorMessage(error: unknown): string {
     : i18n.t(($) => {
         return $.chat.banking.actionFailed;
       });
-}
-
-function isBankingGrantDuration(value: string): value is BankingGrantDuration {
-  return BANKING_GRANT_DURATIONS.some((duration) => {
-    return duration === value;
-  });
 }
 
 function useBankingCardController(
@@ -744,62 +730,17 @@ function BankingDurationSelect({
   readonly disabled: boolean;
 }) {
   const { t } = useTranslation();
-  const items = [
-    {
-      value: "1h",
-      label: t(($) => {
-        return $.chat.banking.oneHour;
-      }),
-    },
-    {
-      value: "24h",
-      label: t(($) => {
-        return $.chat.banking.oneDay;
-      }),
-    },
-    {
-      value: "7d",
-      label: t(($) => {
-        return $.chat.banking.sevenDays;
-      }),
-    },
-    {
-      value: "30d",
-      label: t(($) => {
-        return $.chat.banking.thirtyDays;
-      }),
-    },
-  ];
   return (
-    <Select
-      items={items}
+    <GrantDurationSelect
+      options={BANKING_GRANT_DURATIONS}
       value={controller.ui.duration}
       disabled={disabled}
-      onValueChange={(value, details) => {
-        if (value === null || !isBankingGrantDuration(value)) {
-          details.cancel();
-          return;
-        }
-        controller.updateUi({ duration: value });
+      ariaLabel={t(($) => {
+        return $.chat.banking.duration;
+      })}
+      onValueChange={(duration) => {
+        return controller.updateUi({ duration });
       }}
-    >
-      <SelectTrigger
-        aria-label={t(($) => {
-          return $.chat.banking.duration;
-        })}
-        className="h-9 w-[112px]"
-      >
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {items.map((item) => {
-          return (
-            <SelectItem key={item.value} value={item.value}>
-              {item.label}
-            </SelectItem>
-          );
-        })}
-      </SelectContent>
-    </Select>
+    />
   );
 }

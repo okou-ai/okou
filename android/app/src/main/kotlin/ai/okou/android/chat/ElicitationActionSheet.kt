@@ -1,9 +1,11 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouFormActions
+import ai.okou.android.OkouFormFooter
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.okouFormFooterAllowance
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -13,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -25,51 +28,65 @@ internal fun ElicitationActionSheet(
     onDismiss: () -> Unit = { model.dismiss(editor.request) },
 ) {
     val request = editor.request
-    val schema = request.payload.schema
+    val payload = editor.payload
+    val schema = payload.schema
     val inputs = editor.textInputs
     val fieldPositions =
         remember(request.resourceKey, schema.fields) {
             schema.fields.keys.associateWith { BringIntoViewRequester() }
+        }
+    val fieldFocus =
+        remember(request.resourceKey, schema.fields) {
+            schema.fields.keys.associateWith { FocusRequester() }
         }
     val issues =
         if (editor.showValidation) validateElicitationDraft(schema, editor.currentDraft()).issues
         else emptyMap()
     val locked = entry == FollowupState.Sending
     val submit = stringResource(R.string.elicitation_submit)
-    val submitting = stringResource(R.string.elicitation_submitting)
+    val submitting = stringResource(UiR.string.okou_action_submitting)
+    val questionLabels =
+        ChatQuestionAnswerLabels(
+            yes = stringResource(R.string.elicitation_yes),
+            no = stringResource(R.string.elicitation_no),
+            skipped = stringResource(R.string.elicitation_skipped),
+        )
     SettingsSheet(
-        title = request.payload.title ?: stringResource(R.string.elicitation_title),
+        title = payload.title ?: stringResource(R.string.elicitation_title),
         onDismiss = onDismiss,
         modifier = Modifier.testTag("elicitation-action-sheet"),
         contentKey = request.resourceKey,
         dismissible = !locked,
         pinActions = true,
-        actionStatusHeight = conversationFormFooterAllowance(),
+        animateSize = true,
+        actionStatusHeight = okouFormFooterAllowance(),
         actions = {
-            ConversationFormFooter(
+            OkouFormFooter(
                 statusLabels = elicitationFormStatusLabels,
                 status = { if (!locked) ElicitationStatus(entry) },
             ) {
                 OkouFormActions(
                     cancelLabel = stringResource(UiR.string.settings_cancel),
                     confirmLabel = if (locked) submitting else submit,
-                    confirm = { model.submit(request) },
+                    confirm = { model.submit(request, labels = questionLabels) },
                     cancel = onDismiss,
                     confirmEnabled = entry.canSend,
                     cancelEnabled = !locked,
                     confirmLayoutLabels = listOf(submit, submitting),
-                    keepConfirmFocusWhilePending = locked,
+                    confirmPending = locked,
                 )
             }
         },
     ) {
-        request.payload.source?.let { ConversationActionText(it) }
-        ConversationActionText(request.payload.message)
+        payload.source?.let { ConversationActionText(it) }
+        payload.toolContext?.let { ConversationActionText(it) }
+        ConversationActionText(payload.message)
         LaunchedEffect(editor.validationAttempt) {
             if (editor.validationAttempt == 0) return@LaunchedEffect
             val firstInvalid =
                 schema.fields.keys.firstOrNull { it in issues } ?: return@LaunchedEffect
             fieldPositions[firstInvalid]?.bringIntoView()
+            fieldFocus[firstInvalid]?.requestFocus()
         }
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             for ((name, field) in schema.fields) key(name) {
@@ -85,6 +102,7 @@ internal fun ElicitationActionSheet(
                     toggleOption = { option, checked ->
                         model.toggleOption(request, name, option, checked)
                     },
+                    focusRequester = fieldFocus[name],
                     modifier =
                         fieldPositions[name]?.let { Modifier.bringIntoViewRequester(it) }
                             ?: Modifier,

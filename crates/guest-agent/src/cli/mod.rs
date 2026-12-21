@@ -54,6 +54,7 @@ mod native_child;
 mod native_execution;
 mod native_json_rpc;
 mod native_stdio;
+mod passive_voice;
 mod pi_preparation_timing;
 mod pi_rpc;
 mod pi_startup;
@@ -311,6 +312,7 @@ struct AgentExecutionDeadline {
 
 #[derive(Clone)]
 pub(super) struct CliRuntimeConfig<'a> {
+    passive_voice: Option<&'a passive_voice::PassiveVoice>,
     framework: env::Framework,
     run_id: Cow<'a, str>,
     prompt: Cow<'a, str>,
@@ -332,6 +334,7 @@ pub(super) struct CliRuntimeConfig<'a> {
     openai_model: Cow<'a, str>,
     codex_runtime_config: Option<CodexRuntimeConfig>,
     codex_oauth_mode: bool,
+    session_output: session_output::Transport,
     claude_todo_list: bool,
     codex_fast_mode: bool,
     codex_ultrafast_mode: bool,
@@ -398,6 +401,7 @@ impl<'a> CliRuntimeConfig<'a> {
             .transpose()?;
         Ok(Self {
             framework: config.framework,
+            passive_voice: None,
             run_id: Cow::Borrowed(&config.run_id),
             prompt: Cow::Borrowed(&config.prompt),
             voice: config.voice.as_ref(),
@@ -418,6 +422,7 @@ impl<'a> CliRuntimeConfig<'a> {
             openai_model: Cow::Borrowed(user_env_value(&config.user_env, "OPENAI_MODEL")),
             codex_runtime_config,
             codex_oauth_mode: !user_env_value(&config.user_env, "CHATGPT_ACCOUNT_ID").is_empty(),
+            session_output: session_output::Transport::from_flags(&config.feature_flags),
             claude_todo_list: matches!(config.framework, env::Framework::ClaudeCode)
                 && config
                     .feature_flags
@@ -498,12 +503,21 @@ impl<'a> CliRuntimeConfig<'a> {
         let remove_claude_effort = matches!(self.framework, env::Framework::ClaudeCode)
             && self.reasoning_effort.is_some()
             && self.user_env.contains_key("CLAUDE_CODE_EFFORT_LEVEL");
-        if !remove_base_url && !remove_claude_effort {
+        let socket = guest_contracts::env::INNER_VOICE_SOCKET_ENV;
+        if !remove_base_url
+            && !remove_claude_effort
+            && self.passive_voice.is_none()
+            && !self.user_env.contains_key(socket)
+        {
             return Cow::Borrowed(self.user_env);
         }
         // Structured Codex runtime config is authoritative; do not let stale
         // provider env leak a conflicting base URL into the child process.
         let mut user_env = self.user_env.clone();
+        user_env.remove(socket);
+        if let Some(voice) = self.passive_voice {
+            user_env.insert(socket.into(), voice.socket().into());
+        }
         if remove_base_url {
             user_env.remove(OPENAI_BASE_URL_ENV_KEY);
         }
@@ -933,7 +947,7 @@ impl<'a> CliExecutionControls<'a> {
 pub async fn execute_cli_with_controls_for_config_started_at(
     heartbeat_monitor: HeartbeatMonitor,
     http: HttpClient,
-    mut controls: CliExecutionControls<'_>,
+    controls: CliExecutionControls<'_>,
     config: &env::GuestConfig,
     paths: &paths::GuestPaths,
     execution_started_at: Instant,
@@ -965,11 +979,19 @@ pub async fn execute_cli_with_controls_for_config_started_at(
             codex.ensure_symlink("memories".as_ref(), root)?;
         }
     }
+    use api_contracts::generated::routes::runs::current::inner_voice;
+    let sources = [
+        ("forYouInnerVoice", inner_voice::SUGGESTIONS),
+        ("onDemandConnectorSkills", inner_voice::CONNECTORS),
+    ]
+    .into_iter()
+    .filter(|(flag, _)| config.feature_flags.get(*flag) == Some(&true))
+    .map(|(_, route)| http.clone().passive_whisper(route));
+    let voice = passive_voice::PassiveVoice::start(sources);
     let mut node = live_context::start_node(&runtime, controls.workload_containment).await;
-    if config.feature_flags.get("onDemandConnectorSkills") == Some(&true) {
-        controls.active_input.start_secondary_context(http.clone());
-    }
+    runtime.passive_voice = voice.as_ref();
     let result = execute_cli_inner(heartbeat_monitor, http, controls, &runtime).await;
+    drop(voice);
     if let Some(child) = node.as_mut() {
         // Close the control pipe even when the CLI failed or was cancelled.
         drop(child.stdin.take());
@@ -1181,6 +1203,7 @@ async fn execute_cli_inner(
     let claude_session_output = matches!(runtime.framework, env::Framework::ClaudeCode)
         .then(|| {
             session_output::start(
+                runtime.session_output,
                 http.clone(),
                 runtime.run_id.as_ref(),
                 user_env_value(runtime.user_env, "OKOU_CHAT_THREAD_ID"),
@@ -1196,6 +1219,7 @@ async fn execute_cli_inner(
     let pi_session_output = pi_execution
         .then(|| {
             session_output::start(
+                runtime.session_output,
                 http.clone(),
                 runtime.run_id.as_ref(),
                 runtime.pi_session_id.as_ref(),

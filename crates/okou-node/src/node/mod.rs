@@ -1,10 +1,8 @@
-//! Resident node services over WebRTC and Pipe.
+//! Resident node services over iroh QUIC.
 //! Contract: `docs/node-tunnel-protocol.md`.
 
-pub(crate) mod carrier;
 pub mod context;
 pub mod control;
-pub(crate) mod desktop;
 pub mod exec;
 pub mod exec_codec;
 pub mod exec_job;
@@ -14,15 +12,9 @@ pub mod fs_search;
 pub mod http;
 pub mod iroh;
 
-pub mod link_relay;
-pub(crate) mod link_webrtc;
-pub mod link_ws;
-pub(crate) mod mux;
-pub mod pipe;
 pub mod policy;
 pub(crate) mod process_group;
 mod registry;
-pub(crate) mod rendezvous;
 mod resources;
 pub mod sandbox;
 mod sandbox_client;
@@ -33,9 +25,3 @@ pub mod shell;
 mod terminal;
 pub mod ticket;
 pub(crate) mod v3_presence;
-pub(crate) mod wake;
-pub mod worker;
-
-/// Advertised in host registration so the API only issues tunnel wakes and
-/// tickets to nodes that speak protocol v2.
-pub const NODE_TUNNEL_CAPABILITY: &str = "node.tunnel.v2";

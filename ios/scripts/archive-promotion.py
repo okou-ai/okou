@@ -9,7 +9,9 @@ import os
 import platform
 import re
 import subprocess
+import sys
 import tarfile
+import tempfile
 import time
 import tomllib
 import urllib.parse
@@ -36,6 +38,7 @@ VERSION_LINE = re.compile(
 TEST_STEP = "Build app and run isolated simulator tests"
 PACKAGE_STEP = "Run isolated Swift package tests"
 ARCHIVE_STEP = "Build unsigned device Release archive"
+NATIVE_RECEIPT = "Verify sea-mini-1 archive and both test suites"
 NATIVE_JOBS = {
     ARCHIVE_STEP: "build-archive",
     TEST_STEP: "build-test",
@@ -414,6 +417,8 @@ def github_run(route):
 
 
 def required_job_step(job, required_step):
+    if job["name"] == "build-native-mini":
+        return NATIVE_RECEIPT
     # The controller requires the actual test step to pass on the approved
     # Mac. Its parent imports a receipt bound to that run and queue SHA.
     if required_step == TEST_STEP and job["name"] == "build-test-mini":
@@ -443,16 +448,18 @@ def job_pending(jobs, required_step):
 
 def matching_jobs(jobs, name):
     matches = [job for job in jobs if job["name"] == name]
+    alternatives = {"build-native-mini"}
     if name == NATIVE_JOBS[TEST_STEP]:
-        # Preserve the original, possibly skipped, hosted record for historical
-        # runs. Two active producers remain ambiguous and fail verification.
-        mini = [
-            job
-            for job in jobs
-            if job["name"] == "build-test-mini" and job["conclusion"] != "skipped"
-        ]
-        if mini:
-            return [job for job in matches if job["conclusion"] != "skipped"] + mini
+        alternatives.add("build-test-mini")
+    # Preserve skipped records for historical release reuse. Never select
+    # between multiple active producers for the same proof.
+    mini = [
+        job
+        for job in jobs
+        if job["name"] in alternatives and job["conclusion"] != "skipped"
+    ]
+    if mini:
+        return [job for job in matches if job["conclusion"] != "skipped"] + mini
     return matches
 
 
@@ -770,15 +777,7 @@ def download_archive(work, store, target, wait_seconds):
     return manifest, ready
 
 
-def consume(work, wait_seconds):
-    if os.environ["GITHUB_REF"] != "refs/heads/main":
-        raise ValueError("Only main can consume a release archive")
-    target = read_json(work / "inputs.json")
-    version = git_bytes("show", "HEAD:ios/version.txt").decode().strip()
-    if version != os.environ["IOS_VERSION"]:
-        raise ValueError("Release version mismatch")
-    manifest, ready = download_archive(work, Store(), target, wait_seconds)
-    archive_file = work / "archive.tar.gz"
+def extract_archive(archive_file, work):
     archive_root = (work / "Original.xcarchive").resolve()
 
     def archive_member(member, destination):
@@ -805,6 +804,73 @@ def consume(work, wait_seconds):
             ):
                 raise ValueError("Unexpected archive member path")
         archive.extractall(work, members=members, filter=archive_member)
+
+
+def verify_mini(work):
+    """Check the granted child on Linux before accepting any publication inputs."""
+    fingerprints = (
+        "inputs.json",
+        "test-inputs.json",
+        "package-inputs.json",
+        "lint-inputs.json",
+    )
+    files = {"identity", *fingerprints, "archive.tar.gz", "archive-sha256.txt"}
+    if {p.name for p in work.iterdir()} != files or any(
+        p.is_symlink() or not p.is_file() for p in work.iterdir()
+    ):
+        raise ValueError("Unexpected native worker bundle")
+    sha = command("git", "rev-parse", "HEAD")
+    child = os.environ["CHILD_ID"]
+    identity = f"{os.environ['GITHUB_RUN_ID']} {sha} {child}"
+    if (
+        os.environ["GITHUB_EVENT_NAME"] != "merge_group"
+        or os.environ["GITHUB_SHA"] != sha
+        or not re.fullmatch(r"[1-9][0-9]*", child)
+        or (work / "identity").read_text().strip() != identity
+    ):
+        raise ValueError("Native worker does not match the queue grant")
+    tools = read_json(work / "inputs.json")["toolchain"]
+    if (
+        tools["architecture"] != "arm64"
+        or tools["testDestination"] != os.environ["IOS_TEST_DESTINATION"]
+        or tools["xcode"] != os.environ["IOS_EXPECTED_XCODE"]
+        or tools["deviceSDK"] != os.environ["IOS_EXPECTED_SDK_BUILD"]
+        or tools["simulatorSDK"] != os.environ["IOS_EXPECTED_SDK_BUILD"]
+    ):
+        raise ValueError("Unexpected native worker toolchain")
+    target = inputs(sha, tools)
+    for name in fingerprints:
+        if read_json(work / name) != target:
+            raise ValueError(f"Wrong native worker inputs: {name}")
+    archive = work / "archive.tar.gz"
+    if file_digest(archive) != (work / "archive-sha256.txt").read_text().strip():
+        raise ValueError("Native archive transfer checksum mismatch")
+    with tempfile.TemporaryDirectory() as directory:
+        extract_archive(archive, Path(directory))
+        subprocess.run(
+            [
+                sys.executable,
+                Path(__file__).with_name("archive-proof.py"),
+                "validate",
+                Path(directory) / "Original.xcarchive",
+                "--version",
+                command("git", "show", "HEAD:ios/version.txt"),
+            ],
+            check=True,
+        )
+    (work / "ran-tests.txt").write_text("true\n")
+
+
+def consume(work, wait_seconds):
+    if os.environ["GITHUB_REF"] != "refs/heads/main":
+        raise ValueError("Only main can consume a release archive")
+    target = read_json(work / "inputs.json")
+    version = git_bytes("show", "HEAD:ios/version.txt").decode().strip()
+    if version != os.environ["IOS_VERSION"]:
+        raise ValueError("Release version mismatch")
+    manifest, ready = download_archive(work, Store(), target, wait_seconds)
+    archive_file = work / "archive.tar.gz"
+    extract_archive(archive_file, work)
     mapping = {
         "version": 1,
         "releaseTarget": command("git", "rev-parse", "HEAD"),
@@ -844,6 +910,7 @@ def main():
     for operation, wait in (
         ("resolve-tests", None),
         ("resolve-release", 1500),
+        ("verify-mini", None),
         ("publish", None),
         ("consume", 600),
     ):
@@ -869,6 +936,8 @@ def main():
         resolve_tests(args.work)
     elif args.operation == "resolve-release":
         resolve_release(args.work, args.wait_seconds)
+    elif args.operation == "verify-mini":
+        verify_mini(args.work)
     elif args.operation == "publish":
         publish(args.work)
     else:

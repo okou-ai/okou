@@ -385,13 +385,11 @@ export const createProject$ = command(
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
-    const projects = get(projects$);
-    signal.throwIfAborted();
     const { fromThreadId } = dialog;
     const owner = get(projectState$);
     const eventId = operation();
     const createdAt = nowDate().toISOString();
-    const sortOrder = lastProjectSortOrder(projects);
+    const sortOrder = lastProjectSortOrder(get(projects$));
     const confirmation = accept(
       get(apiClient$)(projectsContract).create({
         body: {
@@ -408,10 +406,6 @@ export const createProject$ = command(
       [201],
       signal,
     );
-    // A rejected folder binding must leave the selection editable, without
-    // publishing a provisional project that would block a retry as a duplicate.
-    const binding = folder ? await confirmation : null;
-    signal.throwIfAborted();
     set(owner.creates.edits$, (events) => {
       return [
         ...events,
@@ -427,20 +421,11 @@ export const createProject$ = command(
             updatedAt: createdAt,
           },
           confirmation,
-          confirmed: binding !== null,
+          confirmed: false,
         },
       ];
     });
     set(expandProject$, eventId);
-    if (folder?.homePath) {
-      await set(
-        rememberProjectHome$,
-        folder.connectionId,
-        folder.homePath,
-        signal,
-      );
-      signal.throwIfAborted();
-    }
     const thread = get(eventDrivenChatThreads$).find((item) => {
       return item.id === fromThreadId;
     });
@@ -459,17 +444,21 @@ export const createProject$ = command(
         pathParams: { projectId: eventId },
       });
     }
-    if (binding) {
-      return binding.body;
-    }
-    const result = await confirmation;
+    await confirmation;
     signal.throwIfAborted();
     set(owner.creates.edits$, (events) => {
       return events.map((event) => {
         return event.id === eventId ? { ...event, confirmed: true } : event;
       });
     });
-    return result.body;
+    if (folder?.homePath) {
+      await set(
+        rememberProjectHome$,
+        folder.connectionId,
+        folder.homePath,
+        signal,
+      );
+    }
   },
 );
 export const reorderProject$ = command(
@@ -520,7 +509,13 @@ export const reorderProject$ = command(
 );
 
 export const renameProject$ = command(
-  async ({ get, set }, id: string, name: string, signal: AbortSignal) => {
+  async (
+    { get, set },
+    id: string,
+    name: string,
+    dialog: Extract<ProjectDialog, { kind: "editor" }>,
+    signal: AbortSignal,
+  ) => {
     signal.throwIfAborted();
     const owner = get(projectState$);
     const eventId = operation();
@@ -535,6 +530,7 @@ export const renameProject$ = command(
         },
       ];
     });
+    set(closeProjectDialog$, dialog);
     await set(waitForProjectCreation$, id, signal);
     await accept(
       get(apiClient$)(projectsContract).update({

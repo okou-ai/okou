@@ -311,7 +311,6 @@ test("Returning from the slide count upgrade restores the unsent draft and previ
           totalCredits: 2200,
         },
       ],
-      supportsFreeMembers: true,
     });
   });
   let draftUserMessage: ComposerDraftRequest["draftUserMessage"] = null;

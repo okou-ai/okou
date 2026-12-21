@@ -189,6 +189,7 @@ mod tests {
         let claude_dir = home.join(".claude").to_string_lossy().into_owned();
         let codex_dir = home.join(".codex").to_string_lossy().into_owned();
         CliRuntimeConfig {
+            passive_voice: None,
             framework,
             run_id: Cow::Borrowed("run-test"),
             prompt: Cow::Borrowed("hello"),
@@ -210,6 +211,7 @@ mod tests {
             openai_model: Cow::Borrowed(""),
             codex_runtime_config: None,
             codex_oauth_mode: false,
+            session_output: crate::cli::session_output::Transport::Webhook,
             claude_todo_list: false,
             codex_fast_mode: false,
             codex_ultrafast_mode: false,

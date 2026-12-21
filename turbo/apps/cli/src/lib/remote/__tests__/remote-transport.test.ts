@@ -17,7 +17,7 @@ describe("remote daemon diagnostics", () => {
       lines.push(`line-${i}`);
     }
     lines.push(
-      "connect failed wss://pipe.okou.site/v1/pipes/abc?role=client&sig=secret-token-123&exp=999",
+      "connect failed https://relay.example.test/connect?sig=secret-token-123&exp=999",
     );
     await writeFileAsync(logPath, `${lines.join("\n")}\n`, "utf8");
 

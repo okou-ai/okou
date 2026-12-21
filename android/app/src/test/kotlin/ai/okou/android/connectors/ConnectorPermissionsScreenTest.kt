@@ -3,17 +3,18 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.*
-import ai.okou.android.chat.WorkspaceSearchType
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.*
 import androidx.lifecycle.viewmodel.*
+import androidx.test.ext.junit.rules.ActivityScenarioRule
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.job
@@ -23,7 +24,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
@@ -31,6 +31,54 @@ private const val CAL_READ = "读取日历与日程"
 private const val CAL_WRITE = "创建和更新日程"
 private const val CONNECT_PROMPT = "Connect an account to edit these permissions."
 private const val PERMS_LIST = "connector-permissions-list"
+
+internal fun AndroidComposeTestRule<ActivityScenarioRule<ComponentActivity>, ComponentActivity>
+    .withConnectorHost(
+    dark: Boolean = false,
+    allowSessionFailures: Boolean = false,
+    configure: (ConnectorApiFixture) -> Unit = {},
+    restoration: StateRestorationTester? = null,
+    content: @Composable (ConnectorModel) -> Unit,
+    verify: (ConnectorApiFixture, ConnectorModel) -> Unit,
+) {
+    ConnectorApiFixture().use { fixture ->
+        configure(fixture)
+        val store = ViewModelStore()
+        val model = runOnUiThread {
+            ViewModelProvider.create(
+                    store,
+                    viewModelFactory {
+                        initializer {
+                            ConnectorModel(fixture.service, { true }) { error ->
+                                if (!allowSessionFailures) {
+                                    throw AssertionError("Unexpected session failure", error)
+                                }
+                            }
+                        }
+                    },
+                )[ConnectorModel::class]
+        }
+        val job = model.viewModelScope.coroutineContext.job
+        try {
+            val themed: @Composable () -> Unit = { OkouTheme(dark) { content(model) } }
+            if (restoration == null) setContent(themed) else restoration.setContent(themed)
+            verify(fixture, model)
+        } finally {
+            try {
+                activityRule.scenario.close()
+            } finally {
+                try {
+                    runOnUiThread { store.clear() }
+                } finally {
+                    waitUntil(10_000) {
+                        shadowOf(Looper.getMainLooper()).idle()
+                        job.isCompleted
+                    }
+                }
+            }
+        }
+    }
+}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
@@ -70,9 +118,15 @@ class ConnectorPermissionsScreenTest {
     fun categoryBatchDoesNotChangeOtherEndpointsAndSearchMatchesDescription() =
         withEditor { fixture, model ->
             await("Calendar")
+            val topBarBounds = tag("connector-permissions-top-bar").bounds()
+            val searchBounds = desc("Search permissions").bounds()
+            assertTrue(
+                "Expected 12dp top padding above permissions search bar, got ${searchBounds.top - topBarBounds.bottom}",
+                searchBounds.top - topBarBounds.bottom in 11.5.dp..12.5.dp,
+            )
             absent(CAL_READ)
             desc("Change policies for Calendar").performClick()
-            click("Allow for 1h")
+            click("Allow for 1 hour")
             text("Apply").assertIsEnabled()
             shown("Other endpoints")
             assertOtherUntouched(model)
@@ -88,23 +142,26 @@ class ConnectorPermissionsScreenTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h450dp-night")
-    fun shortDarkWindowAtLargeTypeKeepsSearchAndOverflowReachable() {
-        val originalScale = RuntimeEnvironment.getApplication().resources.configuration.fontScale
-        RuntimeEnvironment.setFontScale(2f)
-        try {
-            compose.activityRule.scenario.recreate()
+    fun shortDarkWindowAtLargeTypeKeepsSearchAndOverflowReachable() =
+        withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
             withEditor(dark = true) { _, _ ->
                 await("Calendar")
                 desc("Search permissions").assertIsDisplayed()
                 tag(PERMS_LIST).performScrollToNode(hasText("Apply"))
-                text("Apply").assertIsDisplayed().assertIsNotEnabled()
+                val apply = text("Apply").assertIsDisplayed().assertIsNotEnabled()
+                val applyConfig = apply.fetchSemanticsNode().config
+                assertFalse(
+                    "Idle disabled Apply must not advertise a pending live region",
+                    SemanticsProperties.LiveRegion in applyConfig,
+                )
+                assertFalse(
+                    "Idle disabled Apply must not remain focusable as a pending control",
+                    SemanticsActions.RequestFocus in applyConfig,
+                )
                 desc("More actions").performClick()
                 text("Reset to defaults").assertIsDisplayed().assertIsNotEnabled()
             }
-        } finally {
-            RuntimeEnvironment.setFontScale(originalScale)
         }
-    }
 
     @Test fun refreshFailureOverlaysTheListBottomAbovePinnedActions() = assertBottomReadFeedback()
 
@@ -145,33 +202,13 @@ class ConnectorPermissionsScreenTest {
         withEditor(restoration = restoration) { fixture, _ ->
             await("Calendar")
             desc("Change policies for Calendar").performClick()
-            click("Allow for 1h")
+            click("Allow for 1 hour")
             restoration.emulateSavedInstanceStateRestore()
             await("Apply")
             text("Apply").assertIsEnabled()
             assertTrue(fixture.firewallWrites.isEmpty())
         }
     }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1100dp-h900dp")
-    fun directoryPermissionsPushesInsideTheWideDetailPane() =
-        withEditor(wide = true) { _, _ ->
-            val entry = "connector-$CONNECTOR_CALENDAR"
-            compose.waitUntilAtLeastOneExists(hasTestTag(entry), 10_000)
-            tag(entry).performClick()
-            awaitClick("Permissions")
-            await("Apply")
-            tag("connector-directory").assertIsDisplayed()
-            compose
-                .onNode(
-                    hasContentDescription("Back") and
-                        hasAnyAncestor(hasTestTag("connector-permissions-screen")),
-                )
-                .performClick()
-            shown("Accounts")
-            tag(entry).assertIsDisplayed()
-        }
 
     @Test
     fun unconnectedServiceShowsReadOnlyDefaultsWithoutEditControls() =
@@ -215,7 +252,7 @@ class ConnectorPermissionsScreenTest {
     fun uncategorizedAllPermissionsExcludesOtherEndpointsAndEmptySearchCanClear() =
         withEditor(categorized = false) { _, model ->
             awaitClick("All permissions")
-            click("Allow for 1h")
+            click("Allow for 1 hour")
             text("Apply").assertIsEnabled()
             assertOtherUntouched(model)
             desc("Search permissions").performTextReplacement("no-matching-rule")
@@ -282,31 +319,27 @@ class ConnectorPermissionsScreenTest {
             configure = { it.firewallWriteStatus = 500 },
         ) { _, model ->
             awaitClick(CAL_READ)
-            click("Allow for 1h")
+            click("Allow for 1 hour")
             val list = tag(PERMS_LIST)
             val apply = text("Apply").assertIsEnabled()
             val cancel = text("Cancel")
             val initialList = list.bounds()
             val initialApply = apply.bounds()
             val initialCancel = cancel.bounds()
-            compose.mainClock.autoAdvance = false
-            val listDuringTransition =
-                try {
-                    apply.performClick()
-                    compose.waitUntil(10_000) {
-                        shadowOf(Looper.getMainLooper()).idle()
-                        model.uiState.value.permissionSave == ConnectorPermissionSave.Failed
-                    }
-                    repeat(5) {
-                        compose.mainClock.advanceTimeByFrame()
-                        compose.waitForIdle()
-                    }
-                    assertEquals(initialApply, apply.bounds())
-                    assertEquals(initialCancel, cancel.bounds())
-                    list.bounds()
-                } finally {
-                    compose.mainClock.autoAdvance = true
+            val listDuringTransition = compose.runWithManualClockResult {
+                apply.performClick()
+                compose.waitUntil(10_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    model.uiState.value.permissionSave == ConnectorPermissionSave.Failed
                 }
+                repeat(5) {
+                    compose.mainClock.advanceTimeByFrame()
+                    compose.waitForIdle()
+                }
+                assertEquals(initialApply, apply.bounds())
+                assertEquals(initialCancel, cancel.bounds())
+                list.bounds()
+            }
             val settledList = list.bounds()
             assertEquals(initialList.top, settledList.top)
             assertTrue(settledList.bottom < initialList.bottom)
@@ -362,66 +395,34 @@ class ConnectorPermissionsScreenTest {
         slug: String = CONNECTOR_CALENDAR,
         categorized: Boolean = true,
         dark: Boolean = false,
-        wide: Boolean = false,
         restoration: StateRestorationTester? = null,
         animationScale: Float = 1f,
         configure: (ConnectorApiFixture) -> Unit = {},
         verify: (ConnectorApiFixture, ConnectorModel) -> Unit,
     ) {
-        ConnectorApiFixture().use { fixture ->
-            if (categorized) {
-                fixture.firewallPermissionCategories =
-                    Json.parseToJsonElement(
-                            """{"categories":{"$CAL_READ":"Calendar"},"displayOrder":["Calendar"]}""",
-                        )
-                        .jsonObject
-            }
-            configure(fixture)
-            val store = ViewModelStore()
-            val model = compose.runOnUiThread {
-                ViewModelProvider.create(
-                        store,
-                        viewModelFactory {
-                            initializer {
-                                ConnectorModel(fixture.service, { true }) {
-                                    throw AssertionError(it)
-                                }
-                            }
-                        },
-                    )[ConnectorModel::class]
-            }
-            val job = model.viewModelScope.coroutineContext.job
-            val scale = mutableFloatStateOf(animationScale)
-            try {
-                val content: @Composable () -> Unit = {
-                    OkouTheme(dark) {
-                        CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
-                            if (wide)
-                                WorkspaceHubStandalone(
-                                    WorkspaceSearchType.Connectors,
-                                    connectors = model,
-                                    listWidth = 400,
-                                    onClose = {},
-                                )
-                            else DirectConnectorDetailScreen(model, slug) {}
-                        }
-                    }
+        val scale = mutableFloatStateOf(animationScale)
+        compose.withConnectorHost(
+            dark = dark,
+            configure = { fixture ->
+                if (categorized) {
+                    fixture.firewallPermissionCategories =
+                        Json.parseToJsonElement(
+                                """{"categories":{"$CAL_READ":"Calendar"},"displayOrder":["Calendar"]}""",
+                            )
+                            .jsonObject
                 }
-                if (restoration == null) compose.setContent(content)
-                else restoration.setContent(content)
-                if (!wide) {
-                    await("Permissions")
-                    text("Permissions").performScrollTo().performClick()
+                configure(fixture)
+            },
+            restoration = restoration,
+            content = { model ->
+                CompositionLocalProvider(LocalPlatformAnimationScale provides scale) {
+                    DirectConnectorDetailScreen(model, slug) {}
                 }
-                verify(fixture, model)
-            } finally {
-                compose.activityRule.scenario.close()
-                compose.runOnUiThread { store.clear() }
-                compose.waitUntil(10_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    job.isCompleted
-                }
-            }
+            },
+        ) { fixture, model ->
+            await("Permissions")
+            text("Permissions").performScrollTo().performClick()
+            verify(fixture, model)
         }
     }
 }

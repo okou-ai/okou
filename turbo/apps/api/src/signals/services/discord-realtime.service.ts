@@ -1,10 +1,10 @@
-import { publishUserSignal } from "../external/realtime";
+import { publishMemberSignal, type RealtimeMember } from "../external/realtime";
 
-/** Publish after commit; the existing realtime boundary owns best-effort delivery. */
+/** A DM preference can change the active binding in more than one workspace. */
 export async function publishDiscordChanged(
-  userIds: readonly string[],
+  members: readonly RealtimeMember[],
 ): Promise<void> {
-  if (userIds.length > 0) {
-    await publishUserSignal([...new Set(userIds)], "discord:changed");
+  for (const member of members) {
+    await publishMemberSignal(member, "discord:changed");
   }
 }

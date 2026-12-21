@@ -4,7 +4,10 @@ import {
   connectorHttpsReturn,
   connectorHttpsCallbackUrl,
 } from "./connector-native-return";
-import type { ConnectorNativeAppReturn } from "@okouai/api-contracts/validators/connectors";
+import type {
+  ConnectorNativeAppReturn,
+  ConnectorNativeCallback,
+} from "@okouai/api-contracts/validators/connectors";
 import {
   IssuerMismatchError,
   type OAuthClientMetadata,
@@ -47,7 +50,7 @@ import {
 } from "../../lib/connector-oauth-state";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { publishUserSignal } from "../external/realtime";
+import { publishMemberSignal } from "../external/realtime";
 import { safeJsonParse, safeSync, settle } from "../utils";
 import {
   readAutomaticReconnectAccount$,
@@ -325,7 +328,7 @@ const publishAutomaticConnectionSignals$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     await Promise.all([
-      publishUserSignal([args.userId], "connector:changed", {
+      publishMemberSignal(args, "connector:changed", {
         connectorSlug: args.connectorSlug,
       }),
       set(
@@ -437,7 +440,7 @@ const prepareBuiltinAutomaticAuthorization$ = command(
 );
 
 interface StartBuiltinAutomaticArgs {
-  readonly nativeCallback?: "ios-https";
+  readonly nativeCallback?: ConnectorNativeCallback;
   readonly orgId: string;
   readonly userId: string;
   readonly resolved: ResolvedConnectorActionMethod;

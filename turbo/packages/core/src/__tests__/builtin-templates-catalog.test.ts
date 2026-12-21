@@ -1,3 +1,4 @@
+import { BRAND_GUIDES, findBrandGuide } from "../brand-guide-templates";
 import {
   SOCIAL_DESIGNS,
   SOCIAL_FORMATS,
@@ -156,4 +157,19 @@ it("resolves every social placement to an official reference and a unique select
     }
   }
   expect(ids.size).toBe(16 * 37);
+});
+
+it("resolves unique brand guides and their six official page references", () => {
+  const urls = new Set<string>();
+  expect(BRAND_GUIDES).toHaveLength(28);
+  for (const guide of BRAND_GUIDES) {
+    expect(findBrandGuide(guide.id)).toStrictEqual(guide);
+    expect(guide.pages).toHaveLength(6);
+    for (const url of [guide.cover, ...guide.pages]) {
+      expect(isOfficialTemplatePreviewUrl(url)).toBe(true);
+      urls.add(url);
+    }
+  }
+  expect(urls.size).toBe(28 * 7);
+  expect(findBrandGuide("brand-guide:folio/other")).toBeUndefined();
 });

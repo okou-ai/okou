@@ -23,6 +23,13 @@
 //! JSON shapes, stable argument spellings, and exit-code constants linked from
 //! this section.
 //!
+//! ## `restore-session`
+//!
+//! Before Agent startup on a fresh Home, consume one object-scoped
+//! [grant](guest_contracts::session_backup::RestoreRequest) from stdin as
+//! the Guest user. A zero exit returns a [report](guest_contracts::session_backup::RestoreReport)
+//! for both hits and clean misses. An interrupted helper has no reliable report.
+//!
 //! ## `prepare-for-reuse`
 //!
 //! ### Invocation and stdin
@@ -142,7 +149,8 @@ pub mod finalization;
 pub mod heartbeat;
 pub mod http;
 pub mod metrics;
-mod nofollow_fs;
+#[cfg(target_os = "linux")]
+pub(crate) use guest_contracts::nofollow_fs;
 pub mod paths;
 mod provider_failure;
 pub mod reuse_preparation;
@@ -152,6 +160,8 @@ pub mod session_files;
 pub mod session_metadata;
 #[cfg(target_os = "linux")]
 pub mod session_recovery;
+#[cfg(target_os = "linux")]
+pub mod session_restore;
 mod steered_inputs;
 pub mod telemetry;
 pub mod timing;

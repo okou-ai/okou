@@ -117,7 +117,10 @@ export const deleteArtifact$ = command(
       });
     signal.throwIfAborted();
     if (deleted && !artifact.deletedAt) {
-      await set(notifyArtifactCatalogChanged$, deleted);
+      await set(notifyArtifactCatalogChanged$, {
+        ...deleted,
+        orgId: args.orgId,
+      });
       signal.throwIfAborted();
     }
     return { status: 200, body: { deleted: true } };

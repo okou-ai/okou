@@ -211,7 +211,6 @@ fn switching_from_antigravity_to_codex_retains_only_unchanged_skill_fingerprints
 
 #[test]
 fn publication_binds_disjoint_startup_mounts_to_the_admitted_framework() {
-    use super::template_guidance::template;
     use guest_contracts::agent_instructions::instruction_paths;
     use std::path::Path;
 
@@ -220,8 +219,6 @@ fn publication_binds_disjoint_startup_mounts_to_the_admitted_framework() {
         let mut body: Value = serde_json::from_str(RUNNER_EXECUTION_CONTEXT_FIXTURE).unwrap();
         body["cliAgentType"] = serde_json::json!(framework);
         let bundles = &mut body["startupInputs"]["contentBundles"];
-        bundles["templates"] =
-            serde_json::json!([template("user-template"), template("presentation-template")]);
         let skills = bundles["skills"].as_array_mut().unwrap();
         let mut other_skill = skills[0].clone();
         other_skill["name"] = serde_json::json!("fixture-skill-extra");
@@ -274,7 +271,7 @@ fn publication_binds_disjoint_startup_mounts_to_the_admitted_framework() {
             .map(|entry| Path::new(&entry.mount_path))
             .chain(std::iter::once(Path::new(&memory.mount_path)))
             .collect();
-        assert_eq!(mounts.len(), 6);
+        assert_eq!(mounts.len(), 4);
         for (index, mount) in mounts.iter().enumerate() {
             assert!(!final_instructions.starts_with(mount));
             for other in &mounts[index + 1..] {

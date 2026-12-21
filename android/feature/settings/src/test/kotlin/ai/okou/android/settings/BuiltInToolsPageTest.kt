@@ -146,37 +146,31 @@ class BuiltInToolsPageTest {
     }
 
     @Test
-    fun disablingImageGenerationReturnsKeyboardFocusAndRetainsTheModel() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            val service = ToolFixture()
-            val model = render(service, keyboard)
-            val picker = compose.onNodeWithText("Image generation model")
-            val generation = compose.onNode(hasText("Image generation") and isToggleable())
-            val saved = compose.onNode(hasText("GPT Image 2.5 Flare") and isSelectable())
-            val bounds = picker.assertIsEnabled().getUnclippedBoundsInRoot()
-            picker.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            picker.performKeyInput { pressKey(Key.Enter) }
-            saved.assertIsSelected()
+    fun disablingImageGenerationReturnsKeyboardFocusAndRetainsTheModel() = withKeyboard {
+        val service = ToolFixture()
+        val model = render(service, keyboard)
+        val picker = compose.onNodeWithText("Image generation model")
+        val generation = compose.onNode(hasText("Image generation") and isToggleable())
+        val saved = selectable("GPT Image 2.5 Flare")
+        val bounds = picker.assertIsEnabled().getUnclippedBoundsInRoot()
+        picker.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        picker.performKeyInput { pressKey(Key.Enter) }
+        saved.assertIsSelected()
 
-            compose.runOnIdle {
-                service.imageEnabled = false
-                model.refresh()
-            }
-
-            saved.assertDoesNotExist()
-            generation.assertIsOff().assertIsFocused()
-            assertEquals(bounds, picker.assertIsNotEnabled().getUnclippedBoundsInRoot())
-            compose.onNodeWithText("GPT Image 2.5 Flare").assertIsDisplayed()
-
-            generation.performClick()
-            saved.assertDoesNotExist()
-            picker.assertIsEnabled().performClick()
-            saved.assertIsSelected()
-        } finally {
-            instrumentation.resetInTouchMode()
+        compose.runOnIdle {
+            service.imageEnabled = false
+            model.refresh()
         }
+
+        saved.assertDoesNotExist()
+        generation.assertIsOff().assertIsFocused()
+        assertEquals(bounds, picker.assertIsNotEnabled().getUnclippedBoundsInRoot())
+        compose.onNodeWithText("GPT Image 2.5 Flare").assertIsDisplayed()
+
+        generation.performClick()
+        saved.assertDoesNotExist()
+        picker.assertIsEnabled().performClick()
+        saved.assertIsSelected()
     }
 
     @Test
@@ -211,7 +205,7 @@ class BuiltInToolsPageTest {
             .onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
             .assertDoesNotExist()
         picker.performClick()
-        compose.onNode(hasText("GPT Image 2.5 Sunburst") and isSelectable()).performClick()
+        selectable("GPT Image 2.5 Sunburst").performClick()
         compose.onNodeWithText("GPT Image 2.5 Sunburst").assertIsDisplayed()
         compose.runOnIdle { assertEquals(listOf("gpt-image-2.5-sunburst"), imageChanges) }
 
@@ -222,30 +216,18 @@ class BuiltInToolsPageTest {
     }
 
     @Test
-    fun keyboardFocusFallsOnTheFirstOptionWhenCurrentModelIsAbsentFromCatalog() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            render(ToolFixture("gpt-image-newer-client"), keyboard)
-            compose.onNodeWithText("Image generation model").performClick()
+    fun keyboardFocusFallsOnTheFirstOptionWhenCurrentModelIsAbsentFromCatalog() = withKeyboard {
+        render(ToolFixture("gpt-image-newer-client"), keyboard)
+        compose.onNodeWithText("Image generation model").performClick()
 
-            compose.onNode(hasText("GPT Image 2") and isSelectable()).assertIsFocused()
-        } finally {
-            instrumentation.resetInTouchMode()
-        }
+        selectable("GPT Image 2").assertIsFocused()
     }
 
     @Test
     fun imageSaveKeepsTheRowInPlaceAndReopensOnTheConfirmedModelAfterFailure() {
         val reject = CompletableDeferred<Unit>()
-        val service =
-            object : BuiltInToolsService by ToolFixture() {
-                override suspend fun selectImageModel(id: String): String {
-                    reject.await()
-                    throw ApiFailure.Http(400, null, null, null)
-                }
-            }
-        val model = render(service, onSessionFailure = { check(it is ApiFailure.Http) })
+        val model =
+            render(failingImageService(reject), onSessionFailure = { check(it is ApiFailure.Http) })
         val row = compose.onNodeWithText("Image generation model")
         val before = row.getUnclippedBoundsInRoot()
         val pending = compose.onNodeWithContentDescription("Saving…")
@@ -253,7 +235,7 @@ class BuiltInToolsPageTest {
         val attempted = "GPT Image 2.5 Sunburst"
 
         row.performClick()
-        compose.onNode(hasText(attempted) and isSelectable()).performClick()
+        selectable(attempted).performClick()
         pending.assertDoesNotExist()
         compose.onNodeWithText(attempted).assertIsDisplayed()
         assertEquals(before, row.assertIsEnabled().getUnclippedBoundsInRoot())
@@ -264,23 +246,16 @@ class BuiltInToolsPageTest {
         compose.onNodeWithText(confirmed).assertIsDisplayed()
         assertEquals(before, row.getUnclippedBoundsInRoot())
         row.performClick()
-        compose.onNode(hasText(confirmed) and isSelectable()).assertIsSelected()
+        selectable(confirmed).assertIsSelected()
     }
 
     @Test
     fun imageSaveFailureIsVisibleInTheReopenedPicker() {
         val reject = CompletableDeferred<Unit>()
-        val service =
-            object : BuiltInToolsService by ToolFixture() {
-                override suspend fun selectImageModel(id: String): String {
-                    reject.await()
-                    throw ApiFailure.Http(400, null, null, null)
-                }
-            }
-        render(service, onSessionFailure = { check(it is ApiFailure.Http) })
+        render(failingImageService(reject), onSessionFailure = { check(it is ApiFailure.Http) })
         val picker = compose.onNodeWithText("Image generation model")
-        val attempted = hasText("GPT Image 2.5 Sunburst") and isSelectable()
-        val confirmed = hasText("GPT Image 2.5 Flare") and isSelectable()
+        val attempted = selectableMatcher("GPT Image 2.5 Sunburst")
+        val confirmed = selectableMatcher("GPT Image 2.5 Flare")
         val failure = hasText(compose.activity.getString(R.string.settings_tool_image_save_failed))
         val dialogFailure = failure and hasAnyAncestor(isDialog())
 
@@ -310,8 +285,8 @@ class BuiltInToolsPageTest {
         render(service)
         val picker = compose.onNodeWithText("Image generation model")
         val choices = compose.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
-        val legacy = hasText("Flux Pro v1.1") and isSelectable()
-        val flare = hasText("GPT Image 2.5 Flare") and isSelectable()
+        val legacy = selectableMatcher("Flux Pro v1.1")
+        val flare = selectableMatcher("GPT Image 2.5 Flare")
 
         picker.performClick()
         compose.onNode(legacy).assertIsSelected()
@@ -330,32 +305,34 @@ class BuiltInToolsPageTest {
     }
 
     @Test
-    fun freePlanShowsTheEffectiveModelAndExplainsPaidOnlyChoices() {
-        render(ToolFixture("fal-ai/flux-pro/v1.1", paidModels = false))
-        val picker = compose.onNodeWithText("Image generation model")
-        compose.onNodeWithText("GPT Image 2", substring = false).assertIsDisplayed()
-        picker.performClick()
-        compose.onNode(hasText("GPT Image 2") and isSelectable()).assertIsSelected()
-        compose.onNode(hasText("GPT Image 2.5 Flare") and isSelectable()).assertIsNotEnabled()
-        compose.onNode(hasText("Flux Pro v1.1") and isSelectable()).assertDoesNotExist()
-        compose
-            .onNode(
-                hasText("GPT Image 2.5 Flare") and
-                    SemanticsMatcher.expectValue(
-                        SemanticsProperties.StateDescription,
-                        "Requires a paid plan",
-                    ),
-            )
-            .assertIsDisplayed()
-    }
-
-    @Test
     fun replacementCatalogKeepsTheHiddenSavedModelInTheValueOnly() {
         render(ToolFixture("fal-ai/flux-2-pro"))
         compose.onNodeWithText("FLUX.2 Pro").assertIsDisplayed()
         compose.onNodeWithText("Image generation model").performClick()
-        compose.onNode(hasText("FLUX.2 Pro") and isSelectable()).assertDoesNotExist()
+        selectable("FLUX.2 Pro").assertDoesNotExist()
     }
+
+    private fun selectableMatcher(label: String) = hasText(label) and isSelectable()
+
+    private fun selectable(label: String) = compose.onNode(selectableMatcher(label))
+
+    private fun withKeyboard(block: () -> Unit) {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.setInTouchMode(false)
+        try {
+            block()
+        } finally {
+            instrumentation.resetInTouchMode()
+        }
+    }
+
+    private fun failingImageService(reject: CompletableDeferred<Unit>): BuiltInToolsService =
+        object : BuiltInToolsService by ToolFixture() {
+            override suspend fun selectImageModel(id: String): String {
+                reject.await()
+                throw ApiFailure.Http(400, null, null, null)
+            }
+        }
 
     private fun render(
         service: BuiltInToolsService,
@@ -431,10 +408,8 @@ class BuiltInToolsPageTest {
         return model
     }
 
-    private class ToolFixture(
-        private val currentImage: String = "gpt-image-2.5-flare",
-        private val paidModels: Boolean = true,
-    ) : BuiltInToolsService {
+    private class ToolFixture(private val currentImage: String = "gpt-image-2.5-flare") :
+        BuiltInToolsService {
         var imageEnabled = true
 
         override suspend fun catalog(): List<DataToolFamily> = emptyList()
@@ -451,6 +426,6 @@ class BuiltInToolsPageTest {
 
         override suspend fun selectImageModel(id: String) = id
 
-        override suspend fun paidImageModelsAvailable() = paidModels
+        override suspend fun paidImageModelsAvailable() = true
     }
 }

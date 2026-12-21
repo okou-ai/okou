@@ -39,7 +39,6 @@
     <string name="chat_swipe_unread">No leído</string>
     <string name="chat_swipe_archive">Archivar</string>
     <string name="chat_swipe_restore">Restaurar</string>
-    <string name="chat_swipe_new_chat">Nuevo chat</string>
     <string name="chat_row_action_pending">Actualizando el chat…</string>
     <string name="chat_row_action_rejected">No se pudo completar el cambio en el chat.</string>
     <string name="chat_rename">Renombrar chat</string>
@@ -49,7 +48,6 @@
     <string name="chat_move_pin_down">Mover hacia abajo</string>
     <string name="chat_title_field">Nuevo nombre</string>
     <string name="chat_rename_confirm">Renombrar</string>
-    <string name="chat_rename_cancel">Cancelar</string>
     <string name="chat_delete">Eliminar chat</string>
     <string name="chat_delete_rejected">No se pudo eliminar el chat.</string>
     <string name="chat_delete_title">¿Eliminar el chat?</string>
@@ -57,14 +55,10 @@
     <string name="chat_rename_project">Renombrar proyecto</string>
     <string name="chat_project_name">Nombre del proyecto</string>
     <string name="chat_project_create">Nuevo proyecto</string>
-    <string name="chat_project_create_confirm">Crear</string>
     <string name="chat_project_create_and_move">Crear y mover</string>
-    <string name="chat_project_creating">Creando…</string>
-    <string name="chat_project_checking">Comprobando…</string>
     <string name="chat_project_create_checking_status">Comprobando si se creó el proyecto</string>
     <string name="chat_project_create_failed">No se pudo crear el proyecto. Se ha conservado el nombre.</string>
     <string name="chat_project_name_too_long">El nombre del proyecto no puede superar los %1$d caracteres</string>
-    <string name="chat_project_rename_save">Guardar</string>
     <string name="chat_project_rename_pending">Renombrando proyecto…</string>
     <string name="chat_move_project">Mover chat</string>
     <string name="chat_project_outside">Fuera de los proyectos</string>
@@ -84,11 +78,10 @@
     <string name="inline_image_no_thumbnail">Miniatura no disponible</string>
     <string name="inline_image_view_original">Ver original</string>
     <string name="inline_image_open_link">Abrir enlace</string>
-    <string name="chat_list_sync_failed">No se pudieron sincronizar los chats.</string>
     <string name="chat_options_title">Opciones del chat</string>
     <string name="chat_options_settings">Ajustes del chat</string>
     <string name="chat_options_model">Modelo</string>
-    <string name="workflow_creation_prompt">Ayúdame a crear un flujo de trabajo privado. Usa la habilidad workflow-setup. Pregúntame qué tarea quiero repetir y muéstrame las instrucciones para confirmarlas antes de guardar. Crea una automatización solo si te lo pido.</string>
+    <string name="workflow_creation_prompt">Ayúdame a crear un flujo de trabajo privado. Consulta primero la guía con okou workflow guide. Pregúntame qué tarea quiero repetir y muéstrame las instrucciones para confirmarlas antes de guardar. Crea una automatización solo si te lo pido.</string>
     <string name="workflow_draft_unavailable">No se pudo abrir el borrador del nuevo chat. Tu borrador anterior sigue guardado.</string>
     <string name="workflow_search">Buscar flujos</string>
     <string name="workflow_history_scheduled">Activación programada</string>

@@ -219,6 +219,7 @@ pub async fn subscribe(config: SubscribeConfig) -> Result<Subscription, Error> {
             heartbeat_interval: config.heartbeat_interval,
             enter_presence: config.enter_presence,
             report_presence_latency: config.enter_presence && config.report_presence_latency,
+            presence_data: config.presence_data,
             next_msg_serial: i64::from(config.enter_presence),
             http,
             get_token: config.get_token,

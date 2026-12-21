@@ -483,7 +483,7 @@ function useSlashTemplatePanelActions(
   close: ComposerSuggestionMenuState["close"],
 ) {
   const clearSlashRange = useSet(composer.suggestion.clearSlashRange$);
-  const insertText = useSet(composer.editor.insertText$);
+  const insertSlashText = useSet(composer.suggestion.insertSlashText$);
   const navigate = useSet(detachedNavigateTo$);
   return {
     /**
@@ -491,9 +491,7 @@ function useSlashTemplatePanelActions(
      * written where the token was so the user can still edit it before sending.
      */
     newWorkflow(): void {
-      clearSlashRange();
-      close();
-      insertText(CREATE_WORKFLOW_WITH_CHAT_PROMPT);
+      insertSlashText(CREATE_WORKFLOW_WITH_CHAT_PROMPT);
     },
     /**
      * Leaves the draft as typed. Its debounced save belongs to this page, so

@@ -32,8 +32,9 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "Komputer aktif",
-      "connectors": "Konektor yang digunakan",
+      "computers": "Perangkat",
+      "connectors": "Konektor",
+      "subagents": "Subagen",
       "tasks": "Tugas",
       "title": "Aktivitas saat ini"
     },
@@ -775,8 +776,8 @@
       "durationOptions": {
         "always": "Selalu",
         "oneHour": "1 jam",
-        "sevenDays": "7 hari",
-        "twentyFourHours": "24 jam"
+        "twentyFourHours": "24 jam",
+        "twoHours": "2 jam"
       },
       "errors": {
         "loadGrants": "Gagal memuat pemberian izin",
@@ -1508,8 +1509,6 @@
       "institutionFallback": "Institusi keuangan",
       "loadFailed": "Tidak dapat memuat akses perbankan",
       "noAccounts": "Tidak ada rekening aktif yang tersedia. Hubungkan kembali atau perbaiki institusi terlebih dahulu.",
-      "oneDay": "24 jam",
-      "oneHour": "1 jam",
       "popupBlocked": "Izinkan pop-up untuk {{assistantName}}, lalu coba lagi.",
       "readOnly": "Rekening, saldo, dan transaksi · hanya baca",
       "repair": "Perbaiki",
@@ -1517,8 +1516,6 @@
       "revoke": "Cabut",
       "revokeConfirm": "Cabut akses perbankan untuk ruang kerja ini?",
       "selectAccounts": "Pilih rekening",
-      "sevenDays": "7 hari",
-      "thirtyDays": "30 hari",
       "title": "Permintaan akses perbankan",
       "waiting": "Menunggu Mastercard Data Connect. Selesaikan proses di sana, lalu kembali ke Chat."
     },
@@ -1795,7 +1792,6 @@
       "accountFallback": "Akun konektor",
       "actionFailed": "Akses akun tidak dapat dikonfirmasi.",
       "allowed": "Akses ke {{account}} diizinkan",
-      "allowForHour": "Izinkan selama 1 jam",
       "continuationSent": "Permintaan untuk melanjutkan dikirim",
       "continue": "Lanjutkan",
       "continuing": "Melanjutkan…",
@@ -2651,7 +2647,38 @@
       }
     },
     "templates": {
+      "brandGuides": {
+        "alder-fell": "Perhotelan · Alder Fell",
+        "axiom": "Arsitektur · AXIOM",
+        "bytebloom": "Florist · bytebloom",
+        "cairn": "Penerbitan · cairn",
+        "coda": "Teater · Coda",
+        "deka": "Desain industri · Deka",
+        "fallow": "Anggur · Fallow",
+        "folio": "Perangkat lunak · Folio",
+        "iriel": "Perhiasan · IRIEL",
+        "kiln": "Keramik · Kiln",
+        "kumo": "Ritel · kumo",
+        "limone": "Kuliner · limone",
+        "mingle": "Perangkat lunak · mingle",
+        "noctelle": "Opera · NOCTELLE",
+        "onda": "Kaca · Onda",
+        "orika": "Florist · Orika",
+        "pace": "Perangkat lunak · PACE",
+        "parall": "Optik · Parall",
+        "phase": "Perangkat lunak · Phase",
+        "pomp": "Desain · POMP",
+        "puffin": "Rumah · Puffin",
+        "relai": "Sepeda · Relai",
+        "revia": "Tari · Revia",
+        "selo": "Tekstil · Selo",
+        "sovra": "Musik · SOVRA",
+        "tally": "Perangkat lunak · Tally",
+        "twice": "Pameran · TWICE",
+        "velin": "Parfum · Velin"
+      },
       "categories": {
+        "brandGuides": "Panduan merek",
         "illustration": "Ilustrasi",
         "poster": "Poster",
         "presentation": "Presentasi",
@@ -2662,10 +2689,13 @@
         "website": "Situs web",
         "workflow": "Alur kerja"
       },
+      "noMatches": "Tidak ada template yang cocok",
       "previewTemplate": "Pratinjau template {{title}}",
       "removeTemplate": "Hapus template {{title}}",
       "removeWebsite": "Hapus template situs web {{title}}",
       "removeWorkflow": "Hapus template alur kerja {{title}}",
+      "search": "Cari template",
+      "searchCharts": "Cari bagan",
       "socialFormats": {
         "articleCover": "Sampul artikel",
         "cover": "Sampul halaman",
@@ -2907,7 +2937,6 @@
     "workspace": {
       "back": "Kembali",
       "browseFailed": "Gagal memuat folder.",
-      "browseTimeout": "Waktu membaca folder habis.",
       "chooseComputer": "Pilih komputer",
       "computerOffline": "Komputer sedang offline.",
       "enterPath": "Masukkan jalur",
@@ -2958,7 +2987,7 @@
     "scopeHint": "Hanya obrolan aktif terbaru yang ditampilkan. Tugas lain mungkin masih menggunakan komputer.",
     "team": "Dibagikan kepada saya",
     "teamHint": "Gunakan perangkat yang dibagikan kepada Anda sesuai izin pemiliknya.",
-    "title": "Komputer dan perangkat",
+    "title": "Komputer",
     "usage": "{{active}} / {{limit}} aktif di ruang kerja",
     "view": "Lihat komputer dan perangkat",
     "waitHint": "Semua komputer cloud sedang sibuk. Tugas baru dimulai otomatis saat ada komputer yang tersedia.",
@@ -3389,10 +3418,7 @@
         "mixed": "Campuran"
       },
       "allowDuration": {
-        "always": "Selalu izinkan",
-        "oneHour": "Izinkan 1 jam",
-        "sevenDays": "Izinkan 7 hari",
-        "twentyFourHours": "Izinkan 24 jam"
+        "always": "Selalu izinkan"
       },
       "allowOptions": "Opsi izinkan {{permission}}",
       "always": "Selalu",
@@ -5079,7 +5105,6 @@
     "description": "Kelompokkan percakapan yang berkaitan.",
     "empty": "No chats here yet",
     "expand": "Luaskan",
-    "folderAlreadyLinked": "Folder ini sudah ditautkan ke \"{{name}}\".",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Sembunyikan jalur",
     "localFolder": "Folder lokal (opsional)",
@@ -5094,7 +5119,6 @@
     "new": "Proyek baru",
     "noMatches": "Tidak ada proyek yang ditemukan",
     "noProject": "Tanpa proyek",
-    "openExistingProject": "Buka proyek",
     "openHome": "Chat baru di {{name}}",
     "options": "Options for {{name}}",
     "project": "Project",
@@ -5176,7 +5200,6 @@
   "remoteDesktop": {
     "automatic": "Otomatis",
     "browserRelay": "Relai utama browser",
-    "buffer": "Buffer jitter",
     "clipCopy": "Salin dari perangkat jarak jauh",
     "clipDisconnected": "Koneksi papan klip terputus",
     "clipFailed": "Transfer papan klip gagal",
@@ -5190,7 +5213,6 @@
     "connectionFailed": "Tidak dapat terhubung ke desktop. Coba lagi.",
     "control": "Ambil alih",
     "controlling": "Mengontrol",
-    "decode": "Dekode",
     "denied": "Izinkan akses di Perangkat jarak jauh, lalu coba lagi.",
     "disconnect": "Putuskan",
     "disconnected": "Koneksi terputus. Periksa akses sebelum menghubungkan kembali.",
@@ -5207,7 +5229,6 @@
     "pathRelay": "Relai jalur aktif",
     "popout": "Buka di tab baru",
     "received": "Diterima",
-    "relay": "Relai",
     "release": "Lepas kontrol",
     "resolution": "Resolusi tangkapan",
     "resolutionFailed": "Tidak dapat terhubung dengan resolusi yang dipilih.",
@@ -5225,15 +5246,14 @@
     "watching": "Hanya lihat"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
+    "accessImmediateHelp": "Pencabutan memblokir akses baru di semua obrolan. Koneksi yang aktif mungkin tetap terbuka.",
     "accessOff": "Akses nonaktif",
-    "accessScope": "Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
+    "accessScope": "Pencabutan memblokir akses baru di semua obrolan. Koneksi yang aktif mungkin tetap terbuka.",
     "accessStillActive": "Akses masih aktif",
     "accessUntil": "hingga {{time}}",
     "addNode": "Tambahkan node",
     "agentAccess": "Izin agen",
     "allowDuration": "Izinkan {{duration}}",
-    "allowOneHour": "Izinkan selama 1 jam",
     "alwaysAllowed": "Selalu diizinkan",
     "approval": "Akses perangkat jarak jauh",
     "approvalReason": "Alasan akses",
@@ -5241,6 +5261,8 @@
     "approved": "Akses perangkat diberikan",
     "ask": "Selalu tanyakan",
     "authorizedCount": "{{value}} diizinkan",
+    "batchDevices_other": "Perangkat: {{count}}",
+    "batchScope": "Berlaku untuk semua obrolan. Masa berlaku izin yang ada tidak berubah.",
     "blockAccess": "Blokir akses",
     "blocked": "Diblokir",
     "cancel": "Batal",
@@ -5262,7 +5284,6 @@
     "linux": "Linux",
     "loadFailed": "Perangkat jarak jauh tidak dapat dimuat.",
     "mac": "Mac",
-    "macAccessScope": "Di semua obrolan Anda, agen dapat menjalankan perintah, mengakses file dan jaringan, mengontrol Mac ini, serta melihat penggunaan sumber daya.",
     "manage": "Kelola perangkat",
     "minutesLeft": "Sisa {{minutes}} mnt",
     "moreOptions": "Opsi lainnya untuk {{name}}",
@@ -5295,7 +5316,7 @@
     "shared": "Dibagikan",
     "shareDevice": "Bagikan perangkat",
     "sharedWithMe": "Dibagikan kepada saya",
-    "sharingHelp": "Anggota dapat melihat dan mengontrol desktop. Anggota dapat mengizinkan agen mereka menjalankan perintah, mengakses file, dan meneruskan port TCP apa pun yang dapat dijangkau perangkat ini. Hanya Anda yang dapat mengelola berbagi. Anggota dapat membuka shell lokal serta melihat, mengambil alih, atau mengakhiri terminal yang ada. Pencabutan memblokir akses baru di semua obrolan. Koneksi WebRTC yang aktif mungkin tetap terbuka.",
+    "sharingHelp": "Anggota dapat melihat dan mengontrol desktop. Anggota dapat mengizinkan agen mereka menjalankan perintah, mengakses file, dan meneruskan port TCP apa pun yang dapat dijangkau perangkat ini. Hanya Anda yang dapat mengelola berbagi. Anggota dapat membuka shell lokal serta melihat, mengambil alih, atau mengakhiri terminal yang ada. Pencabutan memblokir akses baru di semua obrolan. Koneksi yang aktif mungkin tetap terbuka.",
     "sharingScope": "Dibagikan kepada",
     "specificMembers": "Anggota tertentu",
     "stopAndAsk": "Hentikan dan tanyakan lain kali",
@@ -5313,7 +5334,6 @@
     "usage": {
       "browser": "Browser",
       "computer": "Computer",
-      "computerEgress": "Akses internet komputer",
       "cpuLabel": "CPU",
       "cpuUsage": "Penggunaan CPU",
       "direct": "Langsung",
@@ -5324,10 +5344,10 @@
       "memoryUsed": "Memori terpakai",
       "network": "Jaringan",
       "relay": "Relai",
-      "relayNode": "Simpul relai",
       "relayRegions": {
         "ap-cn2": "Asia Pasifik CN2",
         "apac": "Asia Pasifik",
+        "cn-beijing": "Beijing",
         "eeur": "Eropa Timur",
         "enam": "Amerika Utara Timur",
         "sam": "Amerika Selatan",
@@ -5336,7 +5356,6 @@
         "wnam": "Amerika Utara Barat"
       },
       "unavailable": "Sumber daya tidak tersedia",
-      "unknownLocation": "Tidak diketahui",
       "upload": "↑ Unggah"
     },
     "wholeOrganization": "Seluruh organisasi"
@@ -5382,6 +5401,7 @@
   },
   "settings": {
     "accountMenu": {
+      "accountSettings": "Pengaturan akun",
       "addAccount": "Tambah akun",
       "creditBalance_one": "{{value}} kredit",
       "creditBalance_other": "{{value}} kredit",
@@ -5706,7 +5726,6 @@
       "description": "Alat-alat ini menggunakan kredit bawaan, dan Okou menggunakannya secara otomatis saat mengerjakan tugas Anda. Matikan alat agar Okou tidak menggunakannya.",
       "disabledForCreation": "{{tool}} nonaktif untuk Anda",
       "imageModel": {
-        "description": "Pembuatan gambar bawaan menggunakan model ini untuk tugas Anda.",
         "label": "Model",
         "saveError": "Model gambar Anda tidak tersimpan."
       },
@@ -5715,8 +5734,6 @@
       "openSettings": "Buka pengaturan",
       "saveError": "Perubahan Anda tidak tersimpan.",
       "saving": "Menyimpan…",
-      "scope": "Pengaturan ini hanya berlaku untuk Anda di {{workspace}}.",
-      "timing": "Perubahan berlaku untuk proses berikutnya. Tugas yang sedang berjalan atau sudah disiapkan dapat tetap memakai pengaturan sebelumnya.",
       "title": "Alat bawaan",
       "tools": {
         "image-generation": {
@@ -5731,8 +5748,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "Kelola",
-        "sectionTitle": "Akun & Keamanan"
+        "manage": "Kelola"
       },
       "appearance": {
         "colorTheme": {
@@ -5820,7 +5836,7 @@
         "sectionTitle": "Langganan email",
         "title": "Pembaruan email",
         "unavailable": "Email tidak tersedia",
-        "unavailableDescription": "Periksa email di Akun & keamanan, atau hubungi dukungan jika pengiriman diblokir."
+        "unavailableDescription": "Periksa email di Pengaturan akun, atau hubungi dukungan jika pengiriman diblokir."
       },
       "language": {
         "description": "Pilih bahasa pilihan Anda untuk antarmuka {{brandName}}",

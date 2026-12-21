@@ -18,7 +18,7 @@ type AuxiliaryFeature =
   | "recommended_followups"
   | "notification_summary"
   | "run_estimate"
-  | "secondary_context";
+  | "inner_voice_connectors";
 type Outcome = "success" | "degraded" | "cancelled" | "error" | "skipped";
 type Reason =
   | OpenRouterTextError["reason"]

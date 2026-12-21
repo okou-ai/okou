@@ -55,18 +55,13 @@ function useCustomConnectorAccountConnect() {
     connectCustomConnectorAuthorizationAndContinue$,
   );
   const openAccountConnect = useSet(openCustomAccountConnectDialog$);
-  const closeAccountManager = useSet(closeCustomAccountManager$);
   const signal = useGet(pageSignal$);
 
   const launch = (
     connector: CustomConnectorResponse,
     mode: ConnectorAccountConnectMode,
-    options?: { readonly closeManager?: boolean },
   ) => {
     if (connector.authMode === "oauth" || connector.authMode === "automatic") {
-      if (options?.closeManager) {
-        closeAccountManager();
-      }
       detach(
         connectAuthorization(
           {
@@ -343,14 +338,14 @@ export function CustomAccountDialogs() {
           }
           onClose={closeAccountManager}
           onAdd={() => {
-            launch(managedAccounts, { kind: "add" }, { closeManager: true });
+            launch(managedAccounts, { kind: "add" });
           }}
           onReconnect={(account) => {
-            launch(
-              managedAccounts,
-              { kind: "reconnect", connectionId: account.id, account },
-              { closeManager: true },
-            );
+            launch(managedAccounts, {
+              kind: "reconnect",
+              connectionId: account.id,
+              account,
+            });
           }}
         />
       ) : null}

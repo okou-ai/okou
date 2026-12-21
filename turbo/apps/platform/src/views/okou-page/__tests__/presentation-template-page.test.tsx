@@ -52,11 +52,11 @@ async function openTemplatePage() {
   return { editor, page };
 }
 
-function serveCustomPresentation() {
+function serveCustomPresentation(title = "Research atlas") {
   const pages = ["https://files.example.org/atlas-1.png"];
   const details: UserTemplateDetail = {
     id: crypto.randomUUID(),
-    title: "Research atlas",
+    title,
     sourceFilename: "atlas.pptx",
     kind: "presentation",
     coverUrl: pages[0],
@@ -279,6 +279,81 @@ test("presentation-template-page-009 ambient motion clips stay inactive until ho
   });
 });
 
+test("presentation-template-page-010 the page search finds templates by words or initials and starts empty on every type", async () => {
+  await openHome();
+  const create = await screen.findByRole("region", { name: "Create" });
+  click(within(create).getByTestId("capability-card-cover"));
+  const search = await screen.findByLabelText("Search templates");
+  await findAction("button", "Liquid Metal");
+  await fill(search, "lm");
+  await waitFor(() => {
+    expect(queryAction("button", deck.title)).toBeNull();
+  });
+  getAction("button", "Liquid Metal");
+  await fill(search, "CANDY charts");
+  await findAction("button", deck.title);
+  expect(queryAction("button", "Liquid Metal")).toBeNull();
+  await fill(search, "no such template");
+  await expect(
+    screen.findByText("No matching templates"),
+  ).resolves.toBeInTheDocument();
+  click(await findAction("button", "Clear search"));
+  await findAction("button", "Liquid Metal");
+  expect(search).toHaveValue("");
+  await fill(search, "lm");
+  click(await findAction("tab", "Chart"));
+  await expect(screen.findByLabelText("Search charts")).resolves.toHaveValue(
+    "",
+  );
+  await findAction("button", "Word cloud");
+});
+
+test("presentation-template-page-011 a search ignores accents, sets the import card aside and is empty again after reopening", async () => {
+  const item = serveCustomPresentation("Café atlas");
+  const { page } = await openTemplatePage();
+  const search = await within(page).findByLabelText("Search templates");
+  await findAction("button", item.title, page);
+  expect(within(page).getByLabelText("Import your own deck")).toBeVisible();
+  await fill(search, "CAFE atl");
+  await waitFor(() => {
+    expect(queryAction("button", deck.title, page)).toBeNull();
+  });
+  getAction("button", item.title, page);
+  expect(within(page).queryByLabelText("Import your own deck")).toBeNull();
+  click(await findAction("button", "All capabilities", page));
+  click(await findAction("button", "Presentation"));
+  const reopened = await screen.findByRole("region", { name: "Presentation" });
+  await expect(
+    within(reopened).findByLabelText("Search templates"),
+  ).resolves.toHaveValue("");
+  await findAction("button", deck.title, reopened);
+});
+
+test("presentation-template-page-012 searching charts hides a chosen chart without unchoosing it", async () => {
+  await openHome();
+  const create = await screen.findByRole("region", { name: "Create" });
+  click(within(create).getByTestId("capability-card-cover"));
+  click(await findAction("tab", "Chart"));
+  const bar = await findAction("button", "Bar chart");
+  click(bar);
+  await waitFor(() => {
+    expect(bar).toHaveAttribute("aria-pressed", "true");
+  });
+  const search = await screen.findByLabelText("Search charts");
+  await fill(search, "word");
+  await findAction("button", "Word cloud");
+  expect(queryAction("button", "Bar chart")).toBeNull();
+  await fill(search, "no such chart");
+  await expect(
+    screen.findByText("No matching charts"),
+  ).resolves.toBeInTheDocument();
+  click(await findAction("button", "Clear search"));
+  await expect(findAction("button", "Bar chart")).resolves.toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+});
+
 test("Add > Create lets a member preview a document, switch to Chart and keep the draft", async () => {
   const editor = await openHome();
   await fill(editor, "Keep this brief.");
@@ -300,9 +375,27 @@ test("Add > Create lets a member preview a document, switch to Chart and keep th
   click(await findAction("button", "Line chart"));
   expect(bar).toHaveAttribute("aria-pressed", "true");
   expect(editor).toHaveTextContent("Keep this brief.");
+  // Chart keeps its logic in the page's anatomy: the output format takes the
+  // second line and still clears when pressed again; the charts are not
+  // filtered and the footer gains no output control.
+  const outputs = await screen.findByRole("group", { name: "Output format" });
+  const report = await findAction("button", "Report", outputs);
+  click(report);
+  expect(report).toHaveAttribute("aria-pressed", "true");
+  click(report);
+  expect(report).toHaveAttribute("aria-pressed", "false");
+  await findAction("button", "Word cloud");
+  expect(
+    screen.queryByRole("combobox", { name: "Output format" }),
+  ).not.toBeInTheDocument();
 });
 
-test("an image opens at full size before Use adds it to the draft", async () => {
+async function openImageWithPendingCatalog() {
+  const gate = context.mocks.deferred<void>();
+  context.mocks.api(builtinTemplatesContract.get, async ({ respond }) => {
+    await gate.promise;
+    return respond(200, buildBuiltinTemplatesResponse());
+  });
   await setupPage({
     context,
     path: "/",
@@ -314,6 +407,54 @@ test("an image opens at full size before Use adds it to the draft", async () => 
   const editor = await screen.findByLabelText("Message");
   click(await findAction("button", "Image"));
   const page = await screen.findByRole("region", { name: "Image" });
+  return { editor, page, gate };
+}
+
+test("Image shows social covers in All and keeps focus as custom and built-in templates arrive", async () => {
+  const custom = context.mocks.deferred<void>();
+  context.mocks.api(userTemplatesContract.list, async ({ respond }) => {
+    await custom.promise;
+    return respond(200, [
+      {
+        id: crypto.randomUUID(),
+        title: "My illustration",
+        sourceFilename: "illustration.png",
+        kind: "illustration",
+        coverUrl: null,
+        coverHasMorePages: false,
+        pageCount: null,
+        visibility: "private",
+        ownerUserId: "test-user-123",
+        ownerDisplayName: "Workspace member",
+        canManage: true,
+        createdAt: "2026-06-01T00:00:00Z",
+        updatedAt: "2026-06-02T00:00:00Z",
+        previewAssets: [],
+      },
+    ]);
+  });
+  const { page, gate } = await openImageWithPendingCatalog();
+  const all = await within(page).findByRole("tabpanel", { name: "All" });
+  const card = getAction("button", "In Motion", all);
+  expect(card.querySelector("img")).toHaveAttribute(
+    "src",
+    expect.stringContaining("/in-motion/feed.webp"),
+  );
+  expect(within(all).queryByText("Bauhaus")).not.toBeInTheDocument();
+  card.focus();
+  expect(card).toHaveFocus();
+
+  custom.resolve();
+  await findAction("button", "My illustration", all);
+  expect(getAction("button", "In Motion", all)).toHaveFocus();
+
+  gate.resolve();
+  await findAction("button", "Bauhaus", all);
+  expect(getAction("button", "In Motion", all)).toHaveFocus();
+});
+
+test("an image opens at full size and can be used before the catalog arrives", async () => {
+  const { editor, page, gate } = await openImageWithPendingCatalog();
   click(await findAction("button", "Solar Veil", page));
   const modal = await screen.findByRole("dialog");
   const image = await within(modal).findByRole("img", { name: "Solar Veil" });
@@ -326,6 +467,7 @@ test("an image opens at full size before Use adds it to the draft", async () => 
   await waitFor(() => {
     expect(editor).toHaveTextContent("Solar Veil");
   });
+  gate.resolve();
 });
 
 test("slash Create in a thread previews a website and returns to the same draft", async () => {

@@ -5,6 +5,7 @@ import { command, type Command } from "ccstate";
 import { accept } from "../../lib/accept.ts";
 import type { SuggestionDirection } from "../../lib/posthog.ts";
 import { apiClient$, type ApiClientFactory } from "../api-client.ts";
+import { confirmThreadCreation$ } from "./chat-thread-creation.ts";
 import { sendChatEvent } from "./chat-event-api.ts";
 import {
   markUserMessageFailed$,
@@ -50,7 +51,7 @@ export const sendRawEvent$ = command(
     {
       clearDraft,
       ...request
-    }: UserMessageRequest & { clearDraft?: Promise<void> },
+    }: UserMessageRequest & { clearDraft?: Promise<unknown> },
     signal: AbortSignal,
   ) => {
     signal.throwIfAborted();
@@ -70,6 +71,7 @@ export const sendRawEvent$ = command(
       }
       if (creation) {
         set(creation.confirm$, body.threadId);
+        set(confirmThreadCreation$, body.threadId);
       }
       if (cleared.status === "rejected") {
         set(markUserMessageFailed$, { body, direction });

@@ -9,6 +9,7 @@ import {
   closeBuiltinAccountConnectDialog$,
   closeBuiltinAccountManager$,
   openBuiltinAccountConnectDialog$,
+  openBuiltinConnectorScopeReview$,
 } from "../../signals/okou-page/settings/connector-account-dialogs.ts";
 import {
   builtinConnectorScopeReviewCatalogItem$,
@@ -101,9 +102,7 @@ function BuiltinAccountManagerDialog() {
   const connector = useGet(builtinAccountManager$);
   const closeAccountManager = useSet(closeBuiltinAccountManager$);
   const openAccountConnect = useSet(openBuiltinAccountConnectDialog$);
-  const setScopeReviewSelection = useSet(
-    setBuiltinConnectorScopeReviewSelection$,
-  );
+  const openScopeReview = useSet(openBuiltinConnectorScopeReview$);
   const { accountConnectHandlers } = useBuiltinConnectorConnectHandlers();
   if (!connector) {
     return null;
@@ -129,8 +128,7 @@ function BuiltinAccountManagerDialog() {
         });
       }}
       onReviewScopes={(account) => {
-        closeAccountManager();
-        setScopeReviewSelection({
+        openScopeReview({
           connectorSlug: connector.slug,
           connectionId: account.id,
           authMethod: account.authMethod,
@@ -159,7 +157,6 @@ function BuiltinScopeReviewDialog() {
       }}
       onReconnect={(selection) => {
         if (connector?.slug === selection.connectorSlug) {
-          setScopeReviewSelection(null);
           openAccountConnect(connector, {
             kind: "reconnect",
             connectionId: selection.connectionId,

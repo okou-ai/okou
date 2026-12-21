@@ -94,11 +94,8 @@ export const ACTIVE_INPUT_CONTROL_PAYLOAD_MAX_BYTES = 1024 * 1024;
 // Shared by the runner's enforced deadline and the agent-facing system prompt
 // so the documented execution budget cannot drift from runtime behavior.
 export const AGENT_EXECUTION_TIMEOUT_SECONDS = 2 * 60 * 60;
-// Keep telemetry's nested deadlines in one source for the API and generated
-// Rust consumers. HTTP includes API/transport headroom beyond downstream ingest.
-export const AGENT_TELEMETRY_INGEST_TIMEOUT_MS = 10_000;
-export const AGENT_TELEMETRY_HTTP_TIMEOUT_MS =
-  AGENT_TELEMETRY_INGEST_TIMEOUT_MS + 5_000;
+// The Guest waits for Runner RPC receipts across all batches of one ordinary flush.
+export const AGENT_TELEMETRY_RPC_FLUSH_TIMEOUT_MS = 15_000;
 // Emergency evidence is persisted locally and independently recovered by the
 // host, so its best-effort delivery keeps a shorter per-attempt allowance.
 export const AGENT_TELEMETRY_INCIDENT_ATTEMPTS = 2;
@@ -107,7 +104,7 @@ export const AGENT_TELEMETRY_INCIDENT_TIMEOUT_MS = 2_000;
 // The aggregate cap also includes incident delivery and local position writes.
 export const AGENT_FINAL_TELEMETRY_FLUSH_TIMEOUT_MS =
   2 *
-    (AGENT_TELEMETRY_HTTP_TIMEOUT_MS +
+    (AGENT_TELEMETRY_RPC_FLUSH_TIMEOUT_MS +
       AGENT_TELEMETRY_INCIDENT_ATTEMPTS * AGENT_TELEMETRY_INCIDENT_TIMEOUT_MS) +
   1_000;
 // Terminal cleanup is shared with Guest exec; keep each phase in the sum so
@@ -829,6 +826,12 @@ const executionContextObjectSchema = object({
   piSessionId: uuid().optional(),
   piLaunchConfig: piLaunchConfigSchema.optional(),
   piModelConfig: piModelConfigSchema.optional(),
+  // Host-only publish authority for a single visible Run.
+  sessionOutputPublisher: object({
+    channel: string().min(1),
+    threadId: uuid(),
+    token: string().min(1),
+  }).optional(),
 });
 
 export const executionContextSchema = executionContextObjectSchema.superRefine(
@@ -919,19 +922,24 @@ export const runnerNextSteerableInputResponseSchema = object({
   input: object({
     eventId: uuid(),
     prompt: string().min(1),
+    innerVoice: boolean().optional(),
     voice: voiceInputSchema.optional(),
   }).nullable(),
 });
+
+export type NextSteerableInput = NonNullable<
+  zInfer<typeof runnerNextSteerableInputResponseSchema>["input"]
+>;
 
 export const runnerSteeredInputResponseSchema = object({
   outcome: literal("steered"),
 });
 
 /** The authenticated sandbox identifies the Run and its original task. */
-export const runSecondaryContextContract = c.router({
-  generate: {
+export const runInnerVoiceContract = c.router({
+  connectors: {
     method: "POST",
-    path: "/api/runs/current/secondary-context",
+    path: "/api/runs/current/inner-voice/connectors",
     headers: authHeadersSchema,
     body: object({}).strict(),
     responses: {
@@ -941,7 +949,22 @@ export const runSecondaryContextContract = c.router({
       403: apiErrorSchema,
       500: apiErrorSchema,
     },
-    summary: "Suggest connected skills for the active Run",
+    summary: "Return an Inner Voice reminder about available connectors",
+  },
+  suggestions: {
+    method: "POST",
+    path: "/api/runs/current/inner-voice/suggestions",
+    headers: authHeadersSchema,
+    body: object({}).strict(),
+    responses: {
+      200: object({ prompt: string().nullable() }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      500: apiErrorSchema,
+    },
+    summary:
+      "Return an Inner Voice reminder about For You suggestions linked to this thread",
   },
 });
 

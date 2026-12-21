@@ -483,9 +483,7 @@ integration_repo_vars="$(
     {
       WHATSAPP_ALLOWED_COUNTRY_PREFIXES: "+1,+49",
       MCP_OAUTH_ISSUER: $issuer,
-      MCP_RESOURCE_URL: "https://wrong-resource.example.test/mcp",
-      OKOU_RELAY_CN2_US_URL: "https://us-cn2-preview.relay.okou.site",
-      OKOU_RELAY_CN2_AP_URL: "https://ap-cn2-preview.relay.okou.site"
+      MCP_RESOURCE_URL: "https://wrong-resource.example.test/mcp"
     }
   ' <<< "$integration_repo_secrets"
 )"
@@ -519,8 +517,6 @@ for integration_app in api web; do
     assert_api_backend_url_canonical "$integration_env_file" "$integration_api_url"
     assert_env_value "$integration_env_file" MCP_RESOURCE_URL "$integration_api_origin/mcp"
     assert_env_value "$integration_env_file" MCP_OAUTH_ISSUER "$integration_mcp_issuer"
-    assert_env_value "$integration_env_file" OKOU_RELAY_CN2_US_URL "https://us-cn2-preview.relay.okou.site"
-    assert_env_value "$integration_env_file" OKOU_RELAY_CN2_AP_URL "https://ap-cn2-preview.relay.okou.site"
     assert_env_value "$integration_env_file" FEISHU_CALLBACK_BASE_URL "$integration_api_url"
     assert_env_value "$integration_env_file" FINICITY_WEBHOOK_BASE_URL "$integration_api_url"
   else
@@ -538,8 +534,6 @@ for integration_app in api web; do
     assert_api_backend_url_absent "$integration_env_file"
     assert_env_key_absent "$integration_env_file" MCP_RESOURCE_URL
     assert_env_key_absent "$integration_env_file" MCP_OAUTH_ISSUER
-    assert_env_key_absent "$integration_env_file" OKOU_RELAY_CN2_US_URL
-    assert_env_key_absent "$integration_env_file" OKOU_RELAY_CN2_AP_URL
   fi
 done
 
@@ -699,19 +693,15 @@ production_api_dir="$(mktemp -d)"
 TEMP_DIRS+=("$production_api_dir")
 production_api_doppler_json="$(jq -c '. + {AXIOM_USAGE_QUERY_TOKEN: "doppler-axiom-usage-query-token", BILLING_FEEDBACK_WEBHOOK_SECRET: "doppler-billing-feedback-secret"}' <<< "$BASE_DOPPLER_SECRETS_JSON")"
 production_api_vars='{
-  "RUNNER_CONNECTOR_SKILL_PULL_READY": "true",
   "GCP_FCM_SERVICE_ACCOUNT_EMAIL": "fcm-prod@vm0-ai-488909.iam.gserviceaccount.com",
   "OKOU_PRICE_USAGE_PACK_PLAN_PRO_V2": "price_fixture_pro_v2",
   "OKOU_PRICE_PLAN_GRANT_PRO": "price_fixture_grant_pro",
   "OKOU_PRICE_PLAN_GRANT_TEAM": "price_fixture_grant_team",
   "OKOU_PRICE_CREDIT_SINGLE": "price_fixture_credit_single",
-  "OKOU_REWARD_CATALOG_PRODUCT_ID": "prod_fixture_reward_catalog_v1",
-  "OKOU_RELAY_CN2_US_URL": "https://us-cn2.relay.okou.site",
-  "OKOU_RELAY_CN2_AP_URL": "https://ap-cn2.relay.okou.site"
+  "OKOU_REWARD_CATALOG_PRODUCT_ID": "prod_fixture_reward_catalog_v1"
 }'
 production_api_output="$(run_action "$production_api_doppler_json" "$production_api_dir" api production "$production_api_vars" '{"PREVIEW_KMS_KEY_ID":null,"PREVIEW_KMS_ACCESS_KEY_ID":null,"PREVIEW_KMS_SECRET_ACCESS_KEY":null}' 2>&1)"
 production_api_env_file="$(awk -F= '$1 == "file" { sub(/^[^=]*=/, ""); print }' "${production_api_dir}/github-output")"
-assert_env_value "$production_api_env_file" RUNNER_CONNECTOR_SKILL_PULL_READY "true"
 assert_env_value "$production_api_env_file" OKOU_PRICE_USAGE_PACK_PLAN_PRO_V2 "price_fixture_pro_v2"
 assert_env_value "$production_api_env_file" OKOU_PRICE_PLAN_GRANT_PRO "price_fixture_grant_pro"
 assert_env_value "$production_api_env_file" OKOU_PRICE_PLAN_GRANT_TEAM "price_fixture_grant_team"
@@ -719,18 +709,11 @@ assert_env_value "$production_api_env_file" OKOU_PRICE_CREDIT_SINGLE "price_fixt
 assert_env_value "$production_api_env_file" OKOU_REWARD_CATALOG_PRODUCT_ID "prod_fixture_reward_catalog_v1"
 assert_env_value "$production_api_env_file" OKOU_RELAY_ENV "production"
 assert_env_value "$production_api_env_file" OKOU_RELAY_TOKEN_PRIVATE_KEY "relay-token-production-fixture"
-assert_env_value "$production_api_env_file" OKOU_RELAY_CN2_US_URL "https://us-cn2.relay.okou.site"
-assert_env_value "$production_api_env_file" OKOU_RELAY_CN2_AP_URL "https://ap-cn2.relay.okou.site"
-assert_env_key_absent "$production_api_env_file" OKOU_TUNNEL_V3_ENABLED
 assert_env_value "$success_env_file" OKOU_RELAY_ENV "preview"
 assert_env_value "$success_env_file" OKOU_RELAY_TOKEN_PRIVATE_KEY "relay-token-preview-fixture"
-assert_env_value "$success_env_file" OKOU_RELAY_CN2_US_URL ""
-assert_env_value "$success_env_file" OKOU_RELAY_CN2_AP_URL ""
 for web_file in "$preview_web_env_file" "$production_web_env_file"; do
   assert_env_key_absent "$web_file" OKOU_RELAY_ENV
   assert_env_key_absent "$web_file" OKOU_RELAY_TOKEN_PRIVATE_KEY
-  assert_env_key_absent "$web_file" OKOU_RELAY_CN2_US_URL
-  assert_env_key_absent "$web_file" OKOU_RELAY_CN2_AP_URL
   for key in OKOU_PRICE_PLAN_GRANT_PRO OKOU_PRICE_PLAN_GRANT_TEAM OKOU_PRICE_CREDIT_SINGLE OKOU_REWARD_CATALOG_PRODUCT_ID; do
     assert_env_key_absent "$web_file" "$key"
   done

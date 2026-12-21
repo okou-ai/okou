@@ -26,7 +26,7 @@ struct ChatAttachmentChips: View {
     .scrollIndicators(.hidden)
     .quickLookPreview($previewURL)
     .sheet(item: $previewImage) { item in
-      MessagePreviewSheet(title: item.file.filename, dismiss: closeImagePreview, isImage: true) {
+      MessagePreviewSheet(title: item.file.filename, dismiss: closeImagePreview) {
         MessageImagePreview(
           file: item.file, thumbnail: item.file.thumbnail.flatMap(UIImage.init(data:)))
       } actions: {

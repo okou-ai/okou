@@ -18,6 +18,16 @@ Remote execution requires an official Runner configuration. Independent
 `runner start --local` submissions use the local filesystem queue, acceptance
 and executor.
 
+The `sessionRestore` feature switch controls [Session backup downloads](../../docs/runner/session-archive-format.md#6-cold-start-restore)
+on official Runners. It defaults to off. Changes in Lab apply to newly
+admitted Runs without a Runner restart. With the switch on, a continuation
+can request a backup only after both local reuse paths miss.
+
+Deploy the Runner with its paired Guest image. Older Runners, Runs from
+older APIs and local queues skip reads. If the backup is missing or the
+Guest cannot confirm the restore, startup continues on the same Sandbox
+and Home without another download.
+
 ## Direct Run Intake
 
 Official Runner ingress uses Caddy on HTTPS 443 and the process-owned

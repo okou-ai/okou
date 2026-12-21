@@ -5,19 +5,19 @@ package ai.okou.android.settings
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.DefaultModelApiFixture
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.*
-import ai.okou.android.api.generated.UserModelsModelsItemProvider as Provider
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.jsonResponse
 import ai.okou.android.settings.DefaultModelNotice as Notice
 import ai.okou.android.settings.ModelEffort as Effort
+import ai.okou.android.settings.ModelProvider as Provider
 import ai.okou.android.state.SettingsDestination as Dest
 import androidx.datastore.preferences.core.*
 import java.net.NoRouteToHostException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
@@ -88,16 +88,16 @@ private fun DefaultModelApiFixture.setModelEffort(model: String, effort: String)
         )
 }
 
-private fun WorkspaceSession.onModels(fn: suspend () -> UserModels) =
+private fun WorkspaceSession.onModels(fn: suspend () -> UserModelCatalog) =
     object : WorkspaceSession by this {
         override suspend fun userModels() = fn()
     }
 
 private fun WorkspaceSession.onUpdate(
-    fn: suspend (UpdateDefaultModelPreference) -> DefaultModelPreference,
+    fn: suspend (DefaultModelPreferenceUpdate) -> DefaultModelPreference,
 ) =
     object : WorkspaceSession by this {
-        override suspend fun updateDefaultModelPreference(update: UpdateDefaultModelPreference) =
+        override suspend fun updateDefaultModelPreference(update: DefaultModelPreferenceUpdate) =
             fn(update)
     }
 
@@ -148,6 +148,7 @@ class DefaultModelSettingsTest {
             store,
             { true },
             { currentTime },
+            clock = TimeSource.Monotonic,
             onFailure = onFailure,
         )
 
@@ -340,7 +341,10 @@ class DefaultModelSettingsTest {
                 assertNull(m.ui.pending)
                 owner.cancelAndJoin()
                 assertEquals("GPT 5.6 Sol", store.load(api.identity).confirmedLabel)
-                val key = stringPreferencesKey(api.identity.workspaceStorageKey())
+                val key =
+                    stringPreferencesKey(
+                        "${api.identity.workspaceStorageKey()}-${api.identity.authorizationScope}",
+                    )
                 prefs.edit { values ->
                     val record = Json.parseToJsonElement(checkNotNull(values[key])).jsonObject
                     assertFalse("edit" in record)
@@ -371,6 +375,12 @@ class DefaultModelSettingsTest {
                 reopened.load(api.identity.copy(workspaceId = "other")).confirmed.selectedModel,
             )
             assertNull(reopened.load(api.identity.copy(userId = "other")).confirmed.selectedModel)
+            assertNull(
+                reopened
+                    .load(api.identity.copy(authorizationScope = "other-scope"))
+                    .confirmed
+                    .selectedModel,
+            )
             val m = model(api, reopened, identity = api.identity.copy(sessionId = "renewed"))
             val restored = m.await { it.record != null }
             assertEquals(GPT, restored.selectedModel)
@@ -722,10 +732,6 @@ class DefaultModelSettingsTest {
             )
         }
     }
-}
-
-class DefaultModelQueuedSaveTest {
-    @get:Rule val temporary = TemporaryFolder()
 
     @Test
     fun queuedSaveClearsFastWhenTheSubscriptionRouteLosesIt() = withDefaultModel { api, fixture ->
@@ -739,16 +745,7 @@ class DefaultModelQueuedSaveTest {
                 }
                 api.service.updateDefaultModelPreference(update)
             }
-        val m =
-            DefaultModelSettings(
-                backgroundScope,
-                service,
-                api.identity,
-                temporary.modelStore(backgroundScope),
-                { true },
-                nowMillis = { currentTime },
-                onFailure = { throw it },
-            )
+        val m = model(api, service = service)
         assertEquals(2.5, m.openAfterSync().selected?.fastMultiplier)
         m.fast(true)
         assertTrue(m.awaitSettled().fast)
@@ -768,5 +765,26 @@ class DefaultModelQueuedSaveTest {
             listOf(jp("priority"), jp("priority"), JsonNull),
             fixture.writes.map { it["serviceTier"] },
         )
+    }
+
+    @Test
+    fun read403EvictsConfirmedRecordFromMemoryAndStore() = withDefaultModel { api, _ ->
+        val store = temporary.modelStore(backgroundScope)
+        var failRead = false
+        val service =
+            api.service.onModels {
+                if (failRead) throw http(403) else api.service.userModels()
+            }
+        val m = model(api, store = store, service = service, onFailure = {})
+        assertEquals(GPT, m.openAfterSync().selectedModel)
+        assertEquals(GPT, store.load(api.identity).confirmed.selectedModel)
+
+        failRead = true
+        m.foreground(false)
+        m.foreground(true)
+        val evicted = m.await { it.catalogUnavailable && it.record == null }
+        assertNull(evicted.options)
+        assertNull(evicted.record)
+        assertNull(store.load(api.identity).confirmed.selectedModel)
     }
 }

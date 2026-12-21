@@ -2,7 +2,9 @@ package ai.okou.android
 
 import ai.okou.android.api.generated.CreateConversationShareRequestAudience
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequestAudience
+import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.conversationShareUrl
+import ai.okou.android.chat.recapEvent
 import ai.okou.android.push.NotificationDestination
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -33,11 +35,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -226,6 +227,75 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun sharingKeepsTheReadingPositionWhenAWorkflowReplySplitsIntoChoices() {
+        ConversationShareApiFixture(app.fixture)
+        val work = recapEvent(11, "Preparing")
+        val card = recapEvent(12)
+        val confirmation = recapEvent(13, "Workflow saved")
+        app.fixture.setHistoryEvents(
+            CHAT_PERSONAL,
+            (1L..10L).map { RecoveryApiFixture.input(it) } +
+                listOf(
+                    work.archiveJson(),
+                    card.archiveJson(),
+                    confirmation.archiveJson(),
+                    RecoveryApiFixture.input(14),
+                    historyEventWire(
+                        SHARE_ANSWER_ID,
+                        15,
+                        payload = """{"content":"$SHARE_ANSWER"}""",
+                    ),
+                    historyEventWire(
+                        HISTORY_LAST_EVENT,
+                        16,
+                        type = "run.completed",
+                        payload = "null",
+                    ),
+                ),
+        )
+        openConversation()
+        tag("conversation").performScrollToKey(work.id)
+        text("Workflow saved").assertIsDisplayed()
+        startShareSelection()
+        waitExists(hasText("Select all") and isEnabled())
+        tag("conversation_share_choice_${confirmation.id}").assertIsDisplayed()
+        tag("conversation_share_choice_${card.id}").assertIsDisplayed()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        text("Workflow saved").assertIsDisplayed()
+    }
+
+    @Test
+    fun closingShareSelectionKeepsTheFirstWorkflowReplyInPlace() {
+        ConversationShareApiFixture(app.fixture)
+        val prompt = RecoveryApiFixture.input(1)
+        val card = recapEvent(2)
+        app.fixture.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(prompt, card.archiveJson()) +
+                (3L..18L).map { RecoveryApiFixture.input(it) } +
+                listOf(
+                    recapEvent(19, SHARE_ANSWER).archiveJson(),
+                    historyEventWire(
+                        HISTORY_LAST_EVENT,
+                        20,
+                        type = "run.completed",
+                        payload = "null",
+                    ),
+                ),
+        )
+        openConversation()
+        tag("conversation").performScrollToKey(HistoryEvent.decode(prompt).id)
+        val title = text("Morning digest").assertIsDisplayed()
+        val before = title.bounds()
+        startShareSelection()
+        waitExists(hasText("Select all") and isEnabled())
+        tag("conversation_share_choice_${card.id}").assertIsDisplayed()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        awaitText("Keep this draft")
+        assertEquals(before, title.assertIsDisplayed().bounds())
+    }
+
+    @Test
     fun filteringAFailedRunFromShareSelectionKeepsItsNotificationAnchorAvailable() {
         ConversationShareApiFixture(app.fixture)
         val failedRun = "43185000-0000-4000-8000-000000000001"
@@ -260,11 +330,10 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun createsAReviewedLinkEditsAccessAndReturnsToTheDraft() {
         val sharing = startSelection()
-        val title = mutableListOf<TextLayoutResult>()
-        text("Share conversation").performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-            assertTrue(it(title))
-        }
-        assertEquals(OkouTypography.titleLarge.fontSize, title.single().layoutInput.style.fontSize)
+        assertEquals(
+            OkouTypography.titleLarge.fontSize,
+            text("Share conversation").textLayoutResult().layoutInput.style.fontSize,
+        )
         tag("conversation_share_preview").assertIsNotEnabled()
         tag("conversation_share_choice_$SHARE_QUESTION_ID").performClick()
         awaitText("Selected: 1")
@@ -295,15 +364,13 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
             check(finishSave.await(15, TimeUnit.SECONDS))
             respond(req)
         }
-        try {
+        releaseLatches(finishSave) {
             val action = panelAction("Save")
             val bounds = action.bounds()
             action.performClick()
             awaitText("Saving…")
             assertEquals(bounds, panelAction("Saving…").assertIsNotEnabled().bounds())
             text("Current access · Only me").assertIsDisplayed()
-        } finally {
-            finishSave.countDown()
         }
         awaitText("Current access · Workspace members · Workspace A")
         assertShown(url, "Share link")
@@ -334,8 +401,7 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
                 for (scale in listOf(1f, 0f)) {
                     compose.runOnIdle { Settings.Global.putFloat(resolver, setting, scale) }
                     compose.waitForIdle()
-                    compose.mainClock.autoAdvance = false
-                    try {
+                    compose.runWithManualClock {
                         scrollClick("Manage access")
                         compose.mainClock.advanceTimeBy(48)
                         text("Copy link").assertDoesNotExist()
@@ -354,8 +420,6 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
                         compose.mainClock.advanceTimeBy(300)
                         assertEquals(linkBounds, currentAccess.bounds())
                         back.assertIsFocused()
-                    } finally {
-                        compose.mainClock.autoAdvance = true
                     }
                 }
                 openAccess(awaitTitle = true)
@@ -577,21 +641,14 @@ internal class ConversationShareRootTest : ArtifactCatalogRootTestFixture() {
         recreate: Boolean = true,
         block: () -> Unit,
     ) {
-        val input = InstrumentationRegistry.getInstrumentation()
-        val originalScale = RuntimeEnvironment.getFontScale()
-        if (nonTouch) input.setInTouchMode(false)
-        try {
-            if (fontScale != null) RuntimeEnvironment.setFontScale(fontScale)
-            if (recreate) compose.activityRule.scenario.recreate()
-            block()
-        } finally {
-            latches.forEach(CountDownLatch::countDown)
-            try {
-                if (fontScale != null) RuntimeEnvironment.setFontScale(originalScale)
-            } finally {
-                if (nonTouch) input.resetInTouchMode()
+        fun runBody() =
+            releaseLatches(*latches) {
+                if (recreate) compose.activityRule.scenario.recreate()
+                block()
             }
-        }
+        fun runWithScale() =
+            if (fontScale != null) withTestFontScale(fontScale) { runBody() } else runBody()
+        if (nonTouch) withTouchModeDisabled { runWithScale() } else runWithScale()
     }
 
     private fun openAccess(awaitTitle: Boolean = false) {

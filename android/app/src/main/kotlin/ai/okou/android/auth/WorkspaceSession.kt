@@ -12,18 +12,15 @@ import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.ChatMessageSearchResponseResultsItemMatchedMessageRole
 import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.CreateThreadRequest
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequest
 import ai.okou.android.api.generated.FollowupSuggestionFollowupKind
 import ai.okou.android.api.generated.FollowupSuggestionStatus
-import ai.okou.android.api.generated.InitializePreferencesRequest
-import ai.okou.android.api.generated.InitializePreferencesRequestLocale
 import ai.okou.android.api.generated.InputStatusVariant1
 import ai.okou.android.api.generated.InputStatusVariant2
 import ai.okou.android.api.generated.InputStatusVariant2Status
 import ai.okou.android.api.generated.InputStatusVariant3
 import ai.okou.android.api.generated.InputStatusVariant3Status
+import ai.okou.android.api.generated.OrgMembersMembersItemRole
 import ai.okou.android.api.generated.Organization
-import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.api.generated.ProjectArchive
 import ai.okou.android.api.generated.RelatedCommunicatingChatsItemsItemStatus
 import ai.okou.android.api.generated.RelatedCreatedChatsItemsItemStatus
@@ -33,15 +30,7 @@ import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant4
 import ai.okou.android.api.generated.SetThreadModelRequest
-import ai.okou.android.api.generated.SubscriptionTokenUsageQuery
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
-import ai.okou.android.api.generated.UpdateDefaultModelPreference
-import ai.okou.android.api.generated.UpdateInstructionsRequest
-import ai.okou.android.api.generated.UpdatePreferencesRequest
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequest
-import ai.okou.android.api.generated.UpdateWorkflowRequest
-import ai.okou.android.api.generated.UserPreferences
-import ai.okou.android.api.initialLocale
 import ai.okou.android.api.uploadChatAttachment
 import ai.okou.android.artifacts.ArtifactQuery
 import ai.okou.android.artifacts.ArtifactService
@@ -49,16 +38,15 @@ import ai.okou.android.artifacts.ArtifactWorkspaceResources
 import ai.okou.android.artifacts.ChatUploadGrant
 import ai.okou.android.artifacts.RelatedChatResource
 import ai.okou.android.artifacts.WorkflowResource
-import ai.okou.android.chat.AblyRealtimeConnection
 import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.AssistantRecoveryService
+import ai.okou.android.chat.CanonicalRealtimeService
 import ai.okou.android.chat.CanonicalRemoteDeviceActionService
 import ai.okou.android.chat.CanonicalVoiceService
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ChatListService
-import ai.okou.android.chat.ComposerWorkflowService
 import ai.okou.android.chat.ConversationFollowup
 import ai.okou.android.chat.ConversationFollowupKind
 import ai.okou.android.chat.ConversationRunUsageService
@@ -70,11 +58,8 @@ import ai.okou.android.chat.HistoryEvent
 import ai.okou.android.chat.HistoryPage
 import ai.okou.android.chat.InputObservation
 import ai.okou.android.chat.RealtimeService
-import ai.okou.android.chat.RealtimeSnapshot
 import ai.okou.android.chat.RemoteDeviceActionService
 import ai.okou.android.chat.RunControlService
-import ai.okou.android.chat.RunOutputSignal
-import ai.okou.android.chat.RunOutputTarget
 import ai.okou.android.chat.SearchArtifactHit
 import ai.okou.android.chat.SearchArtifactPage
 import ai.okou.android.chat.SearchMessageHit
@@ -91,11 +76,21 @@ import ai.okou.android.chat.saveComposerDraft
 import ai.okou.android.chat.workspaceSearchMarkdownExcerpt
 import ai.okou.android.connectors.ConnectorService
 import ai.okou.android.instructions.PersonalInstructionsService
+import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.MemberPreferencesService
+import ai.okou.android.preferences.initialLocale
+import ai.okou.android.remotedevices.CanonicalRemoteDeviceDirectoryService
+import ai.okou.android.remotedevices.CloudComputersMemberUsage
+import ai.okou.android.remotedevices.CloudComputersUsage
+import ai.okou.android.remotedevices.RemoteDeviceDirectoryService
+import ai.okou.android.remotedevices.RemoteDeviceWorkspaceResources
+import ai.okou.android.remotedevices.WorkspaceMemberSummary
 import ai.okou.android.settings.BuiltInToolsService
-import ai.okou.android.settings.CanonicalBuiltInToolsService
+import ai.okou.android.settings.CanonicalWorkspaceSettingsService
 import ai.okou.android.settings.ProactivePreferencesService
+import ai.okou.android.settings.WorkspaceMemberProfile
 import ai.okou.android.settings.WorkspaceSettingsService
+import ai.okou.android.workflows.ComposerWorkflowService
 import ai.okou.android.workflows.WorkflowService
 import ai.okou.android.workflows.workflowDisplayTitle
 import java.io.Closeable
@@ -104,16 +99,10 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromStream
@@ -154,6 +143,9 @@ interface WorkspaceSession :
     val mailDrafts: ai.okou.android.chat.MailDraftService?
         get() = null
 
+    val browserAuthorizations: ai.okou.android.chat.BrowserAuthorizationService?
+        get() = null
+
     val browserSessions: ai.okou.android.chat.BrowserSessionService?
         get() = null
 
@@ -163,10 +155,16 @@ interface WorkspaceSession :
     val browserUserActions: ai.okou.android.chat.BrowserUserActionService?
         get() = null
 
+    val memberConfirmations: ai.okou.android.chat.MemberConfirmationService?
+        get() = null
+
     val workflowService: WorkflowService?
         get() = null
 
     val remoteDevices: RemoteDeviceActionService?
+        get() = null
+
+    val remoteDeviceDirectory: RemoteDeviceDirectoryService?
         get() = null
 
     suspend fun organization(): Organization
@@ -182,22 +180,110 @@ fun interface WorkspaceSessionFactory {
     fun create(identity: WorkspaceIdentity, tokens: WorkspaceTokenProvider): WorkspaceSession
 }
 
-class CanonicalWorkspaceSession(
-    private val identity: WorkspaceIdentity,
-    tokens: WorkspaceTokenProvider,
-    imageContext: () -> android.content.Context,
-    appVersion: String,
-    private val locale: InitializePreferencesRequestLocale = initialLocale(Locale.getDefault()),
-    private val timezone: String? = initialTimezone(),
-    onUpdateRequired: (RequiredUpdate) -> Unit = {},
+private class WorkspaceSessionCore(
+    val identity: WorkspaceIdentity,
+    val imageContext: () -> android.content.Context,
+    val transport: ApiTransport,
+    val api: ApiClient,
+    val realtime: CanonicalRealtimeService,
+    val settingsService: CanonicalWorkspaceSettingsService,
+    val preferencesService: MemberPreferencesService,
+    val instructionsService: PersonalInstructionsService,
+) {
+    companion object {
+        fun create(
+            identity: WorkspaceIdentity,
+            tokens: WorkspaceTokenProvider,
+            imageContext: () -> android.content.Context,
+            appVersion: String,
+            locale: MemberLocale,
+            timezone: String?,
+            onUpdateRequired: (RequiredUpdate) -> Unit,
+        ): WorkspaceSessionCore {
+            val apiOrigin = identity.apiOrigin.toHttpUrl()
+            val transport =
+                ApiTransport(
+                    apiOrigin,
+                    tokens,
+                    version = appVersion,
+                    onUpdateRequired = onUpdateRequired,
+                    allowLoopbackCleartext = BuildConfig.DEBUG,
+                )
+            val api = ApiClient(transport)
+            val realtime =
+                CanonicalRealtimeService(identity.userId, identity.workspaceId, api::realtimeToken)
+            val settingsService =
+                CanonicalWorkspaceSettingsService(
+                    transport,
+                    apiOrigin,
+                    readOrgMembers = {
+                        api.orgMembers().members.map { member ->
+                            WorkspaceMemberProfile(
+                                userId = member.userId,
+                                email = member.email,
+                                firstName = member.firstName,
+                                lastName = member.lastName,
+                                imageUrl = member.imageUrl,
+                            )
+                        }
+                    },
+                )
+            return WorkspaceSessionCore(
+                identity = identity,
+                imageContext = imageContext,
+                transport = transport,
+                api = api,
+                realtime = realtime,
+                settingsService = settingsService,
+                preferencesService = settingsService.memberPreferences(locale, timezone),
+                instructionsService = settingsService.personalInstructions(identity),
+            )
+        }
+    }
+}
+
+class CanonicalWorkspaceSession
+private constructor(
+    private val core: WorkspaceSessionCore,
 ) :
     WorkspaceSession,
-    WorkflowService,
     ChatAttachmentService,
-    ComposerWorkflowService,
-    ConversationShareService {
+    ConversationShareService,
+    WorkspaceSettingsService by core.settingsService,
+    MemberPreferencesService by core.preferencesService,
+    PersonalInstructionsService by core.instructionsService,
+    RealtimeService by core.realtime {
+    constructor(
+        identity: WorkspaceIdentity,
+        tokens: WorkspaceTokenProvider,
+        imageContext: () -> android.content.Context,
+        appVersion: String,
+        locale: MemberLocale = initialLocale(Locale.getDefault()),
+        timezone: String? = initialTimezone(),
+        onUpdateRequired: (RequiredUpdate) -> Unit = {},
+    ) : this(
+        WorkspaceSessionCore.create(
+            identity = identity,
+            tokens = tokens,
+            imageContext = imageContext,
+            appVersion = appVersion,
+            locale = locale,
+            timezone = timezone,
+            onUpdateRequired = onUpdateRequired,
+        ),
+    )
+
+    private val identity = core.identity
+    private val imageContext = core.imageContext
+    private val transport = core.transport
+    private val api = core.api
+    private val settingsService = core.settingsService
+
     override val forYou: ai.okou.android.foryou.ForYouService by lazy {
-        ai.okou.android.foryou.CanonicalForYouService(api)
+        ai.okou.android.foryou.CanonicalForYouService(
+            api,
+            workflowService::enableAutomationIfDisabled,
+        )
     }
 
     override val attachmentService: ChatAttachmentService
@@ -210,53 +296,90 @@ class CanonicalWorkspaceSession(
         api.chatThreadUsage(threadId, runIds).runs.associate { it.runId to it.usage }
     }
 
-    override val workflowService: WorkflowService
-        get() = this
-
     override val composerWorkflowService: ComposerWorkflowService
-        get() = this
+        get() = workflowService.composer
 
-    override suspend fun composerWorkflows() = api.composerWorkflows()
+    override val proactivePreferences: ProactivePreferencesService
+        get() = settingsService.proactivePreferences
 
-    override suspend fun recentComposerWorkflows() = api.recentComposerWorkflows()
-
-    override suspend fun recordComposerWorkflowUse(ids: List<String>) =
-        api.recordComposerWorkflowUse(ids)
-
-    private val transport =
-        ApiTransport(
-            identity.apiOrigin.toHttpUrl(),
-            tokens,
-            version = appVersion,
-            onUpdateRequired = onUpdateRequired,
-            allowLoopbackCleartext = BuildConfig.DEBUG,
-        )
-    private val api = ApiClient(transport)
-    override val proactivePreferences = ProactivePreferencesService(api)
-    private val builtInToolsService =
-        CanonicalBuiltInToolsService(api, identity.apiOrigin.toHttpUrl())
     override val builtInTools: BuiltInToolsService
-        get() = builtInToolsService
+        get() = settingsService.builtInTools
 
     override val connectors = ConnectorService(transport, api::reverify)
-    override val conversationActions = WorkspaceConversationActionService(api)
-    override val browserSessions = ai.okou.android.chat.BrowserSessionService(api)
-    override val bankingActions = ai.okou.android.chat.BankingActionService(api)
+    override val workflowService = WorkflowService(transport)
+    override val conversationActions =
+        WorkspaceConversationActionService(
+            api,
+            readBilling = settingsService::recoveryBilling,
+            readSubscription = settingsService::personalSubscription,
+            resetSubscription = settingsService::resetSubscription,
+        )
+    override val bankingActions: ai.okou.android.chat.BankingActionService =
+        ai.okou.android.chat.CanonicalBankingActionService(transport, api::reverify)
+    override val memberConfirmations =
+        ai.okou.android.chat.MemberConfirmationService(connectors.memberConfirmations)
     override val mailDrafts: ai.okou.android.chat.MailDraftService =
-        ai.okou.android.chat.CanonicalMailDraftService(api)
+        ai.okou.android.chat.CanonicalMailDraftService(transport)
     override val remoteDevices: RemoteDeviceActionService =
         CanonicalRemoteDeviceActionService(transport, api::reverify)
+    private val remoteDeviceWorkspaceResources =
+        object : RemoteDeviceWorkspaceResources {
+            override suspend fun orgMembers(): List<WorkspaceMemberSummary> =
+                api.orgMembers().members.map { member ->
+                    WorkspaceMemberSummary(
+                        userId = member.userId,
+                        email = member.email,
+                        firstName = member.firstName,
+                        lastName = member.lastName,
+                        imageUrl = member.imageUrl,
+                        isAdmin = member.role == OrgMembersMembersItemRole.ADMIN,
+                    )
+                }
+
+            override suspend fun cloudComputersUsage(): CloudComputersUsage {
+                val concurrency = api.runsQueue().concurrency
+                return CloudComputersUsage(
+                    limit = concurrency.limit.toInt(),
+                    active = concurrency.active.toInt(),
+                    available = concurrency.available.toInt(),
+                    memberUsage =
+                        concurrency.memberUsage.map { usage ->
+                            CloudComputersMemberUsage(
+                                userId = usage.userId,
+                                displayName = usage.displayName,
+                                active = usage.active.toInt(),
+                            )
+                        },
+                )
+            }
+        }
+    override val remoteDeviceDirectory: RemoteDeviceDirectoryService =
+        CanonicalRemoteDeviceDirectoryService(
+            transport = transport,
+            reverify = api::reverify,
+            workspaceResources = remoteDeviceWorkspaceResources,
+        )
 
     private val transfers = SignedTransferClient(allowLoopbackCleartext = BuildConfig.DEBUG)
     override val voiceService: VoiceService = CanonicalVoiceService(api, transfers)
-    override val browserUserActions =
-        ai.okou.android.chat.BrowserUserActionService(
-            api,
+    private val browserServices =
+        ai.okou.android.chat.CanonicalBrowserServices(
+            transport,
             transfers,
             ai.okou.android.chat.BrowserInputFileSource(
                 resolver = { imageContext().contentResolver },
             ),
+            allowLoopbackCleartext = BuildConfig.DEBUG,
         )
+    override val browserAuthorizations: ai.okou.android.chat.BrowserAuthorizationService
+        get() = browserServices.authorizations
+
+    override val browserSessions: ai.okou.android.chat.BrowserSessionService
+        get() = browserServices.sessions
+
+    override val browserUserActions: ai.okou.android.chat.BrowserUserActionService
+        get() = browserServices.userActions
+
     private val artifactWorkspaceResources =
         object : ArtifactWorkspaceResources {
             override suspend fun relatedChats(
@@ -284,10 +407,8 @@ class CanonicalWorkspaceSession(
                 }
 
             override suspend fun relatedWorkflows(ids: Set<String>): List<WorkflowResource> =
-                api.workflows().mapNotNull {
-                    if (it.id in ids && it.official == null) {
-                        WorkflowResource(it.id, workflowDisplayTitle(it.name, it.displayName))
-                    } else null
+                workflowService.relatedWorkflows(ids).map {
+                    WorkflowResource(it.id, workflowDisplayTitle(it.name, it.displayName))
                 }
 
             override suspend fun resolveChatUpload(fileId: String): ChatUploadGrant {
@@ -312,10 +433,6 @@ class CanonicalWorkspaceSession(
                 ArtifactMarkdownDocument(text) { markdownTimeFormat(imageContext()) }
             },
         )
-    private val archiveJson = Json {
-        ignoreUnknownKeys = true
-        explicitNulls = true
-    }
 
     override suspend fun chatSnapshot() = api.chatSnapshot()
 
@@ -331,28 +448,6 @@ class CanonicalWorkspaceSession(
         id: String,
         request: UpdateConversationShareVisibilityRequest,
     ) = api.updateConversationShareVisibility(id, request)
-
-    override suspend fun workflows() = api.workflows()
-
-    override suspend fun workflow(id: String) = api.workflow(id)
-
-    override suspend fun workflowAutomations() = api.workspaceWorkflowAutomations()
-
-    override suspend fun workflowConnections() = api.workflowConnections()
-
-    override suspend fun updateWorkflow(id: String, request: UpdateWorkflowRequest) =
-        api.updateWorkflow(id, request)
-
-    override suspend fun createAutomation(
-        workflowId: String,
-        request: CreateWorkflowAutomationRequest,
-    ) = api.createWorkflowAutomation(workflowId, request)
-
-    override suspend fun updateAutomation(id: String, request: UpdateWorkflowAutomationRequest) =
-        api.updateWorkflowAutomation(id, request)
-
-    override suspend fun setAutomationEnabled(id: String, enabled: Boolean) =
-        api.setWorkflowAutomationEnabled(id, enabled)
 
     override suspend fun searchArtifacts(keyword: String): SearchArtifactPage {
         val page = artifacts.page(ArtifactQuery(keyword = keyword), cursor = null, limit = 25)
@@ -398,40 +493,6 @@ class CanonicalWorkspaceSession(
         }
     }
 
-    override suspend fun observeRealtime(
-        target: StateFlow<RunOutputTarget?>,
-        output: suspend (RunOutputTarget, RunOutputSignal) -> Unit,
-        observe: suspend (RealtimeSnapshot) -> Unit,
-    ): Nothing =
-        withContext(Dispatchers.IO) {
-            AblyRealtimeConnection(
-                    identity.userId,
-                    identity.workspaceId,
-                    currentCoroutineContext(),
-                ) {
-                    api.realtimeToken()
-                }
-                .use { connection ->
-                    coroutineScope {
-                        launch {
-                            target.collectLatest { selected ->
-                                if (selected != null)
-                                    connection.runOutput(selected).collect { signal ->
-                                        withContext(Dispatchers.Main.immediate) {
-                                            output(selected, signal)
-                                        }
-                                    }
-                            }
-                        }
-                        connection.state.collect {
-                            val next = connection.takeObservation()
-                            next.failure?.let { throw it }
-                            withContext(Dispatchers.Main.immediate) { observe(next) }
-                        }
-                    }
-                }
-        }
-
     override suspend fun chatEvents(since: Long?) = api.chatEvents(since)
 
     override suspend fun indicators() = api.indicators()
@@ -446,6 +507,9 @@ class CanonicalWorkspaceSession(
 
     override suspend fun saveComposerDraft(target: ServerDraftTarget, text: String) =
         api.saveComposerDraft(target, text)
+
+    override suspend fun commitDraft(target: ServerDraftTarget, document: JsonObject) =
+        api.commitDraft(target, document)
 
     override suspend fun saveComposerDocument(target: ServerDraftTarget, document: JsonObject) =
         api.saveComposerDocument(target, document)
@@ -481,40 +545,6 @@ class CanonicalWorkspaceSession(
     override suspend fun sendFirstInput(request: SendRequestVariant4) = api.sendInput(request)
 
     override suspend fun sendControl(request: SendRequest) = api.sendInput(request)
-
-    override suspend fun userModels() = api.userModels()
-
-    override suspend fun updateDefaultModelPreference(update: UpdateDefaultModelPreference) =
-        api.updateDefaultModelPreference(update)
-
-    override suspend fun emailSubscription() = api.emailSubscription()
-
-    override suspend fun updateEmailSubscription(subscribed: Boolean) =
-        api.updateEmailSubscription(subscribed)
-
-    override suspend fun featureSwitches() = api.featureSwitches()
-
-    override suspend fun labFeatureSwitches() = api.labFeatureSwitches()
-
-    override suspend fun updateFeatureSwitches(switches: Map<String, Boolean>) =
-        api.updateFeatureSwitches(switches)
-
-    override suspend fun resetFeatureSwitches() = api.resetFeatureSwitches()
-
-    override suspend fun recoverySubscriptions() = api.recoverySubscriptions()
-
-    override suspend fun recoveryBilling() = api.recoveryBilling()
-
-    override suspend fun usagePackCredits() = api.usagePackCredits()
-
-    override suspend fun subscriptionTokenUsage(query: SubscriptionTokenUsageQuery) =
-        api.subscriptionTokenUsage(query)
-
-    override suspend fun activateModelAccount(accountId: String) =
-        api.activateModelAccount(accountId)
-
-    override suspend fun resetSubscription(accountId: String, idempotencyKey: String) =
-        api.resetSubscription(accountId, idempotencyKey)
 
     override suspend fun observeInput(threadId: String, eventId: String): InputObservation {
         val observed = api.inputStatus(threadId, eventId)
@@ -552,17 +582,6 @@ class CanonicalWorkspaceSession(
     override suspend fun projectSnapshot() = api.projectSnapshot()
 
     override suspend fun projectEvents(since: Long) = api.projectEvents(since)
-
-    override suspend fun personalInstructions() = api.personalInstructions().owned()
-
-    override suspend fun updatePersonalInstructions(content: String, ifVersion: String) =
-        api.updatePersonalInstructions(UpdateInstructionsRequest(content, ifVersion)).owned()
-
-    private fun PersonalInstructions.owned(): PersonalInstructions {
-        if (orgId != identity.workspaceId || userId != identity.userId)
-            throw ApiFailure.IncompatibleResponse()
-        return this
-    }
 
     override suspend fun historySnapshot(threadId: String) = api.historySnapshot(threadId)
 
@@ -691,7 +710,7 @@ class CanonicalWorkspaceSession(
 
     @OptIn(ExperimentalSerializationApi::class)
     private suspend inline fun <reified T> archive(url: String): T =
-        downloadArchive(url) { archiveJson.decodeFromStream<T>(it) }
+        downloadArchive(url) { transport.json.decodeFromStream<T>(it) }
 
     private suspend fun <T> downloadArchive(url: String, read: (InputStream) -> T): T =
         withContext(Dispatchers.IO) {
@@ -714,30 +733,6 @@ class CanonicalWorkspaceSession(
         return organization
     }
 
-    override suspend fun preferences(): UserPreferences {
-        val existing =
-            try {
-                api.preferences()
-            } catch (error: ApiFailure.Http) {
-                if (error.status != 409) throw error
-                null
-            }
-        val preferences =
-            if (existing != null && existing.initialized()) existing
-            else {
-                api.initializePreferences(
-                    InitializePreferencesRequest(timezone = timezone, locale = locale),
-                )
-            }
-        check(preferences.initialized()) { "Workspace initialization is incomplete" }
-        return preferences
-    }
-
-    override suspend fun updatePreferences(update: UpdatePreferencesRequest): UserPreferences =
-        api.updatePreferences(update).also {
-            check(it.initialized()) { "Workspace preferences are incomplete" }
-        }
-
     override fun close() {
         artifacts.clearUploadedVisuals()
         artifacts.images.close()
@@ -749,14 +744,8 @@ class CanonicalWorkspaceSession(
             try {
                 transfers.close()
             } finally {
-                builtInToolsService.close()
+                settingsService.close()
             }
         }
     }
 }
-
-private fun UserPreferences.initialized(): Boolean =
-    memoryInitialized &&
-        locale != null &&
-        // The canonical API validates IANA names. Older Android tzdata must not reject newer zones.
-        !timezone.isNullOrBlank()

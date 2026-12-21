@@ -31,10 +31,6 @@ import {
   sandboxReuseResultSchema,
   homeReuseResultSchema,
 } from "../runner-primitives";
-import {
-  sandboxReuseResultSchema as webhookSandboxReuseResultSchema,
-  homeReuseResultSchema as webhookHomeReuseResultSchema,
-} from "../webhooks";
 
 describe("agent execution timing contract", () => {
   it("keeps one run bounded to two hours", () => {
@@ -62,11 +58,9 @@ describe("runner readiness metadata", () => {
 });
 
 describe("runner lifecycle schema ownership", () => {
-  it("keeps runner and webhook compatibility exports on one schema instance", () => {
+  it("shares reuse result schemas with runner primitives", () => {
     expect(runnersSandboxReuseResultSchema).toBe(sandboxReuseResultSchema);
-    expect(webhookSandboxReuseResultSchema).toBe(sandboxReuseResultSchema);
     expect(runnersHomeReuseResultSchema).toBe(homeReuseResultSchema);
-    expect(webhookHomeReuseResultSchema).toBe(homeReuseResultSchema);
   });
 });
 

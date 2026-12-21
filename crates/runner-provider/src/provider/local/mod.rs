@@ -308,6 +308,7 @@ impl super::LocalJobSource for LocalProvider {
             vars: req.vars,
             sandbox_token: String::new(),
             firewall_token: None,
+            session_output_publisher: None,
             storage_manifest: None,
             environment: environment_merge.environment,
             platform_environment: HashMap::new(),

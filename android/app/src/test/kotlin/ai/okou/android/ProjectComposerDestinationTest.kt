@@ -13,7 +13,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelProvider
@@ -235,18 +234,16 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         openProjectDraft(LongProjectName)
         assertDestination(LongProjectName)
         input.assertTextContains(draft)
-        val layouts = mutableListOf<TextLayoutResult>()
-        compose
-            .onNode(
-                hasText("Send to $LongProjectName") and
-                    hasAnyAncestor(hasTestTag("composer_destination")),
-                useUnmergedTree = true,
-            )
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-                assertTrue(it(layouts))
-            }
-        assertEquals(1, layouts.single().lineCount)
-        assertTrue(layouts.single().isLineEllipsized(0))
+        val layout =
+            compose
+                .onNode(
+                    hasText("Send to $LongProjectName") and
+                        hasAnyAncestor(hasTestTag("composer_destination")),
+                    useUnmergedTree = true,
+                )
+                .textLayoutResult()
+        assertEquals(1, layout.lineCount)
+        assertTrue(layout.isLineEllipsized(0))
 
         input.performTextReplacement("Draft edited in the second Project")
         back.performClick()
@@ -473,7 +470,7 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             }
         }
         current.sendGate.countDown()
-        try {
+        releaseLatches(releaseList, releaseRetryCheck) {
             startComposer()
             chooseNewProjectName("Interviews")
             input.performTextInput("Original first message")
@@ -529,9 +526,6 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
             tag("chat_$threadId").assertIsDisplayed()
             assertEquals(setOf(eventId), fixture.inputs.keys)
             assertEquals(2, sends.get())
-        } finally {
-            releaseList.countDown()
-            releaseRetryCheck.countDown()
         }
     }
 
@@ -708,10 +702,10 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
                 request.method == "DELETE" && path == "/api/projects/$CHAT_PROJECT" -> {
                     deleteStarted.countDown()
                     releaseDelete.await()
-                    MockResponse().setResponseCode(409)
+                    httpStatusResponse(409)
                 }
                 request.method == "DELETE" && path == "/api/projects/$SecondProject" ->
-                    MockResponse().setResponseCode(204)
+                    httpStatusResponse(204)
                 else -> fallback(request)
             }
         }
@@ -730,15 +724,13 @@ internal class ProjectComposerDestinationTest : ChatComposerRootTestFixture() {
         input.performTextInputSelection(selection)
         val editorId = input.fetchSemanticsNode().id
         assertDestination("Research")
-        try {
+        releaseLatches(releaseDelete) {
             deleteProjectFromList("Research")
             text("Delete Project?").assertDoesNotExist()
             chatListRow("Research").assertDoesNotExist()
             assertDestination("Outside Projects")
             assertEditorPreserved(draft, selection, editorId)
             compose.waitUntil(10_000) { deleteStarted.count == 0L }
-        } finally {
-            releaseDelete.countDown()
         }
         val inListFeedback = hasAnyAncestor(hasTestTag("chat_list_feedback"))
         waitOne(hasText("Couldn’t delete the Project.") and inListFeedback)

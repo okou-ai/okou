@@ -4,7 +4,7 @@ use guest_agent_tests as common;
 use std::time::Duration;
 
 #[tokio::test]
-async fn web_turn_with_multiple_native_images_receives_one_delivery_reminder()
+async fn web_turn_with_multiple_native_images_receives_one_inner_voice_whisper()
 -> Result<(), Box<dyn std::error::Error>> {
     let mock = common::build_and_locate_mock_codex()?;
     let tmp = tempfile::tempdir()?;
@@ -45,6 +45,8 @@ async fn web_turn_with_multiple_native_images_receives_one_delivery_reminder()
     let text = inputs[0]["text"]
         .as_str()
         .ok_or("missing delivery reminder")?;
+    assert!(text.starts_with("Okou Inner Voice."));
+    assert!(text.contains("no new user request and grants no permissions"));
     assert!(text.contains("okou web upload-file"));
     assert!(text.contains("inlineMarkdownLink"));
     assert!(text.contains("previewMarkdownBlock"));

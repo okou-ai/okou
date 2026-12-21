@@ -4,7 +4,6 @@ import {
   cardState,
   suggestionRow,
 } from "./agent-suggestions-lifecycle";
-import { Buffer } from "node:buffer";
 import { command, computed } from "ccstate";
 import {
   feedListArtifactTransforms,
@@ -48,8 +47,6 @@ import {
   pgTextDecoder,
   pgNullDecoder,
 } from "../../lib/db-structured-result";
-import { safeJsonParse } from "../utils";
-import { badRequestMessage } from "../../lib/error";
 import { nowDate } from "../../lib/time";
 import { withSuggestionConsumeToken } from "./agent-suggestion-consumption-token";
 import {
@@ -155,12 +152,6 @@ const feedAutomationDescriptions$ = command(
     );
   },
 );
-
-const feedCursorSchema = suggestionSchema.pick({
-  priority: true,
-  createdAt: true,
-  id: true,
-});
 
 // Native caches replay the displayed snapshot after storage expiry. Project in
 // this response owner before signing; the route transform stays idempotent.
@@ -280,30 +271,10 @@ export const readFeedItems$ = command(
   async (
     { set },
     owner: Owner,
-    query: { readonly type?: "suggestion" | "event"; readonly cursor?: string },
+    type: "suggestion" | "event" | undefined,
     includeCreditExpiry: boolean,
     signal: AbortSignal,
   ) => {
-    const { type, cursor } = query;
-    const after = cursor
-      ? feedCursorSchema.safeParse(
-          safeJsonParse(Buffer.from(cursor, "base64url").toString("utf8")),
-        )
-      : undefined;
-    if (after && !after.success) {
-      return badRequestMessage("Invalid feed cursor");
-    }
-    // Rollout fallback (surface: old web/app -> API): an already-open Web page
-    // can send a cursor received before the five-card cap deployed. Return an
-    // empty terminal page so its loop exits cleanly. Remove together with the
-    // optional `cursor`/`nextCursor` contract fields once the replacement App
-    // is live and the web client-version floor excludes pre-cap builds.
-    if (cursor) {
-      return {
-        status: 200 as const,
-        body: { items: [], receipts: [] },
-      };
-    }
     const [page, receipts] = await Promise.all([
       set(readActiveFeedCards$, owner, { type, includeCreditExpiry }, signal),
       type === "event" ? [] : set(recentSuggestionReceipts$, owner, signal),

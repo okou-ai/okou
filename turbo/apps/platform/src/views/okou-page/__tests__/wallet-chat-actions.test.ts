@@ -591,7 +591,7 @@ test("wallet authorization continues once when a newer notification arrives duri
 test("wallet-action-card-001 An authorization notification after subscription attachment continues the owning chat once", async () => {
   const remote = wallet();
   const joining = context.mocks.ably.deferSubscribeOnChannel(
-    "user:test-user-123",
+    "user-org:test-user-123:org_default:member",
     "wallet:changed",
   );
   let attached = false;

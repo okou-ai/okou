@@ -7,9 +7,10 @@ public enum ServiceOrigin {
     let host = components.host ?? ""
     if host == "okou.ai" || host.hasSuffix(".okou.ai") {
       components.host = "api.okou.ai"
-    } else if host.hasSuffix("-app-okou-app-preview.vm0.workers.dev") {
-      components.host = host.replacingOccurrences(
-        of: "-app-okou-app-preview.vm0.workers.dev", with: "-api.vm6.ai")
+    } else if let preview = host.wholeMatch(
+      of: #/(staging|pr-[1-9][0-9]*)-app(?:\.omby\.ai|-okou-app-preview\.vm0\.workers\.dev)/#)
+    {
+      components.host = "okou-api-preview-\(preview.1).vm0.workers.dev"
     } else {
       var labels = host.split(separator: ".").map(String.init)
       if labels.count >= 3 {
@@ -24,10 +25,7 @@ public enum ServiceOrigin {
             break
           }
         }
-        let rewritten = labels.joined(separator: ".")
-        components.host =
-          rewritten.hasSuffix(".omby.ai")
-          ? String(rewritten.dropLast(".omby.ai".count)) + ".vm6.ai" : rewritten
+        components.host = labels.joined(separator: ".")
       }
     }
     components.path = ""

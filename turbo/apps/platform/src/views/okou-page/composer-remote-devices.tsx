@@ -429,7 +429,7 @@ export function ComposerRemoteDevicesMenu({
   const focusControl = useSet(focusDeviceMenuControl$);
   const ui = useGet(signals.connector.connectorUiState$);
   const setUi = useSet(signals.connector.updateConnectorUiState$);
-  const closeTarget = useSet(signals.connector.chatAccess.closeTarget$);
+  const openDevicesPane = useSet(signals.connector.openDevicesPane$);
   const showingDevices = ui.popoverPane === "devices";
   const title = t(($) => {
     return $.remoteDevices.title;
@@ -453,8 +453,7 @@ export function ComposerRemoteDevicesMenu({
                 type="button"
                 className="min-w-0"
                 onClick={() => {
-                  closeTarget();
-                  setUi({ popoverPane: "devices" });
+                  openDevicesPane();
                 }}
               >
                 <span className="flex h-5 w-5 shrink-0 items-center justify-center text-muted-foreground">

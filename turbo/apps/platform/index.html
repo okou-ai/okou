@@ -666,21 +666,65 @@
           });
         }
 
+        function pickerReady() {
+          return typeof window.google?.picker?.PickerBuilder === "function";
+        }
+
+        var failedPickerModuleSrc;
         function loadPickerModule() {
+          if (pickerReady()) return true;
+          if (failedPickerModuleSrc) {
+            return loadScript(failedPickerModuleSrc).then(pickerReady);
+          }
           return new Promise(function (resolve) {
             window.gapi.load("picker", {
               callback: function () {
-                resolve(true);
+                resolve(pickerReady());
               },
               onerror: function () {
                 resolve(false);
               },
-              timeout: 10000,
-              ontimeout: function () {
-                resolve(false);
-              },
             });
+            // gapi marks the module requested before its script downloads.
+            // On a network error, retry that URL with its original callback
+            // on the next read. Another gapi.load would skip the download.
+            var script = document.querySelector(
+              'script[src^="https://apis.google.com/"][src*="/m=picker/"]',
+            );
+            if (script) {
+              var src = script.src;
+              script.addEventListener(
+                "error",
+                function () {
+                  failedPickerModuleSrc = src;
+                  resolve(false);
+                },
+                { once: true },
+              );
+            }
           });
+        }
+
+        // gapi's timeout discards late modules. Limit only this caller's wait
+        // so the next opening can still use the pending or completed download.
+        function waitForPicker(load) {
+          if (pickerReady()) return load;
+          var timer;
+          var timeout = new Promise(function (resolve) {
+            timer = setTimeout(function () {
+              resolve(false);
+            }, 10000);
+          });
+          return Promise.race([load, timeout]).finally(function () {
+            clearTimeout(timer);
+          });
+        }
+
+        // Share pending and successful loads. Only a later read retries a failure.
+        function releaseOnFailure(promise, release) {
+          promise.then(function (loaded) {
+            if (!loaded) release();
+          }, release);
         }
 
         var picker;
@@ -693,12 +737,13 @@
                   ? Promise.resolve(true)
                   : loadScript("https://apis.google.com/js/api.js")
               ).then(function (loaded) {
-                if (!loaded) return false;
-                if (window.google && window.google.picker) return true;
-                return loadPickerModule();
+                return loaded && loadPickerModule();
+              });
+              releaseOnFailure(picker, function () {
+                picker = undefined;
               });
             }
-            return picker;
+            return waitForPicker(picker);
           },
           get identity() {
             if (!identity) {
@@ -707,6 +752,9 @@
                 google && google.accounts && google.accounts.oauth2
                   ? Promise.resolve(true)
                   : loadScript("https://accounts.google.com/gsi/client");
+              releaseOnFailure(identity, function () {
+                identity = undefined;
+              });
             }
             return identity;
           },

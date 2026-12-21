@@ -17,7 +17,7 @@ import {
   PopoverContent,
   Skeleton,
 } from "@okouai/ui";
-import { useGet, useSet, useLastLoadable } from "ccstate-react";
+import { useGet, useSet, useLastResolved } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
 import type { ChatPanelSignals } from "../../signals/chat-page/chat-panel-signals.ts";
@@ -244,7 +244,9 @@ function Plan({ tasks }: { tasks: RunActivity["panel"]["tasks"] }) {
 
 export function Subagents({
   agents,
+  title,
 }: {
+  title: string;
   agents: NonNullable<LiveRunDiagnostics["subagents"]>;
 }) {
   const { t } = useTranslation();
@@ -252,11 +254,7 @@ export function Subagents({
   return (
     <section className="space-y-2">
       <div className="flex items-baseline justify-between gap-2">
-        <h3 className="font-medium">
-          {t(($) => {
-            return $.agentContext.subagents.title;
-          })}
-        </h3>
+        <h3 className="font-medium">{title}</h3>
         <span className="text-xs text-muted-foreground">
           {format.format(agents.length)}
         </span>
@@ -326,39 +324,29 @@ export function Subagents({
 }
 
 function LiveUsage({
-  diagnostics,
+  activity,
 }: {
-  diagnostics: ChatPanelSignals["diagnostics"];
+  activity: ChatPanelSignals["agentActivity"];
 }) {
   const { t } = useTranslation();
-  const frame = useLastLoadable(diagnostics.frame$);
-  const stored = useLastLoadable(diagnostics.savedActivity$);
-  const tasks =
-    stored.state === "hasData" ? stored.data?.panel.tasks : undefined;
-  const snapshot = frame.state === "hasData" ? frame.data : undefined;
-  const { subagents, liveRates, context, usage } = snapshot ?? {};
-  if (!liveRates && !tasks?.length && !subagents?.length) {
-    if (frame.state === "hasError" || snapshot === null) {
-      return (
-        <span className="text-muted-foreground">
-          {t(($) => {
-            return $.billing.common.unavailable;
-          })}
-        </span>
-      );
-    }
-    if (frame.state === "hasData" && !snapshot) {
-      return null;
-    }
+  const tasks = useLastResolved(activity.plan$);
+  const usage = useGet(activity.usage$);
+  const subagents = useGet(activity.subagents$);
+  if (!usage && !tasks?.length && !subagents?.length) {
     return <UsageSkeleton />;
   }
   return (
     <div className="divide-y *:py-3 *:first:pt-0 *:last:pb-0">
       {tasks?.length ? <Plan tasks={tasks} /> : null}
-      {subagents?.length ? <Subagents agents={subagents} /> : null}
-      {liveRates ? (
-        <UsageRows usage={usage} rates={liveRates} context={context} />
+      {subagents?.length ? (
+        <Subagents
+          agents={subagents}
+          title={t(($) => {
+            return $.agentContext.subagents.title;
+          })}
+        />
       ) : null}
+      {usage ? <UsageRows {...usage} /> : null}
     </div>
   );
 }
@@ -366,15 +354,15 @@ function LiveUsage({
 export function ThinkingUsageRow({
   children,
   className,
-  diagnostics,
+  activity,
 }: {
   children: ReactNode;
   className: string;
-  diagnostics: ChatPanelSignals["diagnostics"];
+  activity: ChatPanelSignals["agentActivity"];
 }) {
   const { t } = useTranslation();
-  const runId = useGet(diagnostics.liveRunId$);
-  const onOpenChange = useSet(diagnostics.openChange$);
+  const runId = useGet(activity.liveRunId$);
+  const onOpenChange = useSet(activity.openChange$);
   if (!runId) {
     return <div className={className}>{children}</div>;
   }
@@ -407,7 +395,7 @@ export function ThinkingUsageRow({
         className="max-h-[var(--available-height)] max-w-[var(--available-width)] has-[section]:w-80 overflow-y-auto p-3 text-sm tabular-nums"
       >
         <h2 className="mb-2 text-sm font-semibold">{title}</h2>
-        <LiveUsage diagnostics={diagnostics} />
+        <LiveUsage activity={activity} />
       </PopoverContent>
     </Popover>
   );

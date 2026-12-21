@@ -6,6 +6,7 @@ import {
   currentLeftThread$,
   currentRightThread$,
 } from "./chat-thread-pane-state.ts";
+import type { BrowserSessionSignals } from "./browser-session-block.ts";
 import type { ChatPanelSignals } from "./chat-panel-signals.ts";
 import type { MailDraftSignals } from "./mail-draft.ts";
 import type { MailDraftBatchSignals } from "./mail-draft-batch.ts";
@@ -290,6 +291,7 @@ export const openThreadComputers$ = command(
 export const openThreadAutomations$ = command(
   ({ get, set }, thread: ChatPanelSignals) => {
     set(openOnThread$, thread, { type: "automations" }, get(pageSignal$));
+    set(thread.headerAutomations.reloadAutomations$);
   },
 );
 
@@ -520,6 +522,24 @@ export const openThreadBrowserSession$ = command(
       return;
     }
     set(openOnThread$, thread, { type: "browser" }, get(pageSignal$));
+  },
+);
+
+export const openThreadBrowserSessionCard$ = command(
+  async (
+    { get, set },
+    signals: BrowserSessionSignals,
+    live: boolean,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    signal.throwIfAborted();
+    const alreadySelected =
+      get(activeSidebarBrowserThreadId$) === signals.threadId;
+    // Select viewer acquisition before Start captures its async owner.
+    set(openThreadBrowserSession$, signals.threadId);
+    if (live && !alreadySelected) {
+      await set(signals.start$, signal);
+    }
   },
 );
 

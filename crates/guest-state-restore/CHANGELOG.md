@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.4.129](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.128...guest-state-restore-v0.4.129) (2026-12-20)
+
+## [0.4.128](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.127...guest-state-restore-v0.4.128) (2026-12-20)
+
+## [0.4.127](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.126...guest-state-restore-v0.4.127) (2026-12-20)
+
+## [0.4.126](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.125...guest-state-restore-v0.4.126) (2026-12-20)
+
+## [0.4.125](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.124...guest-state-restore-v0.4.125) (2026-12-20)
+
+## [0.4.124](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.123...guest-state-restore-v0.4.124) (2026-12-19)
+
+## [0.4.123](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.122...guest-state-restore-v0.4.123) (2026-12-19)
+
 ## [0.4.122](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.121...guest-state-restore-v0.4.122) (2026-12-18)
 
 ## [0.4.121](https://github.com/okou-ai/okou/compare/guest-state-restore-v0.4.120...guest-state-restore-v0.4.121) (2026-12-18)

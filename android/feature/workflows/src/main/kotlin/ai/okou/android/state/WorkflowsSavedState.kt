@@ -47,8 +47,8 @@ fun rememberWorkflowConnectorVisit(): MutableState<WorkflowConnectorVisit?> =
 @Composable
 internal fun rememberWorkflowEditorReturnFocus(
     workflowId: String?,
-    tab: WorkflowTab,
-): MutableState<String?> = rememberSaveable(workflowId, tab) { mutableStateOf(null) }
+    initialFocus: String?,
+): MutableState<String?> = rememberSaveable(workflowId) { mutableStateOf(initialFocus) }
 
 @Composable
 internal fun rememberWorkflowDiscardConfirmation(

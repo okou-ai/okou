@@ -1,6 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.generated.ComposerWorkflowsItem
+import ai.okou.android.workflows.ComposerWorkflow
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.text.TextRange
 import org.junit.Assert.assertEquals
@@ -103,5 +103,5 @@ class ComposerWorkflowMatchingTest {
     }
 
     private fun item(name: String, description: String? = null) =
-        ComposerWorkflowsItem(id = name, name = name, displayName = null, description = description)
+        ComposerWorkflow(id = name, name = name, displayName = null, description = description)
 }

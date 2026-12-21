@@ -3,6 +3,7 @@ package ai.okou.android.artifacts
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.core.media.R
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -15,6 +16,7 @@ import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -28,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import java.io.File
 import java.io.OutputStream
 import kotlinx.coroutines.CancellationException
@@ -42,9 +45,7 @@ import kotlinx.coroutines.withContext
 fun createDocumentIntent(filename: String, contentType: String): Intent =
     Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
         addCategory(Intent.CATEGORY_OPENABLE)
-        type =
-            contentType.substringBefore(';').trim().takeIf { '/' in it }
-                ?: "application/octet-stream"
+        type = normalizeConcreteMimeType(contentType) ?: FALLBACK_BINARY_MIME_TYPE
         putExtra(Intent.EXTRA_TITLE, filename)
     }
 
@@ -335,6 +336,116 @@ fun rememberPreviewHandoff(
     )
 }
 
+private class PendingPackageOpen(
+    val key: String,
+    val displayName: String,
+    val onConfirmed: () -> Unit,
+)
+
+@Stable
+class PackageOpenConfirmation(
+    private val isActive: () -> Boolean,
+    private val requestAction:
+        (
+            filename: String,
+            contentType: String,
+            onOpen: (allowPackageInstall: Boolean) -> Unit,
+        ) -> Unit,
+    private val dismissAction: () -> Unit,
+) {
+    val active: Boolean
+        get() = isActive()
+
+    fun request(
+        filename: String,
+        contentType: String,
+        onOpen: (allowPackageInstall: Boolean) -> Unit,
+    ) = requestAction(filename, contentType, onOpen)
+
+    fun dismiss() = dismissAction()
+}
+
+/**
+ * Gates `Open with` handoff for Android package installer payloads behind an explicit
+ * [OkouConfirmationDialog]. Non-package files proceed immediately without prompting, and any open
+ * confirmation dismisses automatically when [activeKey], interactivity, or [enabled] changes.
+ */
+@Composable
+fun rememberPackageOpenConfirmation(
+    activeKey: String,
+    enabled: Boolean = true,
+    canConfirm: () -> Boolean = { true },
+): PackageOpenConfirmation {
+    val interactive = LocalDestinationInteractive.current
+    val pendingState = remember { mutableStateOf<PendingPackageOpen?>(null) }
+
+    val currentActiveKey by rememberUpdatedState(activeKey)
+    val currentInteractive by rememberUpdatedState(interactive)
+    val currentEnabled by rememberUpdatedState(enabled)
+    val currentCanConfirm by rememberUpdatedState(canConfirm)
+
+    fun dismiss() {
+        pendingState.value = null
+    }
+
+    DisposableEffect(activeKey, interactive, enabled) {
+        val current = pendingState.value
+        if (current != null && (!interactive || !enabled || current.key != activeKey)) {
+            pendingState.value = null
+        }
+        onDispose {}
+    }
+
+    val pending = pendingState.value
+    if (pending != null && interactive && enabled && pending.key == activeKey) {
+        OkouConfirmationDialog(
+            title = stringResource(R.string.artifact_open_package_title),
+            confirm = stringResource(R.string.artifact_open_package_confirm),
+            onDismiss = ::dismiss,
+            onConfirm = {
+                val confirmed = pendingState.value
+                pendingState.value = null
+                if (
+                    confirmed === pending &&
+                        currentInteractive &&
+                        currentEnabled &&
+                        confirmed.key == currentActiveKey &&
+                        currentCanConfirm()
+                ) {
+                    confirmed.onConfirmed()
+                }
+            },
+            confirmEnabled = enabled && canConfirm(),
+        ) {
+            Text(stringResource(R.string.artifact_open_package_message, pending.displayName))
+        }
+    }
+
+    return PackageOpenConfirmation(
+        isActive = { pendingState.value != null },
+        requestAction = { filename, contentType, onOpen ->
+            if (
+                currentInteractive &&
+                    currentEnabled &&
+                    pendingState.value == null &&
+                    currentCanConfirm()
+            ) {
+                if (requiresPackageInstallConfirmation(contentType, filename)) {
+                    pendingState.value =
+                        PendingPackageOpen(
+                            key = currentActiveKey,
+                            displayName = sanitizeExternalOpenDisplayName(filename),
+                            onConfirmed = { onOpen(true) },
+                        )
+                } else {
+                    onOpen(false)
+                }
+            }
+        },
+        dismissAction = ::dismiss,
+    )
+}
+
 @Stable
 class LocalPreviewExport(
     val snackbar: SnackbarHostState,
@@ -343,7 +454,14 @@ class LocalPreviewExport(
     private val saveResult: Pair<String, ArtifactSaveResult>?,
     private val saveAction: (key: String, filename: String, contentType: String) -> Unit,
     private val shareAction: (key: String, performShare: suspend () -> ArtifactSaveResult) -> Unit,
-    private val openAction: (key: String, performOpen: suspend () -> ArtifactOpenResult) -> Unit,
+    private val openAction:
+        (
+            key: String,
+            filename: String,
+            contentType: String,
+            performOpen: suspend (allowPackageInstall: Boolean) -> ArtifactOpenResult,
+        ) -> Unit,
+    private val cancelAction: () -> Unit,
     private val feedbackAction: (CopyFeedbackNotice) -> Unit,
 ) {
     fun saveResultFor(key: String): ArtifactSaveResult? =
@@ -359,12 +477,84 @@ class LocalPreviewExport(
     fun share(key: String, performShare: suspend () -> ArtifactSaveResult) =
         shareAction(key, performShare)
 
-    fun openWith(key: String, performOpen: suspend () -> ArtifactOpenResult) =
-        openAction(key, performOpen)
+    fun openWith(
+        key: String,
+        filename: String,
+        contentType: String,
+        performOpen: suspend (allowPackageInstall: Boolean) -> ArtifactOpenResult,
+    ) = openAction(key, filename, contentType, performOpen)
 
-    fun cancelHandoff() = handoff.cancel()
+    fun cancelHandoff() = cancelAction()
 
     fun reportFeedback(notice: CopyFeedbackNotice) = feedbackAction(notice)
+}
+
+@Stable
+class PreviewExportFeedback
+internal constructor(
+    val snackbar: SnackbarHostState,
+    private val reportFailureAction: (Int) -> Unit,
+    private val reportNoticeAction: (CopyFeedbackNotice) -> Unit,
+    private val clearTransientAction: () -> Unit,
+) {
+    fun reportFailure(@StringRes message: Int) = reportFailureAction(message)
+
+    fun reportNotice(notice: CopyFeedbackNotice) = reportNoticeAction(notice)
+
+    fun clearTransient() = clearTransientAction()
+}
+
+@Composable
+fun rememberPreviewExportFeedback(
+    saveResult: Pair<String, ArtifactSaveResult>?,
+    dismissSaveResult: (Pair<String, ArtifactSaveResult>) -> Unit,
+    feedbackKey: Any = Unit,
+    onBeforeFailure: () -> Unit = {},
+): PreviewExportFeedback {
+    val snackbar = remember(feedbackKey) { SnackbarHostState() }
+    val actionFailures = remember(feedbackKey) { mutableStateListOf<FeedbackReceipt<Int>>() }
+    val copyResultState = remember(feedbackKey) { mutableStateOf<FeedbackReceipt<Int>?>(null) }
+
+    val currentActionFailures by rememberUpdatedState(actionFailures)
+    val currentCopyResult by rememberUpdatedState(copyResultState)
+    val currentOnBeforeFailure by rememberUpdatedState(onBeforeFailure)
+
+    LaunchedEffect(saveResult) {
+        if (saveResult?.second?.toSaveFailureMessageRes() != null) {
+            currentCopyResult.value = null
+        }
+    }
+
+    ArtifactExportFeedback(
+        snackbar = snackbar,
+        failure = actionFailures.firstOrNull(),
+        dismissFailure = { actionFailures.remove(it) },
+        saveResult = saveResult,
+        dismissSaveResult = dismissSaveResult,
+        copyResult = copyResultState.value,
+        dismissCopied = { if (copyResultState.value === it) copyResultState.value = null },
+    )
+
+    fun reportFailure(@StringRes message: Int) {
+        currentCopyResult.value = null
+        currentOnBeforeFailure()
+        currentActionFailures.add(FeedbackReceipt(message))
+    }
+
+    return remember(snackbar) {
+        PreviewExportFeedback(
+            snackbar = snackbar,
+            reportFailureAction = ::reportFailure,
+            reportNoticeAction = { notice ->
+                if (notice.isError) reportFailure(notice.message)
+                else currentCopyResult.value = FeedbackReceipt(notice.message)
+            },
+            clearTransientAction = {
+                currentCopyResult.value = null
+                currentActionFailures.clear()
+            },
+        )
+    }
 }
 
 @Composable
@@ -373,6 +563,7 @@ fun rememberLocalPreviewExport(
     pickerTarget: MutableState<String?>,
     feedbackKey: Any = Unit,
     canStartExport: (String) -> Boolean = { true },
+    openEnabled: Boolean = true,
     isCurrentDestination: () -> Boolean = { true },
     acceptSaveDestination: (key: String) -> Boolean = { true },
     writeSave: suspend (key: String, uri: Uri) -> ArtifactSaveResult,
@@ -381,27 +572,17 @@ fun rememberLocalPreviewExport(
     },
     shouldReportShareFailure: (String) -> Boolean = { true },
 ): LocalPreviewExport {
-    val snackbar = remember(feedbackKey) { SnackbarHostState() }
-    val actionFailures = remember(feedbackKey) { mutableStateListOf<FeedbackReceipt<Int>>() }
-    val copyResultState = remember(feedbackKey) { mutableStateOf<FeedbackReceipt<Int>?>(null) }
     var saveResult by remember { mutableStateOf<Pair<String, ArtifactSaveResult>?>(null) }
 
     LaunchedEffect(feedbackKey) {
         if (saveResult?.second != ArtifactSaveResult.Saving) saveResult = null
     }
 
-    val currentActionFailures by rememberUpdatedState(actionFailures)
-    val currentCopyResult by rememberUpdatedState(copyResultState)
+    val currentActiveKey by rememberUpdatedState(activeKey)
     val currentCanStartExport by rememberUpdatedState(canStartExport)
     val currentIsCurrentDestination by rememberUpdatedState(isCurrentDestination)
     val currentShouldPublishSaveResult by rememberUpdatedState(shouldPublishSaveResult)
     val currentShouldReportShareFailure by rememberUpdatedState(shouldReportShareFailure)
-
-    fun reportFailure(@StringRes message: Int) {
-        currentCopyResult.value = null
-        if (saveResult?.second != ArtifactSaveResult.Saving) saveResult = null
-        currentActionFailures.add(FeedbackReceipt(message))
-    }
 
     val documentSave =
         rememberLocalDocumentSave(
@@ -411,7 +592,6 @@ fun rememberLocalPreviewExport(
             onWriteStarted = { saveResult = null },
             onOutcome = { key, outcome ->
                 if (currentShouldPublishSaveResult(key, outcome)) {
-                    if (outcome.toSaveFailureMessageRes() != null) currentCopyResult.value = null
                     saveResult = key to outcome
                 }
             },
@@ -420,15 +600,15 @@ fun rememberLocalPreviewExport(
     val effectiveSaveResult =
         documentSave.writingKey?.let { it to ArtifactSaveResult.Saving } ?: saveResult
 
-    ArtifactExportFeedback(
-        snackbar = snackbar,
-        failure = actionFailures.firstOrNull(),
-        dismissFailure = { actionFailures.remove(it) },
-        saveResult = effectiveSaveResult?.takeIf { it.first == activeKey },
-        dismissSaveResult = { consumed -> if (saveResult === consumed) saveResult = null },
-        copyResult = copyResultState.value,
-        dismissCopied = { if (copyResultState.value === it) copyResultState.value = null },
-    )
+    val feedback =
+        rememberPreviewExportFeedback(
+            saveResult = effectiveSaveResult?.takeIf { it.first == activeKey },
+            dismissSaveResult = { consumed -> if (saveResult === consumed) saveResult = null },
+            feedbackKey = feedbackKey,
+            onBeforeFailure = {
+                if (saveResult?.second != ArtifactSaveResult.Saving) saveResult = null
+            },
+        )
 
     fun isSaveBusyNow(): Boolean = documentSave.busy || pickerTarget.value != null
 
@@ -439,29 +619,37 @@ fun rememberLocalPreviewExport(
             isStillActive = { currentIsCurrentDestination() },
             onStarted = {
                 saveResult = null
-                currentCopyResult.value = null
-                currentActionFailures.clear()
+                feedback.clearTransient()
             },
             onFailure = { key, message ->
-                if (currentShouldReportShareFailure(key)) reportFailure(message)
+                if (currentShouldReportShareFailure(key)) feedback.reportFailure(message)
+            },
+        )
+
+    val packageConfirmation =
+        rememberPackageOpenConfirmation(
+            activeKey = activeKey,
+            enabled = openEnabled && !isSaveBusyNow() && !handoff.active,
+            canConfirm = {
+                currentIsCurrentDestination() && currentCanStartExport(currentActiveKey)
             },
         )
 
     return LocalPreviewExport(
-        snackbar = snackbar,
-        enabled = !isSaveBusyNow() && !handoff.active,
+        snackbar = feedback.snackbar,
+        enabled = !isSaveBusyNow() && !handoff.active && !packageConfirmation.active,
         handoff = handoff,
         saveResult = effectiveSaveResult,
         saveAction = { key, filename, contentType ->
             if (
                 !isSaveBusyNow() &&
                     !handoff.active &&
+                    !packageConfirmation.active &&
                     currentIsCurrentDestination() &&
                     currentCanStartExport(key)
             ) {
                 saveResult = null
-                currentCopyResult.value = null
-                currentActionFailures.clear()
+                feedback.clearTransient()
                 if (!documentSave.launch(key, filename, contentType)) {
                     if (currentShouldPublishSaveResult(key, ArtifactSaveResult.Failed)) {
                         saveResult = key to ArtifactSaveResult.Failed
@@ -470,18 +658,26 @@ fun rememberLocalPreviewExport(
             }
         },
         shareAction = { key, performShare ->
-            handoff.start(PreviewHandoffKind.Share, key) {
-                executeExportShare(performShare).toShareFailureMessageRes()
+            if (!packageConfirmation.active) {
+                handoff.start(PreviewHandoffKind.Share, key) {
+                    executeExportShare(performShare).toShareFailureMessageRes()
+                }
             }
         },
-        openAction = { key, performOpen ->
-            handoff.start(PreviewHandoffKind.Open, key) {
-                executeExportOpen(performOpen).toOpenFailureMessageRes()
+        openAction = { key, filename, contentType, performOpen ->
+            if (key == currentActiveKey) {
+                packageConfirmation.request(filename, contentType) { allowPackageInstall ->
+                    handoff.start(PreviewHandoffKind.Open, key) {
+                        executeExportOpen { performOpen(allowPackageInstall) }
+                            .toOpenFailureMessageRes()
+                    }
+                }
             }
         },
-        feedbackAction = { notice ->
-            if (notice.isError) reportFailure(notice.message)
-            else currentCopyResult.value = FeedbackReceipt(notice.message)
+        cancelAction = {
+            packageConfirmation.dismiss()
+            handoff.cancel()
         },
+        feedbackAction = feedback::reportNotice,
     )
 }

@@ -1,9 +1,18 @@
-import { array, boolean, enum as zEnum, object, string, uuid } from "zod";
+import {
+  array,
+  boolean,
+  literal,
+  enum as zEnum,
+  object,
+  string,
+  uuid,
+} from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import {
   connectorAccountSelectionSchema,
   connectorAccountTargetSchema,
 } from "./connector-accounts";
+import { publicConnectorCatalogPermissionDetailSchema } from "./connector-catalog";
 import { apiErrorSchema } from "./errors";
 
 const c = initContract();
@@ -18,10 +27,13 @@ export const runConnectorAccountsContract = c.router({
     method: "GET",
     path: "/api/run/connector-accounts",
     headers: authHeadersSchema,
-    query: object({}).strict(),
+    query: object({ include: literal("permissions").optional() }).strict(),
     responses: {
       200: object({
         chatThreadId: uuid(),
+        permissionMetadata: array(
+          publicConnectorCatalogPermissionDetailSchema,
+        ).optional(),
         accounts: array(
           object({
             target: connectorAccountTargetSchema,
@@ -42,6 +54,7 @@ export const runConnectorAccountsContract = c.router({
         ),
       }).strict(),
       ...errors,
+      503: apiErrorSchema,
     },
     summary:
       "Read safe account allowance and current selection for the authenticated Run",

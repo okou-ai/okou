@@ -242,7 +242,7 @@ function createRuntimeState(
       retiredFailure:
         get(model.imageRecovery$)?.owner ?? get(model.snapshot$).error,
     });
-    set(resetAutomatic$, AbortSignal.abort(cancelled()));
+    set(resetAutomatic$);
     set(recoveryTarget$, null);
   });
   const confirmedRequest$ = state<
@@ -258,7 +258,7 @@ function createRuntimeState(
   const resetObservation$ = resetSignal();
   const changeNotification$ = state<DeferredPromise<void> | null>(null);
   const connectionChanged$ = command(({ get, set }) => {
-    set(resetObservation$, AbortSignal.abort(cancelled()));
+    set(resetObservation$);
     const notification = get(changeNotification$);
     if (notification && !notification.settled()) {
       notification.resolve();
@@ -514,7 +514,7 @@ function createDOMGraph(
   } = context;
   const retireLease$ = command(({ get, set }, lease: NativeLease) => {
     if (get(installed$) === lease) {
-      set(resetNativeOwner$, AbortSignal.abort(cancelled()));
+      set(resetNativeOwner$);
     } else {
       set(lease.controller.dispose$);
     }
@@ -632,7 +632,7 @@ function createNativeObservations(context: RuntimeState, graph: RuntimeGraph) {
       const remaining = new Set(get(retiring$));
       remaining.delete(lease);
       set(retiring$, remaining);
-      set(lease.resetRetirement$, AbortSignal.abort(cancelled()));
+      set(lease.resetRetirement$);
       if (closed.status === "rejected") {
         throw closed.reason;
       }
@@ -798,14 +798,8 @@ function createNativeLifecycle(context: RuntimeState, graph: RuntimeGraph) {
       const lease: NativeLease = resource;
       set(installed$, lease);
       // The mount retains its DOM/native owner if this request reader is replaced.
-      const interrupted = createDeferredPromise<void>(signal);
-      const [mounted] = await Promise.allSettled([
-        Promise.race([set(mount$, lease, owner), interrupted.promise]),
-      ]);
+      const [mounted] = await Promise.allSettled([set(mount$, lease, owner)]);
       signal.throwIfAborted();
-      if (!interrupted.settled()) {
-        interrupted.resolve();
-      }
       if (mounted.status === "rejected") {
         await set(lease.controller.waitForClosed$, signal);
         throw mounted.reason;
@@ -841,15 +835,7 @@ function createConnectionResolution(context: RuntimeState) {
       if (previous && request !== get(confirmedRequest$)) {
         set(previous.controller.revokeAuthority$);
       }
-      const interrupted = createDeferredPromise<never>(signal);
-      using _interruption = {
-        [Symbol.dispose]() {
-          if (!interrupted.settled()) {
-            interrupted.reject(cancelled());
-          }
-        },
-      };
-      const connection = await Promise.race([request, interrupted.promise]);
+      const connection = await request;
       signal.throwIfAborted();
       return connection;
     },
@@ -1076,7 +1062,7 @@ function createConnectionAttempt(
       if (outcome.kind === "expired") {
         // Cancel the parked observer before retiring its resources. Its late API
         // response or paint cannot publish into this or a successor attempt.
-        set(context.resetObservation$, AbortSignal.abort(cancelled()));
+        set(context.resetObservation$);
         const lease = get(context.installed$);
         if (lease) {
           set(graph.retireLease$, lease);
@@ -1202,7 +1188,7 @@ function createRootObservation(
             ) {
               recovery.completion.reject(cancelled());
             }
-            set(context.resetObservation$, AbortSignal.abort(cancelled()));
+            set(context.resetObservation$);
             set(context.changeNotification$, null);
             const lease = get(installed$);
             if (lease && root.contains(lease.identity.nodes.surface.node)) {
@@ -1341,6 +1327,10 @@ function createNavigationActions(context: RuntimeState, graph: RuntimeGraph) {
       set(noticeState$, kind ? { kind } : null);
     },
   );
+  const editAddress$ = command(({ set }, value: string) => {
+    set(notifyAddressSubmit$, null);
+    set(model.editAddress$, value);
+  });
   const canSubmitAddress$ = computed((get) => {
     const lease = get(context.installed$);
     return (
@@ -1409,6 +1399,7 @@ function createNavigationActions(context: RuntimeState, graph: RuntimeGraph) {
   );
   return {
     navigate$,
+    editAddress$,
     canSubmitAddress$,
     addressSubmitNotice$,
     notifyAddressSubmit$,
@@ -1838,7 +1829,6 @@ export function createBrowserRuntime(
     proxyType$: graph.native.proxyType$,
     tabLayout$: model.tabLayout$,
     rejectFavicon$: model.rejectFavicon$,
-    editAddress$: model.editAddress$,
     resetAddress$: model.resetAddress$,
     beginAddressEdit$: model.beginAddressEdit$,
     blurAddress$: model.blurAddress$,

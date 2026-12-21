@@ -1,6 +1,6 @@
 [package]
 name = "guest-agent"
-version = "0.138.0"
+version = "0.141.0"
 edition.workspace = true
 
 [features]
@@ -60,12 +60,15 @@ path = "tests/integration.rs"
 nix = { workspace = true, features = ["fs"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-rusqlite = { workspace = true, features = ["bundled"] }
-struson.workspace = true
-zstd.workspace = true
+guest-contracts = { workspace = true, features = ["session-files"] }
+ureq = { workspace = true, features = ["platform-verifier", "rustls"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 nix = { workspace = true, features = ["inotify", "resource"] }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+rusqlite = { workspace = true, features = ["bundled"] }
+zstd.workspace = true
 
 [lints]
 workspace = true

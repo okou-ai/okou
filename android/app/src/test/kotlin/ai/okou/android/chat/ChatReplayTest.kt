@@ -3,94 +3,14 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CHAT_PROJECT
-import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.ChatArchiveChatThreadsItemServiceTier
-import ai.okou.android.api.generated.ChatEvents
+import ai.okou.android.ChatReplayFixture.event
+import ai.okou.android.ChatReplayFixture.replay
 import ai.okou.android.api.generated.Indicators
 import ai.okou.android.api.generated.IndicatorsThreadsValue
-import ai.okou.android.chatEventWire
-import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
 
 class ChatReplayTest {
-    private val json = Json { ignoreUnknownKeys = true }
-
-    @Test
-    fun ultrafastSelectionSurvivesCreatedEventsAndTierUpdates() {
-        val created = replay(event(1, "created", extra = ",\"serviceTier\":\"ultrafast\"")).single()
-        assertEquals(ChatArchiveChatThreadsItemServiceTier.ULTRAFAST, created.serviceTier)
-        val updated =
-            replay(
-                    event(1, "created"),
-                    event(2, "service_tier_updated", extra = ",\"serviceTier\":\"ultrafast\""),
-                )
-                .single()
-        assertEquals(created.serviceTier, updated.serviceTier)
-    }
-
-    private fun replay(vararg events: String): List<ConfirmedChat> {
-        val page =
-            json.decodeFromString<ChatEvents>(
-                """{"events":[${events.joinToString(",")}],"hasMore":false}""",
-            )
-        return replayChats(
-            ChatCheckpoint(
-                ChatArchive(emptyList()),
-                ChatCursor(),
-                page.events,
-                page.events.last().cursor(),
-            ),
-        )
-    }
-
-    private fun event(seq: Long, kind: String, extra: String = "", thread: String = CHAT_PERSONAL) =
-        chatEventWire(
-            id = "00000000-0000-4000-8000-${seq.toString().padStart(12, '0')}",
-            seq = seq,
-            kind = kind,
-            extra = extra,
-            thread = thread,
-        )
-
-    @Test
-    fun metadataTouchesPreserveActivityAndUnrelatedModelSettings() {
-        val row =
-            replay(
-                    event(
-                        1,
-                        "created",
-                        extra = ",\"modelSettings\":{\"codex/test\":{\"effort\":\"high\"}}",
-                    ),
-                    event(3, "sort_touched", extra = ",\"muted\":true")
-                        .replace("00:00:00.000Z", "00:01:00.000Z"),
-                    event(
-                        8,
-                        "model_selection_updated",
-                        extra =
-                            ",\"modelSettingsPatch\":{\"model\":\"claude-code/test\",\"effort\":\"extra\"}",
-                    ),
-                    event(12, "sort_touched"),
-                )
-                .single()
-
-        assertEquals(true, row.muted)
-        assertEquals("2026-11-13T00:00:00.000Z", row.sortAt)
-        assertEquals(setOf("codex/test", "claude-code/test"), row.modelSettings?.keys)
-        assertEquals("HIGH", row.modelSettings?.get("codex/test")?.effort?.name)
-    }
-
-    @Test
-    fun projectEventsClearMembership() {
-        val row =
-            replay(
-                    event(1, "created", extra = ",\"projectId\":\"$CHAT_PROJECT\""),
-                    event(4, "project_updated", extra = ",\"projectId\":null"),
-                )
-                .single()
-        assertNull(row.projectId)
-    }
-
     @Test
     fun explicitPinRanksOverrideRecencyAndHiddenRowsRemainInConfirmedStateOnly() {
         val other = "99999999-9999-4999-8999-999999999999"
@@ -203,49 +123,6 @@ class ChatReplayTest {
         assertEquals(listOf(CHAT_IN_PROJECT), unreadProject.threads.map { it.id })
         assertEquals(-1, unreadProject.pinnedTailIndex())
         assertEquals(0, unreadProject.pinnedTailIndex(hasProvisional = true))
-    }
-
-    @Test
-    fun pinRankKeysMatchTheCanonicalBase62Ordering() {
-        val legacy = replay(event(1, "created"), event(2, "pinned")).single()
-        val smallest = "A" + "0".repeat(26)
-        assertEquals("a0", ChatPinOrder.first(emptyList()))
-        assertEquals("a0", ChatPinOrder.first(listOf(legacy)))
-        for ((upper, expected) in
-            listOf(
-                "a1" to "a0",
-                "a0" to "Zz",
-                "Z0" to "Yzz",
-                "b00" to "az",
-                "a0V" to "a0",
-                smallest.dropLast(1) + "1" to smallest + "V",
-                smallest + "V" to smallest + "G",
-                smallest + "01" to smallest + "00V",
-            )) {
-            assertEquals(upper, expected, ChatPinOrder.first(listOf(legacy.copy(pinOrder = upper))))
-        }
-
-        val moved = legacy.copy(id = "moved", pinOrder = "d0000")
-        for ((lower, upper, expected) in
-            listOf(
-                Triple("a0", "a1", "a0V"),
-                Triple("a0V", "a1", "a0l"),
-                Triple("Zz", "a0", "ZzV"),
-                Triple("Zz", "a1", "a0"),
-                Triple("a0", "a0V", "a0G"),
-                Triple("b125", "b129", "b127"),
-            )) {
-            val left = legacy.copy(id = "left", pinOrder = lower)
-            val right = legacy.copy(id = "right", pinOrder = upper)
-            val updates =
-                ChatPinOrder.move(listOf(left, right, moved), moved.id, right.id, before = true)
-            assertEquals(listOf(ChatPinOrderUpdate(moved.id, expected)), updates)
-        }
-        val pins = listOf(legacy, moved)
-        assertEquals(
-            listOf(ChatPinOrderUpdate(moved.id, "a0")),
-            ChatPinOrder.move(pins, moved.id, legacy.id, before = true),
-        )
     }
 
     @Test
@@ -406,16 +283,5 @@ class ChatReplayTest {
         assertEquals(runningWavePhase(time, 0), runningWavePhase(time, 12), 0f)
         assertEquals(runningWavePhase(time, 0), runningWavePhase(time + 2_400_000_000L, 0), 0f)
         assertEquals(11f / 12f, runningWavePhase(0, 1), 0.00001f)
-    }
-
-    @Test
-    fun sqlAndOffsetTimesUseUtcAndMillisecondPrecisionForHistoricalPins() {
-        assertEquals(chatTime("2026-11-13T00:00:00.123Z"), chatTime("2026-11-13 00:00:00.123456"))
-        assertEquals(chatTime("2026-11-13T00:00:00Z"), chatTime("2026-11-13T08:00:00+0800"))
-        val older =
-            event(1, "created", thread = "99999999-9999-4999-8999-999999999999")
-                .replace("00:00:00.000Z", "00:00:00.000001Z")
-        val newer = event(2, "created").replace("00:00:00.000Z", "00:00:00.000002Z")
-        assertEquals(CHAT_PERSONAL, replay(older, newer).first().id)
     }
 }

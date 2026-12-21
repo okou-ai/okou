@@ -151,6 +151,28 @@ describe("selected Kotlin chat readers", () => {
     expect(source).not.toContain("PolymorphicSerializer");
   });
 
+  it("omits the Retrofit Query import for an empty query object", () => {
+    const response = object({ value: string() });
+    const files = renderKotlinFiles({
+      types: [{ name: "Fixture", schema: response, direction: "output" }],
+      routes: [
+        {
+          name: "read",
+          response: "Fixture",
+          route: {
+            method: "GET",
+            path: "/api/fixture",
+            query: object({}),
+            responses: { 200: response },
+          },
+        },
+      ],
+    });
+    expect(files.get("CanonicalApi.kt")).not.toContain(
+      "import retrofit2.http.Query",
+    );
+  });
+
   it("binds optional queries and keeps server-defaulted scalars explicit", () => {
     const response = object({ value: string() });
     const files = renderKotlinFiles({
@@ -181,6 +203,82 @@ describe("selected Kotlin chat readers", () => {
     expect(files.get("CanonicalApi.kt")).toContain(
       '@Query("after") `queryAfter`: Long',
     );
+  });
+
+  it("binds a validated querySchema projection and rejects undeclared or mismatched fields", () => {
+    const response = object({ value: string() });
+    const canonicalQuery = object({
+      code: string().optional(),
+      state: string().optional(),
+      responseMode: literal("json").optional(),
+      "openid.mode": string().optional(),
+    }).catchall(string());
+    const files = renderKotlinFiles({
+      types: [{ name: "Fixture", schema: response, direction: "output" }],
+      routes: [
+        {
+          name: "callback",
+          response: "Fixture",
+          querySchema: object({
+            code: string(),
+            state: string(),
+            responseMode: literal("json"),
+          }),
+          route: {
+            method: "GET",
+            path: "/api/fixture/callback",
+            query: canonicalQuery,
+            responses: { 200: response },
+          },
+        },
+      ],
+    });
+    expect(files.get("CanonicalApi.kt")).toContain(
+      "suspend fun CanonicalApi.`callback`(token: String, query: CallbackQuery): Response<Fixture>",
+    );
+    expect(files.get("ApiModels.kt")).toContain("data class CallbackQuery(");
+    for (const invalidQuerySchema of [
+      object({ invented: string() }),
+      object({ code: number() }),
+      object({ responseMode: literal("html") }),
+    ]) {
+      expect(() => {
+        return renderKotlinFiles({
+          types: [{ name: "Fixture", schema: response, direction: "output" }],
+          routes: [
+            {
+              name: "callback",
+              response: "Fixture",
+              querySchema: invalidQuerySchema,
+              route: {
+                method: "GET",
+                path: "/api/fixture/callback",
+                query: canonicalQuery,
+                responses: { 200: response },
+              },
+            },
+          ],
+        });
+      }).toThrow(/querySchema/u);
+    }
+    expect(() => {
+      return renderKotlinFiles({
+        types: [{ name: "Fixture", schema: response, direction: "output" }],
+        routes: [
+          {
+            name: "callback",
+            response: "Fixture",
+            querySchema: object({ code: string() }),
+            route: {
+              method: "GET",
+              path: "/api/fixture/callback",
+              query: object({ code: string(), state: string() }),
+              responses: { 200: response },
+            },
+          },
+        ],
+      });
+    }).toThrow(/querySchema omits required/u);
   });
 
   it("rejects unsupported queries, route/DTO mismatches and unsafe packages before output", () => {

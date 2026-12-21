@@ -4,14 +4,14 @@ import { entriesSync } from "tar";
 import { validateTemplateGuidanceFiles } from "@okouai/core/template-guidance-bundle";
 import { presentationTemplates } from "@okouai/db/runtime/presentation-template";
 import { userTemplates } from "@okouai/db/schema/user-template";
-import { and, eq, getTableColumns, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, or, sql } from "drizzle-orm";
 
 import { badRequestMessage } from "../../lib/error";
 import { safeSync } from "../utils";
 import { writeDb$ } from "../external/db";
 import {
   publishPresentationTemplatesChangedForOrgSafely,
-  publishPresentationTemplatesChangedForUserSafely,
+  publishPresentationTemplatesChangedForMemberSafely,
 } from "../external/realtime";
 import { downloadS3BufferWithMaxBytes } from "../external/s3";
 import { templateArtifactBucket } from "./private-artifact-storage.service";
@@ -367,6 +367,32 @@ export const publishValidatedTemplatePackage$ = command(
   },
 );
 
+export function visibleUserTemplatesWhere(auth: {
+  readonly orgId: string;
+  readonly userId: string;
+}) {
+  return and(
+    eq(userTemplates.orgId, auth.orgId),
+    or(
+      eq(userTemplates.ownerUserId, auth.userId),
+      eq(userTemplates.visibility, "organization"),
+    ),
+  );
+}
+
+export function visiblePresentationTemplatesWhere(auth: {
+  readonly orgId: string;
+  readonly userId: string;
+}) {
+  return and(
+    eq(presentationTemplates.orgId, auth.orgId),
+    or(
+      eq(presentationTemplates.ownerUserId, auth.userId),
+      eq(presentationTemplates.visibility, "public"),
+    ),
+  );
+}
+
 export const templateReadAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
@@ -386,7 +412,7 @@ export async function publishTemplateCatalogChangedSafely(
   if (sharedVisible) {
     await publishPresentationTemplatesChangedForOrgSafely(auth.orgId);
   } else {
-    await publishPresentationTemplatesChangedForUserSafely(auth.userId);
+    await publishPresentationTemplatesChangedForMemberSafely(auth);
   }
 }
 

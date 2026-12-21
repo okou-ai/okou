@@ -34,7 +34,10 @@ import {
   connectorCatalogItemForSlug,
   builtinConnectorsReloadVersion$,
 } from "../external/connectors.ts";
-import { customConnectors$ } from "../okou-page/settings/custom-connectors.ts";
+import {
+  customConnectors$,
+  resetCustomConnectorConnectInput$,
+} from "../okou-page/settings/custom-connectors.ts";
 import { createConnectorAccountListSignals } from "../okou-page/connector-accounts.ts";
 import { readConnectorAccountPage } from "../okou-page/settings/connector-accounts.ts";
 
@@ -251,6 +254,9 @@ export const setDirectedConnectModalKey$ = command(
 );
 export const setDirectedConnectCustomDialogKey$ = command(
   ({ set }, key: DirectedConnectCustomTarget | null, signal: AbortSignal) => {
+    if (key) {
+      set(resetCustomConnectorConnectInput$);
+    }
     set(
       internalDirectedConnectCustomDialogKey$,
       key ? { ...key, signal } : null,

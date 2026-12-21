@@ -364,19 +364,36 @@ pub mod runners {
             }
         }
     }
+
+    /// Generated route bindings under `runners::session_backups`.
+    pub mod session_backups {
+        /// Publish or read the single private Session backup for a Thread.
+        /// Route contract: `POST /api/runners/session-backups`.
+        pub const ACCESS: crate::Route = crate::Route {
+            method: crate::Method::Post,
+            path: "/api/runners/session-backups",
+        };
+    }
 }
 
 /// Generated route bindings under `runs`.
 pub mod runs {
     /// Generated route bindings under `runs::current`.
     pub mod current {
-        /// Generated route bindings under `runs::current::secondary_context`.
-        pub mod secondary_context {
-            /// Suggest connected skills for the active Run.
-            /// Route contract: `POST /api/runs/current/secondary-context`.
-            pub const GENERATE: crate::Route = crate::Route {
+        /// Generated route bindings under `runs::current::inner_voice`.
+        pub mod inner_voice {
+            /// Return an Inner Voice reminder about available connectors.
+            /// Route contract: `POST /api/runs/current/inner-voice/connectors`.
+            pub const CONNECTORS: crate::Route = crate::Route {
                 method: crate::Method::Post,
-                path: "/api/runs/current/secondary-context",
+                path: "/api/runs/current/inner-voice/connectors",
+            };
+
+            /// Return an Inner Voice reminder about For You suggestions linked to this thread.
+            /// Route contract: `POST /api/runs/current/inner-voice/suggestions`.
+            pub const SUGGESTIONS: crate::Route = crate::Route {
+                method: crate::Method::Post,
+                path: "/api/runs/current/inner-voice/suggestions",
             };
         }
     }
@@ -467,16 +484,6 @@ pub mod webhooks {
                     path: "/api/webhooks/run/storages/prepare",
                 };
             }
-        }
-
-        /// Generated route bindings under `webhooks::run::telemetry`.
-        pub mod telemetry {
-            /// Receive telemetry data from sandbox.
-            /// Route contract: `POST /api/webhooks/run/telemetry`.
-            pub const SEND: crate::Route = crate::Route {
-                method: crate::Method::Post,
-                path: "/api/webhooks/run/telemetry",
-            };
         }
     }
 }

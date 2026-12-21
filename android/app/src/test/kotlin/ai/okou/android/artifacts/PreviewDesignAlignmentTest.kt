@@ -15,8 +15,11 @@ import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationCodeSource
 import ai.okou.android.chat.ConversationInlineImage
 import ai.okou.android.chat.FullCodePage
+import ai.okou.android.core.markdown.R as MarkdownR
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
+import ai.okou.android.withKeyboardInput
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
@@ -224,57 +227,61 @@ class PreviewDesignAlignmentTest {
 
     @Test
     fun audioBufferingKeepsControlsMountedPreservesFocusAndShowsBufferingRingAfter250ms() =
-        withMediaPlayers(FakeMediaPlayerRegistry(autoReady = false), manualClock = true) { players
-            ->
-            val source =
-                mediaArtifactSource(
-                    "aud-1",
-                    "Briefing",
-                    "https://cdn.example.test/briefing.mp3",
-                    video = false,
-                )
-            setInteractiveContent(withLifecycle = true) {
-                Column(Modifier.padding(horizontal = 16.dp)) {
-                    AudioArtifactPreview(
-                        source,
-                        active = true,
-                        playerOpened = remember { mutableStateOf(false) },
-                        playbackPosition = remember { mutableLongStateOf(0L) },
-                        onPlaybackFailure = {},
+        compose.withKeyboardInput {
+            withMediaPlayers(FakeMediaPlayerRegistry(autoReady = false), manualClock = true) {
+                players ->
+                val source =
+                    mediaArtifactSource(
+                        "aud-1",
+                        "Briefing",
+                        "https://cdn.example.test/briefing.mp3",
+                        video = false,
                     )
+                setInteractiveContent(withLifecycle = true) {
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        AudioArtifactPreview(
+                            source,
+                            active = true,
+                            playerOpened = remember { mutableStateOf(false) },
+                            playbackPosition = remember { mutableLongStateOf(0L) },
+                            onPlaybackFailure = {},
+                        )
+                    }
                 }
+                advanceFrameAndIdle()
+
+                desc(string(MediaR.string.artifact_play)).performClick()
+                advanceAndIdle(100L)
+                val pauseButton = desc(string(MediaR.string.artifact_pause))
+                pauseButton.assertIsDisplayed()
+                pauseButton.performSemanticsAction(SemanticsActions.RequestFocus) {
+                    assertTrue(it())
+                }
+                pauseButton.assertIsFocused()
+                val boundsBefore = tag("artifact_audio_player").getUnclippedBoundsInRoot()
+                tag("artifact_audio_buffering").assertDoesNotExist()
+
+                advanceAndIdle(250L)
+                assertPoliteLiveRegion(
+                    "artifact_audio_buffering",
+                    string(MediaR.string.artifact_preview_loading),
+                )
+                val bufferingNode = tag("artifact_audio_buffering").fetchSemanticsNode()
+                val pauseNode = pauseButton.fetchSemanticsNode()
+                val slotSiblings = checkNotNull(pauseNode.parent).children.map { it.id }
+                assertTrue(
+                    "Expected buffering indicator behind Play/Pause for TalkBack Explore-by-Touch",
+                    slotSiblings.indexOf(bufferingNode.id) in
+                        0 until slotSiblings.indexOf(pauseNode.id),
+                )
+                pauseButton.assertIsDisplayed().assertIsFocused()
+                desc(string(MediaR.string.artifact_play_media)).assertIsDisplayed()
+                assertEquals(boundsBefore, tag("artifact_audio_player").getUnclippedBoundsInRoot())
+
+                pauseButton.performClick()
+                advanceFrameAndIdle()
+                assertFalse(checkNotNull(players.current).playWhenReady)
             }
-            advanceFrameAndIdle()
-
-            desc(string(MediaR.string.artifact_play)).performClick()
-            advanceAndIdle(100L)
-            val pauseButton = desc(string(MediaR.string.artifact_pause))
-            pauseButton.assertIsDisplayed()
-            pauseButton.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-            pauseButton.assertIsFocused()
-            val boundsBefore = tag("artifact_audio_player").getUnclippedBoundsInRoot()
-            tag("artifact_audio_buffering").assertDoesNotExist()
-
-            advanceAndIdle(250L)
-            assertPoliteLiveRegion(
-                "artifact_audio_buffering",
-                string(MediaR.string.artifact_preview_loading),
-            )
-            val bufferingNode = tag("artifact_audio_buffering").fetchSemanticsNode()
-            val pauseNode = pauseButton.fetchSemanticsNode()
-            val slotSiblings = checkNotNull(pauseNode.parent).children.map { it.id }
-            assertTrue(
-                "Expected buffering indicator behind Play/Pause for TalkBack Explore-by-Touch",
-                slotSiblings.indexOf(bufferingNode.id) in
-                    0 until slotSiblings.indexOf(pauseNode.id),
-            )
-            pauseButton.assertIsDisplayed().assertIsFocused()
-            desc(string(MediaR.string.artifact_play_media)).assertIsDisplayed()
-            assertEquals(boundsBefore, tag("artifact_audio_player").getUnclippedBoundsInRoot())
-
-            pauseButton.performClick()
-            advanceFrameAndIdle()
-            assertFalse(checkNotNull(players.current).playWhenReady)
         }
 
     @Test
@@ -330,7 +337,7 @@ class PreviewDesignAlignmentTest {
                 )
             }
             val title = tag("artifact_preview_scope_title")
-            title.assertIsDisplayed().assertTextEquals(string(R.string.artifact_title))
+            title.assertIsDisplayed().assertTextEquals(string(ArtifactsR.string.artifact_title))
 
             compose.runOnIdle { threadState.value = CHAT_PERSONAL }
             title.assertTextEquals(string(R.string.artifact_scope_reply_content))
@@ -369,7 +376,7 @@ class PreviewDesignAlignmentTest {
             waitForTextOnMain("Check the release notes")
             tag("artifact_preview_scope_title")
                 .assertIsDisplayed()
-                .assertTextEquals(string(R.string.artifact_title))
+                .assertTextEquals(string(ArtifactsR.string.artifact_title))
         }
 
     @Test
@@ -388,12 +395,12 @@ class PreviewDesignAlignmentTest {
                     close = {},
                 )
             }
-            val openLabel = string(R.string.chat_attachment_open)
+            val openLabel = string(MediaR.string.artifact_open_with)
             text(openLabel).assertIsEnabled().performClick()
-            waitOne(hasText(string(R.string.chat_attachment_open_failed)))
+            waitOne(hasText(string(MediaR.string.artifact_open_no_app)))
             text(string(R.string.chat_attachment_preview_unavailable)).assertDoesNotExist()
             text(openLabel).assertIsEnabled()
-            text(string(R.string.chat_attachment_save)).assertIsEnabled()
+            text(string(UiR.string.instructions_save)).assertIsEnabled()
         } finally {
             appShadow.checkActivities(false)
             val _ = archive.delete()
@@ -402,7 +409,7 @@ class PreviewDesignAlignmentTest {
 
     @Test
     fun fullCodePageStaysSilentBefore250msThenShowsStaticSkeletonWithAccessibleLabel() {
-        val loadingLabel = string(R.string.conversation_code_loading)
+        val loadingLabel = string(MarkdownR.string.conversation_code_loading)
         compose.mainClock.autoAdvance = false
         try {
             setInteractiveContent {
@@ -431,7 +438,7 @@ class PreviewDesignAlignmentTest {
         var shared = false
         setInteractiveContent {
             ImageViewerToolbar(
-                backLabel = UiR.string.back,
+                backLabel = UiR.string.okou_back,
                 onBack = {},
                 wide = false,
                 expanded = false,

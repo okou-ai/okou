@@ -13,14 +13,7 @@
     <string name="chat_attachment_failed">Gagal mengunggah</string>
     <string name="chat_attachment_reselect">Pilih ulang file</string>
     <string name="chat_attachment_too_large">File melebihi 512 MiB</string>
-    <string name="chat_attachment_type_file">File</string>
     <string name="chat_attachment_type_image">Gambar</string>
-    <string name="chat_attachment_type_video">Video</string>
     <string name="chat_attachment_type_text">Teks</string>
-    <string name="chat_attachment_type_size">%1$s · %2$s</string>
     <string name="chat_attachment_preview_unavailable">Pratinjau tidak tersedia</string>
-    <string name="chat_attachment_save">Simpan</string>
-    <string name="chat_attachment_open">Buka dengan</string>
-    <string name="chat_attachment_open_failed">File ini tidak dapat dibuka.</string>
-    <string name="chat_attachment_type_pdf">PDF</string>
 </resources>

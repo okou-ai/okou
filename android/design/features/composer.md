@@ -96,10 +96,12 @@ New Chat, Project New Chat, conversation replies, reply forks, and For You
 
 ## Quoted passages
 
-When a draft includes one or more quoted passages, stack a bounded scrollable
-quote region above the bottom action row (`+`, optional compact attachment
-count, localized multi-quote count when `>= 2` quotes exist, and `Send`),
-keeping the shared composer card frame.
+When a draft includes one or more quoted passages (from assistant replies,
+reviewed mail drafts, or
+[eligible artifact previews](artifacts-and-viewers.md#text-selection-quoting-into-chat)),
+stack a bounded scrollable quote region above the bottom action row (`+`,
+optional compact attachment count, localized multi-quote count when `>= 2`
+quotes exist, and `Send`), keeping the shared composer card frame.
 
 - Each quote header has a `2dp` RTL-aware `OutlineVariant` start border, `12dp`
   start padding, optional single-line `labelSmall` source label (mail or
@@ -266,12 +268,13 @@ clipboard/drag grants survive slow uploads or cold start).
   widths scaling with font, `>= 72dp` image height, `2dp` inline upload bar,
   circular `SurfaceContainerLow` remove button on images per
   [color exceptions](../shared/foundations.md#color-exceptions)). Uploaded
-  multi-frame GIF and Animated WebP draft cards place the compact animated badge
-  `6dp` from bottom-start (hidden while the bottom upload/error status overlay
-  is shown). Sent messages place text above attachments in one end-aligned
-  bubble (max `min(292dp, 85%)`, `4:3` single image `<= 180dp` tall, 2-column
-  grid `<= 160dp` each for multiple images with `8dp` bottom-start animated
-  badges and merged TalkBack state descriptions on multi-frame GIF/WebP,
+  animated image draft cards (GIF, Animated WebP, Animated HEIF, and other
+  OS-supported animated formats) place the compact `GIF` badge `6dp` from
+  bottom-start (hidden while the bottom upload/error status overlay is shown).
+  Sent messages place text above attachments in one end-aligned bubble (max
+  `min(292dp, 85%)`, `4:3` single image `<= 180dp` tall, 2-column grid
+  `<= 160dp` each for multiple images with `8dp` bottom-start `GIF` badges and
+  merged `Animated image` TalkBack state descriptions on animated images,
   followed by files).
 - **Limits & failures:** `512 MiB` per file. Temporary upload errors show
   `Waiting to upload` during bounded retry; exhaustion shows inline `Error`

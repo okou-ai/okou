@@ -112,9 +112,10 @@ struct ChatSettingsView: View {
           )
           .okouSectionNote()
         }
-        SettingsConnectionsSection(
-          openConnectors: openConnectors, openRemoteDevices: openRemoteDevices)
         StoreProvider(store.settingsResources.store) {
+          SettingsConnectionsSection(
+            resources: store.settingsResources.remoteDevices,
+            openConnectors: openConnectors, openRemoteDevices: openRemoteDevices)
           SettingsModelsSection(models: store.modelStore)
         }
         if let consent = store.aiDataSharingConsent {
@@ -212,7 +213,8 @@ struct ChatSettingsView: View {
       }
       .navigationDestination(isPresented: $showsRemoteDevices) {
         StoreProvider(store.settingsResources.store) {
-          RemoteDevicesView(resources: store.settingsResources.remoteDevices, webURL: store.webURL)
+          ComputerDestination(
+            resources: store.settingsResources.remoteDevices, webURL: store.webURL)
         }
       }
       .onChange(of: scenePhase) { _, current in

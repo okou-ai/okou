@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { chmodSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join } from "node:path";
+import { pipeline } from "node:stream/promises";
 import { ensureRemoteDaemon, type DaemonRequest } from "./daemon";
 import { connectionDir, ensurePrivateDir } from "./paths";
 
@@ -43,7 +44,7 @@ export interface RemoteRsyncOptions {
 }
 
 /**
- * Transfers a file or directory over the connection's shared `okou pipe`
+ * Transfers a file or directory over the connection's shared Control session
  * using `rsync --rsh`, without opening any loopback TCP port on the host.
  */
 export async function runDesktopRemoteRsync(
@@ -51,7 +52,7 @@ export async function runDesktopRemoteRsync(
 ): Promise<void> {
   const sockPath = await ensureRemoteDaemon(
     options.connectionId,
-    options.service,
+    options.service ?? "control",
   );
   const rshProgram = writeRshShim(options.connectionId);
 
@@ -180,35 +181,31 @@ export async function runRemoteRshBridge(
         return;
       }
       handshakeDone = true;
-      if (rest.byteLength > 0) {
-        process.stdout.write(rest);
-      }
-      socket.once("end", () => {
-        socket.end();
-        process.stdout.write("", () => {
-          resolve(0);
-        });
-      });
-      socket.pipe(process.stdout, { end: false });
+      // The first rsync bytes can arrive in the same read as the handshake.
+      // Put them back so the whole download observes stdout backpressure.
+      socket.pause();
+      if (rest.byteLength) socket.unshift(rest);
       process.stdin.pipe(socket);
+      void pipeline(socket, process.stdout, { end: false }).then(
+        () => {
+          process.stdin.unpipe(socket);
+          socket.end();
+          resolve(0);
+        },
+        () => {
+          socket.destroy();
+          resolve(1);
+        },
+      );
     };
 
     socket.on("data", onHandshakeData);
 
     socket.once("error", (error) => {
-      if (!handshakeDone) {
-        fail(error.message);
-        return;
-      }
-      resolve(1);
+      if (!handshakeDone) fail(error.message);
     });
-
-    socket.once("close", (hadError) => {
-      if (!handshakeDone) {
-        fail("Daemon closed before handshake completed");
-        return;
-      }
-      resolve(hadError ? 1 : 0);
+    socket.once("end", () => {
+      if (!handshakeDone) fail("Daemon closed before handshake completed");
     });
   });
 }

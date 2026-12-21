@@ -2,7 +2,6 @@ package ai.okou.android.instructions
 
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
-import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.monotonicTimeSource

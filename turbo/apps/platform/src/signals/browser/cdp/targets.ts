@@ -1,5 +1,4 @@
 import { command, state, type Command, type State } from "ccstate";
-import { createDeferredPromise } from "../../utils.ts";
 import type { OkouBrowserClient } from "@okouai/browser-extension-client";
 import type { ViewerTarget } from "../viewer/types.ts";
 import type { CdpClient } from "./client.ts";
@@ -90,27 +89,8 @@ function createWindowAssertion(
   return command(async ({ get, set }, signal: AbortSignal) => {
     set(assertNative$, signal);
     const revision = get(revision$);
-    const interrupted = createDeferredPromise<never>(
-      { rejection: "owner" },
-      signal,
-    );
-    using _observer = {
-      [Symbol.dispose]() {
-        if (!interrupted.settled()) {
-          interrupted.reject(
-            new DOMException(
-              "Window verification observer ended.",
-              "AbortError",
-            ),
-          );
-        }
-      },
-    };
     const [read] = await Promise.allSettled([
-      Promise.race([
-        native.call("getWindow", { windowId }),
-        interrupted.promise,
-      ]),
+      native.call("getWindow", { windowId }, signal),
     ]);
     signal.throwIfAborted();
     if (read.status === "rejected") {

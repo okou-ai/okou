@@ -4,12 +4,9 @@ import ai.okou.android.core.ui.R
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Typeface
-import androidx.compose.material3.Typography
-import androidx.compose.ui.text.font.FontListFontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.font.createFontFamilyResolver
-import androidx.compose.ui.unit.Density
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -21,33 +18,19 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35])
-class OkouThemeTest {
+class OkouThemeModeTest {
     @Test
-    fun geistFontFamilyRegistersStandardVariableWeights() {
-        val fonts =
-            (GeistFontFamily as FontListFontFamily).fonts.filterIsInstance<GeistVariableFont>()
-        val expectedWeights =
-            listOf(
-                FontWeight.Thin,
-                FontWeight.ExtraLight,
-                FontWeight.Light,
-                FontWeight.Normal,
-                FontWeight.Medium,
-                FontWeight.SemiBold,
-                FontWeight.Bold,
-                FontWeight.ExtraBold,
-                FontWeight.Black,
-            )
-        assertEquals(expectedWeights, fonts.map { it.weight })
-        val density = Density(1f)
-        for (font in fonts) {
-            assertEquals(R.font.geist, font.resId)
-            val wght = font.variationSettings.settings.single { it.axisName == "wght" }
-            assertEquals(font.weight.weight.toFloat(), wght.toVariationValue(density), 0f)
-        }
+    fun okouThemeModeResolvesDarkSettingForEachMode() {
+        assertFalse(OkouThemeMode.LIGHT.resolveDark(systemDark = true))
+        assertFalse(OkouThemeMode.LIGHT.resolveDark(systemDark = false))
+        assertTrue(OkouThemeMode.DARK.resolveDark(systemDark = true))
+        assertTrue(OkouThemeMode.DARK.resolveDark(systemDark = false))
+        assertTrue(OkouThemeMode.SYSTEM.resolveDark(systemDark = true))
+        assertFalse(OkouThemeMode.SYSTEM.resolveDark(systemDark = false))
+    }
+
+    @Test
+    fun geistVariableFontUsesResourceAndWeightForEquality() {
         assertEquals(
             GeistVariableFont(R.font.geist, FontWeight.Medium),
             GeistVariableFont(R.font.geist, FontWeight.Medium),
@@ -61,7 +44,12 @@ class OkouThemeTest {
             GeistVariableFont(R.font.geist, FontWeight.Medium),
         )
     }
+}
 
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35])
+class OkouThemeTest {
     @Test
     @Config(sdk = [28, 35])
     fun geistFontFamilyResolvesMatchingTypefaceWeightsAndItalic() {
@@ -110,36 +98,6 @@ class OkouThemeTest {
             val resolved = resolver.resolve(GeistFontFamily, requested).value as Typeface
             assertEquals(expectedWeight, resolved.weight)
             assertTrue(resolved.isBold)
-        }
-    }
-
-    @Test
-    fun okouTypographyPreservesMaterial3DefaultsWithGeistFont() {
-        val defaults = Typography()
-        val pairs =
-            listOf(
-                defaults.displayLarge to OkouTypography.displayLarge,
-                defaults.displayMedium to OkouTypography.displayMedium,
-                defaults.displaySmall to OkouTypography.displaySmall,
-                defaults.headlineLarge to OkouTypography.headlineLarge,
-                defaults.headlineMedium to OkouTypography.headlineMedium,
-                defaults.headlineSmall to OkouTypography.headlineSmall,
-                defaults.titleLarge to OkouTypography.titleLarge,
-                defaults.titleMedium to OkouTypography.titleMedium,
-                defaults.titleSmall to OkouTypography.titleSmall,
-                defaults.bodyLarge to OkouTypography.bodyLarge,
-                defaults.bodyMedium to OkouTypography.bodyMedium,
-                defaults.bodySmall to OkouTypography.bodySmall,
-                defaults.labelLarge to OkouTypography.labelLarge,
-                defaults.labelMedium to OkouTypography.labelMedium,
-                defaults.labelSmall to OkouTypography.labelSmall,
-            )
-        for ((expected, actual) in pairs) {
-            assertEquals(GeistFontFamily, actual.fontFamily)
-            assertEquals(expected.fontSize, actual.fontSize)
-            assertEquals(expected.lineHeight, actual.lineHeight)
-            assertEquals(expected.letterSpacing, actual.letterSpacing)
-            assertEquals(expected.fontWeight, actual.fontWeight)
         }
     }
 }

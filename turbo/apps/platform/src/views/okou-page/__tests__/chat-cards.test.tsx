@@ -1029,7 +1029,7 @@ test.each([
     expect(scope !== null).toBe(!initiallyAllowed);
     click(
       await findEnabledButton(
-        initiallyAllowed ? "Continue" : "Allow for 1h",
+        initiallyAllowed ? "Continue" : "Allow for 1 hour",
         card,
       ),
     );
@@ -1055,7 +1055,7 @@ test.each([
       expect(cards).toHaveLength(2);
       return cards[1]!;
     });
-    await findEnabledButton("Allow for 1h", renewedCard);
+    await findEnabledButton("Allow for 1 hour", renewedCard);
   },
 );
 
@@ -1064,18 +1064,18 @@ test.each([
     scenario: "access was revoked after review",
     status: "unavailable" as const,
     button: "Continue",
-    result: "Allow for 1h",
+    result: "Allow for 1 hour",
   },
   {
     scenario: "this request already sent a continuation",
     status: "queued" as const,
-    button: "Allow for 1h",
+    button: "Allow for 1 hour",
     result: "Continuation sent",
   },
   {
     scenario: "the recorded follow-up was revoked",
     status: "revoked" as const,
-    button: "Allow for 1h",
+    button: "Allow for 1 hour",
     result: "Follow-up revoked",
   },
 ])("Member approval does not grant when $scenario", async (scenario) => {
@@ -1345,9 +1345,9 @@ test("Member approval reflects transcript continuation on load and reloads on co
     within(continuedCard!).findByText("Continuation sent"),
   ).resolves.toBeVisible();
   expect(queryButton("Continue", continuedCard!)).toBeNull();
-  expect(queryButton("Allow for 1h", continuedCard!)).toBeNull();
+  expect(queryButton("Allow for 1 hour", continuedCard!)).toBeNull();
 
-  await findEnabledButton("Allow for 1h", pendingCard!);
+  await findEnabledButton("Allow for 1 hour", pendingCard!);
   await waitFor(() => {
     expect(
       context.mocks.ably.hasSubscription("connectorAccountAccessChanged"),

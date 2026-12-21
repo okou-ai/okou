@@ -2,7 +2,6 @@ import { customConnectorVisibleTo } from "./custom-connector-access";
 import { command } from "ccstate";
 import { and, eq } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
-import type { CustomConnectorNetworkIntent } from "@okouai/api-contracts/validators/custom-connector-network";
 import type { ConnectorRuntimeSyncResult } from "@okouai/api-contracts/contracts/runners";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { orgCustomConnectors } from "@okouai/db/schema/org-custom-connector";
@@ -25,7 +24,6 @@ interface NetworkRunAuthority {
 interface NetworkRequest {
   readonly method: string;
   readonly url: string;
-  readonly intent: CustomConnectorNetworkIntent;
 }
 
 interface NetworkMatch {
@@ -57,14 +55,11 @@ function validateNetworkRequestScope(args: {
   if (
     !api ||
     firewall.name !== matched.name ||
-    api.networkIntent?.kind !== "direct" ||
-    request.intent.kind !== "direct"
+    api.networkIntent?.kind !== "direct"
   ) {
-    return {
-      error: resourceUnavailable(
-        "Custom connector network intent changed; synchronize before retrying",
-      ),
-    };
+    return resourceUnavailable(
+      "Custom connector network intent changed; synchronize before retrying",
+    );
   }
   const decision = matchFirewallRequestDecision(
     [firewall],
@@ -73,13 +68,10 @@ function validateNetworkRequestScope(args: {
     { [firewall.name]: args.policy },
   );
   if (decision.kind !== "allow" || decision.base !== api.base) {
-    return {
-      error: resourceUnavailable(
-        "The request does not match the current custom connector firewall permission",
-      ),
-    };
+    return resourceUnavailable(
+      "The request does not match the current custom connector firewall permission",
+    );
   }
-  return { intent: api.networkIntent };
 }
 
 function activeNetworkRun(
@@ -166,14 +158,14 @@ export const admitCustomConnectorNetworkRequest$ = command(
         "Custom connector is unavailable for this Run",
       );
     }
-    const scope = validateNetworkRequestScope({
+    const scopeError = validateNetworkRequestScope({
       request: args.request,
       matched: args.matched,
       firewall: runtime.firewall.firewall,
       policy: runtime.networkPolicy,
     });
-    if (scope.error) {
-      return scope.error;
+    if (scopeError) {
+      return scopeError;
     }
     const admission = await settle(
       set(
@@ -181,7 +173,6 @@ export const admitCustomConnectorNetworkRequest$ = command(
         {
           orgId: args.auth.orgId,
           connectorId: args.matched.customConnectorId,
-          expected: scope.intent,
           definitionUpdatedAt: run.definitionUpdatedAt,
         },
         signal,

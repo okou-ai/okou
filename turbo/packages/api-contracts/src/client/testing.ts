@@ -263,7 +263,6 @@ import {
   cronRunEstimatesContract as OriginalCronRunEstimatesContract,
   cronSnapshotChatEventsContract as OriginalCronSnapshotChatEventsContract,
   cronSteerRunTimeBudgetContract as OriginalCronSteerRunTimeBudgetContract,
-  cronSyncSkillsContract as OriginalCronSyncSkillsContract,
   cronTelegramCleanupContract as OriginalCronTelegramCleanupContract,
 } from "../contracts/cron";
 import {
@@ -298,7 +297,6 @@ import {
   cronRunEstimatesContract,
   cronSnapshotChatEventsContract,
   cronSteerRunTimeBudgetContract,
-  cronSyncSkillsContract,
   cronTelegramCleanupContract,
 } from "./cron";
 import {
@@ -532,8 +530,11 @@ import { modelsV2Contract as OriginalModelsV2Contract } from "../contracts/model
 import { modelsV2Contract } from "./models";
 import { morningBriefPreferenceContract as OriginalMorningBriefPreferenceContract } from "../contracts/morning-brief-preference";
 import { morningBriefPreferenceContract } from "./morning-brief-preference";
-import { nodeTunnelContract as OriginalNodeTunnelContract } from "../contracts/node-tunnel";
-import { nodeTunnelContract } from "./node-tunnel";
+import {
+  nodeTunnelContract as OriginalNodeTunnelContract,
+  threadNodeContract as OriginalThreadNodeContract,
+} from "../contracts/node-tunnel";
+import { nodeTunnelContract, threadNodeContract } from "./node-tunnel";
 import { notificationsContract as OriginalNotificationsContract } from "../contracts/notifications";
 import { notificationsContract } from "./notifications";
 import {
@@ -618,6 +619,8 @@ import { runModelsMainContract as OriginalRunModelsMainContract } from "../contr
 import { runModelsMainContract } from "./run-models";
 import { runPhaseTimingContract as OriginalRunPhaseTimingContract } from "../contracts/run-phase-timing";
 import { runPhaseTimingContract } from "./run-phase-timing";
+import { runResourcesContract as OriginalRunResourcesContract } from "../contracts/run-resources";
+import { runResourcesContract } from "./run-resources";
 import {
   runsCancelContract as OriginalRunsCancelContract,
   runsQueueContract as OriginalRunsQueueContract,
@@ -627,12 +630,12 @@ import { runWssContract as OriginalRunWssContract } from "../contracts/run-wss";
 import { runWssContract } from "./run-wss";
 import { runnerBrowserContract as OriginalRunnerBrowserContract } from "../contracts/runner-browser";
 import { runnerBrowserContract } from "./runner-browser";
-import { runnerHomeBackupsContract as OriginalRunnerHomeBackupsContract } from "../contracts/runner-home-backups";
-import { runnerHomeBackupsContract } from "./runner-home-backups";
+import { runnerSessionBackupsContract as OriginalRunnerSessionBackupsContract } from "../contracts/runner-session-backups";
+import { runnerSessionBackupsContract } from "./runner-session-backups";
 import { runnersRunStartupContract as OriginalRunnersRunStartupContract } from "../contracts/runner-startup";
 import { runnersRunStartupContract } from "./runner-startup";
 import {
-  runSecondaryContextContract as OriginalRunSecondaryContextContract,
+  runInnerVoiceContract as OriginalRunInnerVoiceContract,
   runnersBuiltinFirewallCatalogContract as OriginalRunnersBuiltinFirewallCatalogContract,
   runnersCancellationContract as OriginalRunnersCancellationContract,
   runnersConnectorRuntimeSyncContract as OriginalRunnersConnectorRuntimeSyncContract,
@@ -640,7 +643,7 @@ import {
   runnersSteerContract as OriginalRunnersSteerContract,
 } from "../contracts/runners";
 import {
-  runSecondaryContextContract,
+  runInnerVoiceContract,
   runnersBuiltinFirewallCatalogContract,
   runnersCancellationContract,
   runnersConnectorRuntimeSyncContract,
@@ -748,7 +751,6 @@ import {
   webhookStripeConnectContract as OriginalWebhookStripeConnectContract,
   webhookStripeContract as OriginalWebhookStripeContract,
   webhookSubscriptionUsageContract as OriginalWebhookSubscriptionUsageContract,
-  webhookTelemetryContract as OriginalWebhookTelemetryContract,
   webhookUsageEventContract as OriginalWebhookUsageEventContract,
   webhookWorkflowAutomationContract as OriginalWebhookWorkflowAutomationContract,
 } from "../contracts/webhooks";
@@ -773,7 +775,6 @@ import {
   webhookStripeConnectContract,
   webhookStripeContract,
   webhookSubscriptionUsageContract,
-  webhookTelemetryContract,
   webhookUsageEventContract,
   webhookWorkflowAutomationContract,
 } from "./webhooks";
@@ -1033,7 +1034,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [cronRunEstimatesContract, OriginalCronRunEstimatesContract],
   [cronSnapshotChatEventsContract, OriginalCronSnapshotChatEventsContract],
   [cronSteerRunTimeBudgetContract, OriginalCronSteerRunTimeBudgetContract],
-  [cronSyncSkillsContract, OriginalCronSyncSkillsContract],
   [cronTelegramCleanupContract, OriginalCronTelegramCleanupContract],
   [customConnectorByIdContract, OriginalCustomConnectorByIdContract],
   [customConnectorOAuth2Contract, OriginalCustomConnectorOAuth2Contract],
@@ -1234,6 +1234,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [modelsV2Contract, OriginalModelsV2Contract],
   [morningBriefPreferenceContract, OriginalMorningBriefPreferenceContract],
   [nodeTunnelContract, OriginalNodeTunnelContract],
+  [threadNodeContract, OriginalThreadNodeContract],
   [notificationsContract, OriginalNotificationsContract],
   [onboardingCompleteContract, OriginalOnboardingCompleteContract],
   [onboardingDraftContract, OriginalOnboardingDraftContract],
@@ -1277,13 +1278,14 @@ export const clientDescriptorContracts: readonly (readonly [
   [runConnectorAccountsContract, OriginalRunConnectorAccountsContract],
   [runModelsMainContract, OriginalRunModelsMainContract],
   [runPhaseTimingContract, OriginalRunPhaseTimingContract],
+  [runResourcesContract, OriginalRunResourcesContract],
   [runsCancelContract, OriginalRunsCancelContract],
   [runsQueueContract, OriginalRunsQueueContract],
   [runWssContract, OriginalRunWssContract],
   [runnerBrowserContract, OriginalRunnerBrowserContract],
-  [runnerHomeBackupsContract, OriginalRunnerHomeBackupsContract],
+  [runnerSessionBackupsContract, OriginalRunnerSessionBackupsContract],
   [runnersRunStartupContract, OriginalRunnersRunStartupContract],
-  [runSecondaryContextContract, OriginalRunSecondaryContextContract],
+  [runInnerVoiceContract, OriginalRunInnerVoiceContract],
   [
     runnersBuiltinFirewallCatalogContract,
     OriginalRunnersBuiltinFirewallCatalogContract,
@@ -1360,7 +1362,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [webhookStripeConnectContract, OriginalWebhookStripeConnectContract],
   [webhookStripeContract, OriginalWebhookStripeContract],
   [webhookSubscriptionUsageContract, OriginalWebhookSubscriptionUsageContract],
-  [webhookTelemetryContract, OriginalWebhookTelemetryContract],
   [webhookUsageEventContract, OriginalWebhookUsageEventContract],
   [
     webhookWorkflowAutomationContract,

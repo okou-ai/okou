@@ -24,6 +24,7 @@ import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -37,10 +38,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun zipArchiveSummaryText(index: ZipArchiveIndex): String {
@@ -76,9 +82,10 @@ fun ZipArchiveEntry.iconRes(): Int =
             ZipEntryKind.Pdf,
             ZipEntryKind.Document,
             ZipEntryKind.Other -> UiR.drawable.okou_ic_description
-            ZipEntryKind.Video -> MediaR.drawable.ic_videocam
+            ZipEntryKind.Video -> MediaR.drawable.okou_ic_videocam
             ZipEntryKind.Audio -> UiR.drawable.okou_ic_audio_file
             ZipEntryKind.Zip -> UiR.drawable.okou_ic_folder_zip
+            ZipEntryKind.Database -> UiR.drawable.okou_ic_database
         }
     }
 
@@ -93,6 +100,7 @@ fun ZipArchiveEntry.typeLabelRes(): Int =
             ZipEntryKind.Video -> MediaR.string.artifact_video
             ZipEntryKind.Audio -> R.string.artifact_audio
             ZipEntryKind.Zip -> R.string.artifact_zip
+            ZipEntryKind.Database -> R.string.artifact_database
             ZipEntryKind.Document,
             ZipEntryKind.Other -> R.string.artifact_file
         }
@@ -108,6 +116,16 @@ fun zipEntrySubtitle(entry: ZipArchiveEntry): String {
     )
 }
 
+// Keep the visible rows with their count when an entry temporarily replaces the directory.
+private data class FilteredFiles(
+    val index: ZipArchiveIndex,
+    val query: String,
+    val groups: List<ZipDirectoryGroup>,
+) : PreviewFindStatus.Filtered {
+    override val matched = groups.sumOf { it.entries.size }
+    override val total = index.entries.size
+}
+
 @Composable
 fun ArtifactZipArchiveBody(
     index: ZipArchiveIndex,
@@ -116,11 +134,42 @@ fun ArtifactZipArchiveBody(
     modifier: Modifier = Modifier,
     returnFocusKey: String? = null,
     onReturnFocusConsumed: () -> Unit = {},
+    find: PreviewFindController? = null,
 ) {
     val interactiveActive = active && LocalDestinationInteractive.current
     val currentOnReturnFocusConsumed by rememberUpdatedState(onReturnFocusConsumed)
     val flatIndexByKey =
         remember(index) { index.entries.withIndex().associate { (i, entry) -> entry.key to i } }
+    BindPreviewFindMode(
+        find = find,
+        enabled = active && find != null && index.entries.isNotEmpty(),
+        mode = PreviewFindMode.FilterFiles,
+    )
+    val activeFind = find?.takeIf { active && it.isOpen && it.debouncedQuery.isNotBlank() }
+    val filterQuery = activeFind?.debouncedQuery.orEmpty()
+    val filterState = (activeFind?.status as? FilteredFiles)?.takeIf { it.index == index }
+    val filterSettled = activeFind == null || filterState?.query == filterQuery
+    if (activeFind != null && !filterSettled) {
+        LaunchedEffect(index, activeFind, filterQuery) {
+            val result =
+                withContext(Dispatchers.Default) {
+                    FilteredFiles(
+                        index,
+                        filterQuery,
+                        filterZipArchiveGroups(index.groups, filterQuery),
+                    )
+                }
+            activeFind.updateStatus(result)
+        }
+    }
+    val filteredGroups = filterState?.groups ?: index.groups
+    val activeHighlightQuery = if (filterSettled) filterQuery else ""
+    val hasReturnFocusRow =
+        returnFocusKey != null &&
+            filteredGroups.any { group -> group.entries.any { it.key == returnFocusKey } }
+    if (active && filterSettled && returnFocusKey != null && !hasReturnFocusRow) {
+        LaunchedWhenInteractive(returnFocusKey, filterQuery) { currentOnReturnFocusConsumed() }
+    }
     val colors = MaterialTheme.colorScheme
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(
@@ -137,7 +186,24 @@ fun ArtifactZipArchiveBody(
                 color = colors.onSurfaceVariant,
             )
         }
-        for (group in index.groups) {
+        if (activeFind != null && filterSettled && filteredGroups.isEmpty()) {
+            Text(
+                stringResource(R.string.artifact_find_no_matching_files),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .padding(vertical = 24.dp)
+                        .then(
+                            if (interactiveActive) {
+                                Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                            } else Modifier,
+                        )
+                        .testTag("artifact_zip_empty_filter"),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+        }
+        for (group in filteredGroups) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (!group.isRoot) {
                     Row(
@@ -155,13 +221,37 @@ fun ArtifactZipArchiveBody(
                             modifier = Modifier.size(18.dp),
                             tint = colors.onSurfaceVariant,
                         )
-                        Text(
-                            group.directoryPath,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        if (activeHighlightQuery.isBlank()) {
+                            Text(
+                                group.directoryPath,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        } else {
+                            val highlightedDir =
+                                remember(
+                                    group.directoryPath,
+                                    activeHighlightQuery,
+                                    colors.secondaryContainer,
+                                    colors.onSecondaryContainer,
+                                ) {
+                                    highlightInlineMatches(
+                                        group.directoryPath,
+                                        activeHighlightQuery,
+                                        colors.secondaryContainer,
+                                        colors.onSecondaryContainer,
+                                    )
+                                }
+                            Text(
+                                highlightedDir,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                     }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
@@ -170,7 +260,7 @@ fun ArtifactZipArchiveBody(
                             val flatIndex = flatIndexByKey[entry.key] ?: 0
                             val focusRequester = remember { FocusRequester() }
                             val bringIntoView = remember { BringIntoViewRequester() }
-                            if (active && returnFocusKey == entry.key) {
+                            if (active && filterSettled && returnFocusKey == entry.key) {
                                 LaunchedWhenInteractive(entry.key) {
                                     bringIntoView.bringIntoView()
                                     focusRequester.requestFocus()
@@ -211,11 +301,33 @@ fun ArtifactZipArchiveBody(
                                     )
                                 },
                             ) {
-                                Text(
-                                    entry.filename,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
+                                if (activeHighlightQuery.isBlank()) {
+                                    Text(
+                                        entry.filename,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                } else {
+                                    val highlightedName =
+                                        remember(
+                                            entry.filename,
+                                            activeHighlightQuery,
+                                            colors.secondaryContainer,
+                                            colors.onSecondaryContainer,
+                                        ) {
+                                            highlightInlineMatches(
+                                                entry.filename,
+                                                activeHighlightQuery,
+                                                colors.secondaryContainer,
+                                                colors.onSecondaryContainer,
+                                            )
+                                        }
+                                    Text(
+                                        highlightedName,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }

@@ -53,7 +53,71 @@ import Testing
   let control = #","services":[{"service":"exec","action":"ask","expiresAt":null}]"#
   #expect(try choices(control + #","accessDurations":["1h"]"#) == [.oneHour, .denied])
   #expect(try choices(control + #","accessDurations":[]"#) == [.denied])
-  #expect(try choices(control) == ChatRemoteDevices.Policy.allCases)
+  #expect(try choices(control) == [.oneHour, .twentyFourHours, .sevenDays, .always, .denied])
   // A directory device without service policies omits `services`.
-  #expect(try choices() == ChatRemoteDevices.Policy.allCases)
+  #expect(try choices() == [.oneHour, .twentyFourHours, .sevenDays, .always, .denied])
+}
+
+@Test func batchApprovalMatchesOnlyItsOriginThreadAndServices() throws {
+  let web = try #require(URL(string: "https://app.okou.ai"))
+  let thread = UUID().uuidString
+  let device = UUID()
+  let items = """
+    [{"deviceId":"\(device)","service":"network","reason":"Test + check","operations":["forward"]}]
+    """
+  var link = URLComponents()
+  link.path = "/remote/permissions/batch"
+  link.queryItems = [
+    URLQueryItem(name: "actionId", value: UUID().uuidString),
+    URLQueryItem(name: "threadId", value: thread),
+    URLQueryItem(name: "callbackPrompt", value: "Continue"),
+    URLQueryItem(name: "items", value: items)
+  ]
+  let value = try #require(link.string).replacingOccurrences(of: "+", with: "%2B")
+  let action = try #require(
+    ChatRemoteDeviceApprovalAction.parse(value, webURL: web, threadID: thread))
+  #expect(action.batch?.items.first?.reason == "Test + check")
+  #expect(action.batch?.items.first?.deviceId == device)
+  #expect(
+    ChatRemoteDeviceApprovalAction.parse(value, webURL: web, threadID: UUID().uuidString) == nil)
+  let invalid = value.replacingOccurrences(of: "forward", with: "exec")
+  #expect(ChatRemoteDeviceApprovalAction.parse(invalid, webURL: web, threadID: thread) == nil)
+}
+
+@Test func remoteBatchIntersectsOnlyOutstandingDurationsAndRecognizesCompletion() throws {
+  let web = try #require(URL(string: "https://app.okou.ai"))
+  let thread = UUID().uuidString
+  let first = UUID()
+  let second = UUID()
+  let items = """
+    [{"deviceId":"\(first)","service":"control","reason":"Build","operations":["exec"]},
+     {"deviceId":"\(second)","service":"network","reason":"Preview","operations":["forward"]}]
+    """
+  var link = URLComponents()
+  link.path = "/remote/permissions/batch"
+  link.queryItems = [
+    URLQueryItem(name: "actionId", value: UUID().uuidString),
+    URLQueryItem(name: "threadId", value: thread),
+    URLQueryItem(name: "callbackPrompt", value: "Continue"),
+    URLQueryItem(name: "items", value: items)
+  ]
+  let value = try #require(link.string)
+  let action = try #require(
+    ChatRemoteDeviceApprovalAction.parse(value, webURL: web, threadID: thread))
+  func devices(_ control: String, _ forward: String) throws -> [ChatRemoteDevice] {
+    let json = """
+      [{"id":"\(first)","displayName":"Build","connections":[],"accessDurations":["1h"],
+        "accessAllowed":\(control == "allow"),"accessExpiresAt":null,
+        "services":[{"service":"exec","action":"\(control)","expiresAt":null}]},
+       {"id":"\(second)","displayName":"Preview","connections":[],"accessDurations":["1h","14d","30d"],
+        "accessAllowed":\(forward == "allow"),"accessExpiresAt":null,
+        "services":[{"service":"forward","action":"\(forward)","expiresAt":null}]}]
+      """
+    return try JSONDecoder().decode([ChatRemoteDevice].self, from: Data(json.utf8))
+  }
+  #expect(try action.choices(in: devices("ask", "ask")) == [.oneHour])
+  #expect(
+    try action.choices(in: devices("allow", "ask")) == [.oneHour, .fourteenDays, .thirtyDays])
+  #expect(try action.choices(in: devices("deny", "ask")).isEmpty)
+  #expect(try action.batchGranted(in: devices("allow", "allow")))
 }

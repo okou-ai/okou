@@ -11,6 +11,19 @@ or override is recorded here or in
   (touch targets may extend beyond the visible shape). Use one ripple for a
   row-owned control. Inline text links use native text-link interaction without
   a ripple.
+- **Input mode:** Follow [Android touch mode](https://developer.android.com/develop/ui/views/touch-and-input/input-events#TouchMode).
+  Tapping an action gives press feedback without giving it navigation focus.
+  Keyboard and D-pad navigation show a visible focus indicator. Switching to
+  touch removes navigation outlines and transient keyboard candidate highlights.
+  Preserve selection, search matches, pointer hover, editor focus and independent
+  accessibility focus.
+- **Returning to a control:** Restore the reading position in either mode.
+  References to restoring button or row focus throughout this specification
+  apply to keyboard and D-pad navigation. In touch mode leave the original and
+  fallback actions unfocused, including after refresh or window recreation.
+  If the user drags the list while results load or refresh, keep their new
+  reading position when the data arrives.
+  An overlay still handles Back and an editor can still receive input focus.
 - **Disabled row content:** In shared settings rows, switch rows, and adaptive
   single-choice rows, disabled titles, supporting text, values, icons, and
   selection marks use `38%` `OnSurface` while preserving the row surface and
@@ -74,7 +87,7 @@ or override is recorded here or in
     start/end padding and a `16dp` edge fade when more options extend offscreen;
     scroll focused or chosen chips clear of the fade.
 - **Trailing secondary-filter button:** When a category strip pairs with a
-  secondary filter menu (`Artifacts`, `Workflows`, `Connectors`), place a
+  secondary filter menu (`Artifacts`, `Workflows`, `Connectors`, `Computers`), place a
   `48 × 48dp` `filter_list` `IconButton` (`24dp` glyph, `8dp` gap from the
   strip, `12dp` end inset so its `40dp` state layer aligns with the `16dp`
   outer column edge). Tint with `SecondaryContainer` / `OnSecondaryContainer`
@@ -150,7 +163,8 @@ or override is recorded here or in
     side insets across all three panel layouts.
 - **Shared confirmation dialog:** Centered Material 3 dialog for delete,
   discard, disconnect, sign-out, usage reset, skipping unuploaded attachments,
-  install-source explanation, and bulk mail confirmation: `SurfaceContainerHigh`,
+  opening Android app packages, install-source explanation, and bulk mail
+  confirmation: `SurfaceContainerHigh`,
   `28dp` corners, `360dp` max width, `>= 24dp` outer margin, `24dp` padding,
   `headlineSmall` title (`16dp` to scrollable `bodyMedium` `OnSurfaceVariant`
   body stating object and impact, `24dp` to `TextButton` actions with `8dp`

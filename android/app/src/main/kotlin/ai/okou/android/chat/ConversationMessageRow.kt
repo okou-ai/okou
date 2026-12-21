@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -46,6 +48,7 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.LongState
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +71,7 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -100,27 +104,33 @@ internal sealed interface ConversationTimelineRow {
 }
 
 internal data class ConversationMessage(
-    val message: HistoryMessage,
-    val earlier: List<HistoryMessage> = emptyList(),
+    val results: List<HistoryMessage>,
+    val work: List<HistoryMessage> = emptyList(),
+    val firstMessageId: String = results.first().id,
+    private val replyAnchorId: String? = null,
     val preview: ComposerMessagePreview? = null,
     val summary: ReplySummary? = null,
     val feedbackHeaderPhase: ReplyPhase? = null,
     val failureEventIds: List<String> = emptyList(),
     override val turnActions: ConversationTurnActions? = null,
 ) : ConversationTimelineRow {
+    constructor(message: HistoryMessage) : this(listOf(message))
+
+    val message = results.last()
+
     override val key: String
         get() =
             failureEventIds.firstOrNull()
-                ?: earlier.firstOrNull()?.id
                 ?: message.inputOriginId
-                ?: message.id
+                ?: replyAnchorId
+                ?: firstMessageId
 
     fun includes(id: String?) =
         id != null &&
-            (message.id == id ||
-                message.inputOriginId == id ||
+            (message.inputOriginId == id ||
                 id in failureEventIds ||
-                earlier.any { it.id == id })
+                results.any { it.id == id } ||
+                work.any { it.id == id })
 }
 
 @Composable
@@ -175,11 +185,12 @@ internal fun ConversationMessageRow(
                     phase = entry.summary?.phase,
                 )
                 if (entry.summary != null) {
+                    val work = entry.work
                     var expanded by rememberEarlierRepliesExpanded()
                     if (findHighlight?.reveal != null) {
                         val targetId = findHighlight.messageId
                         LaunchedEffect(targetId) {
-                            if (entry.earlier.any { it.id == targetId }) expanded = true
+                            if (work.any { it.id == targetId }) expanded = true
                         }
                     }
                     val returningReply =
@@ -187,22 +198,22 @@ internal fun ConversationMessageRow(
                             ?: markdownLinkFocusReply(links?.restoreKey)
                             ?: code?.returning?.target?.messageId
                     if (returningReply != null) {
-                        LaunchedEffect(returningReply, entry.earlier) {
-                            if (entry.earlier.any { it.id == returningReply }) expanded = true
+                        LaunchedEffect(returningReply, work) {
+                            if (work.any { it.id == returningReply }) expanded = true
                         }
                     }
                     ConversationReplySummary(
                         entry.summary,
-                        entry.earlier.size,
+                        work.size,
                         expanded,
                         Modifier.conversationEntrance(belowHeader),
                     ) {
                         beforeEarlierRepliesResize()
                         expanded = !expanded
                     }
-                    if (expanded && entry.earlier.isNotEmpty()) {
+                    if (expanded && work.isNotEmpty()) {
                         ConversationReplyTimeline {
-                            for (earlier in entry.earlier) {
+                            for (earlier in work) {
                                 key(earlier.id) {
                                     Column(Modifier.testTag("message_${earlier.id}")) {
                                         MessageBody(
@@ -228,23 +239,36 @@ internal fun ConversationMessageRow(
                         Spacer(Modifier.height(8.dp))
                     }
                 }
-                MessageBody(
-                    message,
-                    artifactActions = replyActions,
-                    artifactTurnKey = entry.key,
-                    earlier = entry.earlier,
-                    findHighlight = findHighlight?.takeIf { it.messageId == message.id },
-                    links = links,
-                    code = codeActions,
-                    actionContext = actionContext,
-                    onQuoteSelection = onQuoteSelection,
-                    onForkSelection = onForkSelection,
-                    modifier =
-                        Modifier.conversationEntrance(
-                            belowHeader ?: motion.entrance(entry, ConversationEntrance.LatestBody),
-                            lift = belowHeader != null,
-                        ),
-                )
+                val entrance =
+                    belowHeader ?: motion.entrance(entry, ConversationEntrance.LatestBody)
+                // A tap belongs to the reply even if a new result moves the artifact to the footer.
+                val pendingMedia = rememberPendingInteraction<ReplyMediaOpen>(entry.key)
+                for ((index, result) in entry.results.withIndex()) {
+                    val last = result === message
+                    key(result.id) {
+                        MessageBody(
+                            result,
+                            followsCard = index > 0,
+                            artifactActions = if (last) replyActions else null,
+                            artifactTurnKey = entry.key,
+                            pendingMedia = pendingMedia,
+                            earlier = if (last) entry.work else emptyList(),
+                            findHighlight = findHighlight?.takeIf { it.messageId == result.id },
+                            links = links,
+                            code = codeActions,
+                            actionContext = actionContext,
+                            onQuoteSelection = onQuoteSelection,
+                            onForkSelection = onForkSelection,
+                            modifier =
+                                if (last)
+                                    Modifier.conversationEntrance(
+                                        entrance,
+                                        lift = belowHeader != null,
+                                    )
+                                else Modifier.testTag("message_${result.id}"),
+                        )
+                    }
+                }
             }
         else ->
             Column(Modifier.fillMaxWidth().testTag("message_${message.id}")) {
@@ -339,16 +363,18 @@ private fun OutgoingMessageBubble(
     }
 }
 
+private fun replyBlockSpacing(betweenCards: Boolean) =
+    if (betweenCards) MarkdownCardSpacing else MarkdownBlockSpacing
+
 @Composable
 private fun EarlierReplyArtifacts(
     group: ReplyArtifactGroup,
     turnKey: String,
     actions: ChatArtifactActions,
 ) {
-    val spacing = if (group.followsCard) MessageArtifactCardSpacing else HistoryMarkdownBlockSpacing
     Column(
-        Modifier.padding(top = spacing),
-        verticalArrangement = Arrangement.spacedBy(MessageArtifactCardSpacing),
+        Modifier.padding(top = replyBlockSpacing(group.followsCard)),
+        verticalArrangement = Arrangement.spacedBy(MarkdownCardSpacing),
     ) {
         for (card in group.cards) {
             key(card.identity) {
@@ -479,8 +505,10 @@ private fun MessageBody(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
     earlierReply: Boolean = false,
+    followsCard: Boolean = false,
     artifactActions: ChatArtifactActions? = null,
     artifactTurnKey: String = message.id,
+    pendingMedia: MutableState<ReplyMediaOpen?> = rememberPendingInteraction(artifactTurnKey),
     earlier: List<HistoryMessage> = emptyList(),
     findHighlight: ConversationFindHighlight? = null,
     links: ConversationLinkActions? = null,
@@ -493,7 +521,9 @@ private fun MessageBody(
 ) {
     val typography = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
-    val markdownHighlight = findHighlight?.takeIf { message.role == HistoryRole.Assistant }
+    val markdownHighlight = findHighlight?.takeIf {
+        message.role == HistoryRole.Assistant && !message.isWorkflowRecap
+    }
     val bodyHighlight = findHighlight.takeUnless { markdownHighlight != null }
     val sourceFocus = artifactActions?.restoreKey ?: links?.restoreKey
     val imageRestore = imageFocusReply(sourceFocus) == message.id
@@ -552,6 +582,9 @@ private fun MessageBody(
                 beforeParsedLayout,
             )
         else null to true
+    if (followsCard) {
+        Spacer(Modifier.height(replyBlockSpacing(markdown?.startsWithCard == true)))
+    }
     val group = markdown?.footer ?: ReplyArtifactGroup()
     val missingTurnCard = artifactActions?.takeIf { actions ->
         !earlierReply &&
@@ -592,8 +625,7 @@ private fun MessageBody(
                 returnActions.restoreReply()
         }
     }
-    // A later reply can replace the body in this turn before the tap is dispatched.
-    var request by rememberPendingInteraction<ReplyMediaOpen>(artifactTurnKey)
+    var request by pendingMedia
     val openPreview = returnActions?.openPreview
     val images = returnActions?.images
     val replyArtifacts =
@@ -729,7 +761,16 @@ private fun MessageBody(
                                 block.title ?: stringResource(R.string.history_reference),
                                 color = mutedForeground,
                             )
+                        HistoryBlockKind.QuestionAnswer ->
+                            UserQuestionAnswerBlock(
+                                answer = checkNotNull(block.questionAnswer),
+                                bodyStyle = style,
+                                foreground = foreground,
+                                mutedForeground = mutedForeground,
+                            )
                         HistoryBlockKind.Voice -> VoiceMessagePlayer(block.voiceClipIds)
+                        HistoryBlockKind.WorkflowRecap ->
+                            WorkflowRecapCard(checkNotNull(block.workflowRecap), message.id, links)
                         HistoryBlockKind.Attachment -> Unit
                         HistoryBlockKind.Error ->
                             Text(block.text, style = style, color = foreground)
@@ -768,14 +809,21 @@ private fun MessageBody(
     val canQuote = onQuoteSelection != null && selectableReply
     val canFork = onForkSelection != null && selectableReply && message.canFork()
     val selectionState = remember(message.id) { SelectionState() }
+    val context = LocalContext.current
+    val inputModeManager = LocalInputModeManager.current
+    val selectAllLabel =
+        if (canQuote || canFork) stringResource(android.R.string.selectAll) else null
     val quoteLabel = if (canQuote) stringResource(R.string.conversation_selection_quote) else null
     val forkLabel = if (canFork) stringResource(R.string.conversation_selection_fork) else null
     SelectionContainer(
         state = selectionState,
         modifier =
-            if (canQuote || canFork) {
+            if ((canQuote || canFork) && selectAllLabel != null) {
                 Modifier.conversationSelectionContextMenu(
                     selectionState = selectionState,
+                    context = context,
+                    selectAllLabel = selectAllLabel,
+                    inputModeManager = inputModeManager,
                     quoteLabel = quoteLabel,
                     forkLabel = forkLabel,
                     eventId = message.id,
@@ -848,6 +896,15 @@ internal fun UserMessageBlocks(
                     borderColor = quoteBorderColor,
                 )
                 index = next
+            }
+            block.kind == HistoryBlockKind.QuestionAnswer -> {
+                UserQuestionAnswerBlock(
+                    answer = checkNotNull(block.questionAnswer),
+                    bodyStyle = style,
+                    foreground = foreground,
+                    mutedForeground = mutedForeground,
+                )
+                index += 1
             }
             block.isInlineUserContent() -> {
                 val run = mutableListOf(block)
@@ -969,6 +1026,32 @@ private fun HistoryFeedback.mayRenderMath(): Boolean =
     source !is HistoryFeedbackSource.Suggestion && displayQuote.mayContainMarkdownMath()
 
 @Composable
+private fun UserQuestionAnswerBlock(
+    answer: HistoryQuestionAnswer,
+    bodyStyle: TextStyle,
+    foreground: Color,
+    mutedForeground: Color,
+) {
+    val questionStyle = MaterialTheme.typography.bodySmall
+    val answerStyle = bodyStyle.copy(fontWeight = FontWeight.Medium)
+    Column(
+        modifier = Modifier.testTag("user_question_answer"),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        for (item in answer.items) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(item.question, style = questionStyle, color = mutedForeground)
+                Text(
+                    item.answers.joinToString("\n"),
+                    style = answerStyle,
+                    color = foreground,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun feedbackGroupHeading(items: List<HistoryFeedback>): String {
     val first = items.first()
     val count = items.size
@@ -1056,6 +1139,40 @@ internal data class ConversationFindHighlight(
 )
 
 @Composable
+internal fun Modifier.revealFindHit(
+    highlight: ConversationFindHighlight?,
+    focus: FocusRequester,
+): Modifier {
+    if (highlight == null) return this
+    val input = LocalInputModeManager.current
+    val bringIntoView = remember { BringIntoViewRequester() }
+    val currentReveal by rememberUpdatedState(highlight.reveal)
+    var coordinates by remember(highlight.target) { mutableStateOf<LayoutCoordinates?>(null) }
+    LaunchedWhileInteractive(highlight.target) {
+        // An underlay can be composed before it is allowed to reveal its match.
+        if (highlight.target.positioned) return@LaunchedWhileInteractive
+        val (reveal, bounds) =
+            snapshotFlow {
+                val request = currentReveal ?: return@snapshotFlow null
+                coordinates?.takeIf { it.isAttached }?.let { request to it }
+            }
+                .filterNotNull()
+                .first()
+        reveal(bounds)
+        if (!bounds.isAttached) return@LaunchedWhileInteractive
+        // Finish positioning the timeline before a cancellable scroll inside a table.
+        // Keep this effect alive for the target even after reveal has been consumed.
+        if (input.inputMode == InputMode.Keyboard) focus.requestFocus()
+        else bringIntoView.bringIntoView()
+    }
+    return bringIntoViewRequester(bringIntoView)
+        .then(
+            if (highlight.reveal != null) Modifier.onGloballyPositioned { coordinates = it }
+            else Modifier,
+        )
+}
+
+@Composable
 internal fun Modifier.conversationFindHighlight(
     highlight: ConversationFindHighlight?,
     contentPadding: PaddingValues? = null,
@@ -1063,20 +1180,6 @@ internal fun Modifier.conversationFindHighlight(
     if (highlight == null) return this
     val colors = MaterialTheme.colorScheme
     val focus = remember { FocusRequester() }
-    val reveal = highlight.reveal
-    val currentReveal by rememberUpdatedState(reveal)
-    var coordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
-    if (reveal != null) {
-        LaunchedWhileInteractive(highlight.target) {
-            val bounds = snapshotFlow {
-                coordinates?.takeIf { it.isAttached }
-            }
-                .filterNotNull()
-                .first()
-            currentReveal?.invoke(bounds)
-            if (bounds.isAttached) focus.requestFocus()
-        }
-    }
     return drawBehind {
             if (highlight.target.highlighted) {
                 val edge = 2.dp.toPx()
@@ -1096,7 +1199,7 @@ internal fun Modifier.conversationFindHighlight(
                 )
             }
         }
-        .then(if (reveal != null) Modifier.onGloballyPositioned { coordinates = it } else Modifier)
+        .revealFindHit(highlight, focus)
         .focusRequester(focus)
         .focusable()
         .semantics(mergeDescendants = true) {}
@@ -1166,7 +1269,10 @@ private fun DeliveryIndicator(rejected: Boolean, modifier: Modifier, retry: (() 
                     Modifier.offset(x = 8.dp)
                         .size(16.dp)
                         .clip(CircleShape)
-                        .indication(interactions, ripple(bounded = false)),
+                        .indication(
+                            interactions,
+                            ripple(bounded = false, focusRingShape = CircleShape),
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     RejectedDeliveryIcon()

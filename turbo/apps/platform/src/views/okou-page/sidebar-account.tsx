@@ -14,6 +14,7 @@ import {
   Plus,
   ChevronRight,
   Settings,
+  UserRoundCog,
   ArrowRightLeft,
   DatabaseBackup,
   FlaskConical,
@@ -32,10 +33,14 @@ import {
   DropdownMenuSubContent,
 } from "@okouai/ui";
 import { clerk$, currentUserInfo$ } from "../../signals/auth.ts";
+import {
+  accountSettingsDialogEnabled$,
+  openClerkAccountSettings$,
+} from "../../signals/clerk-account-settings.ts";
 import { openClerkAddAccount$ } from "../../signals/clerk-add-account.ts";
 import {
   confirmAccountMenuCodexUsageReset$,
-  reloadAccountMenuSubscriptionUsageRows$,
+  refreshAccountMenuOnOpen$,
   type AccountMenuSubscriptionUsageRowsCacheKey,
 } from "../../signals/okou-page/account-menu-subscriptions.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -49,7 +54,6 @@ import { pageSignal$ } from "../../signals/page-signal.ts";
 import { isOrgAdmin$ } from "../../signals/org.ts";
 import {
   billingStatusAsync$,
-  reloadAccountMenuCreditBalances$,
   usagePackCreditsAsync$,
 } from "../../signals/okou-page/billing.ts";
 import {
@@ -69,7 +73,6 @@ import { EmbeddedGuide } from "./embedded-guide.tsx";
 import { AccountHelpMenu } from "./account-help-menu.tsx";
 import { SubscriptionLinkingMenuItem } from "./subscription-linking.tsx";
 import { subscriptionLinkingEnabled$ } from "../../signals/okou-page/subscription-linking.ts";
-import { reloadThirdPartySubscriptions$ } from "../../signals/external/third-party-subscriptions.ts";
 
 interface SessionAccount {
   sessionId: string;
@@ -414,7 +417,7 @@ function CreditBalanceItem({
   );
 }
 
-function UnifiedSettingsGroup({
+function AppSettingsGroup({
   labEnabled,
   onAccountAction,
   onOpenSettings,
@@ -449,8 +452,25 @@ function UnifiedSettingsGroup({
           </span>
         </DropdownMenuItem>
       )}
-      <DropdownMenuSeparator />
     </>
+  );
+}
+
+function AccountSettingsItem({
+  onOpenAccountSettings,
+}: {
+  onOpenAccountSettings: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <DropdownMenuItem onClick={onOpenAccountSettings} className="gap-3 px-3">
+      <UserRoundCog size={18} />
+      <span>
+        {t(($) => {
+          return $.settings.accountMenu.accountSettings;
+        })}
+      </span>
+    </DropdownMenuItem>
   );
 }
 
@@ -589,6 +609,7 @@ export function useAccountProfile() {
   const user =
     userInfoLoadable.state === "hasData" ? userInfoLoadable.data : undefined;
   const features = useLastResolved(featureSwitches$);
+  const accountSettingsEnabled = useLastResolved(accountSettingsDialogEnabled$);
   const labEnabled = features?.[FeatureSwitchKey.Lab] ?? false;
   const current = accounts.find((a) => {
     return a.isActive;
@@ -615,6 +636,7 @@ export function useAccountProfile() {
     others,
     subscriptionRowsCacheKey,
     labEnabled,
+    accountSettingsEnabled,
   };
 }
 
@@ -624,6 +646,7 @@ export function useAccountActions(
 ) {
   const openSettings = useSet(openSettingsDialogAt$);
   const pageSignal = useGet(pageSignal$);
+  const openAccountSettings = useSet(openClerkAccountSettings$);
   const openClerkAddAccount = useSet(openClerkAddAccount$);
 
   const handleAccountAction = (action: AccountAction) => {
@@ -663,6 +686,14 @@ export function useAccountActions(
     detach(openSettings(section, pageSignal), Reason.DomCallback);
   };
 
+  const handleOpenAccountSettings = () => {
+    detach(
+      openAccountSettings(pageSignal),
+      Reason.DomCallback,
+      "open Clerk account settings",
+    );
+  };
+
   const handleOpenSettings = () => {
     openSettingsSection("preference");
   };
@@ -680,6 +711,7 @@ export function useAccountActions(
     handleSwitchSession,
     handleAddAccount,
     handleOpenSettings,
+    handleOpenAccountSettings,
     handleOpenCreditBalance,
     handleOpenModel,
   };
@@ -764,7 +796,6 @@ export function AccountDropdown({
 }) {
   const profile = useAccountProfile();
   const linkingEnabled = useLastResolved(subscriptionLinkingEnabled$) ?? false;
-  const reloadPersonalProviders = useSet(reloadThirdPartySubscriptions$);
   const {
     accountDisplay,
     accountVisible,
@@ -777,6 +808,7 @@ export function AccountDropdown({
     handleSwitchSession,
     handleAddAccount,
     handleOpenSettings,
+    handleOpenAccountSettings,
     handleOpenCreditBalance,
     handleOpenModel,
   } = useAccountActions(profile, onAccountAction);
@@ -787,8 +819,7 @@ export function AccountDropdown({
   const handleOpenCodexReset = (resetCredits: number | null) => {
     setResetDialog({ open: true, resetCredits });
   };
-  const reloadSubscriptions = useSet(reloadAccountMenuSubscriptionUsageRows$);
-  const reloadCreditBalances = useSet(reloadAccountMenuCreditBalances$);
+  const refreshAccountMenu = useSet(refreshAccountMenuOnOpen$);
   const pageSignal = useGet(pageSignal$);
   // The account mark aligns with the rounded-square workspace logo in the rail.
   const avatarShape = "square";
@@ -797,24 +828,13 @@ export function AccountDropdown({
     if (!open) {
       return;
     }
-    // Refresh credit balances every time the menu opens so the displayed
-    // remaining credits reflect the latest usage.
-    detach(
-      reloadCreditBalances(pageSignal),
-      Reason.DomCallback,
-      "reload account menu credit balances",
-    );
-    if (showSubscriptionEntry) {
-      if (linkingEnabled) {
-        reloadPersonalProviders();
-      }
-      return;
-    }
-
-    detach(
-      reloadSubscriptions(subscriptionRowsCacheKey, pageSignal),
-      Reason.DomCallback,
-      "reload account menu subscriptions",
+    refreshAccountMenu(
+      {
+        showSubscriptionEntry,
+        linkingEnabled,
+        subscriptionRowsCacheKey,
+      },
+      pageSignal,
     );
   };
 
@@ -851,19 +871,24 @@ export function AccountDropdown({
             subscriptionRowsCacheKey={subscriptionRowsCacheKey}
             showSubscriptions={!showSubscriptionEntry}
           />
-          <UnifiedSettingsGroup
+          <AppSettingsGroup
             labEnabled={labEnabled}
             onAccountAction={handleAccountAction}
             onOpenSettings={handleOpenSettings}
           />
+          <ExtraAccountActions />
+          <AccountHelpMenu showKeyboardShortcuts={showKeyboardShortcuts} />
+          <DropdownMenuSeparator />
+          {profile.accountSettingsEnabled && (
+            <AccountSettingsItem
+              onOpenAccountSettings={handleOpenAccountSettings}
+            />
+          )}
           <AccountManagementGroup
             others={others}
             onSwitchSession={handleSwitchSession}
             onAddAccount={handleAddAccount}
           />
-          <ExtraAccountActions />
-          <AccountHelpMenu showKeyboardShortcuts={showKeyboardShortcuts} />
-          <DropdownMenuSeparator />
           <SignOutItem onAccountAction={handleAccountAction} />
         </DropdownMenuContent>
       </DropdownMenu>

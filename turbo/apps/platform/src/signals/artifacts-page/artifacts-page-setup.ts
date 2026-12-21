@@ -55,7 +55,11 @@ export const setupArtifactsPage$ = command(
     // A synced artifact shows its Google Drive state on its catalog row.
     set(
       setAblyLoop$,
-      { topic: artifactChangedTopic, loopCommand$: onArtifactsChanged$ },
+      {
+        scope: "member",
+        topic: artifactChangedTopic,
+        loopCommand$: onArtifactsChanged$,
+      },
       signal,
     );
     if (artifactId) {

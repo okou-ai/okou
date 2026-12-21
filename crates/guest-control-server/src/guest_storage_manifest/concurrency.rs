@@ -24,7 +24,7 @@ pub(super) struct BatchConcurrencyMeta {
 /// `archive_readiness`, empty mount list, or invalid/relative mount paths).
 ///
 /// When `check_decoded_only` is `true`, also verifies that the payload is a pure decoded-files
-/// `VM0FILE1` bundle covering 100% of manifest entries with no cached/empty/template-guidance
+/// `VM0FILE1` bundle covering 100% of manifest entries with no cached/empty
 /// entries, setting `decoded_files_only = true` only when all checks pass.
 pub(super) fn extract_concurrency_meta(
     input: &[u8],
@@ -99,11 +99,7 @@ fn is_pure_decoded_payload(manifest: &Manifest, payload: &[u8]) -> bool {
     {
         return false;
     }
-    if manifest
-        .storages
-        .iter()
-        .any(|entry| entry.cached || entry.template_guidance.is_some())
-    {
+    if manifest.storages.iter().any(|entry| entry.cached) {
         return false;
     }
     if manifest
@@ -510,7 +506,7 @@ mod tests {
             storage_files::encode_input(&with_readiness, &[("/home/user/a", &files)]).unwrap();
         assert!(extract_concurrency_meta(&readiness_bundle, true).is_none());
 
-        // Cached or template_guidance entry fails decoded_files_only.
+        // A cached entry fails decoded_files_only.
         let with_cached = serde_json::to_vec(&json!({
             "storageMounts": [{
                 "mountPath": "/home/user/a",
@@ -524,23 +520,6 @@ mod tests {
             storage_files::encode_input(&with_cached, &[("/home/user/a", &files)]).unwrap();
         let cached_meta = extract_concurrency_meta(&cached_bundle, true).unwrap();
         assert!(!cached_meta.decoded_files_only);
-
-        let with_template = serde_json::to_vec(&json!({
-            "storageMounts": [{
-                "mountPath": "/home/user/a",
-                "archiveUrl": "decoded://batch",
-                "templateGuidance": {
-                    "sha256": "0".repeat(64),
-                    "archiveBytes": 128
-                }
-            }]
-        }))
-        .unwrap();
-        assert!(serde_json::from_slice::<Manifest>(&with_template).is_ok());
-        let template_bundle =
-            storage_files::encode_input(&with_template, &[("/home/user/a", &files)]).unwrap();
-        let template_meta = extract_concurrency_meta(&template_bundle, true).unwrap();
-        assert!(!template_meta.decoded_files_only);
 
         // Archive (VM0ARC01) and ordered (VM0ORD01) payloads.
         let archive_path = format!("{}/a.tar.gz", storage_files::STAGED_ARCHIVE_DIR);

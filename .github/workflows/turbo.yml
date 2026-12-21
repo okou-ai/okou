@@ -108,8 +108,6 @@ on:
         required: false
       VERCEL_AUTOMATION_BYPASS_SECRET:
         required: false
-      VERCEL_TOKEN:
-        required: false
 
 # The staging caller holds its lock through E2E and cleanup. This per-run group
 # must not contend with that caller lock. PR/merge-group behavior is unchanged.
@@ -261,7 +259,6 @@ jobs:
       app-preview-url: ${{ steps.preview-urls.outputs.app-url }}
       api-preview-url: ${{ steps.preview-urls.outputs.api-url }}
       api-changed: ${{ steps.detect.outputs.api-changed }}
-      pipe-worker-changed: ${{ steps.detect.outputs.pipe-worker-changed }}
       cli-changed: ${{ steps.detect.outputs.cli-changed }}
       platform-changed: ${{ steps.detect.outputs.platform-changed }}
       migration-changed: ${{ steps.detect.outputs.migration-changed }}
@@ -438,27 +435,18 @@ jobs:
 
       - name: Set preview URLs
         id: preview-urls
+        if: steps.set-job-ref.outputs.job-ref != ''
+        env:
+          JOB_REF: ${{ steps.set-job-ref.outputs.job-ref }}
+          APP_PREVIEW_DOMAIN: ${{ vars.CF_PAGES_PREVIEW_DOMAIN }}
         run: |
-          JOB_REF="${{ steps.set-job-ref.outputs.job-ref }}"
-          PREVIEW_DOMAIN="${{ vars.PREVIEW_DOMAIN }}"
-          APP_PREVIEW_DOMAIN="${{ vars.CF_PAGES_PREVIEW_DOMAIN }}"
-
-          if [ -n "$PREVIEW_DOMAIN" ] && [ -n "$APP_PREVIEW_DOMAIN" ] && [ -n "$JOB_REF" ]; then
-            APP_URL="$(bash .github/scripts/resolve-app-preview-url.sh \
-              "$JOB_REF" \
-              "$APP_PREVIEW_DOMAIN")"
-            {
-              echo "app-url=${APP_URL}"
-              echo "api-url=https://${JOB_REF}-api.${PREVIEW_DOMAIN}"
-            } >> "$GITHUB_OUTPUT"
-            echo "App preview URL uses ${APP_PREVIEW_DOMAIN}; API preview uses ${PREVIEW_DOMAIN}"
-          else
-            {
-              echo "app-url="
-              echo "api-url="
-            } >> "$GITHUB_OUTPUT"
-            echo "Preview URL not set (preview domain or job-ref is empty)"
-          fi
+          set -eu
+          app_url="$(bash .github/scripts/resolve-app-preview-url.sh "$JOB_REF" "$APP_PREVIEW_DOMAIN")"
+          api_url="$(node -p 'require("./.github/scripts/api-worker-preview.cjs").previewOrigin(process.env.JOB_REF)')"
+          {
+            echo "app-url=$app_url"
+            echo "api-url=$api_url"
+          } >> "$GITHUB_OUTPUT"
 
   file-size-check:
     needs: [detect-release]
@@ -622,6 +610,9 @@ jobs:
       - name: Check generated client descriptors
         working-directory: turbo
         run: pnpm --filter @okouai/api-contracts generate:client --check
+      - name: Check Android official template previews
+        working-directory: turbo
+        run: pnpm generate:android-previews --check
       - name: Check client descriptor bundle guard
         working-directory: turbo/apps/platform
         run: pnpm exec tsx --test scripts/check-client-descriptors.node.ts
@@ -1167,7 +1158,7 @@ jobs:
           files: turbo/junit.xml
           report_type: test_results
 
-  test-pipe-worker:
+  test-dev-stack:
     needs: [detect-turbo-ts-checks]
     if: github.event_name != 'push' && needs.detect-turbo-ts-checks.outputs.turbo-ts-checks-needed == 'true'
     runs-on: ubuntu-latest
@@ -1177,38 +1168,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/toolchain-init
-      - name: Build pipe relay for runtime tests
-        working-directory: turbo
-        run: pnpm --filter @okouai/pipe-worker run build
       - name: Test local development services
         working-directory: turbo
         run: node --test scripts/dev-stack.node-test.mjs
-      # Miniflare runs a real workerd process and SQLite Durable Objects per suite.
-      # Keep its SQLite files on tmpfs to avoid container overlay2 disk flush stalls.
-      - name: Test pipe relay Worker
-        working-directory: turbo
-        env:
-          TMPDIR: /dev/shm
-        run: pnpm vitest run --project=@okouai/pipe-worker --no-file-parallelism --coverage.enabled --coverage.reporter=json
-      - name: Upload coverage to Codecov
-        if: success() || failure()
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          flags: pipe-worker
-          files: turbo/coverage/coverage-final.json
-      - name: Upload test results to Codecov
-        if: ${{ !cancelled() }}
-        continue-on-error: true
-        timeout-minutes: 1
-        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          flags: pipe-worker
-          files: turbo/junit.xml
-          report_type: test_results
 
   test-wechat-gateway:
     needs: [detect-turbo-ts-checks]
@@ -1345,7 +1307,7 @@ jobs:
           files: turbo/junit.xml
           report_type: test_results
 
-  # Deploy both API targets with one toolchain and prepared preview database.
+  # PRs, merge groups and staging use the same API Worker for all consumers.
   deploy-api:
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -1357,16 +1319,13 @@ jobs:
     container:
       image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
     needs: [prepare]
-    # Deploy if job-ref is set (PR or main), not a release-please commit, and anything
-    # that needs a live API preview or E2E API token changed.
-    # Runs in merge queue too, but skips GitHub Deployment creation (the bobheadxi/deployments action
-    # cannot resolve the temporary `gh-readonly-queue/*` ref via the GitHub API).
+    # Only trusted sources can deploy a preview with development credentials.
     if: |
-      (github.event_name != 'push' || !startsWith(github.event.head_commit.message, 'chore: release')) &&
-      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) &&
+      (github.event_name == 'merge_group' ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main' && !startsWith(github.event.head_commit.message, 'chore: release')) ||
+       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository)) &&
       needs.prepare.outputs.job-ref != '' && (
         needs.prepare.outputs.api-changed == 'true' ||
-        needs.prepare.outputs.pipe-worker-changed == 'true' ||
         needs.prepare.outputs.cli-changed == 'true' ||
         needs.prepare.outputs.platform-changed == 'true' ||
         needs.prepare.outputs.crates-changed == 'true' ||
@@ -1374,12 +1333,11 @@ jobs:
         needs.prepare.outputs.e2e-changed == 'true'
       )
     outputs:
-      preview-url: ${{ steps.api-alias.outputs.url || steps.api-deploy.outputs.url }}
+      preview-url: ${{ steps.api-worker-deploy.outputs.worker-url }}
     permissions:
       contents: read
       pull-requests: write
       issues: write
-      deployments: write
       id-token: write
     defaults:
       run:
@@ -1535,115 +1493,31 @@ jobs:
           configurePreviewClerkWebhook(process.env.API_ENV_FILE);
           JS
 
-      # Share the API deployment lock and signing configuration. Both API
-      # targets must validate the new relay origin before they publish it.
-      - name: Deploy preview pipe Worker
-        env:
-          JOB_REF: ${{ needs.prepare.outputs.job-ref }}
-          EXPECTED_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          GH_TOKEN: ${{ github.token }}
-          API_ENV_FILE: ${{ steps.api-deploy-env.outputs.file }}
-          CF_WORKERS_SUBDOMAIN: ${{ vars.CF_WORKERS_SUBDOMAIN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_WORKER_DEPLOY_API_TOKEN }}
-          SECRETS_ENCRYPTION_KEY: ${{ secrets.SECRETS_ENCRYPTION_KEY }}
-        run: bash .github/scripts/deploy-pipe-worker.sh preview
-
-      # Validate the final rendered environment before deploying either API
-      # target. Its decoded record lets their runtimes skip schema validation.
+      # Validate after Stripe and Clerk have populated the preview runtime.
       - name: Validate API runtime environment
         env:
           API_ENV_FILE: ${{ steps.api-deploy-env.outputs.file }}
         run: pnpm --dir turbo/apps/api env:validate "$API_ENV_FILE"
 
-      - name: Deploy API to Vercel
-        id: api-deploy
-        uses: ./.github/actions/vercel-deploy
-        with:
-          vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          vercel-org-id: ${{ vars.VERCEL_TEAM_ID }}
-          vercel-project-id: ${{ vars.VERCEL_PROJECT_ID_API }}
-          environment: preview
-          deployment-env: api
-          prebuilt: "true"
-          prebuilt-build-command: |
-            pnpm --dir turbo/apps/api build
-            rm -rf .vercel/output
-            cp -R turbo/apps/api/.vercel/output .vercel/output
-          environment-file: ${{ steps.api-deploy-env.outputs.file }}
-          meta-branch: ${{ github.head_ref || github.ref_name }}
-          meta-pr: ${{ needs.prepare.outputs.job-ref }}
-          skip-start: ${{ github.event_name == 'merge_group' }}
-          skip-finish: ${{ github.event_name == 'merge_group' || (github.event_name == 'pull_request' && vars.PREVIEW_DOMAIN != '') }}
-
-      - name: Check API health
-        run: |
-          set -euo pipefail
-          vercel curl /health --deployment "$API_DEPLOYMENT_URL" --token "$VERCEL_TOKEN" -- \
-            --fail \
-            --show-error \
-            --silent \
-            --max-time 20 \
-            --retry 3 \
-            --retry-delay 2 \
-            --retry-all-errors
-        env:
-          API_DEPLOYMENT_URL: ${{ steps.api-deploy.outputs.url }}
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-
-      - name: Create API Vercel Alias
-        id: api-alias
-        if: vars.PREVIEW_DOMAIN != ''
-        uses: ./.github/actions/vercel-alias
-        with:
-          vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          vercel-org-id: ${{ vars.VERCEL_TEAM_ID }}
-          deployment-url: ${{ steps.api-deploy.outputs.url }}
-          app-name: api
-          job-ref: ${{ needs.prepare.outputs.job-ref }}
-          preview-domain: ${{ vars.PREVIEW_DOMAIN }}
-          deployment-id: ${{ steps.api-deploy.outputs.deployment-id }}
-          deployment-env: ${{ steps.api-deploy.outputs.deployment-env }}
-
-      - name: Post API preview URL
-        if: github.event_name == 'pull_request'
-        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v3.0.5
-        with:
-          header: api-preview
-          message: |
-            API preview: ${{ steps.api-alias.outputs.url || steps.api-deploy.outputs.url }}
-
-      # Reuse the captured source, installed toolchain and resolved API env.
-      # E2E consumes Vercel; auxiliary Worker failures must not block that lane.
       - name: Check Worker deployment contracts and secret handling
-        id: api-worker-checks
-        continue-on-error: true
-        if: >-
-          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
-          (github.event_name == 'push' && github.ref == 'refs/heads/main')
         run: |
           node --test .github/scripts/api-worker-workflow.test.cjs .github/scripts/api-worker-preview.test.cjs
           pnpm --dir turbo/apps/api test:worker-build
 
       - name: Build and deploy API Worker using the shared preview database
         id: api-worker-deploy
-        continue-on-error: true
-        if: >-
-          steps.api-worker-checks.outcome == 'success' && (
-            (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
-            (github.event_name == 'push' && github.ref == 'refs/heads/main')
-          )
         env:
           JOB_REF: ${{ needs.prepare.outputs.job-ref }}
           API_ENV_FILE: ${{ steps.api-deploy-env.outputs.file }}
           # Resolve the existing preview/<ref> branch; deploy-api owns DB setup.
           EXPECTED_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PREVIEW_MERGE_REF: ${{ github.event.merge_group.head_ref }}
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
           NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_WORKER_DEPLOY_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
           # Select each target directly: an unset preview value must never use
-          # staging's certificate or trust pool. Vercel keeps its OIDC config.
+          # staging's certificate or trust pool.
           GCP_MTLS_CERTIFICATE_ID: ${{ vars[format('CF_API_GCP_MTLS_CERTIFICATE_ID_{0}', needs.prepare.outputs.job-ref == 'staging' && 'STAGING' || 'PREVIEW')] }}
           GCP_MTLS_CERTIFICATE_CHAIN: ${{ vars[format('CF_API_GCP_MTLS_CERTIFICATE_CHAIN_{0}', needs.prepare.outputs.job-ref == 'staging' && 'STAGING' || 'PREVIEW')] }}
           GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER: ${{ vars[format('CF_API_GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER_{0}', needs.prepare.outputs.job-ref == 'staging' && 'STAGING' || 'PREVIEW')] }}
@@ -1651,28 +1525,25 @@ jobs:
           # Set these variables to their slugs; CI only attaches the exports.
           CF_API_TRACES_DESTINATION: ${{ vars.CF_API_TRACES_DESTINATION }}
           CF_API_LOGS_DESTINATION: ${{ vars.CF_API_LOGS_DESTINATION }}
-          # Validate native export on isolated PR Workers before staging rollout.
-          CF_API_NATIVE_TELEMETRY: ${{ github.event_name == 'pull_request' && 'true' || 'false' }}
           GH_TOKEN: ${{ github.token }}
         run: node .github/scripts/api-worker-preview.cjs deploy
 
-      - name: Report API Worker preview failure
-        if: >-
-          always() && (
-            steps.api-worker-checks.outcome == 'failure' ||
-            steps.api-worker-deploy.outcome == 'failure'
-          )
+      - name: Verify API Worker health and serving revision
         env:
-          WORKER_CHECKS_OUTCOME: ${{ steps.api-worker-checks.outcome }}
-          WORKER_DEPLOY_OUTCOME: ${{ steps.api-worker-deploy.outcome }}
-        run: |
-          set -euo pipefail
-          echo "::warning::API Worker preview failed (checks=$WORKER_CHECKS_OUTCOME, deploy=$WORKER_DEPLOY_OUTCOME). Vercel API and E2E remain required."
-          {
-            echo "### API Worker preview failed (non-blocking)"
-            echo "Checks: $WORKER_CHECKS_OUTCOME; deployment: $WORKER_DEPLOY_OUTCOME."
-            echo "See the Worker steps above for the failure. Vercel API and E2E remain required."
-          } >> "$GITHUB_STEP_SUMMARY"
+          JOB_REF: ${{ needs.prepare.outputs.job-ref }}
+          API_PREVIEW_URL: ${{ needs.prepare.outputs.api-preview-url }}
+          WORKER_URL: ${{ steps.api-worker-deploy.outputs.worker-url }}
+          WORKER_SOURCE_SHA: ${{ steps.api-worker-deploy.outputs.source-sha }}
+          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+        run: bash .github/scripts/verify-api-worker-preview.sh
+
+      - name: Post API preview URL
+        if: github.event_name == 'pull_request'
+        uses: marocchino/sticky-pull-request-comment@c3e6139e1aa911ef0265c0fbefdcf036f68acdfe # v4.0.2
+        with:
+          header: api-preview
+          message: |
+            API preview: ${{ steps.api-worker-deploy.outputs.worker-url }}
 
       - name: Remove temporary API runtime environments
         if: always()
@@ -1725,7 +1596,6 @@ jobs:
       # Keep the existing repository variable; the gateway no longer uses Pages.
       APP_PREVIEW_DOMAIN: ${{ vars.CF_PAGES_PREVIEW_DOMAIN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
-      PREVIEW_DOMAIN: ${{ vars.PREVIEW_DOMAIN }}
       R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
       R2_BUCKET_NAME: ${{ vars.R2_STATIC_BUCKET_NAME }}
     steps:
@@ -2164,12 +2034,12 @@ jobs:
         run: npm install -g agent-browser@0.22.0
       - name: Run browser E2E tests
         run: |
+          export OKOU_AUTH_DOMAIN="${OKOU_API_BACKEND_URL#https://}"
           BATS_TEST_TIMEOUT=180 ./e2e/test/libs/bats/bin/bats -T ./e2e/tests/02-browser/*.bats
         env:
           OKOU_API_BACKEND_URL: ${{ needs.deploy-api.outputs.preview-url }}
           OKOU_AUTH_URL: ${{ needs.deploy-app.outputs.preview-url }}
           OKOU_AUTH_REDIRECT_URL: ${{ needs.deploy-app.outputs.preview-url }}/_/skeleton
-          OKOU_AUTH_DOMAIN: ${{ needs.prepare.outputs.api-preview-url != '' && format('{0}-api.{1}', needs.prepare.outputs.job-ref, vars.PREVIEW_DOMAIN || 'vm6.ai') || '' }}
           JOB_REF: ${{ needs.prepare.outputs.job-ref }}
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
           VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
@@ -3199,7 +3069,7 @@ jobs:
       - test-browser-extension
       - test-discord-gateway
       - test-link-approval
-      - test-pipe-worker
+      - test-dev-stack
       - test-wechat-gateway
       - deploy-api
       - deploy-app
@@ -3355,7 +3225,7 @@ jobs:
           check_result "test-browser-extension" "${{ needs.test-browser-extension.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-discord-gateway" "${{ needs.test-discord-gateway.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-link-approval" "${{ needs.test-link-approval.result }}" "$TS_CHECK_SKIP_ALLOWED"
-          check_result "test-pipe-worker" "${{ needs.test-pipe-worker.result }}" "$TS_CHECK_SKIP_ALLOWED"
+          check_result "test-dev-stack" "${{ needs.test-dev-stack.result }}" "$TS_CHECK_SKIP_ALLOWED"
           check_result "test-wechat-gateway" "${{ needs.test-wechat-gateway.result }}" "$TS_CHECK_SKIP_ALLOWED"
           # Staging reuses the protected merge group compatibility check.
           check_result "lint-runtime-api-compat" "${{ needs.lint-runtime-api-compat.result }}" "$RUNTIME_API_COMPAT_SKIP_ALLOWED"

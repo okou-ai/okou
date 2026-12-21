@@ -4,7 +4,6 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 
 import {
-  availableIdlePoolConnections,
   createInstrumentedPgStream,
   instrumentPgPool,
 } from "./db-instrumentation";
@@ -74,15 +73,6 @@ export const db: SingletonValue<ApiDb> = Object.assign(
   },
   { peek: nodeDb.peek, reset: nodeDb.reset },
 );
-
-export function availableIdleDbConnections(): number {
-  const runtime = currentRequestRuntime();
-  if (runtime) {
-    return runtime.idleDatabaseConnections?.() ?? 0;
-  }
-  const current = pool.peek();
-  return current ? availableIdlePoolConnections(current) : 0;
-}
 
 export async function closeDbPool(): Promise<void> {
   const current = pool.peek();

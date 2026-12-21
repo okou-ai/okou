@@ -112,6 +112,15 @@ fn helper_exit_code_from_args() -> Option<i32> {
             })
         }
         #[cfg(target_os = "linux")]
+        "restore-session" => {
+            if args.next().is_some() {
+                return Some(2);
+            }
+            Some(i32::from(
+                guest_agent::session_restore::run_helper().is_err(),
+            ))
+        }
+        #[cfg(target_os = "linux")]
         action @ ("stage-home-session" | "install-home-session") => {
             if args.next().is_some() {
                 return Some(2);
@@ -164,8 +173,7 @@ fn helper_exit_code_from_args() -> Option<i32> {
 }
 
 /// Top-level orchestrator. Returns exit code directly (never panics/errors out).
-/// Final telemetry upload is attempted on all paths where the HTTP client can
-/// be initialized; when no API token is configured, that upload is a no-op.
+/// Final telemetry delivery requires the assignment's Runner RPC service.
 async fn run(runtime: GuestRuntime) -> i32 {
     let start = Instant::now();
 
@@ -216,8 +224,7 @@ async fn run(runtime: GuestRuntime) -> i32 {
     record_sandbox_op("heartbeat_start", t.elapsed(), true, None);
 
     let t = Instant::now();
-    let telemetry =
-        Telemetry::spawn_for_paths(runtime.config.run_id.clone(), &runtime.paths, http.clone());
+    let telemetry = Telemetry::spawn_for_paths(&runtime.paths, runtime.config.telemetry_rpc);
     log_info!(LOG_TAG, "Telemetry upload started");
     record_sandbox_op("telemetry_upload_start", t.elapsed(), true, None);
 
@@ -230,12 +237,7 @@ async fn run(runtime: GuestRuntime) -> i32 {
             .map(guest_agent::workload_containment::WorkloadContainment::cpu_stat_paths),
     );
     if let Some(containment) = runtime.workload_containment.clone() {
-        metrics_sources = metrics_sources.with_evidence(
-            containment,
-            telemetry
-                .incident_reporter()
-                .with_sandbox_id(runtime.config.sandbox_id.clone()),
-        );
+        metrics_sources = metrics_sources.with_evidence(containment, telemetry.incident_reporter());
     }
     let metrics_handle = tokio::spawn({
         let shutdown = shutdown.clone();
@@ -468,10 +470,7 @@ async fn execute(
             evidence.as_ref(),
         );
         if let Some(evidence) = evidence.as_ref() {
-            telemetry
-                .incident_reporter()
-                .with_sandbox_id(runtime.config.sandbox_id.clone())
-                .record(evidence.clone());
+            telemetry.incident_reporter().record(evidence.clone());
         }
         match workload_containment.resource_diagnostics() {
             Ok(diagnostics) => {

@@ -165,7 +165,7 @@ def _log_tcp(flow: tcp.TCPFlow) -> None:
     host = server_addr[0] if server_addr else "unknown"
     port = server_addr[1] if server_addr else 0
 
-    # [NETWORK_LOG_FIELDS] — TCP fields; api-contracts is the shared schema boundary.
+    # [NETWORK_LOG_FIELDS] — TCP fields.
     log_entry = {
         "type": "tcp",
         "host": host,

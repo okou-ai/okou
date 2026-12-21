@@ -7,7 +7,6 @@ fn storage_sources_keep_original_readonly_and_memory_identity_without_urls() {
     let manifest = StorageManifest {
         storages: vec![
             StorageEntry {
-                template_guidance: None,
                 name: "skill".into(),
                 mount_path: "/skills".into(),
                 vas_storage_name: "skill".into(),
@@ -16,7 +15,6 @@ fn storage_sources_keep_original_readonly_and_memory_identity_without_urls() {
                 archive_size: None,
             },
             StorageEntry {
-                template_guidance: None,
                 name: "local".into(),
                 mount_path: "/local".into(),
                 vas_storage_name: "local".into(),

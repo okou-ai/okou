@@ -276,28 +276,36 @@ class MessageArtifactLinkTest {
         )
         assertTrue(parseMessageArtifact("https://launch.okou.app/") is MessageArtifact.HostedSite)
 
-        val imgUrl =
-            "$tpl/illustration/assets/bb2f13d1-f849-4a5c-a493-524bc0eda5c2/ref-bookshop-interior.jpg"
+        val images = "$tpl/illustration"
+        for (url in
+            listOf(
+                "$images/assets/bb2f13d1-f849-4a5c-a493-524bc0eda5c2/ref-bookshop-interior.jpg",
+                "$images/assets/62d9162d-efaf-4f61-8766-a1b14a006c90/ref-alpine-express.png",
+                "$images/social-v1/in-motion/feed.webp",
+                "$images/brand-guides-v1/sovra/cover.webp",
+                "$images/brand-guides-v1/sovra/6.webp",
+            )) {
+            assertEquals(url, ArtifactKind.Image, pub(url)?.kind)
+        }
         val vidUrl = "$tpl/video/df99de74-8eea-420c-86d1-c104ba5ba6b6/video-df99de74.mp4"
-        val htmlUrl =
-            "$tpl/presentation/920c6119-1833-4902-bda9-327af1bd8f7f/data-report-presentation.html"
-        assertEquals(
-            ArtifactKind.Image,
-            (parseMessageArtifact(imgUrl) as? MessageArtifact.PublishedFile)?.kind,
-        )
         assertEquals(
             ArtifactKind.Video,
             (parseMessageArtifact(vidUrl) as? MessageArtifact.PublishedFile)?.kind,
         )
-        assertEquals(
-            ArtifactKind.Website,
-            (parseMessageArtifact(htmlUrl) as? MessageArtifact.PublishedSite)?.kind,
-        )
+        for (url in
+            listOf(
+                "$tpl/presentation/920c6119-1833-4902-bda9-327af1bd8f7f/data-report-presentation.html",
+                "$tpl/presentation/in-motion-v1/ambient-tide.html",
+            )) {
+            assertTrue(url, parseMessageArtifact(url) is MessageArtifact.PublishedSite)
+        }
         assertTrue(
             parse("https://welcome-my-okou-20261125.okou.app", stagingWeb, stagingApi)
                 is MessageArtifact.PublishedSite,
         )
-        assertNull(parseMessageArtifact("$tpl/presentation/unlisted.html"))
+        assertNull(parseMessageArtifact("$images/brand-guides-v1/sovra/unlisted.webp"))
+        assertNull(parseMessageArtifact("$tpl/presentation/in-motion-v1/unlisted.html"))
+        assertNull(parseMessageArtifact("$tpl/presentation/in-motion-v1/ambient-tide.html?extra=1"))
     }
 
     @Test

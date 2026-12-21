@@ -11,7 +11,10 @@ live in [Conversation cards](conversation-cards.md), email review in
 
 Use a small Material 3 `TopAppBar` with Back, title, an optional subtitle, and
 end actions (Queue when non-empty, then More listing `Find messages`,
-`Chat resources`, eligible `Share conversation`, divider, and management
+`Chat resources`, `Automations`, `Open browser` for confirmed chats once
+workspace access is ready—opening `${WEB_ORIGIN}/browsers/<threadId>` via the
+[authenticated in-app WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
+or Custom Tabs fallback—eligible `Share conversation`, divider, and management
 actions).
 
 - **Title typography exception:** Use `18/24sp` Medium (`500`, `0sp` tracking)
@@ -189,7 +192,8 @@ silently.
 
 Each manual message starts a visible turn (including follow-ups to active
 runs); automation triggers start a turn on delivery. Keep each turn's latest
-reply visible and collapse distinct earlier replies into an expandable timeline.
+reply and [saved workflow recaps](conversation-cards.md#workflow-recaps) visible.
+Collapse other earlier replies into an expandable timeline.
 
 ### Reply identity
 
@@ -223,6 +227,8 @@ below the latest steer while keeping the prior turn's summary above it.
   app bar); see [Stop outcomes](composer.md#queue-and-stop).
 
 ### Summary and timeline
+
+Count saved workflow cards and their confirmation as one reply.
 
 | Visible replies this turn | Summary row                                                                                                                    |
 | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -348,12 +354,16 @@ unavailable).
 ### Selection quote and fork
 
 On completed, non-error replies when the composer is editable outside share
-mode, append `Quote` (when the draft accepts quotes) and `Fork` (when forkable)
-to Android's native text-selection menu without replacing or overlaying the
-system toolbar. Strip invisible color-swatch joiners and trim whitespace; omit
-empty selections. Pair message/range metadata only when the selection matches
-uniquely. `Quote` appends a [quoted passage](composer.md#quoted-passages) and
-focuses its note; `Fork` opens the fork composer prefilled with that quote.
+mode, place `Quote` (when the draft accepts quotes) and `Fork` (when forkable)
+in Android's native text-selection menu immediately after native `Copy`—ahead
+of `Select all` and third-party text-processing actions—without replacing or
+overlaying the system toolbar (leaving any platform Smart Selection primary
+assist action first when present). Strip invisible color-swatch joiners and trim
+whitespace; omit empty selections and leave Compose's default menu order
+untouched when no normalized selection exists. Pair message/range metadata only
+when the selection matches uniquely. `Quote` appends a
+[quoted passage](composer.md#quoted-passages) and focuses its note; `Fork` opens
+the fork composer prefilled with that quote.
 
 ### Credit usage
 
@@ -386,9 +396,10 @@ cap) above `16dp`-inset
   localized month/day, year when different, trailing `Date unavailable`),
   showing local clock time in `bodySmall` and bolding matches. Empty states:
   `No messages to search` / `No matching messages`.
-- Tapping a hit highlights the target block (expanding its turn if collapsed);
-  Back returns to Find results (restoring query, scroll, and focus), then to
-  the chat. Missing hits stay in place with `This message is unavailable.`.
+- Tapping a hit slides the highlighted target block forward over Find results
+  (expanding its turn if collapsed); predictive Back returns to Find results
+  (restoring query, scroll, and focus), then to the chat. Missing hits stay in
+  place with `This message is unavailable.`.
 
 ## Conversation resources
 
@@ -396,15 +407,61 @@ Opens from More via [250ms slide-over](../shared/motion.md#page-transitions-and-
 (`768dp` cap) using
 [segmented list groups](../shared/components.md#list-rows-and-segmented-lists)
 (`40dp` leading tile, `24dp` trailing icon) in section order: `Artifacts`
-(newest-first with tail pagination), `Origin`, `Workflows`, and `Related chats`.
+(newest-first with tail pagination), `Origin`, `Previously triggered workflows`, and `Related chats`.
 Display persisted per-chat cache immediately and sync on open. Show full empty
 only when every section is confirmed empty (`No artifacts yet` if only
 Artifacts is empty); report section refresh failures on confirmed content via
 the Resources Snackbar without discarding existing rows. Returning from a
-preview restores and focuses the opening artifact (or nearest surviving row /
-Back button if removed).
+preview restores the opening artifact's position. Keyboard navigation also
+restores focus to that artifact (or the nearest surviving row / Back button if
+removed).
+
+The workflow section reflects earlier triggers in the conversation. A
+workflow can remain here after its automation is removed.
+
+## Chat automations
+
+In an existing chat, More → `Automations` opens a
+[detail page](../shared/motion.md#page-transitions-and-predictive-back)
+with Back and the title `Automations`. Keep the list pane on wide screens.
+Show only the signed-in member's rules that deliver to this chat, including
+paused rules and those that have never run. A chat watched by a trigger may
+differ from the delivery chat.
+
+Group by workflow in server order. Use the workflow name as a heading and
+the [automation row](workflows.md#automations) for each rule. Include the
+last run when available. Use the
+[ten-minute memory cache](../shared/state-and-feedback.md#catalog-memory-cache)
+per chat, loading only when the page opens. Chat, workflow detail and the
+directory show the same confirmed status for each rule. Saving or pausing
+one rule preserves changes to other rules, even when a refresh fails, and
+does not extend the lifetime of a cached list. Show newly bound
+rules even when the cached list was empty. A member's rules for one workflow
+share a delivery chat. When a save confirms a move or removal of that binding,
+remove the group from the old chat. Show only confirmed rules in the new chat
+until the full list arrives. If saving or pausing confirms a rule is gone,
+remove just that rule from all three views immediately, even if refresh fails.
+If the workflow itself is unavailable, remove its whole group. Keep system
+rules when refreshing the user workflow directory. Show the full-page empty
+state when no rules deliver here.
+
+- `View rule` opens the workflow's Automations tab at that rule for management
+  and connection recovery. Back returns to the originating row, then the
+  original chat with its draft and reading position intact.
+- `Run now` submits a single run, even when paused. Keep the action in place
+  while pending. Confirm queueing with a Snackbar. Leave schedule and status
+  unchanged. Follow progress in the existing conversation and queue. When
+  submission is uncertain, direct the user to check the chat before retrying.
+  Show failures before queued confirmations when several runs finish together.
+  Keep readable rules visible after a rejection. Remove a missing rule while
+  refreshing the list. Only loss of access to the chat clears the whole list.
+- System-managed rules are read-only.
 
 ## Verification
+
+- Check that a paused, never-run rule appears in Automations without any
+  trigger in Chat resources. Verify rule targeting, Back, single submission
+  and recovery on narrow and wide screens with large text.
 
 - Verify `New chat` → confirmed chat promotion without flicker, model/Project
   subtitle truncation priority, and model-change / next-run notices.

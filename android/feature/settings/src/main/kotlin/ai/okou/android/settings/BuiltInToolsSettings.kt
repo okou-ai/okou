@@ -6,9 +6,9 @@ import ai.okou.android.api.CoalescedWriteAttempt
 import ai.okou.android.api.attemptCoalescedWrite
 import ai.okou.android.api.boundedApiRetryDelayMillis
 import ai.okou.android.api.boundedTransportRetryDelayMillis
-import ai.okou.android.api.generated.ImageToolOption
-import ai.okou.android.api.generated.defaultImageToolModel
-import ai.okou.android.api.generated.imageToolOptions
+import ai.okou.android.api.generated.settings.ImageToolOption
+import ai.okou.android.api.generated.settings.defaultImageToolModel
+import ai.okou.android.api.generated.settings.imageToolOptions
 import ai.okou.android.api.httpRejection
 import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isUnauthenticatedFailure
@@ -61,7 +61,7 @@ data class BuiltInToolsState(
             else model
         }
 
-    fun canChooseImage(option: ImageToolOption): Boolean =
+    internal fun canChooseImage(option: ImageToolOption): Boolean =
         !option.requiresPaidPlan || paidImageModelsAvailable == true && !imagePlanUnavailable
 
     fun enabled(id: String): Boolean? = savingTools[id]?.enabled ?: disabled?.let { id !in it }
@@ -268,11 +268,23 @@ class BuiltInToolsSettings(
             val saved = cache?.load(identity, disabledToolsCache, disabledToolsSerializer)
             if (saved != null && authorized()) mutable.update { it.copy(disabled = saved.value) }
         }
+        var terminalError: Exception? = null
         val disabled =
-            readPreferenceAfterWrites({ it.savingTools.isNotEmpty() }, { toolRevision }) {
+            readPreferenceAfterWrites(
+                writing = { it.savingTools.isNotEmpty() },
+                revision = { toolRevision },
+                onTerminalError = { terminalError = it },
+            ) {
                 service.disabledTools()
             }
         if (!authorized()) return
+        if (terminalError?.isAccessDeniedFailure() == true) {
+            mutable.update {
+                it.copy(disabled = null, preferencesUnavailable = true, savingTools = emptyMap())
+            }
+            clearDisabledCache()
+            return
+        }
         mutable.update {
             it.copy(disabled = disabled ?: it.disabled, preferencesUnavailable = disabled == null)
         }
@@ -286,11 +298,23 @@ class BuiltInToolsSettings(
                 mutable.update { it.copy(confirmedImage = saved.value, imageUnavailable = false) }
             }
         }
+        var terminalError: Exception? = null
         val model =
-            readPreferenceAfterWrites({ it.pendingImage != null }, { imageRevision }) {
+            readPreferenceAfterWrites(
+                writing = { it.pendingImage != null },
+                revision = { imageRevision },
+                onTerminalError = { terminalError = it },
+            ) {
                 service.imageModel() ?: defaultImageToolModel
             }
         if (!authorized()) return
+        if (terminalError?.isAccessDeniedFailure() == true) {
+            mutable.update {
+                it.copy(confirmedImage = null, pendingImage = null, imageUnavailable = true)
+            }
+            clearImageCache()
+            return
+        }
         mutable.update {
             it.copy(
                 confirmedImage = model ?: it.confirmedImage,
@@ -301,13 +325,20 @@ class BuiltInToolsSettings(
     }
 
     private suspend fun refreshImagePlan() {
-        val allowed = readResource(load = service::paidImageModelsAvailable)
+        var terminalError: Exception? = null
+        val allowed =
+            readResource(
+                onTerminalError = { terminalError = it },
+                load = service::paidImageModelsAvailable,
+            )
         currentCoroutineContext().ensureActive()
         if (!authorized()) return
+        val denied = terminalError?.isAccessDeniedFailure() == true
         mutable.update {
             it.copy(
-                paidImageModelsAvailable = allowed ?: it.paidImageModelsAvailable,
-                imagePlanUnavailable = allowed == null,
+                paidImageModelsAvailable =
+                    if (denied) null else allowed ?: it.paidImageModelsAvailable,
+                imagePlanUnavailable = denied || allowed == null,
             )
         }
     }
@@ -315,13 +346,18 @@ class BuiltInToolsSettings(
     private suspend fun <T : Any> readPreferenceAfterWrites(
         writing: (BuiltInToolsState) -> Boolean,
         revision: () -> Long,
+        onTerminalError: (Exception) -> Unit = {},
         load: suspend () -> T,
     ): T? {
         while (authorized()) {
             state.first { !writing(it) }
             val before = revision()
-            val value = readResource(load = load)
-            if (before == revision()) return value
+            var terminalError: Exception? = null
+            val value = readResource(onTerminalError = { terminalError = it }, load = load)
+            if (before == revision()) {
+                if (value == null) terminalError?.let(onTerminalError)
+                return value
+            }
         }
         return null
     }
@@ -365,6 +401,22 @@ class BuiltInToolsSettings(
                 }
             if (write == null || !authorized()) {
                 clearPendingTool(id)
+                return
+            }
+            if (write is CoalescedWriteAttempt.Rejected && write.error.isAccessDeniedFailure()) {
+                val latest = state.value.savingTools[id]
+                toolRevision++
+                mutable.update { value ->
+                    value.copy(
+                        disabled = null,
+                        preferencesUnavailable = true,
+                        savingTools = value.savingTools - id,
+                    )
+                }
+                clearDisabledCache()
+                if (latest != null && latest.visit == visit) {
+                    notice(SettingsNotice.ToolSaveFailed)
+                }
                 return
             }
             val confirmed = (write as? CoalescedWriteAttempt.Confirmed)?.value
@@ -466,6 +518,18 @@ class BuiltInToolsSettings(
                 }
             if (write == null || !authorized()) {
                 clearPendingImage()
+                return
+            }
+            if (write is CoalescedWriteAttempt.Rejected && write.error.isAccessDeniedFailure()) {
+                val latest = state.value.pendingImage
+                imageRevision++
+                mutable.update {
+                    it.copy(confirmedImage = null, pendingImage = null, imageUnavailable = true)
+                }
+                clearImageCache()
+                if (latest != null && latest.visit == visit) {
+                    notice(SettingsNotice.ImageModelSaveFailed)
+                }
                 return
             }
             val confirmed = (write as? CoalescedWriteAttempt.Confirmed)?.value
@@ -594,6 +658,10 @@ class BuiltInToolsSettings(
         )
     }
 
+    private fun clearDisabledCache() {
+        cache?.save(identity, disabledToolsCache, disabledToolsSerializer, null)
+    }
+
     private fun cacheImage(value: String) {
         cache?.save(
             identity,
@@ -601,6 +669,10 @@ class BuiltInToolsSettings(
             String.serializer(),
             ConfirmedSetting(value, nowMillis()),
         )
+    }
+
+    private fun clearImageCache() {
+        cache?.save(identity, imageModelCache, String.serializer(), null)
     }
 }
 

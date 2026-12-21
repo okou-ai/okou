@@ -68,7 +68,8 @@ notification shade when opening Okou.
 
 Author widgets with native Android widgets and Material 3 color tokens
 (supporting light, dark, and Android 12+ Dynamic Color) with `>= 48 × 48dp`
-touch targets on every interactive control.
+touch targets on interactive controls (with the single named compact-list
+exception `status-chats-widget-compact-row` documented below).
 
 ### Quick Capture Bar widget
 
@@ -99,10 +100,23 @@ active workspace's confirmed snapshot. Restrict it to the home screen only
   - `2×2`: Highest-priority unread or running chat (Okou avatar, state label,
     up to 3 title lines, relative time or `Updated HH:mm`), or quiet state
     (`What can I help with?` / `Nothing running`).
-  - `4×2`: Unified header (Okou avatar, `N unread · M working` + `Updated HH:mm`
-    or quiet copy, plus circular `New chat` button) and up to 2 chat rows.
-  - `4×3` / `4×4+`: Same header plus scrollable chat list filling to the bottom
-    edge with no decorative scroll or item-limit footer copy.
+  - `4×2` / `4×3+` (`widthDp >= 220`, unified scrollable list): Compact
+    single-line header (`36dp` minHeight: `22dp` Okou avatar, single-line
+    `14sp` bold busy summary `N unread · M working` with inline `12sp` muted
+    clock time `HH:mm`, or quiet `What can I help with?` with time hidden, plus
+    a pill-shaped `New chat` button — `44×30dp` pill inside a `48×36dp` frame)
+    over a scrollable `ListView` with native `1dp` `outlineVariant` inter-item
+    dividers (no outer header/footer dividers), `12dp` bottom `ListView`
+    padding with `clipToPadding="false"` (so scrolling rows use the full height
+    to the rounded card outline while the last row clears the bottom corner
+    radius cleanly), and no decorative scroll or item-limit footer copy.
+- **Named M3 touch-target exception (`status-chats-widget-compact-row`):** In
+  the unified `4×2` / `4×3+` Status and Chats widget only, full-width
+  scrollable chat rows (~`310dp` wide on standard phones) use `36dp`
+  `minHeight` (expanding via `wrap_content` at `200%` font scale without
+  clipping) and the compact header `New chat` pill uses a `48×36dp` frame so
+  3–4 rows remain immediately scannable in default `4×2`. Quick Capture widgets
+  and signed-out CTAs keep `>= 48 × 48dp`.
 - **Row alignment with Inbox:** Omit redundant chat/pin icons; show leading
   `edit_note` only for draft rows. Unread rows use SemiBold (`600`) with an
   `8dp` solid `Primary` trailing dot; running rows show a static `8dp` hollow
@@ -124,5 +138,8 @@ active workspace's confirmed snapshot. Restrict it to the home screen only
 - Verify dynamic shortcut and Status and Chats priority ordering, cross-workspace
   switching, wrong-user discard, and immediate privacy clearing on sign-out or
   workspace switch.
-- Verify lock-screen exclusion for Status and Chats, `>= 48 × 48dp` targets,
-  and legibility across light, dark, Dynamic Color, and `200%` font scale.
+- Verify lock-screen exclusion for Status and Chats, `>= 48 × 48dp` targets
+  outside the named `status-chats-widget-compact-row` exception (`36dp`
+  `minHeight` expanding with `wrap_content` on full-width Status and Chats list
+  rows and `48×36dp` on its compact header pill), and legibility across light,
+  dark, Dynamic Color, and `200%` font scale.

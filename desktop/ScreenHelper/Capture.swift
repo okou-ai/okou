@@ -92,12 +92,8 @@ enum ScreenHelper {
         UInt8(width >> 8), UInt8(width & 255), UInt8(height >> 8), UInt8(height & 255),
         capture.codec,
       ]))
-    guard let mode = readLine() else { return }
-    if mode == "D" {
-      capture.setBitRate(width * height > 1920 * 1080 ? 50_000_000 : 16_000_000)
-    } else {
-      config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
-    }
+    guard readLine() == "V" else { return }
+    config.minimumFrameInterval = CMTime(value: 1, timescale: 60)
     let cursor = Cursor()
     let polling = Task { @MainActor in
       while !Task.isCancelled {
@@ -121,8 +117,8 @@ enum ScreenHelper {
           } catch {
             config.showsCursor = !show
           }
-        } else if line == "I" {
-          capture.requestKeyFrame()
+        } else if line == "G" {
+          capture.grantFrame()
         } else if line.hasPrefix("B "), let target = Int(line.dropFirst(2)) {
           capture.setBitRate(target)
         } else {
@@ -175,18 +171,12 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
   private let queue = DispatchQueue(label: "encode")
   private let encoder: VTCompressionSession
   private let lock = NSLock()
+  private var ready = true
   private var busy = false
   private var latest: CMSampleBuffer?
   private var pendingBitRate: Int?
-  private var forceKey = false
   private let outputLock = NSLock()
   let codec: UInt8
-
-  func requestKeyFrame() {
-    lock.lock()
-    forceKey = true
-    lock.unlock()
-  }
 
   func setBitRate(_ target: Int) {
     lock.lock()
@@ -259,11 +249,21 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
     else { return }
     lock.lock()
     latest = sample
-    if !busy {
-      busy = true
-      queue.async { self.drain() }
-    }
+    scheduleIfReady()
     lock.unlock()
+  }
+
+  func grantFrame() {
+    lock.lock()
+    ready = true
+    scheduleIfReady()
+    lock.unlock()
+  }
+
+  private func scheduleIfReady() {
+    guard ready, !busy, latest != nil else { return }
+    busy = true
+    queue.async { self.drain() }
   }
 
   // Keep at most one pending raw frame. Waiting on the output pipe must
@@ -271,14 +271,13 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
   private func drain() {
     while true {
       lock.lock()
-      guard let sample = latest, let image = sample.imageBuffer else {
+      guard ready, let sample = latest, let image = sample.imageBuffer else {
         busy = false
         lock.unlock()
         return
       }
       latest = nil
-      let keyFrame = forceKey
-      forceKey = false
+      ready = false
       let bitRate = pendingBitRate
       pendingBitRate = nil
       lock.unlock()
@@ -290,10 +289,9 @@ private final class Capture: NSObject, SCStreamDelegate, SCStreamOutput {
             encoder, key: kVTCompressionPropertyKey_AverageBitRate,
             value: NSNumber(value: bitRate))
         }
-        let options = [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary
         let status = VTCompressionSessionEncodeFrame(
           encoder, imageBuffer: image, presentationTimeStamp: sample.presentationTimeStamp,
-          duration: .invalid, frameProperties: keyFrame ? options : nil, infoFlagsOut: nil
+          duration: .invalid, frameProperties: nil, infoFlagsOut: nil
         ) { status, _, buffer in
           guard status == noErr, let buffer, let (kind, data) = self.annexB(buffer) else {
             self.input.release()

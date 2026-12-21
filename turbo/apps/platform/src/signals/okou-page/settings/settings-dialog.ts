@@ -1,5 +1,6 @@
 import {
   clearBillingEntry$,
+  recordBillingEntry$,
   type BillingEntryPoint,
   type BillingUpgradeEntry,
 } from "../../billing-attribution.ts";
@@ -32,10 +33,8 @@ import {
   settingsDialogSessionActive$,
 } from "./settings-dialog-session.ts";
 import {
-  managedUsagePackSelection,
   resetUsagePackPricing$,
-  setMemberUsageSelections$,
-  setSelectedUsagePackPlan$,
+  selectUsagePackPlan$,
 } from "./usage-pack-pricing-state.ts";
 import {
   billingPlansStandalone$,
@@ -47,6 +46,7 @@ import {
   resetDeleteConfirm$,
   setBillingPlansStandalone$,
   setBillingSubPage$,
+  setInviteDialogOpen$,
 } from "./workspace-settings-state.ts";
 
 // `usage` is the credit balance surface and keeps its id so existing
@@ -185,6 +185,7 @@ export const setSettingsActiveSection$ = command(
 
 export const openSettingsBillingPlans$ = command(
   ({ get, set }, entry: BillingUpgradeEntry) => {
+    set(setInviteDialogOpen$, false);
     set(internalActiveSection$, "billing");
     set(setBillingSubPage$, true, entry);
     set(clearBillingScrollTarget$);
@@ -196,6 +197,14 @@ export const openSettingsBillingPlans$ = command(
   },
 );
 
+export const openSettingsBuyCredits$ = command(
+  ({ set }, entry: BillingEntryPoint, signal: AbortSignal) => {
+    set(recordBillingEntry$, entry);
+    set(requestBuyCreditsScroll$);
+    set(setSettingsActiveSection$, "billing", signal);
+  },
+);
+
 const openSettingsUsagePackPlan$ = command(
   (
     { set },
@@ -204,23 +213,13 @@ const openSettingsUsagePackPlan$ = command(
     entryPoint: BillingEntryPoint,
   ) => {
     set(openSettingsBillingPlans$, entryPoint);
-    set(
-      setMemberUsageSelections$,
-      Object.fromEntries(
-        management.allocations.map((allocation) => {
-          return [
-            allocation.memberId,
-            managedUsagePackSelection(allocation),
-          ] as const;
-        }),
-      ),
-    );
-    set(setSelectedUsagePackPlan$, targetTier);
+    set(selectUsagePackPlan$, targetTier, management);
   },
 );
 
 export const openSettingsUsagePackConfiguration$ = command(
   async ({ get, set }, entryPoint: BillingEntryPoint, signal: AbortSignal) => {
+    set(setInviteDialogOpen$, false);
     const management = await get(usagePackManagementAsync$);
     signal.throwIfAborted();
     if (!management) {

@@ -3,9 +3,11 @@ package ai.okou.android.artifacts
 import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
+import ai.okou.android.LocalPagerSettled
 import ai.okou.android.chat.ConversationHtmlViewport
 import ai.okou.android.chat.ConversationTextAction
 import ai.okou.android.chat.LocalHtmlViewport
+import ai.okou.android.chat.LocalMarkdownFind
 import ai.okou.android.chat.LocalMarkdownHtmlPreview
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
@@ -13,10 +15,12 @@ import ai.okou.android.feature.artifacts.R
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.rememberPreparationSkeleton
+import ai.okou.android.restoreFocusIfKeyboard
+import ai.okou.android.state.rememberArtifactMediaMuted
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
+import ai.okou.android.state.rememberArtifactMediaSpeed
 import ai.okou.android.state.rememberArtifactPageHolder
-import ai.okou.android.workspaceSearchFocusOutline
 import android.text.format.Formatter
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -42,9 +46,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -72,6 +79,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layoutBounds
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -84,10 +92,15 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 const val PreviewAspectRatio = 16f / 9f
 
@@ -204,15 +217,19 @@ fun ArtifactPreview(
     mediaState: ArtifactPreviewMediaState? = null,
     onOpenZipEntry: ((archiveName: String, index: ZipArchiveIndex, entryIndex: Int) -> Unit)? =
         null,
-    zipReturnFocusKey: String? = null,
-    onConsumeZipReturnFocus: () -> Unit = {},
+    onOpenSqliteObject: ((SqliteSchemaObject) -> Unit)? = null,
+    returnFocusKey: String? = null,
+    onReturnFocusConsumed: () -> Unit = {},
     onOpenWith: (() -> Unit)? = null,
     openWithEnabled: Boolean = true,
+    find: PreviewFindController? = null,
+    textSelectionModifier: (@Composable (SelectionState) -> Modifier)? = null,
 ) {
     val preview = source.preview
     val dates = rememberLocalActivityDates()
     val context = LocalContext.current
     val sourceFocus = remember { FocusRequester() }
+    val inputMode = LocalInputModeManager.current
     val titleFocus = remember { FocusRequester() }
     val browserFocusRequester = remember { FocusRequester() }
     val browserUrl = preview?.info?.browserUrl.takeUnless { preview?.problem.isImageUnavailable }
@@ -225,13 +242,22 @@ fun ArtifactPreview(
             resetKey = preview?.id,
         )
     LaunchedWhenInteractive(active, sourceChat?.id, restoreSourceFocus) {
-        if (active && sourceChat != null && restoreSourceFocus && sourceFocus.requestFocus()) {
+        if (
+            active &&
+                sourceChat != null &&
+                restoreSourceFocus &&
+                sourceFocus.restoreFocusIfKeyboard(inputMode)
+        ) {
             onSourceFocusRestored()
         }
     }
     val returnToBrowserAction = browserFocus.shouldRestore(browserUrl != null)
     LaunchedWhenInteractive(active, browserUrl, returnToBrowserAction) {
-        if (active && returnToBrowserAction && browserFocusRequester.requestFocus()) {
+        if (
+            active &&
+                returnToBrowserAction &&
+                browserFocusRequester.restoreFocusIfKeyboard(inputMode)
+        ) {
             browserFocus.consume()
         }
     }
@@ -314,9 +340,8 @@ fun ArtifactPreview(
                         },
                         modifier =
                             Modifier.focusRequester(browserFocusRequester)
-                                .focusProperties { canFocus = active }
-                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .workspaceSearchFocusOutline(ButtonDefaults.outlinedShape),
+                                .focusProperties { if (!active) canFocus = false }
+                                .sizeIn(minWidth = 48.dp, minHeight = 48.dp),
                         contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                     ) {
                         FlowRow(
@@ -339,15 +364,19 @@ fun ArtifactPreview(
             source = source,
             active = active,
             paging = paging,
-            documentActions = documentActions?.withReplyFallback { titleFocus.requestFocus() },
+            documentActions =
+                documentActions?.withReplyFallback { titleFocus.restoreFocusIfKeyboard(inputMode) },
             startupLoading = chrome.startupLoading,
             mediaState = mediaState,
             onCopyFeedback = chrome.onFeedback,
             onOpenZipEntry = onOpenZipEntry,
-            zipReturnFocusKey = zipReturnFocusKey,
-            onConsumeZipReturnFocus = onConsumeZipReturnFocus,
+            onOpenSqliteObject = onOpenSqliteObject,
+            returnFocusKey = returnFocusKey,
+            onReturnFocusConsumed = onReturnFocusConsumed,
             onOpenWith = onOpenWith,
             openWithEnabled = openWithEnabled,
+            find = find,
+            textSelectionModifier = textSelectionModifier,
         )
         if (preview?.hasReadableContent == true) {
             preview.problem?.let { PreviewFeedback(it.previewLabel()) }
@@ -371,7 +400,7 @@ private fun ArtifactSourceAction(
     ConversationTextAction(
         onClick,
         modifier
-            .focusProperties { canFocus = active }
+            .focusProperties { if (!active) canFocus = false }
             .testTag("artifact_source_conversation")
             .then(accessibility),
         enabled = active,
@@ -388,7 +417,7 @@ private fun ArtifactSourceAction(
                 color = color,
             )
             Icon(
-                painterResource(MediaR.drawable.ic_arrow_forward),
+                painterResource(MediaR.drawable.okou_ic_arrow_forward),
                 null,
                 Modifier.size(16.dp),
                 tint = color,
@@ -417,10 +446,13 @@ private fun PreviewContent(
     mediaState: ArtifactPreviewMediaState?,
     onCopyFeedback: ((CopyFeedbackNotice) -> Unit)?,
     onOpenZipEntry: ((archiveName: String, index: ZipArchiveIndex, entryIndex: Int) -> Unit)?,
-    zipReturnFocusKey: String?,
-    onConsumeZipReturnFocus: () -> Unit,
+    onOpenSqliteObject: ((SqliteSchemaObject) -> Unit)?,
+    returnFocusKey: String?,
+    onReturnFocusConsumed: () -> Unit,
     onOpenWith: (() -> Unit)?,
     openWithEnabled: Boolean,
+    find: PreviewFindController?,
+    textSelectionModifier: (@Composable (SelectionState) -> Modifier)?,
 ) {
     val preview = source.preview
     val content = preview?.content
@@ -437,7 +469,7 @@ private fun PreviewContent(
         localAudioState is LocalFileState.Loading && !problem.isImageUnavailable
     val waiting =
         (problem == null &&
-            (content == null || content is ArtifactContent.PreparedZip) &&
+            (content == null || content is ArtifactContent.PreparedFile) &&
             !readableLocalAudio) || checkingLocalAudio
     val readStartedAt = rememberRetainedPreviewReadStart(preview, waiting)
     val localAudioLoading = rememberPreparationSkeleton(preparing = checkingLocalAudio)
@@ -450,6 +482,10 @@ private fun PreviewContent(
     // A page can briefly show a placeholder while leaving or reentering the pager's
     // prepared range. Keep block state until the document itself is composed again.
     val documentState = rememberArtifactPageHolder()
+    val supportsFindBranch = content is ArtifactContent.Text || content is ArtifactContent.Zip
+    if (active && !waiting && !supportsFindBranch) {
+        DisablePreviewFind(find)
+    }
     when {
         content is ArtifactContent.WebsiteCover -> {
             val cover = content.bitmap ?: return
@@ -475,6 +511,10 @@ private fun PreviewContent(
                 canExport = preview.access?.save != null && !preview.access.previewOnly,
                 onCopyFeedback = onCopyFeedback,
                 wrapDocument = { body -> documentState.SaveableStateProvider("document", body) },
+                active = active,
+                find = find,
+                selectionKey = preview.id,
+                selectionModifier = textSelectionModifier,
             )
         content is ArtifactContent.Image ->
             Image(
@@ -483,58 +523,26 @@ private fun PreviewContent(
                 surface.aspectRatio(content.bitmap.width.toFloat() / content.bitmap.height),
                 contentScale = ContentScale.Fit,
             )
-        content is ArtifactContent.Zip || content is ArtifactContent.LocalZip -> {
-            val zipIndex =
-                when (content) {
-                    is ArtifactContent.Zip -> content.index
-                    is ArtifactContent.LocalZip -> content.index
-                }
+        content is ArtifactContent.FilePreview && content != ArtifactContent.Unsupported -> {
             val archiveName =
                 preview.item?.title?.takeIf { it.isNotBlank() }
                     ?: preview.access?.name?.takeIf { it.isNotBlank() }
                     ?: stringResource(R.string.artifact_zip)
-            ArtifactZipArchiveBody(
-                index = zipIndex,
+            FilePreviewBody(
+                content = content,
                 active = active,
-                onOpenEntry = { entryIndex ->
-                    onOpenZipEntry?.invoke(archiveName, zipIndex, entryIndex)
-                },
                 modifier = surface,
-                returnFocusKey = zipReturnFocusKey,
-                onReturnFocusConsumed = onConsumeZipReturnFocus,
+                onOpenEntry = { archive, index ->
+                    onOpenZipEntry?.invoke(archiveName, archive.index, index)
+                },
+                onOpenObject = { _, schemaObject -> onOpenSqliteObject?.invoke(schemaObject) },
+                returnFocusKey = returnFocusKey,
+                onReturnFocusConsumed = onReturnFocusConsumed,
+                find = find,
+                onOpenWith = onOpenWith.takeIf { problem == null },
+                openWithEnabled = openWithEnabled,
             )
         }
-        content is ArtifactContent.ZipEmpty ->
-            Box(surface) { PreviewStatus(R.string.artifact_zip_empty) }
-        content is ArtifactContent.ZipOversized ->
-            Box(surface) {
-                PreviewStatus(
-                    R.string.artifact_zip_too_large,
-                    onOpenWith = onOpenWith.takeIf { problem == null },
-                    openWithEnabled = openWithEnabled,
-                    openWithFocusable = interactiveActive,
-                )
-            }
-        content is ArtifactContent.ZipTooManyEntries ->
-            Box(surface) {
-                PreviewStatus(
-                    R.string.artifact_zip_too_many_entries,
-                    onOpenWith = onOpenWith.takeIf { problem == null },
-                    openWithEnabled = openWithEnabled,
-                    openWithFocusable = interactiveActive,
-                )
-            }
-        content is ArtifactContent.ZipUnsafe ->
-            Box(surface) { PreviewStatus(R.string.artifact_zip_invalid) }
-        content is ArtifactContent.ZipInvalid ->
-            Box(surface) {
-                PreviewStatus(
-                    R.string.artifact_zip_invalid,
-                    onOpenWith = onOpenWith.takeIf { problem == null },
-                    openWithEnabled = openWithEnabled,
-                    openWithFocusable = interactiveActive,
-                )
-            }
         !checkingLocalAudio &&
             ((content is ArtifactContent.Media && !content.video) || readableLocalAudio) ->
             key(preview?.id) {
@@ -584,6 +592,70 @@ private fun PreviewContent(
 }
 
 @Composable
+fun FilePreviewBody(
+    content: ArtifactContent.FilePreview,
+    active: Boolean,
+    onOpenEntry: (ArtifactContent.Zip, Int) -> Unit,
+    onOpenObject: (ArtifactContent.Sqlite, SqliteSchemaObject) -> Unit,
+    returnFocusKey: String?,
+    onReturnFocusConsumed: () -> Unit,
+    find: PreviewFindController?,
+    onOpenWith: (() -> Unit)?,
+    openWithEnabled: Boolean,
+    modifier: Modifier = Modifier,
+    @StringRes unsafeLabel: Int = R.string.artifact_zip_invalid,
+) {
+    val settled = LocalPagerSettled.current
+    val status =
+        when (content) {
+            is ArtifactContent.Zip -> {
+                ArtifactZipArchiveBody(
+                    index = content.index,
+                    active = active,
+                    onOpenEntry = { if (settled) onOpenEntry(content, it) },
+                    modifier = modifier,
+                    returnFocusKey = returnFocusKey,
+                    onReturnFocusConsumed = onReturnFocusConsumed,
+                    find = find,
+                )
+                return
+            }
+            is ArtifactContent.Sqlite -> {
+                ArtifactSqliteOverviewBody(
+                    index = content.index,
+                    active = active,
+                    onOpenObject = { if (settled) onOpenObject(content, it) },
+                    modifier = modifier,
+                    returnFocusKey = returnFocusKey,
+                    onReturnFocusConsumed = onReturnFocusConsumed,
+                )
+                return
+            }
+            ArtifactContent.ZipEmpty -> R.string.artifact_zip_empty
+            ArtifactContent.ZipOversized -> R.string.artifact_zip_too_large
+            ArtifactContent.ZipTooManyEntries -> R.string.artifact_zip_too_many_entries
+            ArtifactContent.ZipUnsafe -> unsafeLabel
+            ArtifactContent.ZipInvalid -> R.string.artifact_zip_invalid
+            ArtifactContent.SqliteEmpty -> R.string.artifact_sqlite_empty
+            ArtifactContent.SqliteOversized -> R.string.artifact_sqlite_too_large
+            ArtifactContent.SqliteInvalid -> R.string.artifact_sqlite_invalid
+            ArtifactContent.Unsupported -> MediaR.string.artifact_preview_unsupported
+        }
+    val allowOpen =
+        content.allowsExternalOpen() &&
+            content != ArtifactContent.ZipEmpty &&
+            content != ArtifactContent.SqliteEmpty
+    Box(modifier) {
+        PreviewStatus(
+            status,
+            onOpenWith = onOpenWith.takeIf { allowOpen },
+            openWithEnabled = openWithEnabled,
+            openWithFocusable = active && LocalDestinationInteractive.current,
+        )
+    }
+}
+
+@Composable
 fun ArtifactTextPreviewBody(
     text: String,
     markdown: ArtifactMarkdownContent?,
@@ -595,19 +667,37 @@ fun ArtifactTextPreviewBody(
     canExport: Boolean = false,
     onCopyFeedback: ((CopyFeedbackNotice) -> Unit)? = null,
     wrapDocument: @Composable (@Composable () -> Unit) -> Unit = { it() },
+    active: Boolean = interactiveActive,
+    find: PreviewFindController? = null,
+    selectionKey: Any? = null,
+    selectionModifier: (@Composable (SelectionState) -> Modifier)? = null,
 ) {
+    val selectionState = remember(selectionKey) { SelectionState() }
     val content: @Composable (Modifier) -> Unit = { bodyModifier ->
-        SelectionContainer(bodyModifier) {
+        val contextMenuModifier = selectionModifier?.invoke(selectionState) ?: Modifier
+        SelectionContainer(
+            state = selectionState,
+            modifier = bodyModifier.then(contextMenuModifier),
+        ) {
             val style = MaterialTheme.typography.bodyLarge
             when {
-                markdown != null ->
+                markdown != null -> {
+                    BindPreviewFindMode(
+                        find = find,
+                        enabled = active && text.isNotEmpty(),
+                        mode = PreviewFindMode.NavigateMatches,
+                    )
+                    val markdownFind =
+                        rememberMarkdownFind(markdown, find?.takeIf { active && it.isOpen })
                     wrapDocument {
                         CompositionLocalProvider(
                             LocalDestinationInteractive provides interactiveActive,
+                            LocalMarkdownFind provides markdownFind,
                         ) {
                             markdown.Content(style, documentActions)
                         }
                     }
+                }
                 structured != null ->
                     wrapDocument {
                         CompositionLocalProvider(
@@ -616,10 +706,21 @@ fun ArtifactTextPreviewBody(
                             ArtifactStructuredTextPreview(
                                 structured = structured,
                                 onCopyFeedback = onCopyFeedback,
+                                active = active,
+                                find = find,
+                                selectionActive = {
+                                    selectionState.selectedTexts.any { it.isNotEmpty() }
+                                },
                             )
                         }
                     }
-                else -> Text(text, Modifier.fillMaxWidth(), style = style)
+                else ->
+                    ArtifactPlainTextPreview(
+                        text = text,
+                        style = style,
+                        active = active,
+                        find = find,
+                    )
             }
         }
     }
@@ -636,6 +737,88 @@ fun ArtifactTextPreviewBody(
             content(Modifier.fillMaxWidth())
         }
     }
+}
+
+private data class PlainTextFindState(val query: String, val matches: TextFindMatches)
+
+@Composable
+private fun ArtifactPlainTextPreview(
+    text: String,
+    style: TextStyle,
+    active: Boolean,
+    find: PreviewFindController?,
+) {
+    val colors = MaterialTheme.colorScheme
+    BindPreviewFindMode(
+        find = find,
+        enabled = active && find != null && text.isNotEmpty(),
+        mode = PreviewFindMode.NavigateMatches,
+    )
+    val activeFind = find?.takeIf { active && it.isOpen }
+    val findOpen = activeFind != null
+    val findQuery = activeFind?.debouncedQuery.orEmpty()
+    var findState by
+        remember(text) { mutableStateOf(PlainTextFindState("", TextFindMatches(emptyList()))) }
+    LaunchedEffect(text, activeFind, findQuery) {
+        if (activeFind == null || findQuery.isBlank()) {
+            findState = PlainTextFindState("", TextFindMatches(emptyList()))
+            activeFind?.updateStatus(PreviewFindStatus.Idle)
+            return@LaunchedEffect
+        }
+        val found = withContext(Dispatchers.Default) { findTextMatchesSuspend(text, findQuery) }
+        findState = PlainTextFindState(findQuery, found)
+        val activeIdx =
+            if (found.ranges.isEmpty()) 0
+            else activeFind.activeMatchIndex.coerceIn(0, found.ranges.lastIndex)
+        activeFind.updateStatus(
+            PreviewFindStatus.Matches(
+                activeIndex = activeIdx,
+                count = found.ranges.size,
+                hasMore = found.hasMore,
+            ),
+        )
+    }
+    val currentMatches =
+        if (findOpen && findState.query == findQuery) findState.matches.ranges else emptyList()
+    val activeMatchIndex = activeFind?.activeMatchIndex ?: 0
+    val baseText = remember(text) { AnnotatedString(text) }
+    val shownText =
+        remember(baseText, currentMatches, activeMatchIndex, colors) {
+            if (currentMatches.isEmpty()) {
+                baseText
+            } else {
+                applyTextFindHighlights(
+                    base = baseText,
+                    matches = currentMatches,
+                    activeIndex = activeMatchIndex,
+                    matchBackground = colors.secondaryContainer,
+                    matchForeground = colors.onSecondaryContainer,
+                    activeBackground = colors.primary,
+                    activeForeground = colors.onPrimary,
+                )
+            }
+        }
+    val bringIntoView = remember { BringIntoViewRequester() }
+    var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val activeRange =
+        if (currentMatches.isNotEmpty()) {
+            currentMatches.getOrNull(activeMatchIndex.coerceIn(0, currentMatches.lastIndex))
+        } else null
+    BringTextRangeIntoView(
+        bringIntoView = bringIntoView,
+        textLayout = textLayout,
+        activeRange = activeRange,
+        navigationKey = Triple(findQuery, activeMatchIndex, activeFind?.navigationEpoch ?: 0),
+    )
+    Text(
+        text = shownText,
+        modifier =
+            Modifier.fillMaxWidth()
+                .bringIntoViewRequester(bringIntoView)
+                .testTag("artifact_plain_text_source"),
+        style = style,
+        onTextLayout = { textLayout = it },
+    )
 }
 
 @Composable
@@ -740,9 +923,8 @@ fun PreviewStatus(
                         onClick = { if (openWithFocusable) onOpenWith() },
                         enabled = openWithEnabled,
                         modifier =
-                            Modifier.focusProperties { canFocus = openWithFocusable }
+                            Modifier.focusProperties { if (!openWithFocusable) canFocus = false }
                                 .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
-                                .workspaceSearchFocusOutline(ButtonDefaults.outlinedShape)
                                 .testTag("artifact_open_with_button"),
                         contentPadding = ButtonDefaults.ButtonWithIconContentPadding,
                     ) {
@@ -780,6 +962,8 @@ fun AudioMediaPreview(
             ?: (source as? ViewerMediaSource.Artifact)?.localFile
     val opened = mediaState?.opened ?: rememberArtifactMediaOpened()
     val position = mediaState?.position ?: rememberArtifactMediaPosition()
+    val speed = mediaState?.speed ?: rememberArtifactMediaSpeed()
+    val muted = mediaState?.muted ?: rememberArtifactMediaMuted()
     val currentRead by rememberUpdatedState(content)
     var failedRead by remember { mutableStateOf<ArtifactContent.Media?>(null) }
     var failedWithoutRemote by remember(localFile) { mutableStateOf(false) }
@@ -803,6 +987,8 @@ fun AudioMediaPreview(
                 playbackPosition = position,
                 onPlaybackFailure = onPlaybackFailure,
                 paging = paging,
+                playbackSpeed = speed,
+                muted = muted,
             )
         }
     }

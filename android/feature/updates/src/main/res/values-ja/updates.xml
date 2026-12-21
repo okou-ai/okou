@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="updates_title">アプリの更新</string>
+    <string name="updates_installed">現在のバージョン %1$s</string>
+    <string name="updates_current">最新バージョンです</string>
+    <string name="updates_preparing">準備中…</string>
+    <string name="updates_installing">インストール中…</string>
+    <string name="updates_check">更新を確認</string>
+    <string name="updates_toolbar">更新</string>
+    <string name="updates_download">アップデートをダウンロード</string>
+    <string name="updates_download_failed">ダウンロードに失敗</string>
+    <string name="updates_check_compatible">バージョンを確認</string>
+    <string name="updates_required_incompatible">この端末では Okou を更新できません</string>
+    <string name="updates_newer_android_required">このアップデートには新しいバージョンの Android が必要です。</string>
+    <string name="updates_required_incompatible_description">このバージョンの Okou はサポートされていません。Android を更新してから、利用可能なバージョンを確認してください。</string>
+    <string name="updates_required_incompatible_short">更新できません</string>
+    <string name="updates_required_short">アップデートが必要</string>
+    <string name="updates_ready">インストールを続ける</string>
+    <string name="updates_required">続行するには Okou を更新してください</string>
+    <string name="updates_required_description">このバージョンはサポートされていません。作業を続けるには更新してください。</string>
+    <string name="updates_downloading">ダウンロード中 · %1$s</string>
+    <string name="updates_needed">新しいバージョンあり</string>
+    <string name="updates_not_needed">最新バージョン</string>
+    <string name="updates_status_check_failed">確認できませんでした</string>
+    <string name="updates_package_size">パッケージ %1$s</string>
+    <string name="updates_version">新しいバージョン %1$s</string>
+    <string name="updates_error_check">更新を確認できません。</string>
+    <string name="updates_error_download">ダウンロードが完了しませんでした。</string>
+    <string name="updates_error_integrity">パッケージを検証できませんでした。</string>
+    <string name="updates_error_identity">このパッケージではインストール済みの Okou を更新できません。</string>
+    <string name="updates_error_storage">更新を保存できません。</string>
+    <string name="updates_error_interrupted">ダウンロードが中断されました。</string>
+    <string name="updates_error_install">Android が更新をインストールできませんでした。</string>
+    <string name="updates_unavailable">適切な更新がまだありません。</string>
+    <string name="updates_android_unsupported">Android を新しいバージョンに更新してから、もう一度確認してください。</string>
+    <string name="updates_waiting_to_install">インストール待ち</string>
+    <string name="updates_retry_download">ダウンロードを再試行</string>
+    <string name="updates_retry_check">再確認</string>
+</resources>

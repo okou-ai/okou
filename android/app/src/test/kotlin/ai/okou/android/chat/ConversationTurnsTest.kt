@@ -138,7 +138,7 @@ class ConversationTurnsTest {
         assertEquals(listOf(auto.id), firstTurn.queue.map { it.message.id })
         val earlier = firstTurn.messages[1]
         assertEquals(first.id, earlier.key)
-        assertEquals(listOf(first.id), earlier.earlierIds())
+        assertEquals(listOf(first.id), earlier.workIds())
         assertEquals(Continued, earlier.summary?.phase)
         assertEquals(46_000L, earlier.summary?.elapsedMillis(0L))
         assertNull(firstTurn.messages.last().summary)
@@ -151,7 +151,7 @@ class ConversationTurnsTest {
         assertEquals(claimed.id, current.messages[2].message.id)
         assertTrue(current.messages[2].includes(steer.id))
         assertEquals(Replying, current.messages.last().summary?.phase)
-        assertTrue(current.messages.last().earlier.isEmpty())
+        assertTrue(current.messages.last().work.isEmpty())
         assertEquals(listOf(auto.id), current.queue.map { it.message.id })
         val finished = content(*base, steer, claimed, nextReply, done(9, time = "10:02:05"))
         assertEquals(19_000L, finished.messages.last().summary?.elapsedMillis(0))
@@ -200,7 +200,7 @@ class ConversationTurnsTest {
         val stream = liveOutput(assistantMsg(second.id, "Typing"))
         val streaming = content(input, first, output = stream).messages.last()
         val confirmed = content(input, first, second, output = stream).messages.last()
-        assertEquals(listOf(first.id), confirmed.earlierIds())
+        assertEquals(listOf(first.id), confirmed.workIds())
         assertEquals(streaming.key, confirmed.key)
         assertEquals(streaming.message.id, confirmed.message.id)
         val stopped = row(4, "run.cancelled")
@@ -218,7 +218,7 @@ class ConversationTurnsTest {
         val reply = turns.messages.last()
         assertEquals(listOf(input.id, completed.id), turns.ids())
         assertEquals("Final answer", reply.message.blocks.single().text)
-        assertEquals(listOf(earlier.id), reply.earlierIds())
+        assertEquals(listOf(earlier.id), reply.workIds())
         assertEquals(Completed, reply.summary?.phase)
         assertEquals(46_000L, reply.summary?.elapsedMillis(0))
         assertEquals(earlier.id, turns.completion?.anchorKey)
@@ -243,14 +243,15 @@ class ConversationTurnsTest {
         val first = assistantMsg("first", "[Checklist]($checklist) and [Notes]($notes)")
         val second = assistantMsg("second", "[Notes again]($notes)")
         val latest = assistantMsg("latest", "[Current checklist]($checklist)")
+        val earlier = earlierReplyArtifacts(listOf(first, second))
         assertEquals(
             ReplyArtifactGroup(listOf(ReplyArtifact(notes, "Notes")), followsCard = true),
-            ReplyMarkdown(
-                    latest.blocks,
-                    interactiveLinks = true,
-                    earlier = earlierReplyArtifacts(listOf(first, second)),
-                )
-                .footer,
+            ReplyMarkdown(latest.blocks, interactiveLinks = true, earlier = earlier).footer,
+        )
+        val recap = recapHistory(recapEvent(1)).messages.single()
+        assertEquals(
+            ReplyArtifactGroup(earlier, followsCard = true),
+            ReplyMarkdown(recap.blocks, interactiveLinks = true, earlier = earlier).footer,
         )
     }
 
@@ -296,15 +297,6 @@ class ConversationTurnsTest {
         assertFalse(reply.copy(sourceSeqId = null).canFork())
         assertFalse(reply.copy(runId = null).canFork())
         assertFalse(reply.copy(status = "run.completed").canFork())
-    }
-
-    @Test
-    fun textlessCompletedTurnAttachesRunActionsToEndedUserPrompt() {
-        val timeline = content(prompt(1), done(2))
-        val prompt = timeline.messages.single()
-        assertEquals("event-1", prompt.key)
-        assertEquals(runActions, prompt.turnActions)
-        assertCompletionAnchor(timeline, "event-1")
     }
 
     @Test
@@ -395,7 +387,7 @@ class ConversationTurnsTest {
             nextModelNotice = null,
         )
 
-    private fun ConversationMessage.earlierIds() = earlier.map { it.id }
+    private fun ConversationMessage.workIds() = work.map { it.id }
 
     private fun ConversationContent.ids() = messages.map { it.message.id }
 

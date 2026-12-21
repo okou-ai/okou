@@ -195,9 +195,11 @@ for (const [name, worker] of Object.entries(workers)) {
   });
 
   for (const status of [302, 307]) {
-    test(`${name} Worker rejects an OG ${status} without following it`, async (t) => {
+    test(`${name} Worker renders metadata after an OG ${status}`, async (t) => {
       const runtime = await createRuntime(t, name, (request) => {
         if (new URL(request.url).hostname === "redirected.example") {
+          assert.equal(request.headers.get("Cookie"), null);
+          assert.equal(request.headers.get("Authorization"), null);
           return Response.json(metadata);
         }
         return new Response(null, {
@@ -205,36 +207,56 @@ for (const [name, worker] of Object.entries(workers)) {
           headers: { Location: "https://redirected.example/metadata" },
         });
       });
-      const response = await runtime.dispatchFetch(worker.url);
+      const response = await runtime.dispatchFetch(worker.url, {
+        headers: {
+          Cookie: "owner-session",
+          Authorization: "Bearer owner-token",
+        },
+      });
       assert.equal(response.status, 200);
       const html = await response.text();
-      if (name === "host") assert.equal(html, hostedHtml);
+      assert.ok(
+        html.includes('property="og:title" content="Published report"'),
+      );
+      if (name === "host") assert.ok(html.includes(body));
       else
-        assert.ok(html.includes(`property="og:image" content="${brandImage}"`));
-      assert.ok(!html.includes("Published report"));
+        assert.ok(
+          html.includes(`property="og:image" content="${metadata.imageUrl}"`),
+        );
     });
   }
 }
 
-for (const state of ["allowed", "denied", "redirect"]) {
-  test(`Host Worker handles ${state} delivery authorization in workerd`, async (t) => {
+for (const { state, redirect, status } of [
+  { state: "allowed", redirect: false, status: 200 },
+  { state: "denied", redirect: false, status: 404 },
+  { state: "allowed", redirect: true, status: 200 },
+  { state: "denied", redirect: true, status: 404 },
+  { state: "unavailable", redirect: true, status: 503 },
+]) {
+  test(`Host Worker handles ${state} delivery authorization${redirect ? " after a redirect" : ""} in workerd`, async (t) => {
+    const authority = "https://redirected.example/authority";
     const runtime = await createRuntime(
       t,
       "host",
       (request) => {
         const url = new URL(request.url);
-        if (url.hostname === "redirected.example")
-          return Response.json({ allowed: true, decision: "allow" });
-        if (url.pathname === `/api/host/delivery/${siteId}/${deploymentId}`) {
-          return state === "redirect"
-            ? new Response(null, {
-                status: 302,
-                headers: { Location: "https://redirected.example/authority" },
-              })
-            : Response.json({
-                allowed: state === "allowed",
-                decision: state === "allowed" ? "allow" : "deny",
-              });
+        if (
+          url.pathname === `/api/host/delivery/${siteId}/${deploymentId}` ||
+          url.href === authority
+        ) {
+          if (redirect && url.href !== authority) {
+            return new Response(null, {
+              status: 302,
+              headers: { Location: authority },
+            });
+          }
+          if (state === "unavailable")
+            return new Response(null, { status: 503 });
+          return Response.json({
+            allowed: state === "allowed",
+            decision: state === "allowed" ? "allow" : "deny",
+          });
         }
         if (url.pathname === "/api/host/aliases/demo") {
           assert.equal(url.searchParams.get("publicBrand"), "okou");
@@ -246,10 +268,7 @@ for (const state of ["allowed", "denied", "redirect"]) {
       true,
     );
     const response = await runtime.dispatchFetch(workers.host.url);
-    assert.equal(
-      response.status,
-      state === "allowed" ? 200 : state === "denied" ? 404 : 503,
-    );
+    assert.equal(response.status, status);
     const html = await response.text();
     assert.equal(html.includes(body), state === "allowed");
   });
@@ -284,11 +303,8 @@ for (const kind of ["probe", "resolution"]) {
           ? `https://connect.okou.app/.okou/domain-verification?domainId=${siteId}&hostname=www.customer-example.net&proof=${proof}`
           : "https://www.customer-example.net/";
       const response = await runtime.dispatchFetch(url);
-      assert.equal(
-        response.status,
-        redirect ? 503 : kind === "probe" ? 200 : 404,
-      );
-      if (!redirect && kind === "probe") {
+      assert.equal(response.status, kind === "probe" ? 200 : 404);
+      if (kind === "probe") {
         assert.deepEqual(await response.json(), { proof });
         assert.equal(response.headers.get("X-Okou-Domain-Probe-Version"), "1");
       }

@@ -183,6 +183,9 @@ async fn execute_cli_injects_user_env_without_runner_owned_bootstrap_env()
         ("CUSTOM_FUTURE_KEY", "ordinary-user-value"),
         ("CUSTOM_PROMPT", "ordinary-user-prompt"),
         ("CUSTOM_API_TOKEN", "ordinary-user-token"),
+        ("DISABLE_TELEMETRY", "1"),
+        ("DISABLE_ERROR_REPORTING", "1"),
+        ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1"),
     ] {
         assert_eq!(cli_env.get(key).map(String::as_str), Some(expected_value));
     }

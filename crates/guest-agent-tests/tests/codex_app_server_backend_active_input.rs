@@ -18,12 +18,22 @@ const EVENT_ID: &str = "6bd71939-58df-48f2-81d4-468da3c788a5";
 async fn codex_app_server_backend_steers_active_input_into_active_turn()
 -> Result<(), Box<dyn std::error::Error>> {
     let mock = common::build_and_locate_mock_codex()?;
+    for inner_voice in [false, true] {
+        check_delivery(&mock, inner_voice).await?;
+    }
+    Ok(())
+}
+
+async fn check_delivery(
+    mock: &std::path::Path,
+    inner_voice: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
     let tmp = tempfile::tempdir()?;
     let server = MockServer::start();
 
     unsafe {
         common::setup_codex_app_server_env(
-            &mock,
+            mock,
             tmp.path(),
             common::CodexAppServerEnvConfig {
                 run_id: RUN_ID,
@@ -53,7 +63,14 @@ async fn codex_app_server_backend_steers_active_input_into_active_turn()
         HttpClient::with_api_config(server.base_url(), "test-token", RUN_ID, Duration::ZERO)?,
     );
     let controller = active_input.controller();
-    let payload = guest_contracts::active_input::encode_active_input(EVENT_ID, "follow-up prompt")?;
+    // Only the server-provided origin can turn this text into a whisper.
+    let text = "Okou Inner Voice. Available credits are running low.";
+    let user_payload = guest_contracts::active_input::encode_active_input(EVENT_ID, text)?;
+    let payload = if inner_voice {
+        guest_contracts::active_input::encode_inner_voice(EVENT_ID, text)?
+    } else {
+        user_payload.clone()
+    };
     assert_eq!(
         controller.handle_control_payload(&payload),
         ActiveInputControlOutcome::Accepted
@@ -64,6 +81,13 @@ async fn codex_app_server_backend_steers_active_input_into_active_turn()
         "the same delivery must not create a second steer"
     );
 
+    if inner_voice {
+        assert!(matches!(
+            controller.handle_control_payload(&user_payload),
+            ActiveInputControlOutcome::Rejected { .. }
+        ));
+    }
+
     let cli_result = tokio::time::timeout(
         Duration::from_secs(5),
         common::execute_cli_with_active_input_for_runtime(
@@ -72,8 +96,7 @@ async fn codex_app_server_backend_steers_active_input_into_active_turn()
             active_input.into_writer(),
         ),
     )
-    .await
-    .expect("execute_cli_with_active_input should return promptly")?;
+    .await??;
 
     assert_eq!(cli_result.exit_code, common::CLEAN_EXIT);
     assert!(cli_result.failure_diagnostic.is_none());
@@ -83,18 +106,25 @@ async fn codex_app_server_backend_steers_active_input_into_active_turn()
         .into_iter()
         .filter(|event| event.get("type").and_then(Value::as_str) == Some("mock.app_server.input"))
         .collect::<Vec<_>>();
-    assert_eq!(input_events.len(), 2);
-    assert_eq!(input_events[0]["kind"], "initial");
+    let [initial, steered] = input_events.as_slice() else {
+        return Err(format!(
+            "expected one initial input and one steer, got {}",
+            input_events.len()
+        )
+        .into());
+    };
+    assert_eq!(initial.get("kind"), Some(&json!("initial")));
     assert_eq!(
-        input_events[0]["text"],
-        "drive the app-server backend with active input"
+        initial.get("text"),
+        Some(&json!("drive the app-server backend with active input"))
     );
-    assert_eq!(input_events[1]["kind"], "steered");
-    assert_eq!(input_events[1]["text"], "follow-up prompt");
-    let client_user_message_id = input_events[1]["turn_request_client_user_message_id"]
-        .as_str()
-        .expect("steered input should carry an internal UUID");
-    assert_eq!(client_user_message_id, EVENT_ID);
-
+    assert_eq!(steered.get("kind"), Some(&json!("steered")));
+    assert_eq!(steered.get("text"), Some(&json!(text)));
+    let client_id = steered.get("turn_request_client_user_message_id");
+    if inner_voice {
+        assert!(client_id.is_none_or(Value::is_null));
+    } else {
+        assert_eq!(client_id, Some(&json!(EVENT_ID)));
+    }
     Ok(())
 }

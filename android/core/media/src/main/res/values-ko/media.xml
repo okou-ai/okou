@@ -3,13 +3,11 @@
     <string name="artifact_access_denied">이 결과물에 액세스할 권한이 없습니다</string>
     <string name="artifact_avatar">아바타</string>
     <string name="artifact_image_actions">이미지 작업</string>
-    <string name="artifact_image_animated_badge">애니메이션</string>
     <string name="artifact_image_animated_state">애니메이션 이미지</string>
     <string name="artifact_image_collapse">이미지 뷰어 접기</string>
     <string name="artifact_image_expand">이미지 뷰어 펼치기</string>
     <string name="artifact_image_fit">화면에 맞추기</string>
     <string name="artifact_image_fitted">화면에 맞춤</string>
-    <string name="artifact_image_gif_state">애니메이션 GIF</string>
     <string name="artifact_image_load_failed">일시적으로 이미지를 불러올 수 없습니다</string>
     <string name="artifact_image_loading">이미지 불러오는 중…</string>
     <string name="artifact_image_next_page">다음 이미지</string>
@@ -21,10 +19,15 @@
     <string name="artifact_image_unavailable">이미지를 사용할 수 없음</string>
     <string name="artifact_image_zoom_in">확대</string>
     <string name="artifact_image_zoom_out">축소</string>
+    <string name="artifact_mute">음소거</string>
     <string name="artifact_next_item">다음 항목</string>
+    <string name="artifact_no_audio_track">오디오 트랙 없음</string>
     <string name="artifact_open_denied">이 파일을 열 수 없습니다.</string>
     <string name="artifact_open_failed">이 파일을 열 준비를 할 수 없습니다.</string>
     <string name="artifact_open_no_app">이 파일을 열 수 있는 앱이 없습니다.</string>
+    <string name="artifact_open_package_confirm">계속 열기</string>
+    <string name="artifact_open_package_message">%1$s은(는) Android 앱 패키지이며 기기에 앱을 설치할 수 있습니다. 출처를 신뢰하는 경우에만 여세요.</string>
+    <string name="artifact_open_package_title">앱 패키지를 열까요?</string>
     <string name="artifact_open_preparing">열기 준비 중…</string>
     <string name="artifact_open_website">브라우저에서 열기</string>
     <string name="artifact_open_with">다른 앱에서 열기</string>
@@ -32,6 +35,8 @@
     <string name="artifact_pdf_loading">PDF 불러오는 중…</string>
     <string name="artifact_play">재생</string>
     <string name="artifact_play_media">미디어 재생</string>
+    <string name="artifact_playback_speed">재생 속도, %1$s</string>
+    <string name="artifact_playback_speed_normal">%1$s · 보통</string>
     <string name="artifact_presentation">프레젠테이션</string>
     <string name="artifact_preview_collapse">미리보기 접기</string>
     <string name="artifact_preview_expand">미리보기 펼치기</string>
@@ -52,8 +57,10 @@
     <string name="artifact_share_file">파일 공유</string>
     <string name="artifact_share_image">이미지 공유</string>
     <string name="artifact_share_preparing">공유 준비 중…</string>
+    <string name="artifact_unmute">음소거 해제</string>
     <string name="artifact_video">동영상</string>
     <string name="artifact_view_source">원본 대화 보기</string>
     <string name="inline_video_loading">동영상 불러오는 중…</string>
     <string name="inline_video_unavailable">동영상을 사용할 수 없음</string>
+    <string name="artifact_find">찾기</string>
 </resources>

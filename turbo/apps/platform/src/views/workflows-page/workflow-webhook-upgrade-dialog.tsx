@@ -15,12 +15,9 @@ import { isOrgAdmin$ } from "../../signals/org.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import {
   setWorkflowWebhookUpgradeDialogOpen$,
+  upgradeForWorkflowWebhooks$,
   workflowWebhookUpgradeDialogOpen$,
 } from "../../signals/workflows-page/workflows-signals.ts";
-import {
-  openSettingsBillingPlans$,
-  setSettingsDialogOpen$,
-} from "../../signals/okou-page/settings/settings-dialog.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 
 export function WorkflowWebhookUpgradeDialog() {
@@ -28,15 +25,12 @@ export function WorkflowWebhookUpgradeDialog() {
   const open = useGet(workflowWebhookUpgradeDialogOpen$);
   const setOpen = useSet(setWorkflowWebhookUpgradeDialogOpen$);
   const isAdmin = useLastResolved(isOrgAdmin$) ?? false;
-  const openBillingPlans = useSet(openSettingsBillingPlans$);
-  const setSettingsDialogOpen = useSet(setSettingsDialogOpen$);
+  const upgradeForWebhooks = useSet(upgradeForWorkflowWebhooks$);
   const pageSignal = useGet(pageSignal$);
 
   const upgrade = () => {
-    setOpen(false);
-    openBillingPlans("workflow_webhook");
     detach(
-      setSettingsDialogOpen(true, pageSignal),
+      upgradeForWebhooks(pageSignal),
       Reason.DomCallback,
       "open Team billing plans for webhook automations",
     );

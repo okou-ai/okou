@@ -234,7 +234,11 @@ function createBankingSubscription(
   return command(({ set }, signal: AbortSignal) => {
     set(
       setAblyLoop$,
-      { topic: "bankingAccessChanged", loopCommand$: invalidate$ },
+      {
+        scope: "member",
+        topic: "bankingAccessChanged",
+        loopCommand$: invalidate$,
+      },
       signal,
     );
   });

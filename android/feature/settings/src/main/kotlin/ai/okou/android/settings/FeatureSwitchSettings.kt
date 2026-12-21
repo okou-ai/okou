@@ -1,8 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.MemorySnapshotClock
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.LabFeatureSwitches
+import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.isFreshMemorySnapshot
@@ -27,7 +26,7 @@ sealed interface FeatureSwitchChange {
 }
 
 data class FeatureSwitchState(
-    val catalog: SettingsRead<LabFeatureSwitches> = SettingsRead(),
+    val catalog: SettingsRead<LabFeatureSwitchCatalog> = SettingsRead(),
     val pending: FeatureSwitchChange? = null,
 )
 
@@ -140,12 +139,10 @@ class FeatureSwitchSettings(
                     if (!authorized() || revision != token) return@launch
                     onSessionFailure(error)
                     if (!authorized()) return@launch
-                    if (error is ApiFailure.Http && error.status == 403) confirmedAt = null
+                    val denied = error.isAccessDeniedFailure()
+                    if (denied) confirmedAt = null
                     mutable.update {
-                        val retained =
-                            it.catalog.value.takeUnless {
-                                error is ApiFailure.Http && error.status == 403
-                            }
+                        val retained = it.catalog.value.takeUnless { denied }
                         it.copy(
                             catalog =
                                 it.catalog.copy(
@@ -244,7 +241,25 @@ class FeatureSwitchSettings(
                     if (!authorized()) return@launch
                     onSessionFailure(error)
                     if (!authorized()) return@launch
-                    mutable.update { it.copy(pending = null) }
+                    val denied = error.isAccessDeniedFailure()
+                    if (denied) {
+                        confirmedAt = null
+                        refreshAfterWrite = false
+                    }
+                    mutable.update {
+                        it.copy(
+                            pending = null,
+                            catalog =
+                                if (denied) {
+                                    it.catalog.copy(
+                                        value = null,
+                                        unavailable = true,
+                                        refreshing = false,
+                                        initialReadStartedAt = null,
+                                    )
+                                } else it.catalog,
+                        )
+                    }
                     notice(SettingsNotice.FeatureSwitchSaveFailed)
                 } finally {
                     if (writeJob === currentCoroutineContext()[Job]) {

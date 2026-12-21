@@ -985,7 +985,12 @@
         "userInputs": "不应该有任何个人或页面相关的数据。",
         "wordByItself": "单个单词易被猜到。"
       }
-    }
+    },
+    "passkey_already_exists": "此设备已注册通行密钥。",
+    "passkey_not_supported": "此设备不支持通行密钥。",
+    "passkey_pa_not_supported": "注册需要使用设备内置的身份验证器，此设备不支持该功能。",
+    "passkey_registration_cancelled": "通行密钥注册已取消或超时。",
+    "passkey_retrieval_cancelled": "通行密钥验证已取消或超时。"
   },
   "userButton": {
     "action__addAccount": "添加账户",
@@ -1061,7 +1066,10 @@
         "resendButton": "重发链接",
         "successMessage": "电子邮件 {{identifier}} 已被添加到您的账户。"
       },
-      "enterpriseSSOLink": {},
+      "enterpriseSSOLink": {
+        "formButton": "点击登录",
+        "formSubtitle": "使用 {{identifier}} 完成登录"
+      },
       "formHint": "这个电子邮件地址必须在验证之后才能被添加到您的账户。",
       "removeResource": {
         "messageLine1": "{{identifier}} 将从此账户中被移除。",
@@ -1120,13 +1128,18 @@
     },
     "mobileButton__menu": "菜单",
     "navbar": {
-      "account": "账户",
-      "description": "管理您的账户。",
+      "account": "个人资料",
+      "description": "管理你的账号信息。",
       "security": "安全",
-      "title": "账户"
+      "title": "账号"
     },
     "passkeyScreen": {
-      "removeResource": {}
+      "removeResource": {
+        "messageLine1": "将从此账号移除「{{name}}」。",
+        "title": "移除通行密钥"
+      },
+      "subtitle__rename": "给通行密钥取一个容易辨认的名称。",
+      "title__rename": "重命名通行密钥"
     },
     "passwordPage": {
       "checkboxInfoText__signOutOfOtherSessions": "建议您从所有可能使用过旧密码的其他设备上退出登录。",
@@ -1162,34 +1175,35 @@
     },
     "start": {
       "activeDevicesSection": {
-        "destructiveAction": "退出设备",
-        "title": "活动设备"
+        "destructiveAction": "退出此设备",
+        "title": "已登录的设备"
       },
       "connectedAccountsSection": {
         "actionLabel__connectionFailed": "再试一次",
         "actionLabel__reauthorize": "立即授权",
         "destructiveActionTitle": "移除",
-        "primaryButton": "连接账户",
-        "subtitle__reauthorize": "“所需的权限范围已更新，您可能会遇到功能受限的问题。请重新授权此应用程序，以避免出现任何问题。”",
-        "title": "已连接的账户"
+        "primaryButton": "关联其他账号",
+        "subtitle__reauthorize": "所需权限已变更，请重新授权以继续使用全部功能。",
+        "title": "关联账号",
+        "subtitle__disconnected": "已解除与此账号的关联。"
       },
       "dangerSection": {
-        "deleteAccountButton": "删除账户",
-        "title": "终止账户"
+        "deleteAccountButton": "删除账号",
+        "title": "删除账号"
       },
       "emailAddressesSection": {
-        "destructiveAction": "移除电子邮件地址",
-        "detailsAction__nonPrimary": "设为主要",
+        "destructiveAction": "移除邮箱",
+        "detailsAction__nonPrimary": "设为主邮箱",
         "detailsAction__primary": "完成验证",
         "detailsAction__unverified": "完成验证",
-        "primaryButton": "添加电子邮件地址",
-        "title": "电子邮件地址"
+        "primaryButton": "添加邮箱",
+        "title": "邮箱"
       },
       "enterpriseAccountsSection": {
         "primaryButton": "连接账户",
         "title": "企业账户"
       },
-      "headerTitle__account": "账户",
+      "headerTitle__account": "个人资料",
       "headerTitle__security": "安全",
       "mfaSection": {
         "backupCodes": {
@@ -1209,7 +1223,12 @@
           "headerTitle": "验证器应用程序"
         }
       },
-      "passkeysSection": {},
+      "passkeysSection": {
+        "menuAction__destructive": "移除",
+        "menuAction__rename": "重命名",
+        "primaryButton": "添加通行密钥",
+        "title": "通行密钥"
+      },
       "passwordSection": {
         "primaryButton__setPassword": "设置密码",
         "primaryButton__updatePassword": "更改密码",
@@ -1239,7 +1258,8 @@
         "web3SelectSolanaWalletScreen": {
           "subtitle": "选择一个 Solana 钱包以连接到您的账户。",
           "title": "添加 Solana 钱包"
-        }
+        },
+        "detailsAction__nonPrimary": "设为主要钱包"
       }
     },
     "usernamePage": {
@@ -1257,7 +1277,8 @@
       "subtitle__availableWallets": "选择一个 web3 钱包连接到您的账户。",
       "subtitle__unavailableWallets": "没有可用的 web3 钱包。",
       "successMessage": "钱包已被添加到您的账户。",
-      "title": "添加 web3 钱包"
+      "title": "添加 web3 钱包",
+      "web3WalletButtonsBlockButton": "{{provider|titleize}}"
     }
   },
   "waitlist": {
@@ -1278,5 +1299,6 @@
     "connect": "使用 {{walletName}} 连接",
     "continue": "使用 {{walletName}} 继续",
     "noneAvailable": "未检测到 Solana Web3 钱包。请安装支持 Web3 的 {{ solanaWalletsLink || link(\"wallet extension\") }}。"
-  }
+  },
+  "formFieldLabel__passkeyName": "通行密钥名称"
 }

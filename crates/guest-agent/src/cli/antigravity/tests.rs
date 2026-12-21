@@ -1839,7 +1839,7 @@ fn tool_policy_denies_default_builtins_maps_known_tools_and_ignores_claude_only_
         .collect();
     default_with_image.insert("generate_image");
     let expected_default = default_with_image.into_iter().collect::<Vec<_>>().join("|");
-    super::write_tool_policy(dir.path(), "", false).unwrap();
+    super::write_tool_policy(dir.path(), "", false, false).unwrap();
     let policy: serde_json::Value =
         serde_json::from_slice(&fs::read(dir.path().join("hooks.json")).unwrap()).unwrap();
     assert_eq!(
@@ -1848,7 +1848,7 @@ fn tool_policy_denies_default_builtins_maps_known_tools_and_ignores_claude_only_
     );
 
     let expected_without_image = super::DEFAULT_DISALLOWED_TOOL_PATTERNS.join("|");
-    super::write_tool_policy(dir.path(), "", true).unwrap();
+    super::write_tool_policy(dir.path(), "", true, false).unwrap();
     let image_enabled_policy: serde_json::Value =
         serde_json::from_slice(&fs::read(dir.path().join("hooks.json")).unwrap()).unwrap();
     assert_eq!(
@@ -1859,6 +1859,7 @@ fn tool_policy_denies_default_builtins_maps_known_tools_and_ignores_claude_only_
     super::write_tool_policy(
         dir.path(),
         "CronCreate,AskUserQuestion,WebSearch,WebFetch,Bash,Read,Write,Edit,Skill(loop),Skill(custom),NotebookEdit,TodoWrite,EnterPlanMode,ExitPlanMode",
+        false,
         false,
     )
     .unwrap();

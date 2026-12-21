@@ -33,6 +33,9 @@ WORKER = f"contents/.github/workflows/ios-simulator.yml?ref={BASE}"
 REVIEWS = "pulls/33/reviews?per_page=100"
 FILES = "pulls/33/files?per_page=100"
 CONFIG = f"contents/.github/workflows/ios.yml?ref={HEAD}"
+RELEASE_BOT = {"login": "github-actions[bot]", "id": 41898282, "type": "Bot"}
+RELEASE_BRANCH = "release-please--branches--main"
+MANIFEST = ".release-please-manifest.json"
 
 
 class SelectionTests(unittest.TestCase):
@@ -58,6 +61,7 @@ class SelectionTests(unittest.TestCase):
             "GITHUB_EVENT_PATH": str(self.event_file),
             "GITHUB_OUTPUT": str(self.output),
             "GH_TOKEN": "read-ci",
+            "IOS_SIMULATOR_MAIN_SHA": BASE,
             "IOS_SIMULATOR_RUNNER_ID": "21",
             "IOS_SIMULATOR_TEAM_IDS": "24 25",
             "IOS_SIMULATOR_WORKFLOW_BLOB": WORKFLOW,
@@ -135,6 +139,9 @@ class SelectionTests(unittest.TestCase):
         self, *, guard=False, updated_pr=None, mode=None, worker_env=None, lag=0
     ):
         env = self.env.copy()
+        dispatch = {"parent": "75", "commit": env["GITHUB_SHA"]}
+        if env.get("GITHUB_JOB") == "select-native":
+            dispatch["native"] = "true"
         event = {
             "action": "checks_requested",
             "repository": {"full_name": REPO},
@@ -144,7 +151,7 @@ class SelectionTests(unittest.TestCase):
             mode = "--guard" if guard else mode
             event = {
                 "repository": {"full_name": REPO},
-                "inputs": {"parent": "75", "commit": HEAD},
+                "inputs": dispatch,
             }
             self.data[PARENT] = {
                 "actor": {"id": env.get("GITHUB_ACTOR_ID")},
@@ -154,11 +161,12 @@ class SelectionTests(unittest.TestCase):
             }
             env.update(
                 GITHUB_EVENT_NAME="workflow_dispatch",
-                GITHUB_SHA=BASE,
+                GITHUB_SHA=env["IOS_SIMULATOR_MAIN_SHA"],
                 GITHUB_RUN_ID="76",
                 GITHUB_REF="refs/heads/main",
                 GITHUB_ACTOR_ID="41898282",
             )
+            env.update(GITHUB_JOB="build-test-mini")
             env.update(worker_env or {})
         self.event_file.write_text(json.dumps(event))
         self.seconds = 0
@@ -169,8 +177,8 @@ class SelectionTests(unittest.TestCase):
         self.output.write_text("")
         with (
             patch.dict(os.environ, env, clear=True),
-            patch.object(selector.time, "monotonic", side_effect=lambda: self.seconds),
-            patch.object(selector.time, "sleep", side_effect=advance),
+            # Git subprocesses need the real clock for their own wait loops.
+            patch.object(selector, "time") as clock,
             patch.object(
                 selector, "__file__", str(self.event_file.parent / SCRIPT.name)
             ),
@@ -178,6 +186,8 @@ class SelectionTests(unittest.TestCase):
             patch.object(HTTPSHandler, "https_open") as send,
             redirect_stdout(io.StringIO()) as logs,
         ):
+            clock.monotonic.side_effect = lambda: self.seconds
+            clock.sleep.side_effect = advance
             self.requests = []
 
             def reply(request):
@@ -192,7 +202,7 @@ class SelectionTests(unittest.TestCase):
                 if key == DISPATCH:
                     self.assertEqual(
                         json.loads(request.data),
-                        {"ref": "main", "inputs": {"parent": "75", "commit": HEAD}},
+                        {"ref": "main", "inputs": dispatch},
                     )
                 if key == JOBS:
                     advance(lag)
@@ -201,7 +211,14 @@ class SelectionTests(unittest.TestCase):
                     self.assertNotIn("Authorization", headers)
                     self.assertTrue(
                         key in (MAIN, PARENT)
-                        or key.startswith(("commits/", "pulls/", "contents/"))
+                        or key.startswith(
+                            (
+                                "commits/",
+                                "pulls/",
+                                "contents/",
+                                "actions/workflows/ios.yml/runs?",
+                            )
+                        )
                     )
                 else:
                     expected = "read-ci"
@@ -229,6 +246,461 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(self.requests.count(DISPATCH), 1)
         self.assertEqual(self.evaluate(mode="--wait"), "")
         self.assertEqual(self.evaluate(guard=True), "")
+
+    def git(self, *args):
+        return subprocess.check_output(
+            [
+                "git",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.invalid",
+                *args,
+            ],
+            cwd=self.repo,
+            env={"PATH": os.defpath, "HOME": str(self.repo)},
+            text=True,
+        ).strip()
+
+    def queue(self, *prior_paths, size=1, extra_paths=(), tamper=False, conflict=False):
+        """Create real PR heads and single-parent squashes behind protected main."""
+        self.repo = self.event_file.parent / "origin"
+        self.repo.mkdir()
+        self.enterContext(patch.object(selector, "ORIGIN", self.repo.as_uri()))
+        self.git("init", "-q", "-b", "main")
+        self.git("config", "uploadpack.allowFilter", "true")
+        app = self.repo / self.item["filename"]
+        app.parent.mkdir()
+        app.write_text("original\n1\n2\n3\n4\nold\n")
+        # A string adds one file. A tuple updates several existing files together.
+        for change in prior_paths:
+            if isinstance(change, tuple):
+                for path in change:
+                    target = self.repo / path
+                    target.parent.mkdir(exist_ok=True, parents=True)
+                    target.write_text("1.0.0\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "common ancestor")
+        fork = self.git("rev-parse", "HEAD")
+        app.write_text("upstream\n1\n2\n3\n4\nold\n")
+        self.git("commit", "-qam", "main advanced")
+        main = base = self.git("rev-parse", "HEAD")
+        self.data[MAIN]["object"]["sha"] = self.job["head_sha"] = main
+        self.data[WORKER.replace(BASE, main)] = self.data[WORKER]
+
+        for number, change in enumerate(prior_paths, 30):
+            self.git("checkout", "-q", "--detach", main)
+            files = []
+            for path in change if isinstance(change, tuple) else (change,):
+                target = self.repo / path
+                target.parent.mkdir(exist_ok=True, parents=True)
+                status = "modified" if target.exists() else "added"
+                target.write_text("1.0.1\n")
+                files.append({"filename": path, "status": status})
+            self.git("add", ".")
+            self.git("commit", "-qm", "earlier PR")
+            tip = self.git("rev-parse", "HEAD")
+            self.git("update-ref", f"refs/pull/{number}/head", tip)
+            self.git("checkout", "-q", "--detach", base)
+            self.git("cherry-pick", "--no-commit", tip)
+            self.git("commit", "-qm", "earlier squash")
+            head = self.git("rev-parse", "HEAD")
+            branch = f"gh-readonly-queue/main/pr-{number}-{base}"
+            self.git("update-ref", f"refs/heads/{branch}", head)
+            self.data[f"pulls/{number}"] = dict(
+                self.pr,
+                number=number,
+                head=dict(self.pr["head"], sha=tip),
+                changed_files=len(files),
+            )
+            self.data[f"pulls/{number}/reviews?per_page=100"] = []
+            self.data[f"pulls/{number}/files?per_page=100"] = files
+            run = dict(
+                self.parent,
+                head_branch=branch,
+                head_sha=head,
+                actor={"id": 25},
+                status="completed",
+                conclusion="success",
+            )
+            self.lookup = (
+                f"actions/workflows/ios.yml/runs?event=merge_group&head_sha={head}"
+            )
+            self.data[self.lookup] = {"total_count": 1, "workflow_runs": [run]}
+            base = head
+
+        self.git("checkout", "-q", "--detach", fork)
+        app.write_text(("conflict" if conflict else "original") + "\n1\n2\n3\n4\nnew\n")
+        files = [self.item]
+        sources = [f"ios/File{i}.swift" for i in range(1, size)]
+        for name in (*sources, *extra_paths):
+            target = self.repo / name
+            target.parent.mkdir(exist_ok=True, parents=True)
+            target.write_text("new\n")
+            files.append({"filename": name})
+        self.git("add", ".")
+        self.git("commit", "-qm", "target PR")
+        tip = self.git("rev-parse", "HEAD")
+        self.git("update-ref", "refs/pull/33/head", tip)
+        self.pr["head"]["sha"] = tip
+        self.pr["changed_files"] = len(files)
+        self.data[FILES] = files[:100]
+        self.data[FILES + "&page=2"] = files[100:]
+        # Upstream and the PR changed different lines of the same file.
+        self.git("checkout", "-q", "--detach", base)
+        self.git("checkout", tip, "--", "ios/", *extra_paths)
+        app.write_text(
+            "upstream\n1\n2\n3\n4\n" + ("tampered" if tamper else "new") + "\n"
+        )
+        self.git("commit", "-qam", "queue result")
+        head = self.git("rev-parse", "HEAD")
+        ref = f"refs/heads/gh-readonly-queue/main/pr-33-{base}"
+        self.git("update-ref", ref, head)
+        self.env.update(
+            GITHUB_JOB="select-native",
+            IOS_SIMULATOR_MAIN_SHA=main,
+            GITHUB_SHA=head,
+            GITHUB_REF=ref,
+        )
+        self.group.update(base_sha=base, head_sha=head, head_ref=ref)
+        self.grant["workflow_run"]["head_sha"] = head
+        self.data[CONFIG.replace(HEAD, head)] = self.data[CONFIG]
+
+    def test_two_verified_predecessors_and_a_paginated_clean_merge(self):
+        self.queue("turbo/api.ts", "android/App.kt", size=155)
+        self.assertEqual(self.evaluate(), "child=76\n")
+        self.assertEqual(self.evaluate(guard=True), "")
+        self.assertIn(FILES + "&page=2", self.requests)
+        self.assertEqual(self.evaluate(mode="--wait"), "")
+        self.native_success()
+        self.assertEqual(self.evaluate(mode="--finish"), "route=mini\n")
+        self.job["head_sha"] = self.group["base_sha"]
+        with self.assertRaises(ValueError):
+            self.evaluate(mode="--finish")
+        with patch.dict(self.env, GITHUB_JOB="select-simulator"):
+            self.assert_hosted_and_guard_rejected()
+
+    def test_unrelated_ci_and_non_ios_predecessors_can_use_the_mini(self):
+        self.queue(
+            "crates/guest-agent/src/active_input.rs",
+            ".github/workflows/turbo.yml",
+            extra_paths=(
+                ".github/scripts/release/resolve-production-rollback-target.sh",
+                ".github/workflows/security.yml",
+                ".github/actions/web-api-env/action.yml",
+            ),
+        )
+        self.assertEqual(self.evaluate(), "child=76\n")
+        self.assertEqual(self.evaluate(guard=True), "")
+        with patch.dict(self.data["pulls/30"]["user"], type="Bot"):
+            self.assert_hosted_and_guard_rejected()
+
+    def test_preceding_ios_cache_action_stays_hosted(self):
+        self.queue(".github/actions/setup-ios-build-cache/publish/action.yml")
+        self.assert_hosted_and_guard_rejected()
+
+    def release_queue(self, *paths):
+        self.queue(paths)
+        pr = self.data["pulls/30"]
+        pr.update(user=RELEASE_BOT.copy(), commits=1)
+        pr["head"]["ref"] = RELEASE_BRANCH
+        tip = pr["head"]["sha"]
+        commit = {
+            "sha": tip,
+            "author": RELEASE_BOT.copy(),
+            "committer": {"login": "web-flow"},
+            "commit": {
+                "message": "chore: release main",
+                "verification": {"verified": True, "reason": "valid"},
+            },
+        }
+        self.data["pulls/30/commits?per_page=2"] = [commit]
+        check = {
+            "name": "ci-gate-security",
+            "head_sha": tip,
+            "app": {"slug": "github-actions", "id": 15368},
+            "status": "completed",
+            "conclusion": "success",
+            "output": {"title": "Release PR validation passed"},
+        }
+        key = f"commits/{tip}/check-runs?check_name=ci-gate-security&per_page=2"
+        self.data[key] = {"total_count": 1, "check_runs": [check]}
+        return pr, commit, self.data[key]
+
+    def test_verified_release_can_precede_a_team_build(self):
+        pr, commit, page = self.release_queue(
+            MANIFEST,
+            "crates/Cargo.lock",
+            "crates/runner/Cargo.toml",
+            "crates/runner/CHANGELOG.md",
+            "desktop/version.txt",
+            "turbo/apps/api/package.json",
+        )
+        self.assertEqual(self.evaluate(), "child=76\n")
+        self.assertEqual(self.evaluate(guard=True), "")
+        run = self.data[self.lookup]["workflow_runs"][0]
+        check = page["check_runs"][0]
+        for obj, changes in (
+            (run, {"actor": RELEASE_BOT}),
+            (pr["user"], {"id": 99}),
+            (pr["user"], {"login": "different[bot]"}),
+            (pr["head"], {"ref": RELEASE_BRANCH + "-other"}),
+            (pr["head"], {"repo": {"full_name": "other/repo"}}),
+            (pr, {"commits": 2}),
+            (commit, {"sha": HEAD}),
+            (commit["author"], {"id": 99}),
+            (commit["committer"], {"login": "other"}),
+            (commit["commit"], {"message": "not a release"}),
+            (commit["commit"]["verification"], {"verified": False}),
+            (page, {"total_count": 0, "check_runs": []}),
+            (page, {"total_count": 2, "check_runs": [check, check]}),
+            (check, {"head_sha": HEAD}),
+            (check, {"conclusion": "failure"}),
+            (check["app"], {"id": 99}),
+            (check["output"], {"title": "Some other check"}),
+            (self.data, {"pulls/30/commits?per_page=2": []}),
+            (
+                self.data,
+                {
+                    "pulls/30/reviews?per_page=100": [
+                        {"user": {"id": 27}, "state": "CHANGES_REQUESTED"}
+                    ]
+                },
+            ),
+            (self.data["pulls/30/files?per_page=100"][0], {"status": "renamed"}),
+        ):
+            with self.subTest(changes=changes), patch.dict(obj, changes):
+                self.assert_hosted_and_guard_rejected()
+
+    def test_release_with_an_ios_version_change_stays_hosted(self):
+        self.release_queue(MANIFEST, "ios/Config/Shared.xcconfig")
+        self.assert_hosted_and_guard_rejected()
+
+    def test_release_with_unrelated_source_code_stays_hosted(self):
+        self.release_queue(MANIFEST, "turbo/apps/api/src/server.ts")
+        self.assert_hosted_and_guard_rejected()
+
+    def test_release_without_a_manifest_update_stays_hosted(self):
+        self.release_queue("desktop/version.txt")
+        self.assert_hosted_and_guard_rejected()
+
+    def test_release_bot_cannot_be_the_target(self):
+        self.queue()
+        self.pr.update(user=RELEASE_BOT, commits=1)
+        self.pr["head"]["ref"] = RELEASE_BRANCH
+        self.assert_hosted_and_guard_rejected()
+
+    def test_shared_ios_release_workflow_on_a_later_page_stays_hosted(self):
+        self.queue(size=100, extra_paths=(".github/workflows/release-please.yml",))
+        self.assert_hosted_and_guard_rejected()
+
+    def test_rejects_incomplete_duplicate_or_sensitive_later_pages(self):
+        self.queue(size=101)
+        for last in (
+            [],
+            [self.item],
+            [{"filename": "ios/scripts/build.sh"}],
+            [
+                {
+                    "filename": "ios/File100.swift",
+                    "previous_filename": ".github/workflows/ios.yml",
+                }
+            ],
+        ):
+            with (
+                self.subTest(last=last),
+                patch.dict(self.data, {FILES + "&page=2": last}),
+            ):
+                self.assert_hosted_and_guard_rejected()
+        with patch.dict(self.pr, changed_files=3001):
+            self.assert_hosted_and_guard_rejected()
+
+    def test_previous_entry_must_be_an_identifiable_team_queue_run(self):
+        self.queue("turbo/a")
+        self.assertEqual(self.evaluate(), "child=76\n")
+        self.assertEqual(self.evaluate(guard=True), "")
+        page = self.data[self.lookup]
+        run = page["workflow_runs"][0]
+        pr = self.data["pulls/30"]
+        for obj, changes in (
+            (page, {"total_count": 2}),
+            (run, {"event": "push"}),
+            (run, {"head_sha": BASE}),
+            (run, {"conclusion": "failure"}),
+            (run, {"actor": {"id": 72}}),
+            (pr, {"user": dict(pr["user"], id=72)}),
+            (pr, {"head": dict(pr["head"], repo={"full_name": "other/repo"})}),
+            (pr, {"state": "closed"}),
+            (
+                self.data,
+                {
+                    "pulls/30/reviews?per_page=100": [
+                        {"user": {"id": 27}, "state": "CHANGES_REQUESTED"}
+                    ]
+                },
+            ),
+            (
+                self.data["pulls/30/files?per_page=100"][0],
+                {"previous_filename": "ios/a"},
+            ),
+        ):
+            with self.subTest(changes=changes), patch.dict(obj, changes):
+                self.assert_hosted_and_guard_rejected()
+        self.git("update-ref", "refs/pull/30/head", self.env["IOS_SIMULATOR_MAIN_SHA"])
+        self.assert_hosted_and_guard_rejected()
+
+    def test_live_refs_must_still_match_the_verified_history(self):
+        self.queue()
+        for ref in ("refs/heads/main", "refs/pull/33/head", self.group["head_ref"]):
+            with self.subTest(ref=ref):
+                original = self.git("rev-parse", ref)
+                self.git("update-ref", ref, self.git("rev-parse", "main^"))
+                self.assert_hosted_and_guard_rejected()
+                self.git("update-ref", ref, original)
+
+    def test_rejects_an_unlisted_path_even_when_counts_match(self):
+        self.queue(size=101)
+        with patch.dict(self.data[FILES + "&page=2"][0], filename="ios/Other.swift"):
+            self.assert_hosted_and_guard_rejected()
+
+    def test_rejects_a_queue_commit_with_the_right_tree_but_wrong_parent(self):
+        self.queue()
+        head = self.git("commit-tree", "HEAD^{tree}", "-p", "main^", "-m", "wrong base")
+        self.git("update-ref", self.group["head_ref"], head)
+        self.env["GITHUB_SHA"] = self.group["head_sha"] = head
+        self.data[CONFIG.replace(HEAD, head)] = self.data[CONFIG]
+        self.assert_hosted_and_guard_rejected()
+
+    def test_build_controls_are_protected_inside_an_allowed_directory(self):
+        self.queue("turbo/Package.swift")
+        self.assert_hosted_and_guard_rejected()
+
+    def test_a_queue_changing_executable_lint_fixtures_stays_hosted(self):
+        self.queue(extra_paths=("ios/Tools/SwiftLint/Tests/new_cases.py",))
+        self.assert_hosted_and_guard_rejected()
+
+    def test_rejects_a_third_predecessor(self):
+        self.queue("turbo/a", "android/b", "turbo/c")
+        self.assert_hosted_and_guard_rejected()
+
+    def test_rejects_an_ios_predecessor(self):
+        self.queue("ios/Extra.swift")
+        self.assert_hosted_and_guard_rejected()
+
+    def test_rejects_different_contents_even_with_the_expected_paths(self):
+        self.queue("android/b", tamper=True)
+        self.assert_hosted_and_guard_rejected()
+
+    def test_rejects_a_conflicted_merge_even_if_the_queue_resolved_it(self):
+        self.queue(conflict=True)
+        self.assert_hosted_and_guard_rejected()
+
+    def test_native_dispatch_guard_and_recovery_use_the_same_grant(self):
+        self.queue()
+        self.assertEqual(self.evaluate(), "child=76\n")
+        self.assertEqual(self.evaluate(guard=True), "")
+        self.assertEqual(self.evaluate(mode="--wait"), "")
+        self.job.update(status="queued", runner_id=None)
+        self.assertEqual(self.evaluate(), "route=hosted\n")
+        self.assertEqual(self.requests.count(DISPATCH), 1)
+        self.assertEqual(self.requests[-1], CANCEL)
+
+    def test_only_unrelated_ci_renames_can_use_the_simulator_worker(self):
+        renamed = dict(
+            self.item,
+            filename=".github/workflows/turbo.yml",
+            previous_filename=".github/workflows/api.yml",
+            status="renamed",
+        )
+        self.pr["changed_files"] = 2
+        self.commit["files"].append(renamed)
+        self.data[FILES].append(renamed)
+        self.assertEqual(self.evaluate(), "child=76\n")
+        self.assertEqual(self.evaluate(guard=True), "")
+        for field in ("filename", "previous_filename"):
+            for path in (
+                "ios/Okou.xcodeproj/project.pbxproj",
+                "ios/Tools/SwiftLint/build.py",
+                "ops/ios-simulator-runner/job-started.sh",
+                ".github/workflows/ios.yml",
+                ".GitHub/Workflows/iOS-Simulator.yml",
+                ".github/workflows/ios-archive-cache-experiment.yml",
+                ".github/actions/setup-ios-build-cache/action.yml",
+                ".github/scripts/checks/changed-base-ref.sh",
+                ".github/scripts/checks/read-ios-availability.mjs",
+                "release-please-config.json",
+            ):
+                with (
+                    self.subTest(path=path, field=field),
+                    patch.dict(renamed, {field: path}),
+                ):
+                    self.assert_hosted_and_guard_rejected()
+
+    def test_native_build_control_changes_stay_hosted_on_both_sides_of_rename(self):
+        self.env["GITHUB_JOB"] = "select-native"
+        for field in ("filename", "previous_filename"):
+            for path in (
+                "ios/Packages/ChatData/Package.swift",
+                "ios/Packages/ChatData/Package@swift-6.0.swift",
+                "ios/Config/Local.xcconfig",
+                "ios/Scripts/tool.sh",
+                "ios/.swiftlint-version",
+                "ios/.swift-format",
+                "ios/OkouTests/.SwiftLint.yml",
+                "ios/Tools/SwiftLint/Rules/Example.swift",
+                "ios/tools/swiftlint/Tests/rules.test.py",
+                "ios/.tools",
+                "ios/.tools/swiftlint/source/build.sh",
+            ):
+                with (
+                    self.subTest(path=path, field=field),
+                    patch.dict(self.item, {field: path}),
+                    patch.dict(self.data[FILES][0], {field: path}),
+                ):
+                    self.assertEqual(self.evaluate(), "route=hosted\n")
+                    self.assertNotIn(DISPATCH, self.requests)
+                    with self.assertRaises(SystemExit):
+                        self.evaluate(guard=True)
+
+    def native_success(self):
+        steps = [
+            {"name": name, "conclusion": "success"}
+            for name in (
+                selector.DEVICE_STEP,
+                selector.TEST_STEP,
+                selector.NATIVE_STEP,
+                selector.TRANSFER_STEP,
+                selector.STOP_STEP,
+            )
+        ]
+        self.job.update(status="completed", conclusion="success", steps=steps)
+        return steps
+
+    def test_native_success_requires_both_suites_archive_transfer_and_cleanup(self):
+        self.env["GITHUB_JOB"] = "select-native"
+        steps = self.native_success()
+        self.assertEqual(self.evaluate(mode="--finish"), "route=mini\n")
+        for step in steps:
+            with (
+                self.subTest(step=step["name"]),
+                patch.dict(step, conclusion="skipped"),
+                self.assertRaises(RuntimeError),
+            ):
+                self.evaluate(mode="--finish")
+        self.job["conclusion"] = "failure"
+        for step in steps[1:4]:
+            with (
+                self.subTest(step=step["name"]),
+                patch.dict(step, conclusion="failure"),
+                self.assertRaises(RuntimeError),
+            ):
+                self.evaluate(mode="--finish")
+        for step in steps:
+            step["conclusion"] = "skipped"
+        steps[0]["conclusion"] = "failure"
+        self.assertEqual(self.evaluate(mode="--finish"), "route=hosted\n")
 
     def test_redirects_never_forward_a_token_or_allow_dispatch(self):
         for path in (REVIEWS, DISPATCH):
@@ -621,6 +1093,7 @@ class SelectionTests(unittest.TestCase):
             "IOS_SIMULATOR_RUNNER_ID",
             "IOS_SIMULATOR_TEAM_IDS",
             "IOS_SIMULATOR_WORKFLOW_BLOB",
+            "IOS_SIMULATOR_MAIN_SHA",
         ):
             with self.subTest(name=name), patch.dict(self.env, {name: ""}):
                 self.assertEqual(self.evaluate(), "route=hosted\n")
@@ -784,12 +1257,48 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(controller["runs-on"], "ubuntu-latest")
         self.assertEqual(controller["steps"][0]["with"]["ref"], "refs/heads/main")
         self.assertIn("github.run_attempt == 1", controller["if"])
-        self.assertIn(
-            "steps.base.outputs.commit == github.event.merge_group.base_sha",
-            controller["steps"][1]["env"]["TRUSTED_BASE"],
+        self.assertEqual(
+            controller["steps"][1]["env"]["IOS_SIMULATOR_MAIN_SHA"],
+            "${{ steps.base.outcome == 'success' && steps.base.outputs.commit || '' }}",
+        )
+        self.assertEqual(
+            controller["steps"][3]["env"]["IOS_SIMULATOR_MAIN_SHA"],
+            "${{ steps.base.outputs.commit }}",
         )
         self.assertIn("needs.select-simulator.outputs.route == 'hosted'", hosted["if"])
-        self.assertIn("needs.select-simulator.outputs.route == 'mini'", receiver["if"])
+        # The ordinary queue path skips resolve-release, a transitive dependency.
+        # A route check alone would implicitly require success() for that job.
+        self.assertEqual(
+            " ".join(receiver["if"].split()),
+            "!cancelled() && needs.select-simulator.result == 'success' && "
+            "needs.select-simulator.outputs.route == 'mini'",
+        )
+        native = parent["select-native"]
+        self.assertEqual(native["steps"], controller["steps"])
+        self.assertIn("vars.IOS_MINI_NATIVE == 'true'", native["if"])
+        self.assertIn("vars.IOS_MINI_NATIVE != 'true'", controller["if"])
+        self.assertEqual(native["needs"], "detect")
+        for name in (
+            "swiftlint",
+            "test-packages",
+            "build-archive",
+            "prepare-package-sources",
+        ):
+            self.assertIn("select-native", parent[name]["needs"])
+            self.assertIn("needs.select-native.result == 'skipped'", parent[name]["if"])
+            self.assertIn(
+                "needs.select-native.outputs.route == 'hosted'", parent[name]["if"]
+            )
+        importer = parent["build-native-mini"]
+        self.assertIn("needs.select-native.outputs.route == 'mini'", importer["if"])
+        self.assertEqual(
+            importer["steps"][1]["with"]["run-id"],
+            "${{ needs.select-native.outputs.child }}",
+        )
+        self.assertIn("verify-mini", importer["steps"][2]["run"])
+        self.assertNotIn("secrets.", json.dumps([native, importer]))
+        self.assertIn("build-native-mini", parent["publish-archive"]["needs"])
+        self.assertIn("build-native-mini", parent["ci-gate-ios"]["needs"])
         self.assertIn("sea-mini-1", worker["runs-on"])
         self.assertIn("github.actor_id == '41898282'", worker["if"])
         self.assertIn("github.ref == 'refs/heads/main'", worker["if"])
@@ -812,6 +1321,8 @@ class WorkflowTests(unittest.TestCase):
         tests = named(worker, selector.TEST_STEP)
         self.assertIn("bash ios/scripts/ci-test.sh run", tests["run"])
         self.assertIn('exit "$status"', tests["run"])
+        self.assertIn("ios/scripts/ci-native.py", tests["run"])
+        self.assertEqual(named(worker, selector.NATIVE_STEP)["if"], "inputs.native")
         self.assertNotIn("continue-on-error", tests)
         proof = named(worker, selector.DESTINATION_STEP)
         self.assertIn("steps.tests.outputs.exit_code == '70'", proof["if"])

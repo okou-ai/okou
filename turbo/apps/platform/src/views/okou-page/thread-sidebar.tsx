@@ -536,12 +536,7 @@ function ThreadMailBatchPanel({
   readonly signals: MailDraftBatchSignals;
 }) {
   const close = useSet(thread.sidebar.close$);
-  const cancel = useSet(signals.cancel$);
-  const onClose = () => {
-    cancel();
-    close();
-  };
-  return <MailDraftBatchPanel signals={signals} onClose={onClose} />;
+  return <MailDraftBatchPanel signals={signals} onClose={close} />;
 }
 
 function ThreadRemotePanel({

@@ -21,8 +21,32 @@ function frameJson(value: unknown): Uint8Array {
   return out;
 }
 
-describe("Tunnel v3 pure-browser connector", () => {
-  it("dials pureBrowserDialer, validates EndpointId, and fails closed when unconfigured", async () => {
+it("only accepts a clean FIN between complete control records", async () => {
+  const frame = frameJson({ type: "opened" });
+  for (const count of [0, 1, 4, frame.length - 1]) {
+    const channel = new ByteStreamChannel({
+      readable: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(frame);
+          controller.enqueue(frame.subarray(0, count));
+          controller.close();
+        },
+      }),
+      writable: new WritableStream<Uint8Array>(),
+      abort() {},
+      onClose() {},
+    });
+    await expect(channel.readControl()).resolves.toEqual({ type: "opened" });
+    if (count === 0) await expect(channel.readControl()).resolves.toBeNull();
+    else
+      await expect(channel.readControl()).rejects.toMatchObject({
+        code: "ERR_UNDER_READ",
+      });
+  }
+});
+
+describe("Tunnel v3 browser connector", () => {
+  it("validates the endpoint and never redials after a bridge refusal", async () => {
     const endpointId = makeEd25519EndpointId();
     const wrongEndpointId = makeEd25519EndpointId();
     const nodeId = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
@@ -38,18 +62,10 @@ describe("Tunnel v3 pure-browser connector", () => {
       },
     };
 
-    await expect(
-      connectNodeTunnelV3({
-        connect,
-        client: { kind: "web", version: "test" },
-        signal: AbortSignal.timeout(5000),
-      }),
-    ).rejects.toMatchObject({
-      name: "NodeTunnelError",
-      code: "no_v3_transport",
-    });
-
-    const dialWithWelcomeEndpoint = (welcomeEndpointId: string) => {
+    const dialWithWelcomeEndpoint = (
+      welcomeEndpointId: string | undefined,
+      revision = 3,
+    ) => {
       return () => {
         return Promise.resolve({
           link: {
@@ -64,15 +80,18 @@ describe("Tunnel v3 pure-browser connector", () => {
                 },
               });
               const writable = new WritableStream<Uint8Array>({
-                write() {
+                write(frame) {
+                  expect(
+                    JSON.parse(new TextDecoder().decode(frame.subarray(4))),
+                  ).toMatchObject({ type: "hello", versions: [3, 3] });
                   controller.enqueue(
                     frameJson({
                       type: "welcome",
-                      version: 2,
+                      version: revision,
                       nodeId,
                       kind: "standalone",
                       nodeVersion: "1.27.0",
-                      services: ["svc:meta"],
+                      services: ["svc:control"],
                       limits: { maxStreams: 128 },
                       sessionId: "sess-wasm-1",
                       ticketExp: Math.floor(Date.now() / 1000) + 300,
@@ -96,6 +115,19 @@ describe("Tunnel v3 pure-browser connector", () => {
       };
     };
 
+    for (const [eid, revision, code] of [
+      [endpointId, 2, "protocol_error"],
+      [undefined, 3, "endpoint_mismatch"],
+    ] as const) {
+      await expect(
+        connectNodeTunnelV3({
+          connect,
+          client: { kind: "web", version: "test" },
+          signal: AbortSignal.timeout(5000),
+          pureBrowserDialer: dialWithWelcomeEndpoint(eid, revision),
+        }),
+      ).rejects.toMatchObject({ code });
+    }
     const result = await connectNodeTunnelV3({
       connect,
       client: { kind: "web", version: "test" },
@@ -106,6 +138,21 @@ describe("Tunnel v3 pure-browser connector", () => {
     expect(result.transport).toBe("pure-browser-iroh");
     expect(result.session.welcome.endpointId).toBe(endpointId);
     result.session.close("done");
+
+    const refusal = new Error("Local listener changed");
+    await expect(
+      connectNodeTunnelV3({
+        connect,
+        client: { kind: "web", version: "test" },
+        signal: AbortSignal.timeout(5000),
+        loopback: {
+          dial: () => {
+            return Promise.reject(refusal);
+          },
+        },
+        pureBrowserDialer: dialWithWelcomeEndpoint(endpointId),
+      }),
+    ).rejects.toBe(refusal);
 
     await expect(
       connectNodeTunnelV3({
@@ -156,13 +203,14 @@ describe("Tunnel v3 1-RTT pipelined stream open", () => {
                 controller.enqueue(
                   frameJson({
                     type: "welcome",
-                    version: 2,
+                    version: 3,
                     nodeId,
                     kind: "standalone",
                     nodeVersion: "1.27.0",
-                    services: ["svc:meta", "svc:fs"],
+                    services: ["svc:control"],
                     limits: { maxStreams: 128 },
                     sessionId: "sess-1rtt",
+                    sessionHttp: true,
                     ticketExp: Math.floor(Date.now() / 1000) + 300,
                     endpointId,
                     transportPath: "direct",
@@ -199,6 +247,7 @@ describe("Tunnel v3 1-RTT pipelined stream open", () => {
       },
       {
         ticket: "signed-ticket",
+        expectedEndpointId: endpointId,
         client: { kind: "web", version: "test" },
         expectedNodeId: nodeId,
         signal: AbortSignal.timeout(5000),
@@ -216,10 +265,12 @@ describe("Tunnel v3 1-RTT pipelined stream open", () => {
         const headerLen = all.readUInt32BE(0);
         const openPayload = JSON.parse(
           all.subarray(4, 4 + headerLen).toString("utf8"),
-        ) as { target: string };
+        ) as { target: string; operation: string };
         const httpReq = all.subarray(4 + headerLen).toString("utf8");
+        expect(httpReq).not.toContain("signed-ticket");
         sawRequestBytesBeforeReply =
-          openPayload.target === "svc:meta" &&
+          openPayload.target === "svc:control" &&
+          openPayload.operation === "meta" &&
           httpReq.startsWith("GET /v1/meta HTTP/1.1\r\n");
 
         const body = JSON.stringify({ ok: true });
@@ -236,12 +287,59 @@ describe("Tunnel v3 1-RTT pipelined stream open", () => {
     const response = await nodeTunnelFetch(session, "svc:meta", {
       method: "GET",
       path: "/v1/meta",
-      ticket: "signed-ticket",
     });
     expect(sawRequestBytesBeforeReply).toBe(true);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ ok: true });
     session.close("done");
+  });
+
+  it("keeps body bytes across split frame prefixes, coalesced OPEN and fragmented HTTP headers", async () => {
+    const session = await makePipelinedSession(({ enqueue, close }) => {
+      const opened = frameJson({ type: "opened" });
+      enqueue(opened.subarray(0, 1));
+      enqueue(
+        Buffer.concat([
+          opened.subarray(1),
+          encoder.encode("HTTP/1.1 200 OK\r\nTransfer-En"),
+        ]),
+      );
+      enqueue(
+        encoder.encode("coding: chunked\r\nX-Empty:\r\nX-Name: okou\r\n\r"),
+      );
+      // Split chunk metadata and delimiters into reads with no body bytes.
+      for (const byte of encoder.encode("\n3;id=1\r\nabc\r\n0\r\n\r\n")) {
+        enqueue(Uint8Array.of(byte));
+      }
+      close();
+    });
+    const response = await nodeTunnelFetch(session, "svc:meta", {
+      method: "GET",
+      path: "/v1/meta",
+    });
+    expect(response.headers.get("x-empty")).toBe("");
+    expect(response.headers.get("x-name")).toBe("okou");
+    await expect(response.text()).resolves.toBe("abc");
+    session.close();
+  });
+
+  it.each([
+    "Content-Length: 4\r\n\r\nabc",
+    "Transfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n",
+  ])("rejects incomplete HTTP bodies (%s)", async (partial) => {
+    const session = await makePipelinedSession(({ enqueue, close }) => {
+      enqueue(frameJson({ type: "opened" }));
+      enqueue(encoder.encode("HTTP/1.1 200 OK\r\n" + partial));
+      close();
+    });
+    const response = await nodeTunnelFetch(session, "svc:meta", {
+      method: "GET",
+      path: "/v1/meta",
+    });
+    await expect(response.text()).rejects.toMatchObject({
+      code: "protocol_error",
+    });
+    session.close();
   });
 
   it("preserves exact NodeTunnelError codes when pipelined open is rejected", async () => {
@@ -269,7 +367,6 @@ describe("Tunnel v3 1-RTT pipelined stream open", () => {
         nodeTunnelFetch(session, "svc:meta", {
           method: "GET",
           path: "/v1/meta",
-          ticket: "signed-ticket",
         }),
       ).rejects.toMatchObject({
         name: "NodeTunnelError",

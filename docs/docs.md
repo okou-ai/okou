@@ -93,7 +93,7 @@ owning surface.
 - [Credential trust boundary](credential-trust-boundary.md): sandbox-visible
   token authority, trusted-host credentials and HTTP-time resolution.
 - [Node tunnel protocol](node-tunnel-protocol.md): wire contract between Okou Node
-  and its clients for loopback and relay links, Yamux streams,
+  and its clients for iroh connections, QUIC streams, browser loopback,
   sessions, tickets, targets, and services.
 - [Testing](testing.md): strategy, [external behavior](testing.md#external-behavior),
   [shared patterns](testing.md#shared-patterns), [anti-patterns](testing.md#anti-patterns),
@@ -190,6 +190,9 @@ owning surface.
 - [Home cache format version upgrade SOP](runner/home-cache-format-version-upgrade.md):
   change classification, on-demand in-Guest `formatVersion` upgrade contract,
   security invariants, and two-release retirement gates.
+- [Offline Session archive format](runner/session-archive-format.md):
+  single-file `.tar.zst` Session archive contract, lock-scoped offline export,
+  and failure outcomes.
 - [Guest memory policy](runner/runner-memory-policy.md): workload sharing and
   reclaim protection.
 - [Runner architectures](runner/runner-multi-architecture.md): artifact pairing,

@@ -3,7 +3,7 @@ import {
   LIVE_PROGRESS_REQUEST,
   RUN_ACTIVITY_REQUEST,
 } from "@okouai/core/node-tunnel/agent-context";
-import { localChannel } from "@okouai/core/node-tunnel/guest-relay";
+import { localChannel } from "@okouai/core/node-tunnel/local-channel";
 import { once } from "node:events";
 import { createConnection, createServer } from "node:net";
 import { array, object, string, uuid } from "zod";
@@ -15,13 +15,21 @@ interface SandboxPublication {
   readonly ports: readonly number[];
   readonly agentPort?: number;
   readonly log: (message: string) => void;
-  readonly ready: (runId: string, targets: readonly string[]) => void;
+  readonly ready: (
+    runId: string,
+    targets: readonly string[],
+    threadId?: string,
+  ) => void;
 }
 
-const readySchema = object({ runId: uuid(), targets: array(string()) });
+const readySchema = object({
+  runId: uuid(),
+  targets: array(string()),
+  threadId: uuid().optional(),
+});
 
 // Keep the local registration open only for the lifetime of this service.
-// The Guest owns authentication, relay pairing and the Run's node process.
+// The Guest owns authentication, endpoint publication and the Run's node process.
 export async function publishSandbox(
   options: SandboxPublication,
   parent: AbortSignal,
@@ -99,7 +107,7 @@ export async function publishSandbox(
     });
     const ready = readySchema.parse(await channel.readHeader());
     if (ready.runId !== runId) throw new Error("Unexpected node Run");
-    options.ready(ready.runId, ready.targets);
+    options.ready(ready.runId, ready.targets, ready.threadId);
     socket.resume();
     await once(socket, "close", { signal });
     if (!signal.aborted) throw new Error("Sandbox registration closed");

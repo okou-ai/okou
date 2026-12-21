@@ -84,7 +84,7 @@ class NativeChatListTest {
             text(projectAction).click()
             assertTrue(device.wait(Until.gone(chatListRegion(app)), 10_000))
             text(projectName)
-            await(By.pkg(app.packageName).desc(app.getString(UiR.string.back))).click()
+            await(By.pkg(app.packageName).desc(app.getString(UiR.string.okou_back))).click()
             device.awaitChatList(app)
 
             for ((filter, title) in
@@ -211,7 +211,9 @@ class NativeChatListTest {
             assertTrue(device.wait(Until.hasObject(syncing), 10_000))
             text("Research")
             assertFalse(
-                device.hasObject(By.pkg(app.packageName).text(app.getString(R.string.retry))),
+                device.hasObject(
+                    By.pkg(app.packageName).text(app.getString(UiR.string.okou_retry)),
+                ),
             )
             fail.set(false)
             text(app.getString(R.string.chat_empty_unread))
@@ -333,7 +335,8 @@ class NativeChatListTest {
                 path == "/api/chat/search" ||
                     path == "/api/artifacts/catalog" ||
                     path == "/api/workflows" ||
-                    path?.startsWith("/api/connectors/") == true
+                    path?.startsWith("/api/connectors/") == true ||
+                    path?.startsWith("/api/custom-connectors") == true
             ) {
                 searchRequests.add(checkNotNull(path))
             }
@@ -352,7 +355,7 @@ class NativeChatListTest {
         val gate = CountDownLatch(1)
         fixture.beforeResponse = { gate.await() }
         app.chatService = fixture.service
-        app.workflows = fixture.service
+        app.workflows = fixture.service.workflowService
         app.connectorService = fixture.service.connectors
         app.searchService = fixture.service
         auth.state.value = testAuthenticationState(user = "project-list-${UUID.randomUUID()}")
@@ -506,7 +509,7 @@ class NativeChatListTest {
                     10_000,
                 ),
             )
-            click(UiSelector().description(app.getString(UiR.string.back)))
+            click(UiSelector().description(app.getString(UiR.string.okou_back)))
             device.awaitChatList(app)
             revealText("Research")
             assertTrue(device.wait(Until.gone(By.text("Project chat")), 10_000))
@@ -515,9 +518,9 @@ class NativeChatListTest {
             val renameAction = text(renameProject)
             takeScreenshot().writeToTestStorage("android-project-row-menu")
             renameAction.click()
-            text(app.getString(R.string.chat_project_rename_save))
+            text(app.getString(UiR.string.instructions_save))
             takeScreenshot().writeToTestStorage("android-project-rename-dialog")
-            clickText(app.getString(R.string.chat_rename_cancel))
+            clickText(app.getString(UiR.string.settings_cancel))
             clickText("Research")
             revealText("Project chat")
             takeScreenshot().writeToTestStorage("android-project-expanded")
@@ -540,7 +543,7 @@ class NativeChatListTest {
             assertFalse(device.hasObject(By.text(app.getString(R.string.settings))))
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             assertTrue(device.wait(Until.gone(By.pkg(app.packageName).text(find)), 10_000))
-            click(UiSelector().description(app.getString(UiR.string.back)))
+            click(UiSelector().description(app.getString(UiR.string.okou_back)))
             device.awaitChatList(app)
             device.openChatListSettings(app)
             text(app.getString(SettingsR.string.appearance))
@@ -555,7 +558,7 @@ class NativeChatListTest {
             revealText("Project chat")
             clickText("Project chat")
             text("Native history reply")
-            click(UiSelector().description(app.getString(UiR.string.back)))
+            click(UiSelector().description(app.getString(UiR.string.okou_back)))
             assertTrue(device.wait(Until.gone(By.textContains("Native history")), 10_000))
             text("Project chat")
             clickText("Project chat")
@@ -609,7 +612,7 @@ class NativeChatListTest {
                 val listTitle = device.awaitChatList(app)
                 val conversation = text("Native history reply")
                 assertTrue(listTitle.visibleBounds.right < conversation.visibleBounds.left)
-                val toolbarBack = By.pkg(app.packageName).desc(app.getString(UiR.string.back))
+                val toolbarBack = By.pkg(app.packageName).desc(app.getString(UiR.string.okou_back))
                 assertTrue(device.wait(Until.gone(toolbarBack), 10_000))
                 takeScreenshot().writeToTestStorage("android-list-home-two-pane")
                 val filter = app.getString(R.string.chat_filter)
@@ -664,7 +667,7 @@ class NativeChatListTest {
             }
             assertTrue(device.wait(Until.gone(chatListRegion(app)), 10_000))
             text("Native history reply")
-            click(UiSelector().description(app.getString(UiR.string.back)))
+            click(UiSelector().description(app.getString(UiR.string.okou_back)))
             revealText("Project chat")
             revealText("Research")
             clickText("Research")

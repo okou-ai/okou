@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import type { Store } from "ccstate";
-import { StoreProvider, useGet, useLastResolved, useSet } from "ccstate-react";
+import { StoreProvider, useGet, useSet } from "ccstate-react";
 import { Toaster } from "@okouai/ui/components/ui/sonner";
 import { ErrorBoundary } from "./error-boundary.tsx";
 import { BillingFeedbackSurvey } from "./okou-page/components/billing-feedback-survey.tsx";
@@ -12,9 +12,8 @@ import type { BootstrapView } from "../signals/bootstrap.ts";
 import { AuthV1LoadError } from "./auth-v1/auth-v1-load-error.tsx";
 import { rootSignal$ } from "../signals/root-signal.ts";
 import { theme$ } from "../signals/theme.ts";
-import { handleInvitationRedirect$ } from "../signals/invitation-redirect.ts";
 import { pollInstatusIssues$ } from "../signals/instatus-status.ts";
-import { handleBillingFeedbackRedirect$ } from "../signals/billing-feedback.ts";
+import { handleAppToasterReady$ } from "../signals/bootstrap/toaster-redirects.ts";
 import { detach, Reason } from "../signals/utils.ts";
 import {
   isStandalonePwa,
@@ -23,63 +22,15 @@ import {
 import { InstatusStatusNotice } from "./components/instatus-status-notice.tsx";
 import { setupViewportPinchPrevention } from "../lib/viewport-pinch.ts";
 import { IN_VITEST } from "../env.ts";
-import { setupProjectActionShortcuts$ } from "../signals/projects/project-action-shortcuts.ts";
-import { projects$ } from "../signals/projects/projects.ts";
-import { projectReorderEnabled$ } from "../signals/projects/project-order.ts";
-import { setupGlobalKeyboardShortcuts$ } from "../signals/okou-page/global-keyboard-shortcuts.ts";
-import { setupProjectFoldShortcuts$ } from "../signals/projects/project-fold-shortcuts.ts";
-import { setupProjectOrderShortcuts$ } from "../signals/projects/project-order-shortcuts.ts";
 import "./css/index.css";
-
-function GlobalKeyboardShortcuts() {
-  const signal = useGet(rootSignal$);
-
-  const projects = useLastResolved(projects$);
-  const reorderEnabled = useLastResolved(projectReorderEnabled$);
-  const setupGlobal = useSet(setupGlobalKeyboardShortcuts$);
-  const setupFold = useSet(setupProjectFoldShortcuts$);
-  const setupOrder = useSet(setupProjectOrderShortcuts$);
-  const setupActions = useSet(setupProjectActionShortcuts$);
-
-  const shortcutRef = (element: HTMLSpanElement | null) => {
-    if (!element) {
-      return;
-    }
-    const ids =
-      projects?.map((project) => {
-        return project.id;
-      }) ?? [];
-    const stopGlobal = setupGlobal(signal);
-    const stopActions = setupActions(signal);
-    const stopFold = setupFold(ids, signal);
-    const stopOrder = setupOrder(ids, reorderEnabled === true, signal);
-    return () => {
-      stopGlobal();
-      stopActions();
-      stopFold();
-      stopOrder();
-    };
-  };
-  return <span hidden ref={shortcutRef} />;
-}
 
 function AppToaster() {
   const signal = useGet(rootSignal$);
   const theme = useGet(theme$);
-  const handleBillingRedirect = useSet(handleBillingFeedbackRedirect$);
-  const handleInvitationRedirect = useSet(handleInvitationRedirect$);
+  const handleToasterReady = useSet(handleAppToasterReady$);
 
   const handleReady = () => {
-    detach(
-      handleBillingRedirect(signal),
-      Reason.DomCallback,
-      "handle-billing-redirect",
-    );
-    detach(
-      handleInvitationRedirect(signal),
-      Reason.DomCallback,
-      "invitation-redirect",
-    );
+    detach(handleToasterReady(signal), Reason.DomCallback, "app-toaster-ready");
   };
 
   return (
@@ -123,7 +74,6 @@ export const setupRouter = (
           <ClerkOptionsProvider>
             <Router />
           </ClerkOptionsProvider>
-          <GlobalKeyboardShortcuts />
           <FeatureGuideDialog />
           <AuthorizationWindowDialog />
           <BillingFeedbackSurvey />

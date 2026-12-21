@@ -132,24 +132,19 @@ class ConnectorDirectoryNavigationTest {
 
     @Test
     fun phoneHubConnectorKeepsDetailVisibleWhileExiting() {
-        waitTag("workspace_search_entry")
-        compose.onNodeWithTag("workspace_search_entry").performClick()
-        compose.onNodeWithTag("search_type_Connectors").performScrollTo().performClick()
+        openConnectorsHub()
         val calendar = compose.onNodeWithTag("connector-$CONNECTOR_CALENDAR")
         waitTag("connector-$CONNECTOR_CALENDAR")
         calendar.performClick()
         waitTag("connector-detail")
         waitText("team@example.com")
 
-        compose.mainClock.autoAdvance = false
-        try {
+        compose.runWithManualClock {
             compose.onNodeWithContentDescription("Back").performClick()
             compose.mainClock.advanceTimeBy(80)
             compose.onNodeWithTag("connector-detail", useUnmergedTree = true).assertExists()
             compose.onNodeWithText("team@example.com", useUnmergedTree = true).assertExists()
             compose.mainClock.advanceTimeBy(250)
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
         compose.onNodeWithTag("connector-detail").assertDoesNotExist()
         waitTag("connector-$CONNECTOR_CALENDAR")
@@ -157,12 +152,10 @@ class ConnectorDirectoryNavigationTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w1100dp-h900dp")
-    fun cleanDirectoryPermissionsMovesOnlyTheDetailPaneAndRestoresRowFocus() {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
+    fun cleanDirectoryPermissionsMovesOnlyTheDetailPaneAndRestoresRowFocus() =
+        withTouchModeDisabled {
             val row = directoryPermissionRow()
-            instrumentation.setInTouchMode(false)
+            InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
             row.performSemanticsAction(SemanticsActions.RequestFocus)
             row.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
             waitText("Apply")
@@ -177,10 +170,13 @@ class ConnectorDirectoryNavigationTest {
             back.commit()
             row.assertIsDisplayed().assertIsFocused()
             assertEquals(bounds, directory.getUnclippedBoundsInRoot())
-        } finally {
-            instrumentation.resetInTouchMode()
+
+            row.performClick()
+            waitText("Apply")
+            permissionsBack().performClick()
+            compose.onNodeWithText("Accounts").assertIsDisplayed()
+            compose.onNodeWithTag("connector-$CONNECTOR_CALENDAR").assertIsDisplayed()
         }
-    }
 
     @Test
     fun readOnlyDirectoryPermissionsPreviewsTheService() {
@@ -198,7 +194,7 @@ class ConnectorDirectoryNavigationTest {
         directoryPermissionRow().performClick()
         waitText("Apply")
         compose.onNodeWithText("读取日历与日程").performClick()
-        compose.onNodeWithText("Allow for 1h").performClick()
+        compose.onNodeWithText("Allow for 1 hour").performClick()
         val apply = compose.onNodeWithText("Apply").assertIsEnabled()
         val back = PredictiveBackGesture(compose)
         val bounds = permissionsScreen.getUnclippedBoundsInRoot()
@@ -212,31 +208,34 @@ class ConnectorDirectoryNavigationTest {
 
         val gate = CountDownLatch(1)
         app.connectors.firewallWriteGate = gate
-        try {
+        releaseLatches(gate) {
             apply.performClick()
             compose.waitUntil(5_000) { app.connectors.firewallWriteStarted.count == 0L }
-            val toolbarBack =
-                compose.onNode(
-                    hasContentDescription("Back") and
-                        hasAnyAncestor(hasTestTag("connector-permissions-screen")),
-                )
-            toolbarBack.assertIsNotEnabled()
+            permissionsBack().assertIsNotEnabled()
             back.start()
             assertEquals(bounds, permissionsScreen.getUnclippedBoundsInRoot())
             back.commit()
             permissionsScreen.assertIsDisplayed()
             discard.assertDoesNotExist()
-        } finally {
-            gate.countDown()
         }
     }
+
+    private fun openConnectorsHub() {
+        waitTag("workspace_search_entry")
+        compose.onNodeWithTag("workspace_search_entry").performClick()
+        compose.onNodeWithTag("search_type_Connectors").performScrollTo().performClick()
+    }
+
+    private fun permissionsBack() =
+        compose.onNode(
+            hasContentDescription("Back") and
+                hasAnyAncestor(hasTestTag("connector-permissions-screen")),
+        )
 
     private fun directoryPermissionRow(
         slug: String = CONNECTOR_CALENDAR,
     ): SemanticsNodeInteraction {
-        waitTag("workspace_search_entry")
-        compose.onNodeWithTag("workspace_search_entry").performClick()
-        compose.onNodeWithTag("search_type_Connectors").performScrollTo().performClick()
+        openConnectorsHub()
         val entry = "connector-$slug"
         waitTag(entry)
         compose.onNodeWithTag(entry).performClick()

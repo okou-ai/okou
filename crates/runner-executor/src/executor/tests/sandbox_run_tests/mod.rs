@@ -70,6 +70,7 @@ mod idle_pool;
 mod proxy_registry;
 mod registry_observation;
 mod reuse;
+mod session_restore;
 mod startup;
 mod stdout_scope;
 

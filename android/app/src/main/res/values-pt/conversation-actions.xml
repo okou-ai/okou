@@ -1,12 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_browser_title">Acesso ao navegador na nuvem</string>
-    <string name="conversation_browser_description">Permita que esta conversa use o navegador na nuvem.</string>
-    <string name="conversation_browser_allow">Permitir navegador na nuvem</string>
-    <string name="conversation_browser_read_failed">Não foi possível verificar esta solicitação de acesso.</string>
-    <string name="conversation_browser_approving">Verificando o acesso ao navegador na nuvem…</string>
-    <string name="conversation_browser_allow_failed">Não foi possível permitir o acesso ao navegador na nuvem.</string>
-    <string name="conversation_browser_allowed">Acesso ao navegador na nuvem permitido</string>
     <string name="conversation_reset_title">Redefinir o uso do Codex</string>
     <string name="conversation_reset_reconnect">Reconecte esta conta do Codex para redefinir o uso.</string>
     <string name="conversation_reset_unsupported">A redefinição de uso não está disponível para esta conta.</string>
@@ -16,4 +9,11 @@
     <string name="conversation_reset_done">Uso do Codex redefinido</string>
     <string name="conversation_reset_nothing">Não havia uso para redefinir.</string>
     <string name="conversation_reset_already_redeemed">Esta solicitação de redefinição já foi resgatada.</string>
+    <string name="options_action_select_option">Opção</string>
+    <string name="options_action_confirmed">Seleção enviada</string>
+    <string name="options_action_read_failed">Não foi possível verificar esta solicitação. Você ainda pode enviar.</string>
+    <string name="options_action_write_failed">Não foi possível enviar sua seleção. Tente novamente.</string>
+    <string name="gmail_attachment_title">Adicionar anexo do Gmail</string>
+    <string name="gmail_attachment_hint">Escolha um arquivo salvo e confira no chat antes de enviar.</string>
+    <string name="gmail_attachment_choose_file">Escolher arquivo</string>
 </resources>

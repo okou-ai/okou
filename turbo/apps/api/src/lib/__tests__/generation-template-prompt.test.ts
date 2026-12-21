@@ -70,3 +70,32 @@ test("social placements bind the known composition and requested pixel size", ()
     }),
   ).toMatchObject({ status: "invalid" });
 });
+
+test("a brand guide uses exactly the selected reference set and preserves the user's logo", () => {
+  const template = {
+    type: "illustration",
+    selection: { illustrationStyleId: "brand-guide:folio" },
+  } as const;
+  const result = buildGenerationTemplatePrompt(template);
+  expect(result.status).toBe("resolved");
+  if (result.status === "resolved") {
+    expect(result.prompt).toContain("1600x900");
+    expect(result.prompt).toContain("Preserve the supplied logo");
+    expect(
+      result.prompt.match(/brand-guides-v1\/folio\/\d\.webp/gu),
+    ).toHaveLength(6);
+  }
+  expect(
+    buildGenerationTemplatePrompt(template, {
+      includeManagedImageInstructions: false,
+    }),
+  ).toMatchObject({
+    prompt: expect.not.stringContaining("okou generate"),
+  });
+  expect(
+    buildGenerationTemplatePrompt({
+      ...template,
+      selection: { illustrationStyleId: "brand-guide:folio/other" },
+    }),
+  ).toMatchObject({ status: "invalid" });
+});

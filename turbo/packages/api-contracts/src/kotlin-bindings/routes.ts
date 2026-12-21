@@ -1,4 +1,4 @@
-import { toJSONSchema } from "zod";
+import { toJSONSchema, type ZodType } from "zod";
 import { isNoBody } from "../contracts/trpc-contract";
 import type { KotlinRouteBinding, KotlinTypeBinding } from "./bindings";
 import {
@@ -86,6 +86,68 @@ export function pathBinding(route: KotlinRouteBinding["route"]): {
   };
 }
 
+export interface HeaderBinding {
+  readonly parameters: readonly string[];
+  readonly helperParameters: readonly string[];
+  readonly arguments: readonly string[];
+}
+
+export function headerBinding(
+  route: KotlinRouteBinding["route"],
+): HeaderBinding {
+  if (
+    !route.headers ||
+    typeof route.headers !== "object" ||
+    isNoBody(route.headers) ||
+    !("safeParse" in route.headers)
+  ) {
+    return { parameters: [], helperParameters: [], arguments: [] };
+  }
+  const schema = toJSONSchema(route.headers as ZodType, { io: "input" });
+  if (
+    !schemaObject(schema) ||
+    schema.type !== "object" ||
+    !schemaObject(schema.properties)
+  ) {
+    throw new Error("Unsupported Retrofit header schema");
+  }
+  const required = new Set(
+    Array.isArray(schema.required) ? schema.required : [],
+  );
+  const parameters: string[] = [];
+  const helperParameters: string[] = [];
+  const argumentsList: string[] = [];
+  const names = new Set<string>();
+  for (const [field, value] of Object.entries(schema.properties)) {
+    if (field.toLowerCase() === "authorization") {
+      continue;
+    }
+    if (
+      required.has(field) ||
+      !schemaObject(value) ||
+      value.type !== "string"
+    ) {
+      throw new Error(`Unsupported Retrofit header field: ${field}`);
+    }
+    const camel = field
+      .split(/[^A-Za-z0-9]+/u)
+      .filter(Boolean)
+      .map((part) => {
+        return `${part[0]!.toUpperCase()}${part.slice(1).toLowerCase()}`;
+      })
+      .join("");
+    const parameter = identifier(`header${camel}`);
+    if (names.has(parameter)) {
+      throw new Error("Duplicate Retrofit header parameter");
+    }
+    names.add(parameter);
+    parameters.push(`@Header(${quote(field)}) ${parameter}: String? = null`);
+    helperParameters.push(`${parameter}: String? = null`);
+    argumentsList.push(parameter);
+  }
+  return { parameters, helperParameters, arguments: argumentsList };
+}
+
 export interface QueryBinding {
   readonly parameters: readonly string[];
   readonly type?: KotlinTypeBinding;
@@ -147,13 +209,110 @@ function queryObject(schema: unknown): asserts schema is Readonly<
   }
 }
 
+function assertProjectedQueryField(
+  name: string,
+  field: string,
+  canonicalField: unknown,
+  projectedField: Readonly<Record<string, unknown>>,
+): void {
+  if (!schemaObject(canonicalField)) {
+    throw new Error(
+      `${name}: querySchema field ${field} is not declared by the canonical route query`,
+    );
+  }
+  if (isNever(projectedField)) {
+    return;
+  }
+  if (canonicalField.type !== projectedField.type) {
+    throw new Error(
+      `${name}: querySchema field ${field} type does not match canonical route query`,
+    );
+  }
+  if (
+    canonicalField.const !== undefined &&
+    projectedField.const !== canonicalField.const
+  ) {
+    throw new Error(
+      `${name}: querySchema field ${field} const does not match canonical route query`,
+    );
+  }
+  if (!Array.isArray(canonicalField.enum)) {
+    return;
+  }
+  const projectedValues =
+    projectedField.const !== undefined
+      ? [projectedField.const]
+      : Array.isArray(projectedField.enum)
+        ? projectedField.enum
+        : null;
+  if (
+    !projectedValues ||
+    !projectedValues.every((value) => {
+      return (canonicalField.enum as readonly unknown[]).includes(value);
+    })
+  ) {
+    throw new Error(
+      `${name}: querySchema field ${field} enum does not match canonical route query`,
+    );
+  }
+}
+
+function assertProjectedQuerySubset(
+  name: string,
+  canonicalQuery: ZodType,
+  projectedSchema: Readonly<Record<string, unknown>>,
+): void {
+  const canonical = toJSONSchema(canonicalQuery, { io: "output" });
+  if (
+    !schemaObject(canonical) ||
+    canonical.type !== "object" ||
+    !schemaObject(canonical.properties)
+  ) {
+    throw new Error(`${name}: canonical route query cannot be projected`);
+  }
+  const canonicalRequired = Array.isArray(canonical.required)
+    ? (canonical.required as readonly string[])
+    : [];
+  const unionSchema = projectedSchema.anyOf ?? projectedSchema.oneOf;
+  const branches = Array.isArray(unionSchema) ? unionSchema : [projectedSchema];
+  for (const branch of branches) {
+    queryObject(branch);
+    const branchRequired = new Set(
+      Array.isArray(branch.required) ? branch.required : [],
+    );
+    for (const requiredField of canonicalRequired) {
+      if (!branchRequired.has(requiredField)) {
+        throw new Error(
+          `${name}: querySchema omits required canonical route query field ${requiredField}`,
+        );
+      }
+    }
+    for (const [field, projectedField] of Object.entries(branch.properties)) {
+      assertProjectedQueryField(
+        name,
+        field,
+        canonical.properties[field],
+        projectedField,
+      );
+    }
+  }
+}
+
 export function queryBinding(
   name: string,
   route: KotlinRouteBinding["route"],
+  projectedQuery?: ZodType,
 ): QueryBinding {
-  if (!route.query) return { parameters: [] };
+  if (projectedQuery && !route.query) {
+    throw new Error(`${name}: querySchema requires a canonical route query`);
+  }
+  const effectiveQuery = projectedQuery ?? route.query;
+  if (!effectiveQuery) return { parameters: [] };
   // Query arguments describe post-coercion values. Defaults remain explicit.
-  const schema = toJSONSchema(route.query, { io: "output" });
+  const schema = toJSONSchema(effectiveQuery, { io: "output" });
+  if (projectedQuery) {
+    assertProjectedQuerySubset(name, route.query!, schema);
+  }
   const unionSchema = schema.anyOf ?? schema.oneOf;
   const union = Array.isArray(unionSchema) ? unionSchema : null;
   const hasStringChoices =
@@ -193,7 +352,7 @@ export function queryBinding(
     });
     return {
       parameters: [`@QueryMap parameters: Map<String, String>`],
-      type: { name: queryName, schema: route.query, direction: "output" },
+      type: { name: queryName, schema: effectiveQuery, direction: "output" },
       helper: `fun ${queryName}.toQueryParameters(): Map<String, String> {
     val value = Json.encodeToJsonElement(${queryName}.serializer(), this) as JsonObject
     require(listOf(${checks.join(", ")}).count { it } == 1) { "Invalid ${queryName}" }

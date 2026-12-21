@@ -65,6 +65,22 @@ pub struct SubscriptionUsageIdentity {
     pub account_id: Option<String>,
 }
 
+/// Ably grant held only by the host. Never forward to the Guest.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionOutputPublisher {
+    pub channel: String,
+    pub thread_id: uuid::Uuid,
+    pub token: String,
+}
+
+impl std::fmt::Debug for SessionOutputPublisher {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SessionOutputPublisher")
+            .finish_non_exhaustive()
+    }
+}
+
 /// Normalized inputs consumed by directly supplied and independent local jobs.
 ///
 /// The shared API publication normalizer constructs this type before execution.
@@ -99,6 +115,7 @@ pub struct ExecutionContext {
     /// API publications require it. Standalone jobs are constructed with None.
     #[serde(deserialize_with = "deserialize_firewall_token")]
     pub firewall_token: Option<String>,
+    pub session_output_publisher: Option<SessionOutputPublisher>,
     #[serde(skip)]
     pub storage_manifest: Option<StorageManifest>,
     #[serde(default)]
@@ -1886,6 +1903,7 @@ impl SandboxReuseResult {
 pub enum HomeReuseResult {
     Reused,
     SandboxReused,
+    SessionRestored,
     CacheMiss,
     NoReuseKey,
     InvalidWorkingDir,
@@ -1904,6 +1922,7 @@ impl HomeReuseResult {
         match self {
             Self::Reused => "reused",
             Self::SandboxReused => "sandboxReused",
+            Self::SessionRestored => "sessionRestored",
             Self::CacheMiss => "cacheMiss",
             Self::NoReuseKey => "noReuseKey",
             Self::InvalidWorkingDir => "invalidWorkingDir",

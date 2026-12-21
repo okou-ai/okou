@@ -27,7 +27,7 @@ export function createPresentationScope(
   });
   const cancel$ = command(({ set }) => {
     set(current$, { phase: "suspended" });
-    set(resetOperation$, AbortSignal.abort());
+    set(resetOperation$);
   });
   const scope$ = command(({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();

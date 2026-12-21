@@ -1,11 +1,16 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, resolve } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 
 import { build } from "esbuild";
+import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import { bundleWorker } from "./worker-modules.mjs";
 import { workerRequireBanner } from "./worker-bundle-banner.mjs";
+import { lowerSchemas, workerSchemas } from "./worker-schemas.mjs";
 
 const apiRoot = resolve(import.meta.dirname, "..");
 const { outputFiles } = await build({
@@ -72,6 +77,98 @@ test("Worker require interop initializes real Node builtins when import.meta.url
   assert.equal(observed, "worker-native-require");
 });
 
+test("Worker SDK imports load each real module on first synchronous use", async (t) => {
+  const { outputFiles: files } = await bundleWorker(apiRoot, [
+    {
+      name: "sdk-consumer",
+      setup(builder) {
+        builder.onLoad({ filter: /\/src\/worker\.ts$/ }, () => {
+          return {
+            resolveDir: apiRoot,
+            contents: `
+              import { WebClient } from "@slack/web-api";
+              import { ZipArchive } from "archiver";
+              export { emptyDraft } from "@okouai/core/realtime-draft";
+              export function slack() { return new WebClient(); }
+              export function zip() { return new ZipArchive(); }
+            `,
+          };
+        });
+      },
+    },
+  ]);
+  const dir = await mkdtemp(resolve(tmpdir(), "worker-sdk-"));
+  t.after(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+  await writeFile(resolve(dir, "package.json"), '{"type":"module"}');
+  async function emit(name) {
+    const file = files.find((output) => {
+      return basename(output.path) === name;
+    });
+    const path = resolve(dir, name);
+    await writeFile(path, file.contents);
+    return path;
+  }
+  // No SDK file is available until the corresponding first call.
+  const worker = runtimeRequire(await emit("worker.js"));
+  await emit("slack.js");
+  const slack = worker.slack();
+  assert.equal(typeof slack.chat.postMessage, "function");
+  assert.equal(worker.slack().constructor, slack.constructor);
+  await emit("archiver.js");
+  assert.equal(typeof worker.zip().append, "function");
+  await emit("yjs.js");
+  assert.ok(worker.emptyDraft() instanceof Uint8Array);
+
+  // Node supplies import.meta.url. Exercise the same emitted files in
+  // workerd, where the module registry resolves siblings from the root.
+  const runtime = new Miniflare(
+    convertV4MiniflareOptions({
+      name: "worker-sdk",
+      compatibilityDate: "2026-09-02",
+      compatibilityFlags: ["nodejs_compat"],
+      cf: false,
+      telemetry: { enabled: false },
+      modulesRoot: dir,
+      modules: [
+        {
+          type: "ESModule",
+          path: resolve(dir, "entry.js"),
+          contents: `
+            import { slack, zip, emptyDraft } from "./worker.js";
+            export default {
+              fetch() {
+                return Response.json([
+                  typeof slack().chat.postMessage,
+                  typeof zip().append,
+                  emptyDraft() instanceof Uint8Array,
+                ]);
+              },
+            };
+          `,
+        },
+        ...files
+          .filter((file) => {
+            return file.path.endsWith(".js");
+          })
+          .map((file) => {
+            return {
+              type: "ESModule",
+              path: resolve(dir, basename(file.path)),
+            };
+          }),
+      ],
+    }),
+  );
+  t.after(() => {
+    return runtime.dispose();
+  });
+  const response = await runtime.dispatchFetch("https://worker.test/");
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), ["function", "function", true]);
+});
+
 test("Worker pg shim preserves real JS client initialization without connecting", () => {
   const { pg } = load();
   const client = new pg.Client();
@@ -96,4 +193,227 @@ test("optional React renderer initializes safely and never fabricates email HTML
   assert.throws(() => {
     return email.render();
   }, /Supply pre-rendered html\/text to Resend/);
+});
+
+test("Worker MCP shims keep validation and defer each SDK's wire schemas", async () => {
+  const result = await build({
+    stdin: {
+      contents: `
+        export { preloadSchemas as client } from "@modelcontextprotocol/client";
+        export { preloadSchemas as server } from "@modelcontextprotocol/server";
+        export { CORS_IS_POSSIBLE, DefaultJsonSchemaValidator } from "@modelcontextprotocol/client/_shims";
+        export { process as serverProcess } from "@modelcontextprotocol/server/_shims";
+      `,
+      resolveDir: apiRoot,
+    },
+    platform: "node",
+    format: "cjs",
+    conditions: ["workerd", "worker", "module"],
+    plugins: [workerSchemas],
+    external: ["zod/v4"],
+    bundle: true,
+    write: false,
+  });
+  let objects = 0;
+  const zod = runtimeRequire("zod/v4");
+  const observed = {
+    ...zod,
+    object(...args) {
+      objects++;
+      return zod.object(...args);
+    },
+  };
+  const mod = { exports: {} };
+  new Function("require", "module", result.outputFiles[0].text)((name) => {
+    return name === "zod/v4" ? observed : runtimeRequire(name);
+  }, mod);
+  const sdk = mod.exports;
+  assert.equal(sdk.CORS_IS_POSSIBLE, false);
+  assert.throws(() => {
+    return sdk.serverProcess.stdin;
+  }, /not supported/);
+  const validate = new sdk.DefaultJsonSchemaValidator().getValidator({
+    type: "string",
+  });
+  assert.equal(validate("ok").valid, true);
+  assert.equal(validate(42).valid, false);
+  for (const preload of [sdk.client, sdk.server]) {
+    const before = objects;
+    preload();
+    assert.ok(objects > before);
+    const warmed = objects;
+    preload();
+    assert.equal(objects, warmed);
+  }
+});
+
+async function loadContracts(source) {
+  const dir = resolve(apiRoot, "../../packages/api-contracts/src/contracts");
+  const contents = lowerSchemas(resolve(dir, "fixture.ts"), source) ?? source;
+  const calls = [];
+  const zod = runtimeRequire("zod");
+  const result = await build({
+    stdin: { contents, loader: "ts", resolveDir: dir },
+    plugins: [workerSchemas],
+    bundle: true,
+    write: false,
+    format: "cjs",
+    platform: "node",
+    external: ["zod"],
+  });
+  const mod = { exports: {} };
+  new Function("require", "module", result.outputFiles[0].text)((name) => {
+    assert.equal(name, "zod");
+    return {
+      ...zod,
+      string(...args) {
+        const schema = zod.string(...args);
+        calls.push(schema);
+        return schema;
+      },
+    };
+  }, mod);
+  return { ...mod.exports, calls };
+}
+
+test("Worker contracts allocate only the requested fields and preserve shared Zod values", async () => {
+  const { routes, visible, shadow, read, calls } = await loadContracts(`
+    import { initContract } from "./trpc-contract";
+    import { string as text, object } from "zod";
+    const c = initContract();
+    const shared = object({ label: text() });
+    export const visible = text();
+    export const routes = c.router({
+      edit: { method:"POST", path:"/edit", body: shared, query: object({ id: text() }),
+        responses: { 200: shared, 400: text(), 404: visible } }
+    });
+    export function read() { return { shared }; }
+    export function shadow(shared) { return shared; }
+  `);
+  assert.deepEqual(calls, [visible]);
+  assert.equal(shadow("local"), "local");
+  const route = routes.edit;
+  assert.deepEqual(Object.keys(route.responses), ["200", "400", "404"]);
+  assert.equal(route.responses[404], visible);
+  assert.equal(route.responses[400].parse("err"), "err");
+  assert.equal(calls.length, 2);
+  assert.equal(route.body, route.responses[200]);
+  assert.equal(route.body, read().shared);
+  assert.equal(calls.length, 2);
+  const clone = route.body.clone();
+  assert.equal(clone.shape.label, route.body.shape.label);
+  assert.equal(route.body.safeParse({ label: 1 }).success, false);
+  assert.equal(calls.length, 3);
+  const query = route.query;
+  assert.deepEqual(query.parse({ id: "1", drop: true }), { id: "1" });
+  assert.equal(route.query, query);
+  assert.equal(calls.length, 4);
+});
+
+test("Worker defers pure fields of an exported shape without delaying effects or changing validation", async () => {
+  const { effects, value, projected, calls } = await loadContracts(`
+    import { strictObject as record, string, object } from "zod";
+    export const effects = [];
+    function configure() {
+      effects.push("configured");
+      return {};
+    }
+    export const value = record({
+      label: string().trim().min(1),
+      nested: object({ tag: string(), marker: string(configure()) })
+    });
+    export const projected = value.pick({ label: true });
+  `);
+  assert.deepEqual(effects, ["configured"]);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(projected.parse({ label: " hi " }), { label: "hi" });
+  assert.equal(calls.length, 2);
+  assert.equal(value.shape.label, projected.shape.label);
+  const data = { label: "hi", nested: { tag: "a", marker: "b" } };
+  assert.deepEqual(value.parse(data), data);
+  assert.equal(value.safeParse({ ...data, extra: true }).success, false);
+  assert.equal(calls.length, 3);
+  assert.deepEqual(effects, ["configured"]);
+});
+
+test("Worker leaves effects, metadata and ordinary JSON initializers eager", () => {
+  const source = `
+    import { string, object } from "zod";
+    import { string as other } from "./unrelated";
+    const responseJsonSchema = { type:"object", properties:{}, required:["slugs"] };
+    const unrelatedSchema = other();
+    const configured = string(options());
+    const registered = string().meta({id:"test"});
+    const shape = object({ ...readFields() });
+    const parsed = string().parse("test");
+    const dynamic = object({ [readKey()]: string() });
+  `;
+  assert.equal(lowerSchemas(resolve(apiRoot, "test.ts"), source), undefined);
+});
+
+test("nested Worker schemas defer pure fields but keep strict checks and refinements", async () => {
+  const { events, effects, calls } = await loadContracts(`
+    import { array, discriminatedUnion, literal, object, string } from "zod";
+    export const effects = [];
+    function configure() {
+      effects.push("configured");
+      return (value) => value.label !== "reserved";
+    }
+    export const events = array(discriminatedUnion("kind", [
+      object({ kind: literal("add"), label: string().trim() }).strict().refine(configure()),
+      object({ kind: literal("remove"), id: string().min(1) }).strict()
+    ]));
+  `);
+  assert.deepEqual(effects, ["configured"]);
+  assert.equal(calls.length, 0);
+  const add = { kind: "add", label: "hello" };
+  assert.deepEqual(events.parse([{ ...add, label: " hello " }]), [add]);
+  assert.equal(
+    events.safeParse([{ ...add, label: "reserved" }]).success,
+    false,
+  );
+  assert.equal(events.safeParse([{ ...add, extra: true }]).success, false);
+  assert.equal(events.safeParse([{ kind: "remove", id: "" }]).success, false);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(effects, ["configured"]);
+});
+
+test("Worker preserves the first validation issue after a shape spread", async () => {
+  const { account, calls } = await loadContracts(`
+    import { object, string, number } from "zod";
+    const base = { key: number() };
+    const shared = number().refine(value => value > 0);
+    export const account = object({ ...base, id: string(), target: shared }).strict();
+  `);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(
+    account.safeParse({}).error.issues.map((issue) => {
+      return issue.path;
+    }),
+    [["key"], ["id"], ["target"]],
+  );
+});
+
+test("Worker loads connector authorization fields on first validation and reuses them", async () => {
+  const { auth, calls } = await loadContracts(`
+    export { connectorCatalogAuthMethodSchema as auth }
+      from "@okouai/connectors/connector-catalog/artifacts/source";
+  `);
+  const method = {
+    id: "basic",
+    label: "Basic",
+    description: null,
+    visible: true,
+    storage: { version: 1, secrets: [], variables: [] },
+    grant: { kind: "none" },
+    access: { kind: "none" },
+    revoke: { kind: "none" },
+  };
+  const initial = calls.length;
+  assert.deepEqual(auth.parse(method), method);
+  const loaded = calls.length;
+  assert.ok(loaded > initial);
+  assert.equal(auth.safeParse({ ...method, label: "" }).success, false);
+  assert.equal(auth.safeParse({ ...method, extra: true }).success, false);
+  assert.equal(calls.length, loaded);
 });

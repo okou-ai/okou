@@ -1,12 +1,14 @@
 package ai.okou.android.connectors
 
+import ai.okou.android.LocalOkouDarkMode
+import ai.okou.android.OkouCategoricalPalette
+import ai.okou.android.OkouMonogramAvatar
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -18,8 +20,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -77,14 +77,28 @@ private fun readBigEndianInt(bytes: ByteArray, offset: Int): Int =
         ((bytes[offset + 2].toInt() and 0xFF) shl 8) or
         (bytes[offset + 3].toInt() and 0xFF)
 
-internal fun customConnectorMonogramHue(id: String): Float {
-    if (id.isEmpty()) return (0x811c9dc5L % 360L).toFloat()
+internal data class CustomConnectorMonogramColors(val container: Color, val content: Color)
+
+internal fun customConnectorMonogramColorIndex(id: String): Int {
+    if (id.isEmpty()) return (0x811c9dc5L % OkouCategoricalPalette.size.toLong()).toInt()
     var hash = 0x811c9dc5.toInt()
     for (index in id.indices) {
         hash = hash xor id[index].code
         hash *= 0x01000193
     }
-    return (abs(hash.toLong()) % 360L).toFloat()
+    return (abs(hash.toLong()) % OkouCategoricalPalette.size.toLong()).toInt()
+}
+
+internal fun customConnectorMonogramColors(
+    id: String,
+    dark: Boolean,
+    colorScheme: ColorScheme,
+): CustomConnectorMonogramColors {
+    val index = customConnectorMonogramColorIndex(id)
+    return CustomConnectorMonogramColors(
+        container = OkouCategoricalPalette.colorForIndex(index, dark),
+        content = OkouCategoricalPalette.foregroundColor(dark, colorScheme),
+    )
 }
 
 internal fun customConnectorMonogram(displayName: String): String {
@@ -172,26 +186,18 @@ private fun CustomConnectorMonogram(
     size: Dp,
     modifier: Modifier = Modifier,
 ) {
-    val background = remember(id) { Color.hsl(customConnectorMonogramHue(id), 0.55f, 0.45f) }
+    val colorScheme = MaterialTheme.colorScheme
+    val dark = LocalOkouDarkMode.current
+    val monogramColors =
+        remember(id, dark, colorScheme.surface) {
+            customConnectorMonogramColors(id, dark, colorScheme)
+        }
     val letter = remember(displayName) { customConnectorMonogram(displayName) }
-    val fontSize = with(LocalDensity.current) { (size * 0.45f).coerceAtLeast(10.dp).toSp() }
-    Box(
-        modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(background)
-            .testTag("custom-connector-icon-monogram")
-            .clearAndSetSemantics {},
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = letter,
-            color = Color.White,
-            fontSize = fontSize,
-            lineHeight = fontSize,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            softWrap = false,
-        )
-    }
+    OkouMonogramAvatar(
+        initial = letter,
+        size = size,
+        contentColor = monogramColors.content,
+        containerColor = monogramColors.container,
+        modifier = modifier.testTag("custom-connector-icon-monogram"),
+    )
 }

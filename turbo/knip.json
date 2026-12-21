@@ -38,7 +38,7 @@
         "src/scripts/**/*.ts",
         "src/**/*.{test,spec}.ts"
       ],
-      "project": ["src/**/*.ts"],
+      "project": ["src/**/*.ts", "scripts/worker-*.mjs"],
       "ignoreDependencies": ["clerk", "cloudflare", "@sentry/cloudflare"],
       "ignoreBinaries": ["openssl"]
     },
@@ -166,11 +166,6 @@
     "apps/node-install-worker": {
       "entry": ["src/**/*.{test,spec}.ts"],
       "project": ["src/**/*.ts", "*.config.{ts,mjs}"]
-    },
-    "apps/pipe-worker": {
-      "entry": ["src/index.ts", "src/**/*.{test,spec}.ts"],
-      "project": ["src/**/*.ts", "*.config.{ts,mjs}"],
-      "ignoreDependencies": ["cloudflare"]
     },
     "apps/wechat-gateway-worker": {
       "entry": ["src/index.ts", "src/**/*.{test,spec}.ts"],

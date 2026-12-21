@@ -2,9 +2,9 @@ package ai.okou.android.chat
 
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.ComposerWorkflows
-import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.workflows.ComposerWorkflow
+import ai.okou.android.workflows.ComposerWorkflowService
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import kotlinx.coroutines.CompletableDeferred
@@ -31,36 +31,46 @@ import org.robolectric.annotation.Config
 class ComposerWorkflowCatalogTest {
     @get:Rule val temporary = TemporaryFolder()
 
+    private val review = ComposerWorkflow("review", "review-changes", null, null)
+    private val release = ComposerWorkflow("release", "release-check", null, null)
+
     private fun CoroutineScope.catalog(
         service: ComposerWorkflowService,
         file: File = temporary.newFile(),
     ) = ComposerWorkflowCatalog(service, file, this, { true }, { throw it })
 
+    private suspend fun withCatalog(
+        service: ComposerWorkflowService,
+        file: File = temporary.newFile(),
+        block: suspend CoroutineScope.(ComposerWorkflowCatalog) -> Unit = {},
+    ) = coroutineScope {
+        val catalog = catalog(service, file)
+        catalog.refresh()
+        block(catalog)
+    }
+
     @Test
     fun showsTheCatalogWhileRecentHistoryIsStillLoading() = runTest {
-        val workflow = ComposerWorkflowsItem("release", "release-check", null, null)
         val recentRequested = CompletableDeferred<Unit>()
         val recentResponse = CompletableDeferred<List<String>>()
-        coroutineScope {
-            val service =
-                Service(
-                    recent = {
-                        recentRequested.complete(Unit)
-                        recentResponse.await()
-                    },
-                ) {
-                    listOf(workflow)
-                }
-            val catalog = catalog(service)
-            catalog.refresh()
+        val service =
+            Service(
+                recent = {
+                    recentRequested.complete(Unit)
+                    recentResponse.await()
+                },
+            ) {
+                listOf(release)
+            }
+        withCatalog(service) { catalog ->
             try {
                 recentRequested.await()
-                assertEquals(listOf(workflow), catalog.state.value.snapshot?.workflows)
+                assertEquals(listOf(release), catalog.state.value.snapshot?.workflows)
             } finally {
-                recentResponse.complete(listOf(workflow.id))
+                recentResponse.complete(listOf(release.id))
             }
             assertEquals(
-                listOf(workflow.id),
+                listOf(release.id),
                 catalog.state.first { it.snapshot?.recent?.isNotEmpty() == true }.snapshot?.recent,
             )
         }
@@ -69,75 +79,78 @@ class ComposerWorkflowCatalogTest {
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
     fun recordsAnAcceptedCommandFromTheCatalogRefreshAlreadyInFlight() = runTest {
-        val existing = ComposerWorkflowsItem("review", "review-changes", null, null)
-        val added = ComposerWorkflowsItem("release", "release-check", null, null)
         val refreshStarted = CompletableDeferred<Unit>()
-        val refreshResponse = CompletableDeferred<List<ComposerWorkflowsItem>>()
+        val refreshResponse = CompletableDeferred<List<ComposerWorkflow>>()
         val writes = mutableListOf<List<String>>()
         val file = temporary.newFile()
-        coroutineScope { catalog(Service { listOf(existing) }, file).refresh() }
-        coroutineScope {
-            val service =
-                Service(
-                    record = { ids ->
-                        writes += ids
-                        ids
-                    },
-                ) {
-                    refreshStarted.complete(Unit)
-                    refreshResponse.await()
-                }
-            val catalog = catalog(service, file)
-            catalog.refresh()
+        // Snapshot persisted when the catalog serialized generated API rows directly.
+        file.writeText(
+            """
+            {
+              "workflows": [{"id":"review","name":"review-changes","displayName":null,"description":null}],
+              "recent": ["review"]
+            }
+            """
+                .trimIndent(),
+        )
+        val service =
+            Service(
+                record = { ids ->
+                    writes += ids
+                    ids
+                },
+            ) {
+                refreshStarted.complete(Unit)
+                refreshResponse.await()
+            }
+        withCatalog(service, file) { catalog ->
             try {
                 refreshStarted.await()
+                assertEquals(
+                    ComposerWorkflowSnapshot(listOf(review), listOf(review.id)),
+                    catalog.state.value.snapshot,
+                )
                 catalog.accepted("/release-check")
                 runCurrent()
             } finally {
-                refreshResponse.complete(listOf(existing, added))
+                refreshResponse.complete(listOf(review, release))
             }
         }
-        assertEquals(listOf(listOf(added.id)), writes)
+        assertEquals(listOf(listOf(release.id)), writes)
     }
 
     @Test
     fun failedRecentWritePromotesLocallyAndReopensWithTheConfirmedOrder() = runTest {
-        val existing = ComposerWorkflowsItem("review", "review-changes", null, null)
-        val used = ComposerWorkflowsItem("release", "release-check", null, null)
-        val workflows = listOf(existing, used)
-        val confirmed = listOf(existing.id)
+        val workflows = listOf(review, release)
+        val confirmed = listOf(review.id)
         val file = temporary.newFile()
-        coroutineScope {
-            val service =
-                Service(
-                    recent = { confirmed },
-                    record = { throw ApiFailure.Http(503, null, null, null) },
-                ) {
-                    workflows
-                }
-            val catalog = catalog(service, file)
-            catalog.refresh()
+        val failingWrite =
+            Service(
+                recent = { confirmed },
+                record = { throw ApiFailure.Http(503, null, null, null) },
+            ) {
+                workflows
+            }
+        withCatalog(failingWrite, file) { catalog ->
             catalog.state.first { it.snapshot?.recent == confirmed }
             catalog.accepted("/release-check")
             assertEquals(
-                listOf(used.id, existing.id),
+                listOf(release.id, review.id),
                 catalog.state
-                    .first { it.snapshot?.recent?.firstOrNull() == used.id }
+                    .first { it.snapshot?.recent?.firstOrNull() == release.id }
                     .snapshot
                     ?.recent,
             )
         }
         val refreshStarted = CompletableDeferred<Unit>()
         val refreshResponse = CompletableDeferred<Unit>()
-        coroutineScope {
-            val service =
-                Service(recent = { confirmed }) {
-                    refreshStarted.complete(Unit)
-                    refreshResponse.await()
-                    workflows
-                }
-            val reopened = catalog(service, file)
-            reopened.refresh()
+        val heldRead =
+            Service(recent = { confirmed }) {
+                refreshStarted.complete(Unit)
+                refreshResponse.await()
+                workflows
+            }
+        withCatalog(heldRead, file) { reopened ->
             try {
                 refreshStarted.await()
                 assertEquals(
@@ -157,10 +170,9 @@ class ComposerWorkflowCatalogTest {
         val identity =
             WorkspaceIdentity("https://api.example/", "user-a", "session-a", "org-a", "scope-a")
         val file = store.workflowCacheFile(identity)
-        val item = ComposerWorkflowsItem("workflow", "release-check", "Release check", null)
-        val available = Service { listOf(item) }
+        val item = ComposerWorkflow("workflow", "release-check", "Release check", null)
         try {
-            coroutineScope { catalog(available, file).refresh() }
+            withCatalog(Service { listOf(item) }, file)
 
             val allowResponse = CompletableDeferred<Unit>()
             val reads = Channel<Unit>(3)
@@ -206,51 +218,47 @@ class ComposerWorkflowCatalogTest {
     @Test
     @OptIn(ExperimentalCoroutinesApi::class)
     fun acceptedCommandRunsDuringRecentHistoryRetryWithoutBeingOverwritten() = runTest {
-        val existing = ComposerWorkflowsItem("review", "review-changes", null, null)
-        val used = ComposerWorkflowsItem("release", "release-check", null, null)
         val firstAttempt = CompletableDeferred<Unit>()
         val recentAttempts = mutableListOf<Long>()
         val writes = mutableListOf<List<String>>()
-        coroutineScope {
-            val service =
-                Service(
-                    recent = {
-                        recentAttempts += testScheduler.currentTime
-                        firstAttempt.complete(Unit)
-                        if (recentAttempts.size == 1) throw ApiFailure.Http(503, null, null, null)
-                        listOf(existing.id)
-                    },
-                    record = { ids ->
-                        writes += ids
-                        ids
-                    },
-                ) {
-                    listOf(existing, used)
-                }
-            val catalog = catalog(service)
-            catalog.refresh()
+        val service =
+            Service(
+                recent = {
+                    recentAttempts += testScheduler.currentTime
+                    firstAttempt.complete(Unit)
+                    if (recentAttempts.size == 1) throw ApiFailure.Http(503, null, null, null)
+                    listOf(review.id)
+                },
+                record = { ids ->
+                    writes += ids
+                    ids
+                },
+            ) {
+                listOf(review, release)
+            }
+        withCatalog(service) { catalog ->
             firstAttempt.await()
             runCurrent()
             assertEquals(listOf(0L), recentAttempts)
 
             catalog.accepted("/release-check")
             assertEquals(
-                listOf(used.id),
-                catalog.state.first { it.snapshot?.recent == listOf(used.id) }.snapshot?.recent,
+                listOf(release.id),
+                catalog.state.first { it.snapshot?.recent == listOf(release.id) }.snapshot?.recent,
             )
-            assertEquals(listOf(listOf(used.id)), writes)
+            assertEquals(listOf(listOf(release.id)), writes)
 
             advanceTimeBy(6_000L)
             runCurrent()
             assertEquals(listOf(0L), recentAttempts)
-            assertEquals(listOf(used.id), catalog.state.value.snapshot?.recent)
+            assertEquals(listOf(release.id), catalog.state.value.snapshot?.recent)
         }
     }
 
     private class Service(
         private val recent: suspend () -> List<String> = { listOf("workflow") },
         private val record: suspend (List<String>) -> List<String> = { it },
-        private val read: suspend () -> ComposerWorkflows,
+        private val read: suspend () -> List<ComposerWorkflow>,
     ) : ComposerWorkflowService {
         override suspend fun composerWorkflows() = read()
 

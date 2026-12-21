@@ -83,6 +83,38 @@ original attempt on return.
   in their operation status area using `Error`. Android product UI never uses
   Toasts.
 
+### Authenticated first-party in-app WebView
+
+Approved first-party interactive web surfaces that require the active Okou
+session and workspace (such as Cloud Browser sessions at `/browsers/<threadId>`)
+open in a private full-screen authenticated WebView activity
+(`AuthenticatedWebActivity`) above the workspace when Android WebView supports
+`MULTI_PROFILE` and Chromium `>= 138`. Devices that do not meet both checks fall
+back directly to [External links](#external-links) (Custom Tabs). The activity
+is transient: it does not restore after process death (returning to the
+underlying conversation instead).
+
+- **Session & storage isolation:** Bind the WebView to a dedicated AndroidX
+  WebKit profile (`okou-auth-web`) isolated from hosted presentation previews,
+  clearing the profile's cookies and web storage before each fresh Clerk Native
+  to Web SSO handoff (`Clerk.auth.loadInWebView`) and on sign-out or account
+  reset.
+- **Navigation safety:** Permit in-WebView top-level navigation only for
+  `WEB_ORIGIN` (blocking `/sign-in*` and `/sign-up*` forms) and the configured
+  Clerk Frontend API host during SSO handoff. Fail closed to the shared error
+  illustration with `Try again` on session-transfer failure, auth-form redirect,
+  main-frame HTTP/network/TLS error, or renderer crash without ever exposing
+  Web login forms or logging/persisting transfer URLs. Route external links and
+  popups to Custom Tabs (and `mailto:` to email apps).
+- **Chrome & Back:** Use the small Material 3 `TopAppBar` (`close` button,
+  page title, `more_horiz` overflow menu with `Open in browser` using only an
+  allowed destination URL), an overlay `LinearProgressIndicator` while loading
+  with no layout shift, and a theme-matched WebView background to avoid white
+  flashes. Honor `safeDrawing`/IME `adjustResize`, file chooser intents,
+  render-process crash recovery, and Back precedence `IME → WebView history →
+  close activity`. Sign-out, workspace switch, or required updates close the
+  activity immediately.
+
 ## Back and restoration
 
 Honor system Back and predictive Back everywhere. Dismissal precedence is:
@@ -118,8 +150,9 @@ On phones, the chat list and search hub push to conversations, New Chat, For
 You, or selected tool/artifact details; Settings and its child pages push in
 both single- and two-pane layouts. Within the detail pane, a multi-entry back
 stack supports returning from Conversation Resources, Full Code, inline
-artifacts, Find results, and cross-chat links back to their origin—deduplicating
-cyclic chat routes and failing closed if a source thread becomes unavailable.
+artifacts, Find results, opened Find matches, and cross-chat links back to their
+origin—preserving repeated cyclic routes by stack position and failing closed if
+a source thread becomes unavailable.
 
 - During a physical edge-swipe predictive Back gesture, reveal the **live**
   underlying destination (keeping the revealed underlay non-interactive and
@@ -131,9 +164,8 @@ cyclic chat routes and failing closed if a source thread becomes unavailable.
   drag begins, keeping its surface clipped to the moving pane.
 - **Guarded and non-previewed Back actions:** Dirty workflow editors, pending
   connector-permission edits, active write locks, share-selection mode,
-  same-chat anchor jumps, composer workflow pickers, and Find-match-to-results
-  returns handle Back on release without a page-slide preview. IME insets pause
-  page previews.
+  same-chat anchor jumps, and composer workflow pickers handle Back on release
+  without a page-slide preview. IME insets pause page previews.
 - **Workspace Search:** When Workspace Search owns Back (including wide layouts
   where Conversation Find is also open), dragging Back smoothly contracts the
   shared toolbar to reveal live Home, cancelling back to the intact query and

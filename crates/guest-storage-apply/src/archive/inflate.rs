@@ -247,8 +247,6 @@ fn try_extract(
             HttpBodyReadFailure::disabled(),
             target,
             concurrency,
-            u64::MAX,
-            |_, _, _, _| Ok(()),
         );
         // A closed ready channel also follows a producer panic. Do not treat
         // that as a validated gzip trailer, even when the tar reader reached EOF.

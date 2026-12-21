@@ -4,13 +4,11 @@ import ai.okou.android.TEST_APP_VERSION
 import ai.okou.android.TEST_PREFERENCES
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.generated.InitializePreferencesRequestLocale
-import ai.okou.android.api.generated.UpdatePreferencesRequest
-import ai.okou.android.api.generated.UpdatePreferencesRequestLocale
-import ai.okou.android.api.initialLocale
+import ai.okou.android.httpStatusResponse
+import ai.okou.android.preferences.MemberLocale
+import ai.okou.android.preferences.MemberPreferencesUpdate
 import ai.okou.android.requireRequest
 import ai.okou.android.testImageContext
-import java.util.Locale
 import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -32,18 +30,33 @@ class CanonicalWorkspaceSessionTest {
             WorkspaceTokenProvider { "token" },
             ::testImageContext,
             TEST_APP_VERSION,
-            InitializePreferencesRequestLocale.ZH_HANT,
+            MemberLocale.ZH_HANT,
             timezone,
         )
 
-    @Test
-    fun preferenceUpdateUsesTheCanonicalScopedRouteAndOnlyTheSelectedFields() = runTest {
-        server.enqueue(MockResponse().setBody(TEST_PREFERENCES))
-        owner().use {
-            it.updatePreferences(
-                UpdatePreferencesRequest(locale = UpdatePreferencesRequestLocale.ZH_HANT),
-            )
+    private fun enqueueBody(body: String) = server.enqueue(MockResponse().setBody(body))
+
+    private fun preferencesBody(
+        timezone: String = "UTC",
+        memoryInitialized: Boolean = true,
+    ): String =
+        TEST_PREFERENCES.replace("UTC", timezone).let {
+            if (memoryInitialized) it
+            else it.replace("\"memoryInitialized\":true", "\"memoryInitialized\":false")
         }
+
+    private fun enqueuePreferences(timezone: String = "UTC", memoryInitialized: Boolean = true) =
+        enqueueBody(preferencesBody(timezone, memoryInitialized))
+
+    private fun sessionTest(
+        timezone: String? = "Asia/Shanghai",
+        block: suspend (CanonicalWorkspaceSession) -> Unit,
+    ) = runTest { owner(timezone).use { block(it) } }
+
+    @Test
+    fun preferenceUpdateUsesTheCanonicalScopedRouteAndOnlyTheSelectedFields() = sessionTest {
+        enqueuePreferences()
+        it.updatePreferences(MemberPreferencesUpdate(locale = MemberLocale.ZH_HANT))
         val request = server.requireRequest()
         assertEquals("POST", request.method)
         assertEquals("/api/user-preferences", request.path)
@@ -53,17 +66,11 @@ class CanonicalWorkspaceSessionTest {
     }
 
     @Test
-    fun initializedCanonicalPreferencesNeedNoWrite() = runTest {
-        server.enqueue(MockResponse().setBody(TEST_PREFERENCES))
-        owner().use { assertTrue(it.preferences().memoryInitialized) }
+    fun initializedCanonicalPreferencesNeedNoWrite() = sessionTest {
+        enqueuePreferences(timezone = "America/Coyhaique")
+        assertEquals("America/Coyhaique", it.preferences().timezone)
         assertEquals(1, server.requestCount)
         assertEquals("/api/user-preferences", server.requireRequest().path)
-    }
-
-    @Test
-    fun canonicalTimezoneIsNotRewrittenUsingTheDevicesTimezoneCatalog() = runTest {
-        server.enqueue(MockResponse().setBody(TEST_PREFERENCES.replace("UTC", "America/Coyhaique")))
-        owner().use { assertEquals("America/Coyhaique", it.preferences().timezone) }
     }
 
     @Test
@@ -73,17 +80,11 @@ class CanonicalWorkspaceSessionTest {
                 MockResponse()
                     .setResponseCode(409)
                     .setBody("""{"error":{"code":"NOT_INITIALIZED","message":"Initialize"}}"""),
-                MockResponse()
-                    .setBody(
-                        TEST_PREFERENCES.replace(
-                            "\"memoryInitialized\":true",
-                            "\"memoryInitialized\":false",
-                        ),
-                    ),
+                MockResponse().setBody(preferencesBody(memoryInitialized = false)),
             )) {
             server.enqueue(response)
-            server.enqueue(MockResponse().setBody(TEST_PREFERENCES))
-            owner().use { assertTrue(it.preferences().memoryInitialized) }
+            enqueuePreferences()
+            owner().use { assertEquals("UTC", it.preferences().timezone) }
             server.requireRequest()
             val initialize = server.requireRequest()
             assertEquals("POST", initialize.method)
@@ -99,10 +100,8 @@ class CanonicalWorkspaceSessionTest {
     fun unsupportedDeviceTimezoneUsesTheServerDefaultDuringInitialization() = runTest {
         val timezone = initialTimezone("GMT+05:30")
         assertNull(timezone)
-        server.enqueue(MockResponse().setResponseCode(409))
-        server.enqueue(
-            MockResponse().setBody(TEST_PREFERENCES.replace("UTC", "America/Los_Angeles")),
-        )
+        server.enqueue(httpStatusResponse(409))
+        enqueuePreferences(timezone = "America/Los_Angeles")
         owner(timezone).use { assertEquals("America/Los_Angeles", it.preferences().timezone) }
         server.requireRequest()
         val initialize = server.requireRequest()
@@ -112,82 +111,49 @@ class CanonicalWorkspaceSessionTest {
 
     @Test
     fun organizationMustMatchTheActiveWorkspace() = runTest {
-        server.enqueue(MockResponse().setBody("""{"id":"org-b","name":"Other"}"""))
+        enqueueBody("""{"id":"org-b","name":"Other"}""")
         owner().use {
             assertTrue(
                 runCatching { it.organization() }.exceptionOrNull() is ApiFailure.Unauthenticated,
             )
         }
         assertEquals("/api/org", server.requireRequest().path)
-        server.enqueue(MockResponse().setBody("""{"id":"org-a","name":"A"}"""))
+        enqueueBody("""{"id":"org-a","name":"A"}""")
         owner().use { assertEquals("org-a", it.organization().id) }
     }
 
     @Test
-    fun closingWorkspaceImmediatelyRejectsFurtherRequests() = runTest {
-        server.enqueue(MockResponse().setBody("""{"id":"org-a","name":"A"}"""))
-        owner().use { session ->
-            assertEquals("org-a", session.organization().id)
-            session.close()
-            assertTrue(
-                runCatching { session.organization() }.exceptionOrNull() is IllegalStateException,
-            )
-            assertEquals(1, server.requestCount)
-        }
+    fun closingWorkspaceImmediatelyRejectsFurtherRequests() = sessionTest { session ->
+        enqueueBody("""{"id":"org-a","name":"A"}""")
+        assertEquals("org-a", session.organization().id)
+        session.close()
+        assertTrue(
+            runCatching { session.organization() }.exceptionOrNull() is IllegalStateException,
+        )
+        assertEquals(1, server.requestCount)
     }
 
     @Test
-    fun incompleteInitializationNeverGrantsReadyPreferences() = runTest {
-        val uninitialized =
-            TEST_PREFERENCES.replace("\"memoryInitialized\":true", "\"memoryInitialized\":false")
-        server.enqueue(MockResponse().setBody(uninitialized))
-        server.enqueue(MockResponse().setBody(uninitialized))
-        owner().use {
-            assertTrue(runCatching { it.preferences() }.exceptionOrNull() is IllegalStateException)
-        }
+    fun incompleteInitializationNeverGrantsReadyPreferences() = sessionTest {
+        enqueuePreferences(memoryInitialized = false)
+        enqueuePreferences(memoryInitialized = false)
+        assertTrue(runCatching { it.preferences() }.exceptionOrNull() is IllegalStateException)
     }
 
     @Test
-    fun bootstrapLocaleFollowsSupportedLanguageAndChineseScript() {
-        assertEquals(
-            InitializePreferencesRequestLocale.ZH_HANT,
-            initialLocale(Locale.forLanguageTag("zh-HK")),
+    fun newChatReadyChecksOnlyActiveOrganizationMembership() = sessionTest { session ->
+        enqueueBody(
+            """{"needsOnboarding":true,"onboardingComplete":false,"isAdmin":true,"hasOrg":true}""",
         )
-        assertEquals(
-            InitializePreferencesRequestLocale.ZH_HANS,
-            initialLocale(Locale.forLanguageTag("zh-Hans-TW")),
+        enqueueBody(
+            """{"needsOnboarding":false,"onboardingComplete":true,"isAdmin":false,"hasOrg":true}""",
         )
-        assertEquals(
-            InitializePreferencesRequestLocale.EN_US,
-            initialLocale(Locale.forLanguageTag("ar-EG")),
+        enqueueBody(
+            """{"needsOnboarding":true,"onboardingComplete":false,"isAdmin":false,"hasOrg":false}""",
         )
-    }
-
-    @Test
-    fun newChatReadyChecksOnlyActiveOrganizationMembership() = runTest {
-        server.enqueue(
-            MockResponse()
-                .setBody(
-                    """{"needsOnboarding":true,"onboardingComplete":false,"isAdmin":true,"hasOrg":true}""",
-                ),
-        )
-        server.enqueue(
-            MockResponse()
-                .setBody(
-                    """{"needsOnboarding":false,"onboardingComplete":true,"isAdmin":false,"hasOrg":true}""",
-                ),
-        )
-        server.enqueue(
-            MockResponse()
-                .setBody(
-                    """{"needsOnboarding":true,"onboardingComplete":false,"isAdmin":false,"hasOrg":false}""",
-                ),
-        )
-        owner().use { session ->
-            assertTrue(session.newChatReady())
-            assertTrue(session.newChatReady())
-            assertFalse(session.newChatReady())
-        }
+        assertTrue(session.newChatReady())
+        assertTrue(session.newChatReady())
+        assertFalse(session.newChatReady())
         assertEquals("/api/onboarding/status", server.requireRequest().path)
     }
 }

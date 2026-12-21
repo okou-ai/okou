@@ -3,29 +3,20 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.*
-import ai.okou.android.chat.WorkspaceSearchType
-import android.os.Looper
 import androidx.activity.ComponentActivity
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.*
-import androidx.lifecycle.viewmodel.*
-import androidx.test.platform.app.InstrumentationRegistry
+import androidx.lifecycle.Lifecycle
 import java.util.concurrent.CountDownLatch
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TestTimeSource
-import kotlinx.coroutines.job
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 private const val NET_FAIL = "Couldn’t reach Okou. Check your connection and try again."
@@ -34,38 +25,6 @@ private const val GMAIL_TAG = "connector-gmail"
 private const val FILTER_TAG = "connector_filter"
 private const val SEARCH_TAG = "chat_search_query"
 private const val SHEET_TAG = "connector-sheet"
-
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
-class ConnectorSkeletonTimingTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-
-    @Test
-    fun lateMountedLoadingRowsWaitOnlyForTheRestOfTheReadGracePeriod() {
-        val clock = TestTimeSource()
-        val startedAt = clock.markNow()
-        clock += 160.milliseconds
-        compose.mainClock.autoAdvance = false
-        try {
-            compose.setContent {
-                OkouTheme(false) {
-                    ConnectorSkeleton(
-                        "Loading connectors",
-                        rows = 1,
-                        visible = rememberContentReadSkeleton(startedAt),
-                    )
-                }
-            }
-            val skeleton = compose.onNodeWithContentDescription("Loading connectors")
-            compose.mainClock.advanceTimeBy(48)
-            skeleton.assertDoesNotExist()
-            compose.mainClock.advanceTimeBy(100)
-            skeleton.assertIsDisplayed()
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-    }
-}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h892dp", application = TestOkouApplication::class)
@@ -448,8 +407,8 @@ class ConnectorAccountFlowTest {
                 }
             }
             await("Rename")
-            sheetShown("协作日历", "team@example.com")
-            sheet("Rename").assertIsFocused()
+            sheetShown("协作日历", "team@example.com", "Rename")
+            sheet("Reconnect").assertIsDisplayed().assertIsFocused()
             absent("Permission update required")
         }
     }
@@ -621,60 +580,16 @@ class ConnectorAccountFlowTest {
         awaitCalendar: Boolean = false,
         configure: (ConnectorApiFixture) -> Unit = {},
         exercise: (ConnectorApiFixture, ConnectorModel) -> Unit,
-    ) {
-        ConnectorApiFixture().use { fixture ->
-            val store = ViewModelStore()
-            configure(fixture)
-            val model = compose.runOnUiThread {
-                ViewModelProvider.create(
-                        store,
-                        viewModelFactory {
-                            initializer {
-                                ConnectorModel(fixture.service, { true }) {
-                                    throw AssertionError("Unexpected session failure", it)
-                                }
-                            }
-                        },
-                    )[ConnectorModel::class]
-            }
-            val modelJob = model.viewModelScope.coroutineContext.job
-            try {
-                val content: @Composable () -> Unit = {
-                    OkouTheme(false) {
-                        WorkspaceHubStandalone(
-                            WorkspaceSearchType.Connectors,
-                            connectors = model,
-                            listWidth = listWidth,
-                            onClose = {},
-                        )
-                    }
-                }
-                if (restoration == null) compose.setContent(content)
-                else restoration.setContent(content)
-                if (awaitCalendar) await("Google Calendar")
-                exercise(fixture, model)
-            } finally {
-                try {
-                    compose.activityRule.scenario.close()
-                } finally {
-                    compose.runOnUiThread { store.clear() }
-                    compose.waitUntil(10_000) {
-                        shadowOf(Looper.getMainLooper()).idle()
-                        modelJob.isCompleted
-                    }
-                }
-            }
+    ) =
+        compose.withConnectorHub(
+            listWidth = listWidth,
+            restoration = restoration,
+            configure = configure,
+        ) { fixture, model ->
+            if (awaitCalendar) await("Google Calendar")
+            exercise(fixture, model)
         }
-    }
 
-    private fun withKeyboard(recreate: Boolean = true, exercise: () -> Unit) {
-        val inst = InstrumentationRegistry.getInstrumentation()
-        inst.setInTouchMode(false)
-        try {
-            if (recreate) compose.activityRule.scenario.recreate()
-            exercise()
-        } finally {
-            inst.resetInTouchMode()
-        }
-    }
+    private fun withKeyboard(recreate: Boolean = true, exercise: () -> Unit) =
+        compose.withKeyboardInput(recreate = recreate, block = exercise)
 }

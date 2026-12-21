@@ -603,20 +603,31 @@ assert core_count_step['run'] == (
     'python3 android/scripts/check-jvm-test-counts.py '
     'android/core/api/build/test-results/test '
     'android/core/api-artifacts/build/test-results/test '
+    'android/core/api-banking/build/test-results/test '
+    'android/core/api-browser/build/test-results/test '
     'android/core/api-common/build/test-results/test '
     'android/core/api-connectors/build/test-results/test '
+    'android/core/api-mail/build/test-results/test '
     'android/core/api-push/build/test-results/test '
     'android/core/api-remote-devices/build/test-results/test '
+    'android/core/api-settings/build/test-results/test '
+    'android/core/api-workflows/build/test-results/test '
     'android/core/auth/build/test-results/testDebugUnitTest '
+    'android/core/chat/build/test-results/test '
     'android/core/markdown/build/test-results/testDebugUnitTest '
     'android/core/media/build/test-results/testDebugUnitTest '
     'android/core/network/build/test-results/test '
     'android/core/push/build/test-results/testDebugUnitTest '
+    'android/core/realtime/build/test-results/testDebugUnitTest '
     'android/core/ui/build/test-results/testDebugUnitTest '
     'android/feature/artifacts/build/test-results/testDebugUnitTest '
+    'android/feature/banking/build/test-results/testDebugUnitTest '
+    'android/feature/browser/build/test-results/testDebugUnitTest '
     'android/feature/connectors/build/test-results/testDebugUnitTest '
+    'android/feature/mail/build/test-results/testDebugUnitTest '
     'android/feature/remote-devices/build/test-results/testDebugUnitTest '
     'android/feature/settings/build/test-results/testDebugUnitTest '
+    'android/feature/updates/build/test-results/testDebugUnitTest '
     'android/feature/workflows/build/test-results/testDebugUnitTest'
 )
 assert build_steps.index(build_step) < build_steps.index(core_count_step)
@@ -652,7 +663,10 @@ assert download['with']['artifact-ids'] == '${{ needs.release-smoke.outputs.retr
 
 # Run the real workflow command and APK builder. Neither tool can finish until
 # both have started. A surviving child would also keep the output pipe open.
-for failure, expected in [('gradlew', 41), ('sdkmanager', 42), ('cancel', 143), ('cancel-restore', 143)]:
+for failure, expected in [
+    ('gradlew', 41), ('sdkmanager', 42), ('cancel', 143), ('cancel-restore', 143),
+    ('image-once', 143), ('image-always', 1), ('license', 1),
+]:
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
         sdk = work / 'sdk'
@@ -680,15 +694,31 @@ if [[ $name == sdkmanager ]]; then
   test "$ANDROID_HOME" != "$FIXTURE/sdk"
   test "$ANDROID_SDK_ROOT" = "$ANDROID_HOME"
   test "$1" = "--sdk_root=$ANDROID_HOME"
+  test "$2" = emulator
+  test "$3" = 'system-images;android-35;google_apis;x86_64'
   echo "$ANDROID_HOME" > "$FIXTURE/device-sdk"
   code=42
 else
   test "$ANDROID_HOME" = "$FIXTURE/sdk"
   code=41
 fi
+if [[ -e $FIXTURE/$name.ready ]]; then
+  [[ $name == sdkmanager && $FAILURE == image-* && ! -e $ANDROID_HOME/x86_64-35_r09.zip ]] || exit 43
+  if [[ $FAILURE == image-once ]]; then exit 0; fi
+  mkdir "$FIXTURE/exhausted" || exit 43
+fi
 touch "$FIXTURE/$name.ready"
 until [[ -e $FIXTURE/gradlew.ready && -e $FIXTURE/sdkmanager.ready ]]; do sleep 0.01; done
 if [[ $FAILURE == "$name" ]]; then exit "$code"; fi
+if [[ $name == sdkmanager && $FAILURE == license ]]; then
+  echo 'Warning: License for package Android Emulator not accepted.' >&2
+  exit 1
+fi
+if [[ $name == sdkmanager && $FAILURE == image-* ]]; then
+  echo partial > "$ANDROID_HOME/x86_64-35_r09.zip"
+  echo 'Warning: An error occurred while preparing SDK package Google APIs System Image: Error on ZipFile unknown archive.' >&2
+  exit 1
+fi
 if [[ $FAILURE == cancel-restore && $name == sdkmanager ]]; then exit 0; fi
 exec sleep 30
 ''')
@@ -699,15 +729,18 @@ exec sleep 30
         with subprocess.Popen(['bash', '-ec', smoke['run']], cwd=work, env=env,
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
             try:
-                if failure.startswith('cancel'):
+                if failure.startswith('cancel') or failure == 'image-once':
                     deadline = time.monotonic() + 5
-                    ready = 'restore' if failure == 'cancel-restore' else 'sdkmanager'
+                    # Recovery must reach snapshot restore while the original build is still running.
+                    ready = 'sdkmanager' if failure == 'cancel' else 'restore'
                     while not all((work / f'{name}.ready').exists() for name in ('gradlew', ready)):
-                        assert process.poll() is None and time.monotonic() < deadline
+                        assert process.poll() is None and time.monotonic() < deadline, failure
                         time.sleep(0.01)
                     process.terminate()
                 output, _ = process.communicate(timeout=5)
                 assert process.returncode == expected, output
+                if failure == 'image-always':
+                    assert (work / 'exhausted').exists(), output
             finally:
                 if process.poll() is None:
                     process.terminate()
@@ -768,20 +801,24 @@ fi
     script_checks = ['scripts/gradle.test.py', 'scripts/generate-open-source-licenses.test.py']
     build_tasks = [
         'spotlessCheck', ':checks:test', ':core:api:test', ':core:api-artifacts:test',
-        ':core:api-common:test', ':core:api-connectors:test', ':core:api-push:test',
-        ':core:api-remote-devices:test', ':core:auth:testDebugUnitTest',
-        ':core:markdown:testDebugUnitTest', ':core:media:testDebugUnitTest', ':core:network:test',
-        ':core:push:testDebugUnitTest', ':core:ui:testDebugUnitTest',
-        ':feature:artifacts:testDebugUnitTest', ':feature:connectors:testDebugUnitTest',
-        ':feature:remote-devices:testDebugUnitTest', ':feature:settings:testDebugUnitTest',
+        ':core:api-banking:test', ':core:api-browser:test', ':core:api-common:test',
+        ':core:api-connectors:test', ':core:api-mail:test', ':core:api-push:test',
+        ':core:api-remote-devices:test', ':core:api-settings:test', ':core:api-workflows:test',
+        ':core:auth:testDebugUnitTest', ':core:chat:test', ':core:markdown:testDebugUnitTest',
+        ':core:media:testDebugUnitTest', ':core:network:test', ':core:push:testDebugUnitTest',
+        ':core:realtime:testDebugUnitTest', ':core:ui:testDebugUnitTest',
+        ':feature:artifacts:testDebugUnitTest', ':feature:banking:testDebugUnitTest',
+        ':feature:browser:testDebugUnitTest', ':feature:connectors:testDebugUnitTest',
+        ':feature:mail:testDebugUnitTest', ':feature:remote-devices:testDebugUnitTest',
+        ':feature:settings:testDebugUnitTest', ':feature:updates:testDebugUnitTest',
         ':feature:workflows:testDebugUnitTest',
     ]
     module_lint = [
         ':core:auth:lintDebug', ':core:database:lintDebug', ':core:markdown:lintDebug',
-        ':core:media:lintDebug', ':core:push:lintDebug', ':core:ui:lintDebug',
-        ':feature:artifacts:lintDebug', ':feature:connectors:lintDebug',
-        ':feature:remote-devices:lintDebug', ':feature:settings:lintDebug',
-        ':feature:workflows:lintDebug',
+        ':core:media:lintDebug', ':core:push:lintDebug', ':core:realtime:lintDebug', ':core:ui:lintDebug',
+        ':feature:artifacts:lintDebug', ':feature:banking:lintDebug', ':feature:browser:lintDebug',
+        ':feature:connectors:lintDebug', ':feature:mail:lintDebug', ':feature:remote-devices:lintDebug',
+        ':feature:settings:lintDebug', ':feature:updates:lintDebug', ':feature:workflows:lintDebug',
     ]
     ci_env = env | android_env | dict(GITHUB_EVENT_NAME='push', GITHUB_REF='refs/heads/main', GRADLE_EXIT='7')
     for step, expected in [

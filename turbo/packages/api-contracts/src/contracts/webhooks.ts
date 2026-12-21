@@ -23,37 +23,17 @@ import { authHeadersSchema, initContract } from "./base";
 import { connectorSlugSchema } from "./connector-identity";
 import { apiErrorSchema } from "./errors";
 import {
-  customConnectorNetworkAdmissionSchema,
   customConnectorNetworkIntentSchema,
   customConnectorNetworkRequestSchema,
 } from "../validators/custom-connector-network";
-import { oomEvidenceSchema } from "./oom-evidence";
 import { runFailureReasonTokenSchema } from "./run-failure-reasons";
-import {
-  homeReuseResultSchema,
-  runnerHostnameSchema,
-  runnerVersionSchema,
-  sandboxReuseResultSchema,
-  sandboxStartupPathSchema,
-  secretConnectorMetadataMapSchema,
-} from "./runners";
-import {
-  eventSequenceNumberSchema,
-  networkLogEntrySchema,
-  runStorageOutputSchema,
-} from "./runs";
+import { secretConnectorMetadataMapSchema } from "./runners";
+import { eventSequenceNumberSchema, runStorageOutputSchema } from "./runs";
 import { presignedUploadSchema, storageManifestFilesSchema } from "./storages";
 import {
   X_RESOURCE_USAGE_MAX_IDS,
   xResourceUsageEventSchema,
 } from "./x-resource-usage";
-
-export {
-  homeReuseResultSchema,
-  sandboxReuseResultSchema,
-  type HomeReuseResult,
-  type SandboxReuseResult,
-} from "./runners";
 
 const c = initContract();
 
@@ -322,21 +302,10 @@ export const webhookBuiltInGenerationFalContract = c.router({
 
 const storageOutputsSchema = array(runStorageOutputSchema);
 
-export const runCompletionMetadataSchema = object({
+const runCompletionMetadataSchema = object({
   // Versions of the run's authorized writeback mounts after publication.
   storageOutputs: storageOutputsSchema.optional(),
 }).strict();
-
-// Guests before #57068 also send their native CLI identity. The API ignores it.
-// Remove this variant after those Guests and their callbacks drain and leave
-// the supported rollback set.
-const identityRunCompletionMetadataSchema = runCompletionMetadataSchema
-  .extend({
-    cliAgentType: string().min(1, "cliAgentType is required"),
-    cliAgentSessionId: string().min(1, "cliAgentSessionId is required"),
-    cliAgentSessionHistoryDisposition: zEnum(["native_only"]),
-  })
-  .strict();
 
 const webhookCompleteBodySchema = object({
   finalActivityFollows: boolean().optional(),
@@ -350,10 +319,7 @@ const webhookCompleteBodySchema = object({
   // because a run that fails before sandbox creation has no sandbox. The API
   // accepts it for runner compatibility and does not store it.
   sandboxId: string().max(255).optional(),
-  completion: union([
-    runCompletionMetadataSchema,
-    identityRunCompletionMetadataSchema,
-  ]).optional(),
+  completion: runCompletionMetadataSchema.optional(),
 });
 
 /**
@@ -413,7 +379,7 @@ const firewallMcpRequestSchema = strictObject({
 export type FirewallMcpRequest = zInfer<typeof firewallMcpRequestSchema>;
 const firewallAuthResponseSchema = object({
   mcpAdmitted: literal(true).optional(),
-  networkAdmission: customConnectorNetworkAdmissionSchema.optional(),
+  networkAdmission: customConnectorNetworkIntentSchema.optional(),
   headers: record(string(), string()),
   base: string().optional(),
   query: record(string(), string()).optional(),
@@ -603,348 +569,6 @@ export const webhookHeartbeatContract = c.router({
   },
 });
 
-const filesystemCounterSchema = number()
-  .int()
-  .nonnegative()
-  .max(Number.MAX_SAFE_INTEGER);
-const filesystemObservationSchema = object({
-  used_bytes: filesystemCounterSchema,
-  total_bytes: filesystemCounterSchema,
-  available_bytes: filesystemCounterSchema,
-  used_inodes: filesystemCounterSchema,
-  total_inodes: filesystemCounterSchema,
-  available_inodes: filesystemCounterSchema,
-}).refine((fs) => {
-  return (
-    fs.used_bytes <= fs.total_bytes &&
-    fs.available_bytes <= fs.total_bytes - fs.used_bytes &&
-    fs.used_inodes <= fs.total_inodes &&
-    fs.available_inodes <= fs.total_inodes - fs.used_inodes
-  );
-});
-
-/**
- * Metric data point schema
- */
-const metricDataSchema = object({
-  // A periodic memory snapshot rides along with ordinary metrics. Rejecting it
-  // must never discard the system logs, metrics, network logs, and sandbox
-  // operations batched in the same request; the dedicated `oomEvidence` field
-  // below stays strict because it decides the delivery acknowledgement.
-  memory: oomEvidenceSchema.optional().catch(undefined),
-  ts: string(),
-  cpu: number(),
-  cpu_steal_percent: number().optional(),
-  scheduled_lag_ms: number().optional(),
-  mem_used: number(),
-  mem_total: number(),
-  // A bad optional filesystem sample must not reject the telemetry batch.
-  rootfs: filesystemObservationSchema.optional().catch(undefined),
-  home: filesystemObservationSchema.optional().catch(undefined),
-  control_cpu_usage_usec: number().optional(),
-  control_cpu_nr_throttled: number().optional(),
-  control_cpu_throttled_usec: number().optional(),
-  workload_cpu_usage_usec: number().optional(),
-  workload_cpu_nr_throttled: number().optional(),
-  workload_cpu_throttled_usec: number().optional(),
-});
-
-export const runnerStartupPathSchema = zEnum([
-  ...sandboxStartupPathSchema.options,
-  "workspace",
-]);
-
-export type RunnerStartupPath = zInfer<typeof runnerStartupPathSchema>;
-
-const runnerPreSpawnConcurrencyBucketSchema = zEnum([
-  "1",
-  "2",
-  "3_4",
-  "5_8",
-  "9_plus",
-]);
-
-export type RunnerPreSpawnConcurrencyBucket = zInfer<
-  typeof runnerPreSpawnConcurrencyBucketSchema
->;
-
-const runnerResourceBudgetUtilizationBucketSchema = zEnum([
-  "0_25",
-  "26_50",
-  "51_75",
-  "76_100",
-  "over_100",
-]);
-
-export type RunnerResourceBudgetUtilizationBucket = zInfer<
-  typeof runnerResourceBudgetUtilizationBucketSchema
->;
-
-const runnerResourceBudgetLeaseCountBucketSchema = zEnum([
-  "0",
-  "1",
-  "2",
-  "3_4",
-  "5_8",
-  "9_plus",
-]);
-
-export type RunnerResourceBudgetLeaseCountBucket = zInfer<
-  typeof runnerResourceBudgetLeaseCountBucketSchema
->;
-
-// Decimal text preserves a declared u64 response length beyond JS safe integers.
-const archiveSizeBytesSchema = string()
-  .max(20)
-  .regex(/^(0|[1-9][0-9]*)$/u);
-
-const archiveSizeMismatchSchema = object({
-  expected_bytes: archiveSizeBytesSchema,
-  response_bytes: archiveSizeBytesSchema,
-  source_kind: zEnum(["storage", "artifact"]),
-  source_index: number().int().nonnegative(),
-  content_encoding: zEnum(["absent", "identity", "gzip", "other"]),
-});
-
-export type ArchiveSizeMismatch = zInfer<typeof archiveSizeMismatchSchema>;
-
-const archiveConnectionAttemptSchema = object({
-  started: number().int().min(0).max(255),
-  succeeded: number().int().min(0).max(255),
-  failed: number().int().min(0).max(255),
-  dropped: number().int().min(0).max(255),
-  active_at_headers: number().int().min(0).max(255),
-  terminal_duration_ms: number().int().min(0).max(4_294_967_295),
-  saturated: boolean(),
-});
-
-export type ArchiveConnectionAttempt = zInfer<
-  typeof archiveConnectionAttemptSchema
->;
-
-const storageBatchEvidenceIntegerSchema = number()
-  .int()
-  .nonnegative()
-  .max(Number.MAX_SAFE_INTEGER);
-
-// One existing staging attempt. Counts describe attempted batch bytes/files;
-// optional Host wall phases are not a serial partition or pure transport time.
-const storageStageWriteSchema = object({
-  file_count: number().int().min(1).max(64),
-  content_bytes: number()
-    .int()
-    .nonnegative()
-    .max(15 * 1024 * 1024),
-  host_timing: zEnum(["complete", "partial", "unavailable"]),
-  lock_wait_us: storageBatchEvidenceIntegerSchema.optional(),
-  admission_us: storageBatchEvidenceIntegerSchema.optional(),
-  validation_us: storageBatchEvidenceIntegerSchema.optional(),
-  path_lock_wait_us: storageBatchEvidenceIntegerSchema.optional(),
-  file_gate_wait_us: storageBatchEvidenceIntegerSchema.optional(),
-  request_setup_us: storageBatchEvidenceIntegerSchema.optional(),
-  frame_builder_wait_us: storageBatchEvidenceIntegerSchema.optional(),
-  frame_encode_us: storageBatchEvidenceIntegerSchema.optional(),
-  writer_wait_us: storageBatchEvidenceIntegerSchema.optional(),
-  frame_write_us: storageBatchEvidenceIntegerSchema.optional(),
-  response_wait_us: storageBatchEvidenceIntegerSchema.optional(),
-  result_decode_us: storageBatchEvidenceIntegerSchema.optional(),
-});
-
-export type StorageStageWrite = zInfer<typeof storageStageWriteSchema>;
-
-/**
- * Sandbox operation schema for internal sandbox operations (init, storage, cli, finalization, cleanup)
- */
-const sandboxOperationSchema = object({
-  ts: string(),
-  action_type: string(),
-  duration_ms: number(),
-  success: boolean(),
-  error: string().optional(),
-  outcome: string().max(64).optional(),
-  reason: string().max(64).optional(),
-  archive_size_mismatch: archiveSizeMismatchSchema.optional(),
-  archive_connection_attempt: archiveConnectionAttemptSchema.optional(),
-  storage_stage_write: storageStageWriteSchema.optional(),
-  dns_readiness_attempt: number().int().min(1).max(3).optional(),
-  dns_readiness_final_attempt: boolean().optional(),
-  dns_readiness_guest_duration_ms: number()
-    .int()
-    .min(0)
-    .max(4_294_967_295)
-    .optional(),
-  dns_readiness_host_residual_ms: number().int().nonnegative().optional(),
-  dns_readiness_timing: zEnum([
-    "paired",
-    "unavailable",
-    "inconsistent",
-  ]).optional(),
-  storage_batch_guest_duration_ms: number()
-    .int()
-    .min(0)
-    .max(4_294_967_295)
-    .optional(),
-  storage_batch_outer_residual_ms: number().int().nonnegative().optional(),
-  storage_batch_admission_ms: number()
-    .int()
-    .min(0)
-    .max(4_294_967_295)
-    .optional(),
-  storage_batch_request_setup_ms: number()
-    .int()
-    .min(0)
-    .max(4_294_967_295)
-    .optional(),
-  storage_batch_frame_builder_wait_ms: number()
-    .int()
-    .min(0)
-    .max(4_294_967_295)
-    .optional(),
-  storage_batch_frame_encode_ms: number()
-    .int()
-    .min(0)
-    .max(4_294_967_295)
-    .optional(),
-  storage_batch_writer_wait_ms: number()
-    .int()
-    .min(0)
-    .max(4_294_967_295)
-    .optional(),
-  storage_batch_frame_write_ms: number()
-    .int()
-    .min(0)
-    .max(4_294_967_295)
-    .optional(),
-  storage_batch_response_wait_ms: number()
-    .int()
-    .min(0)
-    .max(4_294_967_295)
-    .optional(),
-  storage_batch_result_decode_ms: number()
-    .int()
-    .min(0)
-    .max(4_294_967_295)
-    .optional(),
-  storage_batch_resource_log_ms: number()
-    .int()
-    .min(0)
-    .max(4_294_967_295)
-    .optional(),
-  storage_batch_host_timing: zEnum([
-    "complete",
-    "partial",
-    "unavailable",
-  ]).optional(),
-  storage_batch_guest_timing: zEnum([
-    "complete",
-    "partial",
-    "unavailable",
-  ]).optional(),
-  storage_batch_resources: zEnum([
-    "complete",
-    "partial",
-    "unavailable",
-  ]).optional(),
-  storage_batch_guest_request_ownership_us:
-    storageBatchEvidenceIntegerSchema.optional(),
-  storage_batch_guest_worker_wait_us:
-    storageBatchEvidenceIntegerSchema.optional(),
-  storage_batch_guest_response_prepare_us:
-    storageBatchEvidenceIntegerSchema.optional(),
-  storage_batch_containment_wall_us:
-    storageBatchEvidenceIntegerSchema.optional(),
-  storage_batch_resource_collection_us:
-    storageBatchEvidenceIntegerSchema.optional(),
-  storage_batch_cpu_usage_us: storageBatchEvidenceIntegerSchema.optional(),
-  storage_batch_cpu_throttled_us: storageBatchEvidenceIntegerSchema.optional(),
-  storage_batch_memory_peak_bytes: storageBatchEvidenceIntegerSchema.optional(),
-  storage_batch_memory_events_oom: storageBatchEvidenceIntegerSchema.optional(),
-  storage_batch_memory_events_oom_kill:
-    storageBatchEvidenceIntegerSchema.optional(),
-  storage_batch_memory_events_oom_group_kill:
-    storageBatchEvidenceIntegerSchema.optional(),
-  storage_batch_pids_events_max: storageBatchEvidenceIntegerSchema.optional(),
-  storage_batch_payload_size_bucket: zEnum([
-    "none",
-    "up_to_4_kib",
-    "4_to_16_kib",
-    "16_to_64_kib",
-    "64_to_256_kib",
-    "256_kib_to_1_mib",
-    "1_to_4_mib",
-    "4_to_15_mib",
-  ]).optional(),
-  storage_batch_timing: zEnum([
-    "paired",
-    "unavailable",
-    "inconsistent",
-  ]).optional(),
-  runner_startup_path: runnerStartupPathSchema.optional(),
-  is_first_run: boolean().optional(),
-  reuse_key: string().optional(),
-  run_id: uuid().optional(),
-  cache_key: string().max(4096).optional(),
-  profile_name: string().max(4096).optional(),
-  image_generation: string().max(4096).optional(),
-  allocated_bytes: number().int().nonnegative().optional(),
-  handoff_path: string().max(64).optional(),
-  runner_id: uuid().optional(),
-  runner_heartbeat_generation: number().int().nonnegative().optional(),
-  inventory_loaded: boolean().optional(),
-  inventory_observed_states: number().int().nonnegative().optional(),
-  inventory_output_states: number().int().nonnegative().optional(),
-  inventory_omitted_states: number().int().nonnegative().optional(),
-  home_reuse_result: homeReuseResultSchema.optional(),
-  sandbox_reuse_result: sandboxReuseResultSchema.optional(),
-  runner_pre_spawn_concurrency_bucket:
-    runnerPreSpawnConcurrencyBucketSchema.optional(),
-  runner_resource_budget_vcpu_utilization_bucket:
-    runnerResourceBudgetUtilizationBucketSchema.optional(),
-  runner_resource_budget_memory_utilization_bucket:
-    runnerResourceBudgetUtilizationBucketSchema.optional(),
-  runner_resource_budget_lease_count_bucket:
-    runnerResourceBudgetLeaseCountBucketSchema.optional(),
-});
-
-/**
- * Webhook telemetry contract for /api/webhooks/run/telemetry
- */
-export const webhookTelemetryContract = c.router({
-  /**
-   * POST /api/webhooks/run/telemetry
-   * Receive sandbox telemetry or authenticated Runner operation-only batches.
-   * Runless requests cannot carry system logs, metrics, network logs or OOM evidence.
-   */
-  send: {
-    method: "POST",
-    path: "/api/webhooks/run/telemetry",
-    headers: authHeadersSchema,
-    body: object({
-      runId: string().min(1, "runId is required").optional(),
-      runnerHostname: runnerHostnameSchema.optional(),
-      runnerVersion: runnerVersionSchema.optional(),
-      systemLog: string().optional(),
-      oomEvidence: oomEvidenceSchema.optional(),
-      sandboxId: uuid().optional(),
-      metrics: array(metricDataSchema).optional(),
-      networkLogs: array(networkLogEntrySchema).optional(),
-      sandboxOperations: array(sandboxOperationSchema).optional(),
-    }),
-    responses: {
-      200: object({
-        success: boolean(),
-        id: string().optional(),
-        oomEvidenceVersion: literal(1).optional(),
-      }),
-      400: apiErrorSchema,
-      401: apiErrorSchema,
-      404: apiErrorSchema,
-      500: apiErrorSchema,
-    },
-    summary: "Receive telemetry data from sandbox",
-  },
-});
-
 // ============================================================================
 // Direct Upload Contracts (Webhook endpoints for sandbox)
 // ============================================================================
@@ -1064,7 +688,6 @@ export type WebhookBuiltInGenerationFalContract =
 export type WebhookFirewallAuthContract = typeof webhookFirewallAuthContract;
 export type WebhookCompleteContract = typeof webhookCompleteContract;
 export type WebhookHeartbeatContract = typeof webhookHeartbeatContract;
-export type WebhookTelemetryContract = typeof webhookTelemetryContract;
 export type WebhookStoragesPrepareContract =
   typeof webhookStoragesPrepareContract;
 export type WebhookStoragesCommitContract =
@@ -1254,7 +877,6 @@ export const runWebhookContract = c.router({
   },
   usageEvent: webhookUsageEventContract.send,
   sessionOutput: webhookSessionOutputContract.send,
-  telemetry: webhookTelemetryContract.send,
   storagePrepare: webhookStoragesPrepareContract.prepare,
   storageCommit: webhookStoragesCommitContract.commit,
 });

@@ -505,8 +505,6 @@ async function serveCustomDomainIngress(
     endpoint.search = new URLSearchParams({ hostname, proof }).toString();
     const response = await fetch(endpoint, {
       cache: "no-store",
-      // Workers support manual/follow only; the status check rejects redirects.
-      redirect: "manual",
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(3000)]),
     });
     if (response.status !== 200)
@@ -527,7 +525,6 @@ async function serveCustomDomainIngress(
     );
     const response = await fetch(endpoint, {
       cache: "no-store",
-      redirect: "manual",
       signal: AbortSignal.any([request.signal, AbortSignal.timeout(3000)]),
     });
     if (response.status !== 200)
@@ -1240,7 +1237,6 @@ async function resolveCurrentSiteAlias(
       url.searchParams.set("publicBrand", LAYOUT_SEGMENT[layout]);
       const response = await fetch(url, {
         cache: "no-store",
-        redirect: "manual",
         signal: AbortSignal.any([request.signal, AbortSignal.timeout(3_000)]),
       });
       if (response.status !== 200)
@@ -1328,7 +1324,6 @@ async function serveHostedDownload(
   endpoint.search = new URLSearchParams({ deploymentId, path }).toString();
   const authority = await fetch(endpoint, {
     cache: "no-store",
-    redirect: "manual",
     signal: AbortSignal.any([request.signal, AbortSignal.timeout(3000)]),
   });
   if (authority.status !== 200)

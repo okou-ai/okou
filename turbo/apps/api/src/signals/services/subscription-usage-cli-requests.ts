@@ -4,13 +4,13 @@
 const CODEX_CLI_VERSION = "0.179.0";
 const CODEX_CLI_USER_AGENT = `codex_cli_rs/${CODEX_CLI_VERSION} (Ubuntu 24.4.0; x86_64) unknown (codex_cli_rs; ${CODEX_CLI_VERSION})`;
 
-const CLAUDE_CODE_CLI_VERSION = "2.1.352";
+const CLAUDE_CODE_CLI_VERSION = "2.1.353";
 const CLAUDE_CODE_OAUTH_BETA = "oauth-2025-04-20";
 const CLAUDE_CODE_PROFILE_USER_AGENT = `claude-code/${CLAUDE_CODE_CLI_VERSION}`;
 const CLAUDE_CODE_USAGE_USER_AGENT = `claude-cli/${CLAUDE_CODE_CLI_VERSION} (external, sdk-cli)`;
 
-const ANTIGRAVITY_CLI_VERSION = "1.6.0";
-const ANTIGRAVITY_CLI_CL = "1046865824";
+const ANTIGRAVITY_CLI_VERSION = "1.6.1";
+const ANTIGRAVITY_CLI_CL = "1048171266";
 const ANTIGRAVITY_CLI_USER_AGENT = `antigravity/cli/${ANTIGRAVITY_CLI_VERSION} (aidev_client; os_type=linux; arch=amd64; cl=${ANTIGRAVITY_CLI_CL}; auth_method=consumer)`;
 
 export const CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";

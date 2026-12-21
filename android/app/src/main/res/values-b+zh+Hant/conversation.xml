@@ -23,7 +23,6 @@
     <string name="conversation_work_hours">%1$d 小時</string>
     <string name="conversation_work_minutes_seconds">%1$d 分鐘 %2$d 秒</string>
     <string name="conversation_work_hours_minutes">%1$d 小時 %2$d 分鐘</string>
-    <string name="conversation_feedback_pair">%1$s · %2$s</string>
     <plurals name="conversation_reply_steps">
         <item quantity="other">%d 個步驟</item>
     </plurals>
@@ -43,6 +42,7 @@
     <string name="conversation_queue_automation">工作流程自動化</string>
     <string name="conversation_skip_automation">略過此次自動化</string>
     <string name="conversation_skip_failed">未能略過自動化</string>
+    <string name="conversation_open_browser">開啟瀏覽器</string>
     <string name="conversation_find">尋找訊息</string>
     <string name="conversation_find_date_unavailable">日期未知</string>
     <string name="conversation_find_empty">暫無可搜尋的訊息</string>
@@ -55,21 +55,6 @@
     <string name="conversation_find_attachment">附件</string>
     <string name="conversation_link_unavailable">這個對話連結暫時無法使用</string>
     <string name="chat_model_save_failed">未能確認此聊天的模型設定是否儲存。</string>
-    <string name="conversation_code_generic">程式碼</string>
-    <string name="conversation_table">表格</string>
-    <string name="conversation_mermaid_show_source">查看原始碼</string>
-    <string name="conversation_mermaid_hide_source">收起原始碼</string>
-    <string name="conversation_mermaid_unavailable">暫時無法顯示此圖表</string>
-    <string name="conversation_mermaid_diagram">Mermaid 圖表</string>
-    <string name="conversation_mermaid_open">查看 Mermaid 圖表</string>
-    <plurals name="conversation_code_lines">
-        <item quantity="other">顯示 %1$d / %2$d 行</item>
-    </plurals>
-    <string name="conversation_code_view">查看完整程式碼</string>
-    <string name="conversation_code_full">完整程式碼</string>
-    <string name="conversation_code_loading">正在載入程式碼…</string>
-    <string name="conversation_code_expand">展開程式碼檢視器</string>
-    <string name="conversation_code_collapse">收合程式碼檢視器</string>
     <string name="conversation_feedback_suggestion">建議</string>
     <string name="conversation_feedback_email_draft">郵件草稿</string>
     <string name="conversation_feedback_sent_email">已傳送的郵件</string>
@@ -85,8 +70,6 @@
     <plurals name="conversation_feedback_forward_many">
         <item quantity="other">從「%2$s」轉發了 %1$d 段內容</item>
     </plurals>
-    <string name="conversation_task_completed">已完成</string>
-    <string name="conversation_task_incomplete">未完成</string>
     <string name="conversation_selection_quote">引用</string>
     <string name="conversation_selection_fork">分支</string>
     <string name="composer_quote_note_hint">針對此引用提問或批註</string>

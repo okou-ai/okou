@@ -17,9 +17,9 @@ import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.rememberReducedMotion
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactImageViewpoint
-import ai.okou.android.updateFocusOutline
 import android.graphics.BitmapFactory
 import android.graphics.drawable.Animatable
 import androidx.annotation.DrawableRes
@@ -35,7 +35,6 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -45,7 +44,6 @@ import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
@@ -63,6 +61,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -107,6 +106,7 @@ import java.io.IOException
 import java.text.NumberFormat
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -196,7 +196,7 @@ fun ImageViewerPage(
         } else {
             key(data) {
                 produceState<Boolean?>(null) {
-                        value = withContext(Dispatchers.IO) { detectAnimatedImage(data) != null }
+                        value = withContext(Dispatchers.IO) { isAnimatedImage(data) }
                     }
                     .value
             }
@@ -367,7 +367,9 @@ private suspend fun viewerImageRatio(data: File): Float? =
             } catch (_: IOException) {
                 null
             }
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            return@withContext probeImageHeader(data)?.let { it.width.toFloat() / it.height }
+        }
         if (
             orientation != null &&
                 orientation in
@@ -403,10 +405,13 @@ fun ImageViewerToolbar(
     startupBackFocus: ArtifactPreviewBackFocus? = null,
     onOpenInBrowser: (() -> Unit)? = null,
     onOpenWith: (() -> Unit)? = null,
+    onFind: (() -> Unit)? = null,
 ) {
+    val inputMode = LocalInputModeManager.current
     val actionsFocus = remember { FocusRequester() }
     val hasActions =
-        onOpenInBrowser != null ||
+        onFind != null ||
+            onOpenInBrowser != null ||
             onOpenWith != null ||
             onShare != null ||
             onSave != null ||
@@ -415,7 +420,7 @@ fun ImageViewerToolbar(
     val colors = MaterialTheme.colorScheme
     val horizontalInset = if (wide && !expanded && wideDetailInset) 28.dp else 12.dp
     LaunchedWhenInteractive(restoreSourceFocus, hasActions) {
-        if (restoreSourceFocus && hasActions && actionsFocus.requestFocus()) {
+        if (restoreSourceFocus && hasActions && actionsFocus.restoreFocusIfKeyboard(inputMode)) {
             onSourceFocusRestored()
         }
     }
@@ -454,7 +459,8 @@ fun ImageViewerToolbar(
                 Spacer(Modifier.width(48.dp))
             } else {
                 ImageViewerButton(
-                    if (expanded) R.drawable.ic_fullscreen_exit else R.drawable.ic_fullscreen,
+                    if (expanded) UiR.drawable.okou_ic_fullscreen_exit
+                    else UiR.drawable.okou_ic_fullscreen,
                     when {
                         imageActions && expanded -> R.string.artifact_image_collapse
                         imageActions -> R.string.artifact_image_expand
@@ -469,6 +475,14 @@ fun ImageViewerToolbar(
         }
         if (hasActions) {
             val previewItems = buildList {
+                if (onFind != null)
+                    add(
+                        WorkspaceMenuItem(
+                            stringResource(R.string.artifact_find),
+                            UiR.drawable.okou_ic_search,
+                            onClick = onFind,
+                        ),
+                    )
                 if (onOpenInBrowser != null)
                     add(
                         WorkspaceMenuItem(
@@ -505,7 +519,7 @@ fun ImageViewerToolbar(
                                 if (imageActions) R.string.artifact_save_image
                                 else R.string.artifact_save,
                             ),
-                            R.drawable.ic_download,
+                            UiR.drawable.okou_ic_download,
                             enabled = saveEnabled,
                             onClick = onSave,
                         ),
@@ -514,14 +528,13 @@ fun ImageViewerToolbar(
                     add(
                         WorkspaceMenuItem(
                             stringResource(R.string.artifact_view_source),
-                            R.drawable.ic_arrow_forward,
+                            R.drawable.okou_ic_arrow_forward,
                             onClick = onSource,
                         ),
                     )
             }
             ViewerOverflowMenu(
                 if (imageActions) R.string.artifact_image_actions else UiR.string.chat_more_actions,
-                modifier = Modifier.focusProperties { canFocus = true },
                 overflowActions = overflowActions,
                 focus = actionsFocus,
                 previewItems = previewItems,
@@ -560,17 +573,10 @@ fun ViewerOverflowMenu(
                 overflowActions.onOpen()
                 expanded = true
             },
-            modifier =
-                Modifier.focusRequester(focus)
-                    .onFocusChanged { focused = it.isFocused }
-                    .updateFocusOutline(
-                        CircleShape,
-                        MaterialTheme.colorScheme.onSurface,
-                        keyboardOnly = true,
-                    ),
+            modifier = Modifier.focusRequester(focus).onFocusChanged { focused = it.isFocused },
         ) {
             Icon(
-                painterResource(R.drawable.ic_more_vert),
+                painterResource(R.drawable.okou_ic_more_vert),
                 stringResource(label),
                 Modifier.size(24.dp),
             )
@@ -602,12 +608,7 @@ private fun ImageViewerButton(
 ) {
     IconButton(
         onClick = onClick,
-        modifier =
-            modifier.updateFocusOutline(
-                CircleShape,
-                MaterialTheme.colorScheme.onSurface,
-                keyboardOnly = true,
-            ),
+        modifier = modifier,
     ) {
         Icon(
             painterResource(icon),
@@ -682,6 +683,94 @@ private suspend fun ZoomableState.restoreViewpoint(point: ArtifactImageViewpoint
         Offset(point.centerX * contentSize.width, point.centerY * contentSize.height),
         targetScale = minScale * point.scale,
     )
+}
+
+private sealed interface ZoomTransitionTarget {
+    data object Preserve : ZoomTransitionTarget
+
+    data object Fit : ZoomTransitionTarget
+
+    data class Restore(val viewpoint: ArtifactImageViewpoint) : ZoomTransitionTarget
+}
+
+private fun ZoomableState.transitionTargetForScale(target: Float): ZoomTransitionTarget? {
+    val size = contentSize
+    val viewport = containerSize
+    if (size == IntSize.Zero || viewport == IntSize.Zero || minScale <= 0f) return null
+    val clampedScale = target.coerceIn(minScale, maxScale)
+    if (clampedScale <= minScale * 1.001f) return ZoomTransitionTarget.Fit
+    val center = touchPointToContentPointF(Offset(viewport.width / 2f, viewport.height / 2f))
+    return ZoomTransitionTarget.Restore(
+        ArtifactImageViewpoint(
+            clampedScale / minScale,
+            center.x / size.width,
+            center.y / size.height,
+        ),
+    )
+}
+
+private class ZoomableTransformSession {
+    private var scaleJob: Job? = null
+    private var scaleToken = 0L
+    private var inFlightScaleTarget: ZoomTransitionTarget? = null
+    private var pendingTransition: ZoomTransitionTarget = ZoomTransitionTarget.Preserve
+
+    fun isCurrentScale(token: Long): Boolean = scaleToken == token
+
+    fun startScale(target: ZoomTransitionTarget, launch: (Long) -> Job) {
+        scaleJob?.cancel()
+        val token = ++scaleToken
+        inFlightScaleTarget = target
+        val job = launch(token)
+        if (scaleToken == token && inFlightScaleTarget != null) {
+            scaleJob = job
+        }
+    }
+
+    fun finishScale(token: Long) {
+        if (scaleToken == token) {
+            scaleJob = null
+            inFlightScaleTarget = null
+        }
+    }
+
+    fun cancelScale() {
+        scaleJob?.cancel()
+        scaleJob = null
+        ++scaleToken
+        inFlightScaleTarget = null
+    }
+
+    fun resolveTransitionTarget(
+        savedViewpoint: ArtifactImageViewpoint?,
+        liveViewpoint: ArtifactImageViewpoint?,
+    ): ZoomTransitionTarget {
+        if (savedViewpoint != null) return ZoomTransitionTarget.Restore(savedViewpoint)
+        inFlightScaleTarget?.let {
+            return it
+        }
+        if (pendingTransition != ZoomTransitionTarget.Preserve) return pendingTransition
+        if (liveViewpoint != null) return ZoomTransitionTarget.Restore(liveViewpoint)
+        return ZoomTransitionTarget.Preserve
+    }
+
+    fun commitTransition(target: ZoomTransitionTarget) {
+        cancelScale()
+        pendingTransition = target
+    }
+
+    fun consumeTransitionTarget(fallback: ZoomTransitionTarget): ZoomTransitionTarget {
+        val active = inFlightScaleTarget ?: return fallback
+        cancelScale()
+        pendingTransition = active
+        return active
+    }
+
+    fun completeTransition(restored: ZoomTransitionTarget) {
+        if (pendingTransition == restored) {
+            pendingTransition = ZoomTransitionTarget.Preserve
+        }
+    }
 }
 
 @Composable
@@ -821,23 +910,45 @@ private fun BoxScope.ZoomableArtifactImage(
         with(image.intrinsicSize) {
             if (isSpecified) IntSize(width.roundToInt(), height.roundToInt()) else IntSize.Zero
         }
-    val previousPoint =
+    val transformSession = remember(zoomable) { ZoomableTransformSession() }
+    val previousTarget =
         remember(zoomable, viewport, imageDimensions) {
-            viewer.pendingViewpoint ?: zoomable.viewpoint()
+            transformSession.resolveTransitionTarget(viewer.pendingViewpoint, zoomable.viewpoint())
         }
+    val previousPoint = (previousTarget as? ZoomTransitionTarget.Restore)?.viewpoint
     var transformReady by remember(zoomable, viewport, imageDimensions) { mutableStateOf(false) }
+    DisposableEffect(zoomable, viewport, imageDimensions) {
+        transformSession.commitTransition(previousTarget)
+        onDispose { transformSession.cancelScale() }
+    }
     LaunchedEffect(zoomable, viewport, imageDimensions) {
         snapshotFlow {
             zoomable.containerSize == viewport && zoomable.contentSize == imageDimensions
         }
             .first { it }
-        if (previousPoint == null) zoomable.scale(zoomable.minScale)
-        else zoomable.restoreViewpoint(previousPoint)
+        val target = transformSession.consumeTransitionTarget(previousTarget)
+        when (target) {
+            ZoomTransitionTarget.Preserve -> Unit
+            ZoomTransitionTarget.Fit -> zoomable.scale(zoomable.minScale)
+            is ZoomTransitionTarget.Restore -> zoomable.restoreViewpoint(target.viewpoint)
+        }
+        transformSession.completeTransition(target)
         transformReady = true
         viewer.pendingViewpoint = null
     }
     fun changeScale(target: Float) {
-        scope.launch { zoomable.scale(target, animated = !reducedMotion) }
+        val transitionTarget = zoomable.transitionTargetForScale(target) ?: return
+        transformSession.startScale(transitionTarget) { token ->
+            scope.launch {
+                try {
+                    if (transformSession.isCurrentScale(token)) {
+                        zoomable.scale(target, animated = !reducedMotion)
+                    }
+                } finally {
+                    transformSession.finishScale(token)
+                }
+            }
+        }
     }
     fun increase() =
         changeScale(
@@ -874,7 +985,9 @@ private fun BoxScope.ZoomableArtifactImage(
                 .focusRequester(focus)
                 .testTag("artifact_image_transform")
                 .onPreviewKeyEvent { event ->
-                    if (event.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                    if (!transformReady || event.type != KeyEventType.KeyDown) {
+                        return@onPreviewKeyEvent false
+                    }
                     when (event.key) {
                         Key.Plus,
                         Key.Equals,
@@ -887,7 +1000,7 @@ private fun BoxScope.ZoomableArtifactImage(
                     }
                     true
                 }
-                .then(if (zoomed) Modifier.keyZoom(zoomable) else Modifier)
+                .then(if (transformReady && zoomed) Modifier.keyZoom(zoomable) else Modifier)
                 .then(if (reducedMotion) Modifier.suppressImageReleaseFling(zoomable) else Modifier)
                 .focusable()
                 .semantics {
@@ -896,35 +1009,37 @@ private fun BoxScope.ZoomableArtifactImage(
                     stateDescription = scaleDescription
                     customActions = buildList {
                         addAll(pagingActions)
-                        if (zoomable.transform.scaleX < zoomable.maxScale) {
-                            add(
-                                CustomAccessibilityAction(zoomIn) {
-                                    increase()
-                                    true
-                                },
-                            )
-                        }
-                        if (zoomed) {
-                            add(
-                                CustomAccessibilityAction(zoomOut) {
-                                    decrease()
-                                    true
-                                },
-                            )
-                            add(
-                                CustomAccessibilityAction(reset) {
-                                    changeScale(zoomable.minScale)
-                                    true
-                                },
-                            )
-                            if (zoomable.canScroll(true, -1))
-                                add(CustomAccessibilityAction(panLeft) { pan(true, -1) })
-                            if (zoomable.canScroll(true, 1))
-                                add(CustomAccessibilityAction(panRight) { pan(true, 1) })
-                            if (zoomable.canScroll(false, -1))
-                                add(CustomAccessibilityAction(panUp) { pan(false, -1) })
-                            if (zoomable.canScroll(false, 1))
-                                add(CustomAccessibilityAction(panDown) { pan(false, 1) })
+                        if (transformReady) {
+                            if (zoomable.transform.scaleX < zoomable.maxScale) {
+                                add(
+                                    CustomAccessibilityAction(zoomIn) {
+                                        increase()
+                                        true
+                                    },
+                                )
+                            }
+                            if (zoomed) {
+                                add(
+                                    CustomAccessibilityAction(zoomOut) {
+                                        decrease()
+                                        true
+                                    },
+                                )
+                                add(
+                                    CustomAccessibilityAction(reset) {
+                                        changeScale(zoomable.minScale)
+                                        true
+                                    },
+                                )
+                                if (zoomable.canScroll(true, -1))
+                                    add(CustomAccessibilityAction(panLeft) { pan(true, -1) })
+                                if (zoomable.canScroll(true, 1))
+                                    add(CustomAccessibilityAction(panRight) { pan(true, 1) })
+                                if (zoomable.canScroll(false, -1))
+                                    add(CustomAccessibilityAction(panUp) { pan(false, -1) })
+                                if (zoomable.canScroll(false, 1))
+                                    add(CustomAccessibilityAction(panDown) { pan(false, 1) })
+                            }
                         }
                     }
                 },

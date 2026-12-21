@@ -28,6 +28,7 @@ pub(super) fn build_claude_command_for_runtime(runtime: &CliRuntimeConfig<'_>) -
     );
     let memory = std::path::Path::new(runtime.home_dir.as_ref()).join(".agents/memory");
     let mut settings = Map::from_iter([("autoMemoryDirectory".into(), json!(memory))]);
+    let mut hooks = Map::new();
     if runtime.continue_session {
         command.push("--continue".into());
         // Claude reports startup when --continue finds no session, and resume on a hit.
@@ -37,16 +38,28 @@ pub(super) fn build_claude_command_for_runtime(runtime: &CliRuntimeConfig<'_>) -
                 "additionalContext": NATIVE_CONTEXT_RECOVERY_PROMPT,
             },
         });
-        let hooks = json!({
-            "SessionStart": [{
+        hooks.insert(
+            "SessionStart".into(),
+            json!([{
                 "matcher": "startup",
                 "hooks": [{
                     "type": "command",
                     "command": format!("printf '%s\\n' {}", quote_shell_arg(&output.to_string())),
                 }],
-            }],
-        });
-        settings.insert("hooks".into(), hooks);
+            }]),
+        );
+    }
+    if runtime.passive_voice.is_some() {
+        for event in ["UserPromptSubmit", "PostToolBatch"] {
+            hooks.insert(event.into(), json!([{"hooks": [{
+                "type": "command",
+                "command": format!("{} inner-voice", guest_contracts::guest_binary::TOOL_EXEC_PATH),
+                "timeout": 1,
+            }]}]));
+        }
+    }
+    if !hooks.is_empty() {
+        settings.insert("hooks".into(), Value::Object(hooks));
     }
     command.push("--settings".into());
     command.push(Value::Object(settings).to_string());

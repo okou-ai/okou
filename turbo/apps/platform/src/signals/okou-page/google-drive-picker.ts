@@ -280,16 +280,6 @@ interface PickerAccountSelection {
   readonly selectedId: string | undefined;
 }
 
-// Reading an SDK starts it once for the page; the Add menu reads both early
-// enough for a click to keep its user activation.
-const googlePickerSdk$ = computed(async () => {
-  return await readGoogleSdkBootstrap().picker;
-});
-
-const googleIdentitySdk$ = computed(async () => {
-  return await readGoogleSdkBootstrap().identity;
-});
-
 /**
  * Drive data loads when the Add menu asks for it, never when a composer
  * mounts. Each opening refreshes the accounts while the menu keeps the last
@@ -297,6 +287,16 @@ const googleIdentitySdk$ = computed(async () => {
  */
 function createPickerData() {
   const requests$ = state(0);
+  // Read each SDK once per menu opening. The page shares pending and successful
+  // loads, and a click uses the attempt started before it needs user activation.
+  const pickerSdk$ = computed(async (get) => {
+    get(requests$);
+    return await readGoogleSdkBootstrap().picker;
+  });
+  const identitySdk$ = computed(async (get) => {
+    get(requests$);
+    return await readGoogleSdkBootstrap().identity;
+  });
   const accounts$ = computed(async (get) => {
     if (get(requests$) === 0 || !get(authenticatedSessionKey$)) {
       return null;
@@ -305,13 +305,20 @@ function createPickerData() {
   });
   const config$ = computed(async (get) => {
     get(authenticatedSessionKey$);
-    const result = await accept(
-      get(apiClient$)(googleDrivePickerContract).getConfig({}),
-      [200],
-      undefined,
-      { showErrorToast: false },
-    );
-    return result.body;
+    const [result] = await Promise.allSettled([
+      accept(
+        get(apiClient$)(googleDrivePickerContract).getConfig({}),
+        [200],
+        undefined,
+        { showErrorToast: false },
+      ),
+    ]);
+    if (result.status === "rejected") {
+      // Only a failed read depends on the next menu opening.
+      get(requests$);
+      throw result.reason;
+    }
+    return result.value.body;
   });
   const accountChoice$ = computed(
     async (get): Promise<PickerAccountSelection> => {
@@ -367,7 +374,7 @@ function createPickerData() {
       return requests + 1;
     });
   });
-  return { config$, accountChoice$, refresh$ };
+  return { pickerSdk$, identitySdk$, config$, accountChoice$, refresh$ };
 }
 
 function resolvePickerChoice(
@@ -395,8 +402,8 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
     // Start what a selection waits for; the selection reports its failures.
     await Promise.allSettled([
       get(data.config$),
-      get(googlePickerSdk$),
-      get(googleIdentitySdk$),
+      get(data.pickerSdk$),
+      get(data.identitySdk$),
     ]);
     signal.throwIfAborted();
   });
@@ -414,7 +421,7 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
       const [selection, config, sdkLoaded] = await Promise.allSettled([
         id === null ? null : get(data.accountChoice$),
         get(data.config$),
-        get(googlePickerSdk$),
+        get(data.pickerSdk$),
       ]);
       signal.throwIfAborted();
       const choice =
@@ -434,7 +441,7 @@ export function createGoogleDrivePickerSignals(options: PickerOptions) {
         return null;
       }
       if (choice.kind === "other") {
-        const identity = await get(googleIdentitySdk$);
+        const identity = await get(data.identitySdk$);
         signal.throwIfAborted();
         if (!identity || navigator.userActivation?.isActive === false) {
           return null;

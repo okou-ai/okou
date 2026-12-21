@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.3.184](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.183...guest-tool-exec-v0.3.184) (2026-12-20)
+
+## [0.3.183](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.182...guest-tool-exec-v0.3.183) (2026-12-20)
+
+## [0.3.182](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.181...guest-tool-exec-v0.3.182) (2026-12-20)
+
+## [0.3.181](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.180...guest-tool-exec-v0.3.181) (2026-12-20)
+
+## [0.3.180](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.179...guest-tool-exec-v0.3.180) (2026-12-20)
+
+## [0.3.179](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.178...guest-tool-exec-v0.3.179) (2026-12-19)
+
+## [0.3.178](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.177...guest-tool-exec-v0.3.178) (2026-12-19)
+
+
+### Bug Fixes
+
+* deliver connector Inner Voice hints without steering the agent ([#57805](https://github.com/okou-ai/okou/issues/57805)) ([a043b27](https://github.com/okou-ai/okou/commit/a043b274fbe1247177fa5942108c29ed377f57eb))
+
 ## [0.3.177](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.176...guest-tool-exec-v0.3.177) (2026-12-18)
 
 ## [0.3.176](https://github.com/okou-ai/okou/compare/guest-tool-exec-v0.3.175...guest-tool-exec-v0.3.176) (2026-12-18)

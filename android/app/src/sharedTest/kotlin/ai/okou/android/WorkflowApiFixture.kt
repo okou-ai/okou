@@ -1,15 +1,9 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.WorkflowAutomationVariant11Warning
-import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfig
-import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigEvent
-import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigMatch
-import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigMatchFrom
-import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigMatchSubject
-import ai.okou.android.api.generated.WorkflowAutomationVariant3EventConfigProvider
 import ai.okou.android.chat.plainDraftDocument
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
@@ -35,13 +29,11 @@ internal class WorkflowApiFixture(
     val gmailConnected = AtomicBoolean(false)
     @Volatile
     var gmailConfig =
-        WorkflowAutomationVariant3EventConfig(
-            provider = WorkflowAutomationVariant3EventConfigProvider.GMAIL,
-            event = WorkflowAutomationVariant3EventConfigEvent.NEW_MESSAGE,
+        WorkflowGmailFixtureConfig(
             match =
-                WorkflowAutomationVariant3EventConfigMatch(
+                WorkflowGmailFixtureMatch(
                     subject =
-                        WorkflowAutomationVariant3EventConfigMatchSubject(
+                        WorkflowGmailFixtureTextMatch(
                             contains = if (chinese) "发布" else "Release",
                         ),
                 ),
@@ -55,7 +47,7 @@ internal class WorkflowApiFixture(
     @Volatile var calendarEvent = "created"
     @Volatile var calendarEnabled = false
     @Volatile var calendarConnected = false
-    @Volatile var calendarWarning: WorkflowAutomationVariant11Warning? = null
+    @Volatile var calendarWarning: String? = null
     @Volatile var beforeCatalog: () -> Unit = {}
     @Volatile var beforeReleaseDetailRead: () -> Unit = {}
     @Volatile var beforeWeekdayToggle: () -> Unit = {}
@@ -150,14 +142,11 @@ internal class WorkflowApiFixture(
                 sharedAutomation = confirmed
                 jsonResponse(confirmed.response()).setResponseCode(201)
             }
-            "/api/workflow-automations" -> {
-                val rules = buildList {
-                    releaseRules().forEach { add(automationEntry(release(), it)) }
-                    sharedAutomation?.let { add(automationEntry(shared(), it.response())) }
-                    add(automationEntry(feedback(), schedule(id = "feedback", enabled = true)))
-                }
-                jsonResponse(rules.joinToString(prefix = "[", postfix = "]"))
-            }
+            "/api/chat-threads/$CHAT_PERSONAL/workflow-automations" -> automationList(::chatRule)
+            "/api/workflow-automations/weekday/run" ->
+                jsonResponse("""{"chatThreadId":"$CHAT_PERSONAL","runId":null}""")
+                    .setResponseCode(201)
+            "/api/workflow-automations" -> automationList(::automationEntry)
             "/api/workflow-automations/weekday/enable" -> {
                 beforeWeekdayToggle()
                 active.set(true)
@@ -330,6 +319,23 @@ internal class WorkflowApiFixture(
 
     private fun SharedSchedule.response() = schedule("shared-weekday", enabled, cron, timezone)
 
+    private fun automationList(entry: (String, String) -> String): MockResponse {
+        val rules = buildList {
+            releaseRules().forEach { add(entry(release(), it)) }
+            sharedAutomation?.let { add(entry(shared(), it.response())) }
+            add(entry(feedback(), schedule(id = "feedback", enabled = true)))
+        }
+        return jsonResponse(rules.joinToString(prefix = "[", postfix = "]"))
+    }
+
+    private fun chatRule(workflow: String, rule: String): String {
+        val summary =
+            Json.parseToJsonElement(workflow).jsonObject.filterKeys {
+                it in setOf("id", "name", "displayName", "description")
+            }
+        return rule.dropLast(1) + ""","workflow":${JsonObject(summary)}}"""
+    }
+
     private fun automationEntry(workflow: String, rule: String) =
         """{"workflow":$workflow,"automation":$rule}"""
 
@@ -340,16 +346,16 @@ internal class WorkflowApiFixture(
             config.copy(
                 match =
                     match.copy(
-                        from = WorkflowAutomationVariant3EventConfigMatchFrom(contains = sender),
+                        from = WorkflowGmailFixtureTextMatch(contains = sender),
                     ),
             )
     }
 
     private fun gmail() =
-        """{"id":"gmail","ownerUserId":"user-a","enabled":${gmailEnabled.get()},"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"gmail-new-message","eventConfig":${Json.encodeToString(gmailConfig)},"schedule":null,"scheduleSummary":null}"""
+        """{"id":"gmail","ownerUserId":"user-a","enabled":${gmailEnabled.get()},"chatThreadId":"$CHAT_PERSONAL","nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"gmail-new-message","eventConfig":${fixtureJson.encodeToString(gmailConfig)},"schedule":null,"scheduleSummary":null}"""
 
     private fun github() =
-        """{"id":"github","ownerUserId":"user-a","enabled":${githubEnabled.get()},"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"github-pull-request","eventConfig":{"provider":"github","event":"pull_request","repository":"example/release","action":"opened","filters":{}},"schedule":null,"scheduleSummary":null}"""
+        """{"id":"github","ownerUserId":"user-a","enabled":${githubEnabled.get()},"chatThreadId":"$CHAT_PERSONAL","nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"github-pull-request","eventConfig":{"provider":"github","event":"pull_request","repository":"example/release","action":"opened","filters":{}},"schedule":null,"scheduleSummary":null}"""
 
     private fun calendarIdFromRequest(body: JsonObject) =
         body.getValue("eventConfig").jsonObject.getValue("calendarId").jsonPrimitive.content
@@ -358,7 +364,7 @@ internal class WorkflowApiFixture(
         val event = calendarEvent
         val warning =
             calendarWarning?.let { """, "warning":${Json.encodeToString(it)}""" }.orEmpty()
-        return """{"id":"calendar-$event","ownerUserId":"user-a","enabled":$calendarEnabled,"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"google-calendar-event-$event","eventConfig":{"provider":"google-calendar","event":"event_$event","calendarId":${Json.encodeToString(id)}},"schedule":null,"scheduleSummary":null$warning}"""
+        return """{"id":"calendar-$event","ownerUserId":"user-a","enabled":$calendarEnabled,"chatThreadId":"$CHAT_PERSONAL","nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"google-calendar-event-$event","eventConfig":{"provider":"google-calendar","event":"event_$event","calendarId":${Json.encodeToString(id)}},"schedule":null,"scheduleSummary":null$warning}"""
     }
 
     private fun releaseRules() =
@@ -376,8 +382,37 @@ internal class WorkflowApiFixture(
     override fun close() = chats.close()
 }
 
-@kotlinx.serialization.Serializable
+@Serializable
+internal data class WorkflowGmailFixtureConfig(
+    val provider: String = "gmail",
+    val event: String = "new_message",
+    val threadId: String? = null,
+    val match: WorkflowGmailFixtureMatch? = null,
+)
+
+@Serializable
+internal data class WorkflowGmailFixtureMatch(
+    val from: WorkflowGmailFixtureTextMatch? = null,
+    val subject: WorkflowGmailFixtureTextMatch? = null,
+    val body: WorkflowGmailFixtureTextMatch? = null,
+    val to: WorkflowGmailFixtureTextMatch? = null,
+    val cc: WorkflowGmailFixtureTextMatch? = null,
+)
+
+@Serializable
+internal data class WorkflowGmailFixtureTextMatch(
+    val contains: String? = null,
+    val containsAny: List<String>? = null,
+    val doesNotContain: String? = null,
+    val doesNotContainAny: List<String>? = null,
+)
+
+private val fixtureJson = Json {
+    encodeDefaults = true
+    explicitNulls = false
+}
+
+@Serializable
 private data class DraftFixtureMessage(val version: Int, val parts: List<DraftFixturePart>)
 
-@kotlinx.serialization.Serializable
-private data class DraftFixturePart(val type: String, val text: String)
+@Serializable private data class DraftFixturePart(val type: String, val text: String)

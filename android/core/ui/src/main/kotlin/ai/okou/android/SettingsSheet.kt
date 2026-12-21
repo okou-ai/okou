@@ -795,8 +795,12 @@ private fun SettingsSheetBackButton(
     focus: FocusRequester?,
 ) {
     val focused = if (focus == null) Modifier else Modifier.focusRequester(focus)
-    IconButton(onBack, focused.size(48.dp), enabled = enabled) {
-        Icon(painterResource(R.drawable.okou_ic_arrow_back), stringResource(R.string.back))
+    IconButton(
+        onBack,
+        focused.size(48.dp),
+        enabled = enabled,
+    ) {
+        Icon(painterResource(R.drawable.okou_ic_arrow_back), stringResource(R.string.okou_back))
     }
 }
 

@@ -1,8 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.chat.RemoteDeviceActionModel.ApprovalState
+import ai.okou.android.chat.RemoteDeviceActionModel.DirectoryStatus
 import ai.okou.android.chat.RemoteDeviceActionModel.Status
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -103,45 +103,6 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
             assertEquals(Status.Ready, fixture.status(execRequest))
             assertEquals(Status.Allowed, fixture.status(fsRequest))
         }
-
-    @Test
-    fun independentServicePoliciesIgnoreSiblingAllowAndExpireSeparately() = runFixture { fixture ->
-        val execReq =
-            serviceRequest(
-                RemoteDeviceService.EXEC,
-                callbackPrompt = null,
-                actionId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-            )
-        val fsReq =
-            serviceRequest(
-                RemoteDeviceService.FS,
-                callbackPrompt = null,
-                actionId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-            )
-        fixture.servicePolicies =
-            listOf(
-                servicePolicy(
-                    RemoteWireService.EXEC,
-                    RemoteWireAction.ALLOW,
-                    (fixture.clock.now() + 5.seconds).toString(),
-                ),
-                servicePolicy(
-                    RemoteWireService.FS,
-                    RemoteWireAction.ALLOW,
-                    (fixture.clock.now() + 10.minutes).toString(),
-                ),
-            )
-        fixture.activate(execReq, fsReq)
-        assertEquals(Status.Allowed, fixture.status(execReq))
-        assertEquals(Status.Allowed, fixture.status(fsReq))
-
-        fixture.advance(5_000)
-        assertEquals(Status.Ready, fixture.status(execReq))
-        assertEquals(Status.Allowed, fixture.status(fsReq))
-
-        fixture.advance(10.minutes.inWholeMilliseconds - 5_000)
-        assertEquals(Status.Ready, fixture.status(fsReq))
-    }
 
     @Test
     fun deniedMissingAndMismatchedCapabilitiesAreUnavailableWithoutWriting() = runTest {
@@ -266,23 +227,6 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
         }
 
     @Test
-    fun conflictingServiceForSameActionIdBecomesUnavailable() = runFixture { fixture ->
-        val execReq = serviceRequest(RemoteDeviceService.EXEC, callbackPrompt = null)
-        val fsReq = serviceRequest(RemoteDeviceService.FS, callbackPrompt = null)
-        fixture.servicePolicies =
-            listOf(
-                servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK),
-                servicePolicy(RemoteWireService.FS, RemoteWireAction.ASK),
-            )
-        fixture.activate(execReq, fsReq)
-        assertEquals(Status.Ready, fixture.status(execReq))
-        assertEquals(Status.Unavailable, fixture.status(fsReq))
-
-        fixture.allow(fsReq)
-        assertTrue(fixture.serviceGrants.isEmpty())
-    }
-
-    @Test
     fun resourcePolicyApprovesReconcilesAuthoritativeExpiryAndExpiresIndependently() =
         runFixture { fixture ->
             val resourcesReq = serviceRequest(RemoteDeviceService.RESOURCES, callbackPrompt = null)
@@ -294,7 +238,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                 )
             val execAllow = listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ALLOW))
             fixture.servicePolicies = execAllow
-            fixture.resourcePolicy = resourcePolicy(RemoteWireResourceAction.ASK)
+            fixture.resourcePolicy = resourcePolicy(RemoteWireAction.ASK)
             val authoritativeExpiry = fixture.clock.now() + 15.seconds
             val refreshGate = CompletableDeferred<Unit>()
             fixture.beforeServiceGrant = {
@@ -306,7 +250,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
                         services = execAllow,
                         resourcePolicy =
                             resourcePolicy(
-                                RemoteWireResourceAction.ALLOW,
+                                RemoteWireAction.ALLOW,
                                 authoritativeExpiry.toString(),
                             ),
                     )
@@ -345,11 +289,11 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
         withFixture { fixture ->
             val resourcesReq = serviceRequest(RemoteDeviceService.RESOURCES, callbackPrompt = null)
             fixture.servicePolicies = emptyList()
-            fixture.resourcePolicy = resourcePolicy(RemoteWireResourceAction.DENY)
+            fixture.resourcePolicy = resourcePolicy(RemoteWireAction.DENY)
             fixture.activate(resourcesReq)
             assertEquals(Status.Unavailable, fixture.status(resourcesReq))
 
-            fixture.resourcePolicy = resourcePolicy(RemoteWireResourceAction.ASK)
+            fixture.resourcePolicy = resourcePolicy(RemoteWireAction.ASK)
             fixture.emitDirectoryChange()
             assertEquals(Status.Ready, fixture.status(resourcesReq))
         }
@@ -368,7 +312,7 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
         withFixture { fixture ->
             val resourcesReq = serviceRequest(RemoteDeviceService.RESOURCES, callbackPrompt = null)
             fixture.servicePolicies = null
-            fixture.resourcePolicy = resourcePolicy(RemoteWireResourceAction.ASK)
+            fixture.resourcePolicy = resourcePolicy(RemoteWireAction.ASK)
             fixture.activate(resourcesReq)
             assertEquals(Status.Unavailable, fixture.status(resourcesReq))
             fixture.allow(resourcesReq)
@@ -394,5 +338,22 @@ internal class RemoteDeviceServiceActionModelTest : RemoteDeviceActionFixture() 
         fixture.allow(execReq)
         assertEquals(Status.Allowed, fixture.status(execReq))
         assertEquals(2, fixture.serviceGrants.size)
+        assertEquals(1, fixture.directoryChangedCallbacks)
     }
+
+    @Test
+    fun committedServiceApprovalNotifiesDirectoryChangedEvenWhenFollowupReadFails() =
+        runFixture { fixture ->
+            val execReq = serviceRequest(callbackPrompt = null)
+            fixture.servicePolicies =
+                listOf(servicePolicy(RemoteWireService.EXEC, RemoteWireAction.ASK))
+            fixture.activate(execReq)
+            assertEquals(0, fixture.directoryChangedCallbacks)
+
+            fixture.readDirectory = { throw httpError(503, retryAfterSeconds = 0) }
+            fixture.allow(execReq)
+            assertEquals(1, fixture.serviceGrants.size)
+            assertEquals(1, fixture.directoryChangedCallbacks)
+            assertEquals(DirectoryStatus.Failed, fixture.directoryStatus)
+        }
 }

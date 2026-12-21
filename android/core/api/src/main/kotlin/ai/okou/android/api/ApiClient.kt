@@ -1,6 +1,5 @@
 package ai.okou.android.api
 
-import ai.okou.android.api.generated.ActivateModelAccountRequest
 import ai.okou.android.api.generated.CanonicalApi
 import ai.okou.android.api.generated.CanonicalZero
 import ai.okou.android.api.generated.ChatEvents
@@ -10,8 +9,8 @@ import ai.okou.android.api.generated.ComposerDraft
 import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.CreateProjectRequest
 import ai.okou.android.api.generated.CreateThreadRequest
-import ai.okou.android.api.generated.CreateWorkflowAutomationRequest
 import ai.okou.android.api.generated.DeleteProjectRequest
+import ai.okou.android.api.generated.DraftReceipt
 import ai.okou.android.api.generated.FollowupSuggestionRequest
 import ai.okou.android.api.generated.ForYouCardsQuery
 import ai.okou.android.api.generated.ForYouCardsQueryCreditExpiry
@@ -23,11 +22,12 @@ import ai.okou.android.api.generated.HistoryCatchUpRequestItem
 import ai.okou.android.api.generated.HistoryRowsQueryVariant1
 import ai.okou.android.api.generated.HistoryRowsQueryVariant2
 import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.InitializePreferencesRequest
 import ai.okou.android.api.generated.MarkAllReadRequest
 import ai.okou.android.api.generated.MoveThreadToProjectRequest
+import ai.okou.android.api.generated.OrgMembers
+import ai.okou.android.api.generated.OrgMembersQuery
+import ai.okou.android.api.generated.OrgMembersQueryView
 import ai.okou.android.api.generated.Organization
-import ai.okou.android.api.generated.PersonalInstructions
 import ai.okou.android.api.generated.ProjectEvents
 import ai.okou.android.api.generated.ProjectSnapshot
 import ai.okou.android.api.generated.RenameProjectRequest
@@ -35,43 +35,26 @@ import ai.okou.android.api.generated.RenameThreadRequest
 import ai.okou.android.api.generated.ReorderPinnedThreadRequest
 import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.RunActivityRequest
+import ai.okou.android.api.generated.RunsQueue
 import ai.okou.android.api.generated.SaveThreadDraft
 import ai.okou.android.api.generated.SaveWorkspaceDraft
-import ai.okou.android.api.generated.SendMailDraftsRequest
 import ai.okou.android.api.generated.SendRequest
-import ai.okou.android.api.generated.SetMorningBriefPreference
-import ai.okou.android.api.generated.SetProactiveSuggestionsPreference
 import ai.okou.android.api.generated.SetThreadModelRequest
-import ai.okou.android.api.generated.SubscriptionTokenUsageQuery
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
-import ai.okou.android.api.generated.UpdateDefaultModelPreference
-import ai.okou.android.api.generated.UpdateEmailSubscriptionRequest
-import ai.okou.android.api.generated.UpdateForYouSources
-import ai.okou.android.api.generated.UpdateInstructionsRequest
-import ai.okou.android.api.generated.UpdatePreferencesRequest
-import ai.okou.android.api.generated.UpdateWorkflowAutomationRequest
-import ai.okou.android.api.generated.UpdateWorkflowRequest
-import ai.okou.android.api.generated.UsageSubscriptionTokens
-import ai.okou.android.api.generated.UserPreferences
-import ai.okou.android.api.generated.WorkflowsQuery
 import ai.okou.android.api.generated.forYouCards
 import ai.okou.android.api.generated.forYouSummary
 import ai.okou.android.api.generated.historyRows
-import ai.okou.android.api.generated.subscriptionTokenUsage
-import ai.okou.android.api.generated.workflows
+import ai.okou.android.api.generated.orgMembers
 import ai.okou.android.chat.HistoryCursor
 import ai.okou.android.chat.ServerDraftTarget
 import java.io.Closeable
-import java.io.File
 import kotlin.time.Duration
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import okhttp3.HttpUrl
 import okhttp3.MultipartBody
-import okhttp3.ResponseBody
 import retrofit2.Response
 
 /** Lazy, origin-bound canonical API client backed by a shared or owned [ApiTransport]. */
@@ -105,53 +88,11 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
 
     suspend fun organization(): Organization = read { organization(it) }
 
-    suspend fun workflows() = read { workflows(it, WorkflowsQuery()) }
-
-    suspend fun composerWorkflows() = read { composerWorkflows(it) }
-
-    suspend fun recentComposerWorkflows() = read {
-        recentComposerWorkflows(it)
-    }
-        .workflowIds
-        .orEmpty()
-
-    suspend fun recordComposerWorkflowUse(ids: List<String>) = write {
-        recordComposerWorkflowUse(
-            it,
-            ai.okou.android.api.generated.RecordComposerWorkflowUseRequest(ids),
-        )
-    }
-        .workflowIds
-
-    suspend fun workflow(id: String) = read { workflow(it, id) }
-
-    suspend fun workspaceWorkflowAutomations() = read {
-        workspaceWorkflowAutomations(it)
+    suspend fun orgMembers(): OrgMembers = read {
+        orgMembers(it, OrgMembersQuery(view = OrgMembersQueryView.MEMBERS))
     }
 
-    suspend fun workflowConnections() = read {
-        connectedConnectors(it)
-    }
-        .builtinConnectors
-        .mapTo(mutableSetOf()) { it.slug }
-
-    suspend fun updateWorkflow(id: String, body: UpdateWorkflowRequest) = write {
-        updateWorkflow(it, id, body)
-    }
-
-    suspend fun createWorkflowAutomation(id: String, body: CreateWorkflowAutomationRequest) =
-        write(201) { createWorkflowAutomation(it, id, body) }
-
-    suspend fun updateWorkflowAutomation(id: String, body: UpdateWorkflowAutomationRequest) =
-        write {
-            updateWorkflowAutomation(it, id, body)
-        }
-
-    suspend fun setWorkflowAutomationEnabled(id: String, enabled: Boolean) = write {
-        if (enabled) enableWorkflowAutomation(it, id) else disableWorkflowAutomation(it, id)
-    }
-
-    suspend fun workflowAutomation(id: String) = read { workflowAutomation(it, id) }
+    suspend fun runsQueue(): RunsQueue = read { runsQueue(it) }
 
     suspend fun forYouUnreadCount() = read {
         forYouSummary(it, ForYouSummaryQuery(creditExpiry = ForYouSummaryQueryCreditExpiry.VALUE_1))
@@ -183,15 +124,6 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
         if (token.isEmpty()) throw ApiFailure.IncompatibleResponse()
         return token
     }
-
-    suspend fun personalInstructions(): PersonalInstructions = read {
-        personalInstructions(it)
-    }
-
-    suspend fun updatePersonalInstructions(body: UpdateInstructionsRequest): PersonalInstructions =
-        write {
-            updatePersonalInstructions(it, body)
-        }
 
     suspend fun chatSnapshot(): ChatSnapshot = read { chatSnapshot(it) }
 
@@ -233,6 +165,23 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
         }
     }
 
+    suspend fun commitDraft(target: ServerDraftTarget, body: JsonObject): DraftReceipt =
+        transport
+            .sendWrite(service, 200, renewOnUnauthorized = false) {
+                if (target.threadId != null)
+                    syncThreadDraft(
+                        it,
+                        target.threadId,
+                        transport.json.decodeFromJsonElement<SaveThreadDraft>(body),
+                    )
+                else
+                    syncWorkspaceDraft(
+                        it,
+                        transport.json.decodeFromJsonElement<SaveWorkspaceDraft>(body),
+                    )
+            }
+            .body() ?: throw ApiFailure.IncompatibleResponse()
+
     /** No recognized speech is a successful 204. Reject an empty or malformed 200. */
     suspend fun transcribeVoice(body: MultipartBody): String? {
         val response =
@@ -249,32 +198,6 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
     }
 
     suspend fun resolveChatUpload(id: String) = read { chatUploadedFile(it, id) }
-
-    suspend fun userModels() = read { userModels(it) }
-
-    suspend fun recoverySubscriptions() = read { recoverySubscriptions(it) }
-
-    suspend fun recoveryBilling() = read { recoveryBilling(it) }
-
-    suspend fun usagePackCredits() = read { usagePackCredits(it) }
-
-    suspend fun subscriptionTokenUsage(
-        query: SubscriptionTokenUsageQuery,
-    ): UsageSubscriptionTokens = read {
-        subscriptionTokenUsage(it, query)
-    }
-
-    suspend fun activateModelAccount(accountId: String) = write {
-        activateModelAccount(it, accountId, ActivateModelAccountRequest)
-    }
-
-    suspend fun resetSubscription(accountId: String, idempotencyKey: String) = write {
-        resetSubscription(
-            it,
-            accountId,
-            ai.okou.android.api.generated.ResetSubscriptionRequest(idempotencyKey),
-        )
-    }
 
     suspend fun projectSnapshot(): ProjectSnapshot = read { projectSnapshot(it) }
 
@@ -434,108 +357,11 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
         }
     }
 
-    suspend fun preferences(): UserPreferences = read { preferences(it) }
-
-    suspend fun updateDefaultModelPreference(update: UpdateDefaultModelPreference) = write {
-        updateDefaultModelPreference(it, update)
-    }
-
-    suspend fun emailSubscription() = read { emailSubscription(it) }
-
-    suspend fun updateEmailSubscription(subscribed: Boolean) = write {
-        updateEmailSubscription(it, UpdateEmailSubscriptionRequest(subscribed))
-    }
-
-    suspend fun featureSwitches() = read { enabledFeatureSwitches(it) }
-
-    suspend fun labFeatureSwitches() = read { labFeatureSwitches(it) }
-
-    suspend fun updateFeatureSwitches(switches: Map<String, Boolean>) = write {
-        updateFeatureSwitches(
-            it,
-            ai.okou.android.api.generated.UpdateFeatureSwitchesRequest(switches),
-        )
-    }
-
-    suspend fun resetFeatureSwitches() = write { resetFeatureSwitches(it) }
-
-    suspend fun morningBriefPreference() = read { morningBriefPreference(it) }
-
-    suspend fun setMorningBriefPreference(enabled: Boolean) = write {
-        updateMorningBriefPreference(it, SetMorningBriefPreference(enabled))
-    }
-
-    suspend fun proactiveSuggestionsPreference() = read {
-        proactiveSuggestionsPreference(it)
-    }
-
-    suspend fun setProactiveSuggestionsWithFeed(enabled: Boolean) = write {
-        updateProactiveSuggestionsWithFeed(it, SetProactiveSuggestionsPreference(enabled))
-    }
-
-    suspend fun forYouSources() = read { forYouSources(it) }
-
-    suspend fun updateForYouSources(patch: UpdateForYouSources) = write {
-        updateForYouSources(it, patch)
-    }
-
-    suspend fun initializePreferences(body: InitializePreferencesRequest): UserPreferences = write {
-        initializePreferences(it, body)
-    }
-
-    suspend fun updatePreferences(body: UpdatePreferencesRequest): UserPreferences = write {
-        updatePreferences(it, body)
-    }
-
     suspend fun <T> read(request: suspend CanonicalApi.(String) -> Response<T>): T =
         transport.read(service, request)
 
     suspend fun <T> write(request: suspend CanonicalApi.(String) -> Response<T>): T =
         write(200, request)
-
-    suspend fun getMailDraft(id: String) = read { mailDraft(it, id) }
-
-    suspend fun getMailDraftBatch(id: String) = read { mailDraftBatch(it, id) }
-
-    suspend fun submitMailDraft(id: String) = write { sendMailDraft(it, id) }
-
-    suspend fun submitMailDrafts(ids: List<String>) = write {
-        sendMailDrafts(it, SendMailDraftsRequest(ids))
-    }
-
-    suspend fun discardMailDraft(id: String) = writeNoContent { deleteMailDraft(it, id) }
-
-    suspend fun getMailDraftPart(id: String, partId: String, limit: Long): ByteArray =
-        readMailDraftPart(id, partId, limit) { it.bytes() }
-
-    suspend fun copyMailDraftPart(id: String, partId: String, file: File, limit: Long) {
-        withContext(transport.dispatcher) {
-            file.outputStream().use { output ->
-                readMailDraftPart(id, partId, limit) { body -> body.byteStream().copyTo(output) }
-            }
-        }
-    }
-
-    private suspend fun <T> readMailDraftPart(
-        id: String,
-        partId: String,
-        limit: Long,
-        consume: (ResponseBody) -> T,
-    ): T = read { token ->
-        val request = mailDraftPart(token, id, partId).request()
-        // Keep cancellation active while the binary body is being consumed.
-        transport.executeRead(request) { response ->
-            if (response.code != 200) throw ApiFailure.IncompatibleResponse()
-            val body = checkNotNull(response.body)
-            val result =
-                try {
-                    body.bounded(limit).use(consume)
-                } catch (_: ResponseLimitExceeded) {
-                    throw ApiFailure.IncompatibleResponse()
-                }
-            Response.success(result)
-        }
-    }
 
     private suspend fun <T> write(
         success: Int,

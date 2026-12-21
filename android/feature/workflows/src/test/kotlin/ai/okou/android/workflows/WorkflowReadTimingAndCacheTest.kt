@@ -3,12 +3,14 @@
 package ai.okou.android.workflows
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.*
+import ai.okou.android.api.generated.workflows.*
 import ai.okou.android.state.WorkflowTab
-import androidx.lifecycle.*
-import androidx.lifecycle.viewmodel.*
-import kotlinx.coroutines.*
-import kotlinx.coroutines.test.*
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -92,44 +94,22 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
         assertNull(ui.detail)
     }
 
-    private suspend fun TestScope.runWithAuth(
-        service: Service,
+    private fun checkWithAuth(
         immediate: Boolean = false,
-        afterClear: () -> Unit = {},
+        afterClear: (Service) -> Unit = {},
         action: suspend TestScope.(Service, WorkflowModel, AuthState) -> Unit,
     ) {
-        Dispatchers.setMain(
-            if (immediate) UnconfinedTestDispatcher(testScheduler)
-            else StandardTestDispatcher(testScheduler),
-        )
-        val store = ViewModelStore()
         val auth = AuthState()
-        val model =
-            ViewModelProvider(
-                store,
-                viewModelFactory {
-                    initializer {
-                        WorkflowModel(
-                            service,
-                            { auth.authorized },
-                            {
-                                auth.authorized = false
-                                auth.failures += it
-                            },
-                        ) {
-                            testScheduler.currentTime
-                        }
-                    }
-                },
-            )[WorkflowModel::class.java]
-        try {
-            model.foregroundChanged(true)
+        check(
+            authorized = { auth.authorized },
+            onSessionFailure = {
+                auth.authorized = false
+                auth.failures += it
+            },
+            immediate = immediate,
+            afterClear = afterClear,
+        ) { service, model ->
             action(service, model, auth)
-        } finally {
-            store.clear()
-            afterClear()
-            if (!immediate) runCurrent()
-            Dispatchers.resetMain()
         }
     }
 
@@ -170,10 +150,9 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
     }
 
     @Test
-    fun unauthorizedReadsAndWritesEvictWorkflowSnapshotsAndReportAfterDeselect() = runTest {
-        val initialService = Service()
-        val rule = initialService.installWeeklyRule(connections = setOf("gmail"))
-        runWithAuth(initialService) { service, model, auth ->
+    fun unauthorizedReadsAndWritesEvictWorkflowSnapshotsAndReportAfterDeselect() =
+        checkWithAuth { service, model, auth ->
+            val rule = service.installWeeklyRule(connections = setOf("gmail"))
             openDetail(model, service.summary.id, WorkflowTab.Automations)
             model.assertSnapshots(present = true)
             model.searchVisibilityChanged(true)
@@ -184,8 +163,7 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
             assertEquals(401, (auth.failures.single() as? ApiFailure.Http)?.status)
             model.assertSnapshots(present = false)
             val heldCatalog = service.holdCatalog()
-            val heldRules = CompletableDeferred<List<WorkspaceWorkflowAutomationsItem>>()
-            service.rulesRead = { heldRules.await() }
+            val heldRules = service.holdRules()
             val heldConnections = service.holdConnections()
             val heldDetail = service.holdDetail()
             reauthReopen(model, auth)
@@ -249,19 +227,16 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
             assertTrue(model.ui.toggles.isEmpty())
             assertNull(model.ui.catalog)
         }
-    }
 
     @Test
-    fun siblingRead401CancelsInFlightWriteAndImmediate401ClearsReadMarks() = runTest {
-        val primaryService = Service()
-        val _ = primaryService.installWeeklyRule(connections = setOf("gmail"))
+    fun siblingRead401CancelsInFlightWriteAndImmediate401ClearsReadMarks() {
         val heldSave = CompletableDeferred<WorkflowDetail>()
-        runWithAuth(
-            primaryService,
+        checkWithAuth(
             afterClear = {
-                val _ = heldSave.complete(primaryService.detail)
+                val _ = heldSave.complete(it.detail)
             },
         ) { service, model, auth ->
+            val _ = service.installWeeklyRule(connections = setOf("gmail"))
             openDetail(model, service.summary.id, WorkflowTab.Automations)
             assertNotNull(model.ui.detail)
             val heldConnections = service.holdConnections()
@@ -292,8 +267,8 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
             assertEquals("New save", model.ui.detail?.displayName)
             assertFalse(model.ui.writing)
         }
-        val immediateService = Service().apply { catalogRead = { throw httpError(401) } }
-        runWithAuth(immediateService, immediate = true) { service, model, auth ->
+        checkWithAuth(immediate = true) { service, model, auth ->
+            service.catalogRead = { throw httpError(401) }
             model.visibilityChanged(true)
             assertFalse(auth.authorized)
             assertNull(model.ui.catalog)
@@ -302,7 +277,7 @@ internal class WorkflowReadTimingAndCacheTest : WorkflowModelTestFixture() {
             model.visibilityChanged(false)
             auth.authorized = true
             model.visibilityChanged(true)
-            assertEquals(listOf(service.summary), model.ui.catalog)
+            assertEquals(listOf(service.summary.toCatalogItem()), model.ui.catalog)
         }
     }
 

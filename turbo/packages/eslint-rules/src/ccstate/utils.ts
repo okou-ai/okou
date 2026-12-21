@@ -21,7 +21,16 @@ const SIGNALS_HELPER_GUIDES: Readonly<Record<string, string>> = {
   "no-best-effort": "settle",
 };
 
+const CUSTOM_RULE_GUIDES: Readonly<Record<string, string>> = {
+  "no-multi-command-in-handler":
+    "https://github.com/okou-ai/okou/blob/main/docs/react.md#user-or-domain-event-use-a-semantic-command",
+};
+
 export const createRule = ESLintUtils.RuleCreator<RuleDocs>((name) => {
+  const customGuide = CUSTOM_RULE_GUIDES[name];
+  if (customGuide) {
+    return customGuide;
+  }
   const helperGuide = SIGNALS_HELPER_GUIDES[name];
   if (helperGuide) {
     return `https://github.com/okou-ai/okou/blob/main/docs/app/signals/${helperGuide}.md`;

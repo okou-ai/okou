@@ -1,15 +1,20 @@
 package ai.okou.android.chat
 
+import ai.okou.android.BuildConfig
 import ai.okou.android.TestChatComposerService
+import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.AcceptedInput
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.chat.FollowupState.*
+import ai.okou.android.settings.WorkspaceBillingSummary
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -145,21 +150,77 @@ class ConversationHandoffTest {
                 "https://someone@app.link.com/approve/example",
                 consent.replace("userinfo%3Aread", "profile"),
                 consent.replace("&state=$state", "&signature=auth_"),
-                "/?settings=billing&billingView=plans&presentationPaywallRun=$thread",
             )) {
             assertNull(invalid, request(invalid))
         }
-        assertEquals(planUrl, request(planUrl)?.url)
+        assertEquals(ConversationHandoff.Plan(planUrl), request(planUrl))
+        val relativePaywall = "/?settings=billing&billingView=plans&presentationPaywallRun=$thread"
+        assertEquals(
+            ConversationHandoff.Plan(
+                "${BuildConfig.WEB_ORIGIN}$relativePaywall",
+                presentationPaywall = true,
+            ),
+            request(relativePaywall),
+        )
+        val malformedPaywall = "/?settings=billing&billingView=plans&presentationPaywallRun=invalid"
+        assertEquals(
+            ConversationHandoff.Plan(
+                "${BuildConfig.WEB_ORIGIN}$malformedPaywall",
+                presentationPaywall = false,
+            ),
+            request(malformedPaywall),
+        )
     }
 
     @Test
-    fun walletInvalidationRequiresTheActiveWorkspace() {
-        assertEquals(
-            ChatChanges(wallet = true),
-            walletChange("""{"orgId":"workspace"}""", "workspace"),
-        )
-        assertNull(walletChange("""{"orgId":"other"}""", "workspace"))
-        assertNull(walletChange("""{"orgId":1}""", "1"))
+    fun readHandoffAllowsLimitedFreeUpgradesOnlyForPresentationPaywalls() = runTest {
+        val paywallReq =
+            ConversationHandoff.Plan(
+                "$planUrl&presentationPaywallRun=$thread",
+                presentationPaywall = true,
+            )
+        ApiClient(
+                "https://api.okou.ai/".toHttpUrl(),
+                WorkspaceTokenProvider { "test-session" },
+                version = "0.1.0",
+            )
+            .use { api ->
+                for ((tier, expectedStandard, expectedPaywall) in
+                    listOf(
+                        Triple("limited-free-1", HandoffStatus.Unavailable, HandoffStatus.Open),
+                        Triple("free", HandoffStatus.Open, HandoffStatus.Open),
+                        Triple("pro", HandoffStatus.Open, HandoffStatus.Open),
+                        Triple("team", HandoffStatus.Open, HandoffStatus.Open),
+                    )) {
+                    val summary =
+                        WorkspaceBillingSummary(
+                            credits = 500.0,
+                            planKey = tier,
+                            tier = tier,
+                            restrictedBuiltInModels = tier == "limited-free-1",
+                        )
+                    assertEquals(
+                        "standard:$tier",
+                        HandoffResult(
+                            expectedStandard,
+                            tier = tier,
+                            planKey = tier,
+                            restrictedModels = summary.restrictedBuiltInModels,
+                        ),
+                        api.readHandoff(planReq) { summary },
+                    )
+                    assertEquals(
+                        "paywall:$tier",
+                        HandoffResult(
+                            expectedPaywall,
+                            tier = tier,
+                            planKey = tier,
+                            restrictedModels = summary.restrictedBuiltInModels,
+                        ),
+                        api.readHandoff(paywallReq) { summary },
+                    )
+                }
+            }
     }
 
     @Test

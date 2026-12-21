@@ -26,7 +26,6 @@ import {
   openArtifactHoverCard$,
   setArtifactHoverCardSubmenuOpen$,
 } from "../../signals/artifact-hover-card.ts";
-import { downloadAttachment$ } from "../../signals/attachment-download.ts";
 import { attachmentThumbnailUrl } from "../../signals/attachment-resource-url.ts";
 import {
   currentHostedSiteUrl,
@@ -36,11 +35,12 @@ import {
   byteFormats$,
   monthDayTimeFormat$,
 } from "../../signals/locale-formatters.ts";
-import { openMarkdownArtifact$ } from "../../signals/okou-page/markdown-artifact-preview.ts";
+import {
+  downloadArtifactHoverCard$,
+  openArtifactHoverCardPreview$,
+} from "../../signals/okou-page/markdown-artifact-preview.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { artifactDownloadType } from "../../lib/artifact-download-type.ts";
-import { captureArtifactAction } from "../../lib/posthog.ts";
 import {
   ArtifactDownloadMenu,
   ArtifactShareButton,
@@ -398,9 +398,9 @@ function ArtifactLinkHoverCardBody({
   readonly label?: string;
 }) {
   const pageSignal = useGet(pageSignal$);
-  const openArtifact = useSet(openMarkdownArtifact$);
+  const openArtifactPreview = useSet(openArtifactHoverCardPreview$);
   const closeHoverCard = useSet(closeArtifactHoverCard$);
-  const downloadAttachment = useSet(downloadAttachment$);
+  const downloadHoverCard = useSet(downloadArtifactHoverCard$);
   const urlChanges = useGet(hostedSiteUrlChanges$);
   const byteFormats = useGet(byteFormats$);
   const generatedTimeFormat = useGet(monthDayTimeFormat$);
@@ -436,24 +436,25 @@ function ArtifactLinkHoverCardBody({
     download?.href ?? resolveCopyTarget(signals.url, shareUrl, urlChanges);
 
   const handleOpenPreview = () => {
-    closeHoverCard(hoverCardKey);
-    detach(openArtifact(card, pageSignal), Reason.DomCallback);
+    detach(
+      openArtifactPreview(hoverCardKey, card, pageSignal),
+      Reason.DomCallback,
+    );
   };
 
   const handleDirectDownload = () => {
-    closeHoverCard(hoverCardKey);
-    captureArtifactAction({
-      action: "download",
-      surface: "hover_card",
-      artifact_type: artifactDownloadType({
-        filename,
-        contentType,
-        artifactKind,
-        previewKind: display.kind,
-      }),
-    });
     detach(
-      downloadAttachment({ filename, url: signals.url }, pageSignal),
+      downloadHoverCard(
+        {
+          hoverCardKey,
+          filename,
+          url: signals.url,
+          contentType,
+          artifactKind,
+          previewKind: display.kind,
+        },
+        pageSignal,
+      ),
       Reason.DomCallback,
       "artifact hover card download",
     );

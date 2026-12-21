@@ -1,11 +1,4 @@
-import {
-  literal,
-  number,
-  object,
-  string,
-  uuid,
-  type infer as zInfer,
-} from "zod";
+import { number, object, string, type infer as zInfer } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import { runnerGroupSchema } from "./runner-primitives";
@@ -36,12 +29,10 @@ const c = initContract();
 
 export type SessionOutputDelta = zInfer<typeof sessionOutputDeltaSchema>;
 
-export const computerUseCommandsChangedEvent = "commandsChanged";
 export const computerUseUpdateRequestedEvent = "updateRequested";
 export const computerUseAccessChangedEvent = "accessChanged";
-export const computerUseAccessRevokedEvent = "accessRevoked";
+
 export const computerUseWorkspacesChangedEvent = "workspacesChanged";
-export const computerUsePipeWakeEvent = "pipeWake";
 export {
   workspacesChangedEvent,
   workspaceSkillsChangedEvent,
@@ -62,11 +53,6 @@ export function computerUseHostChannelName(
 ): string {
   return `${computerUseHostChannelScope(userId, orgId)}:${hostId}:${connectionGeneration}`;
 }
-
-export const computerUseCommandNotificationsSchema = object({
-  channelName: string().min(1),
-  eventName: literal(computerUseCommandsChangedEvent),
-});
 
 export type ConnectorChangedPayload = zInfer<
   typeof connectorChangedPayloadSchema
@@ -104,7 +90,6 @@ export const ablyTokenRequestSchema = object({
  */
 const ablyJwtTokenSchema = object({
   token: string().min(1),
-  rtcSession: uuid().optional(),
 });
 
 export const realtimeSubscriptionSchema = object({

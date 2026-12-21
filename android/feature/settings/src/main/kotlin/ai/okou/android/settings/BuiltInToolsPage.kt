@@ -8,8 +8,8 @@ import ai.okou.android.SettingsIcon
 import ai.okou.android.SettingsPickerRow
 import ai.okou.android.SettingsSection
 import ai.okou.android.SettingsSwitchRow
-import ai.okou.android.api.generated.imageToolOptions
-import ai.okou.android.api.generated.publicImageToolOptions
+import ai.okou.android.api.generated.settings.imageToolOptions
+import ai.okou.android.api.generated.settings.publicImageToolOptions
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R
 import ai.okou.android.rememberContentPresentationSkeleton
@@ -58,12 +58,9 @@ fun BuiltInToolsPage(
     val activated = rememberDestinationActivated(model)
     val active = rememberDestinationResumed()
     if (activated) {
-        DisposableEffect(model) {
-            model?.show(foreground = active)
-            onDispose { model?.hidePage() }
-        }
+        DisposableEffect(model) { onDispose { model?.hidePage() } }
         DisposableEffect(model, active) {
-            model?.setForeground(active)
+            if (active) model?.show(foreground = true) else model?.setForeground(false)
             onDispose { model?.setForeground(false) }
         }
     }

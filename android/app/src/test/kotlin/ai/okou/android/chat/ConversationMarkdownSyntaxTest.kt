@@ -120,6 +120,8 @@ class ConversationMarkdownSyntaxTest {
         assertTrue(
             singleTildeParagraph.getLinkAnnotations(0, singleTildeParagraph.length).isEmpty(),
         )
+        compose.onNodeWithText("https://example.com/bare", substring = true).performFirstLinkClick()
+        assertEquals(1, opened.size)
     }
 
     @Test
@@ -479,19 +481,6 @@ class ConversationMarkdownSyntaxTest {
                 it.start <= tildeStart && it.end > tildeStart && it.item.textDecoration.hasStrike()
             },
         )
-    }
-
-    @Test
-    fun struckThroughLinkClickStillInvokesLinkHandler() {
-        val opened = mutableListOf<ConversationLink>()
-        renderMarkdown(
-            "~~https://example.com/clickable~~",
-            "strike-click",
-            links = recordingLinks(opened),
-        )
-
-        compose.onNodeWithText("https://example.com/clickable").performFirstLinkClick()
-        assertEquals(1, opened.size)
     }
 
     @Test

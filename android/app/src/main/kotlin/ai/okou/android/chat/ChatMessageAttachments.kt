@@ -14,11 +14,11 @@ import ai.okou.android.artifacts.VideoPlayBadge
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.fileArtifactKind
 import ai.okou.android.artifacts.localVideoFrameRequest
-import ai.okou.android.artifacts.rememberLocalAnimatedImageBadge
-import ai.okou.android.artifacts.stateDescriptionRes
+import ai.okou.android.artifacts.rememberLocalAnimatedImage
+import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.rememberDestinationResumed
-import ai.okou.android.workspaceSearchFocusOutline
+import ai.okou.android.restoreFocusIfKeyboard
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -40,6 +40,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +59,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -246,6 +248,7 @@ private fun Modifier.attachmentAction(
     open: ((String) -> Unit)? = null,
 ): Modifier {
     if (actions == null) return this
+    val inputMode = LocalInputModeManager.current
     val key = attachment.attachmentFocusKey(messageId, index)
     val focus = remember { FocusRequester() }
     val interactive = LocalDestinationInteractive.current
@@ -258,13 +261,16 @@ private fun Modifier.attachmentAction(
                 attachment.matchesAttachmentFocus(actions.restoreKey, messageId, index)
         )
             Modifier.focusRequester(focus).onGloballyPositioned {
-                if (latestInteractive && focus.requestFocus()) actions.restored()
+                if (latestInteractive && focus.restoreFocusIfKeyboard(inputMode)) actions.restored()
             }
         else Modifier
-    return focusProperties { canFocus = interactive }
-        .workspaceSearchFocusOutline(shape)
+    return focusProperties { if (!interactive) canFocus = false }
         .then(restoration)
-        .clickable(role = Role.Button) {
+        .clickable(
+            interactionSource = null,
+            indication = ripple(focusRingShape = shape),
+            role = Role.Button,
+        ) {
             if (!latestInteractive) return@clickable
             if (open == null) actions.open(attachment.attachmentPreviewId(), key) else open(key)
         }
@@ -300,21 +306,17 @@ internal fun ChatAttachmentImage(
         val unavailable = remoteState?.status == InlineImageStatus.Unavailable
         val image = remoteState?.bitmap?.takeUnless { unavailable }
         val showLocal = !unavailable && image == null && hasLocal
-        val localBadge =
-            rememberLocalAnimatedImageBadge(
-                file = localFile.takeIf { showLocal && !isVideo },
-                contentType = file.contentType,
-                filename = file.filename,
-            )
-        val animatedBadge =
+        val localAnimated = rememberLocalAnimatedImage(localFile.takeIf { showLocal && !isVideo })
+        val isAnimated =
             when {
-                isVideo -> null
-                image != null -> remoteState.animatedBadge
-                showLocal -> localBadge
-                else -> null
+                isVideo -> false
+                image != null -> remoteState.isAnimated
+                showLocal -> localAnimated
+                else -> false
             }
         val animatedState =
-            animatedBadge?.takeIf { describe }?.let { stringResource(it.stateDescriptionRes()) }
+            if (isAnimated && describe) stringResource(MediaR.string.artifact_image_animated_state)
+            else null
         Box(
             Modifier.fillMaxSize()
                 .clip(shape)
@@ -344,9 +346,8 @@ internal fun ChatAttachmentImage(
                 )
                 if (isVideo) {
                     VideoPlayBadge(modifier = Modifier.testTag("chat_attachment_video_play_badge"))
-                } else if (animatedBadge != null) {
+                } else if (isAnimated) {
                     AnimatedImageBadge(
-                        kind = animatedBadge,
                         modifier =
                             Modifier.align(Alignment.BottomStart)
                                 .padding(8.dp)
@@ -368,9 +369,8 @@ internal fun ChatAttachmentImage(
                 )
                 if (isVideo) {
                     VideoPlayBadge(modifier = Modifier.testTag("chat_attachment_video_play_badge"))
-                } else if (animatedBadge != null) {
+                } else if (isAnimated) {
                     AnimatedImageBadge(
-                        kind = animatedBadge,
                         modifier =
                             Modifier.align(Alignment.BottomStart)
                                 .padding(8.dp)

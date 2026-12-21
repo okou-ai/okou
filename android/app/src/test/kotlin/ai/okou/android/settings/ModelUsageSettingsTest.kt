@@ -2,9 +2,6 @@ package ai.okou.android.settings
 
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.SettingsApiFixture
-import ai.okou.android.api.generated.SubscriptionTokenUsageQuery
-import ai.okou.android.api.generated.SubscriptionTokenUsageQueryRange
-import ai.okou.android.api.generated.UsageSubscriptionTokens
 import ai.okou.android.auth.WorkspaceSession
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
@@ -12,6 +9,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
@@ -24,29 +22,72 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ModelUsageSettingsTest {
-    @Test
-    fun freshReentryIsSilentAndExpiredReentryDiffersFromForegroundRefresh() = runTest {
-        val release = CompletableDeferred<Unit>()
-        try {
-            ChatListApiFixture().use { api ->
-                val fixture = SettingsApiFixture(api)
-                val clock = TestTimeSource()
-                val enteredThirdRead = CompletableDeferred<Unit>()
-                var reads = 0
-                val service =
+    private fun withRelease(block: suspend TestScope.(CompletableDeferred<Unit>) -> Unit) =
+        runTest {
+            val release = CompletableDeferred<Unit>()
+            try {
+                block(release)
+            } finally {
+                release.complete(Unit)
+            }
+        }
+
+    private suspend fun TestScope.withModelUsage(
+        isAuthorized: () -> Boolean = { true },
+        onSessionFailure: (Exception) -> Unit = { throw it },
+        onSwitchDisabled: () -> Unit = {},
+        intercept:
+            (suspend (
+                ModelUsageRange,
+                String,
+                suspend () -> ModelUsageSnapshot,
+            ) -> ModelUsageSnapshot)? =
+            null,
+        block: suspend (SettingsApiFixture, ModelUsageSettings, TestTimeSource) -> Unit,
+    ) {
+        ChatListApiFixture().use { api ->
+            val fixture = SettingsApiFixture(api)
+            val clock = TestTimeSource()
+            val service =
+                if (intercept == null) api.service
+                else
                     object : WorkspaceSession by api.service {
                         override suspend fun subscriptionTokenUsage(
-                            query: SubscriptionTokenUsageQuery,
-                        ): UsageSubscriptionTokens {
-                            if (++reads == 3) {
-                                enteredThirdRead.complete(Unit)
-                                release.await()
+                            range: ModelUsageRange,
+                            timezone: String,
+                        ): ModelUsageSnapshot =
+                            intercept(range, timezone) {
+                                api.service.subscriptionTokenUsage(range, timezone)
                             }
-                            return api.service.subscriptionTokenUsage(query)
-                        }
                     }
-                val model =
-                    ModelUsageSettings(backgroundScope, service, { true }, {}, {}, clock = clock)
+            val model =
+                ModelUsageSettings(
+                    backgroundScope,
+                    service,
+                    isAuthorized,
+                    onSessionFailure,
+                    onSwitchDisabled,
+                    clock = clock,
+                )
+            block(fixture, model, clock)
+        }
+    }
+
+    @Test
+    fun freshReentryIsSilentAndExpiredReentryDiffersFromForegroundRefresh() =
+        withRelease { release ->
+            val enteredThirdRead = CompletableDeferred<Unit>()
+            var reads = 0
+            withModelUsage(
+                onSessionFailure = {},
+                intercept = { _, _, proceed ->
+                    if (++reads == 3) {
+                        enteredThirdRead.complete(Unit)
+                        release.await()
+                    }
+                    proceed()
+                },
+            ) { fixture, model, clock ->
                 runCurrent()
                 assertEquals(0, fixture.modelUsageReads.size)
 
@@ -79,74 +120,42 @@ class ModelUsageSettingsTest {
                 model.state.first { it.data.initialFailure }
                 model.hide()
             }
-        } finally {
-            release.complete(Unit)
         }
-    }
 
     @Test
-    fun rangeSwitchCancelsStaleInFlightReadAndUsesCachedSnapshot() = runTest {
-        val releaseToday = CompletableDeferred<Unit>()
-        try {
-            ChatListApiFixture().use { api ->
-                val fixture = SettingsApiFixture(api)
-                val enteredToday = CompletableDeferred<Unit>()
-                val service =
-                    object : WorkspaceSession by api.service {
-                        override suspend fun subscriptionTokenUsage(
-                            query: SubscriptionTokenUsageQuery,
-                        ): UsageSubscriptionTokens {
-                            if (query.range == SubscriptionTokenUsageQueryRange.TODAY) {
-                                enteredToday.complete(Unit)
-                                releaseToday.await()
-                            }
-                            return api.service.subscriptionTokenUsage(query)
-                        }
-                    }
-                val model =
-                    ModelUsageSettings(
-                        backgroundScope,
-                        service,
-                        { true },
-                        { throw it },
-                        {},
-                        clock = TestTimeSource(),
-                    )
-                model.show("America/Los_Angeles")
-                enteredToday.await()
+    fun rangeSwitchCancelsStaleInFlightReadAndUsesCachedSnapshot() = withRelease { releaseToday ->
+        val enteredToday = CompletableDeferred<Unit>()
+        withModelUsage(
+            intercept = { range, _, proceed ->
+                if (range == ModelUsageRange.Today) {
+                    enteredToday.complete(Unit)
+                    releaseToday.await()
+                }
+                proceed()
+            },
+        ) { fixture, model, _ ->
+            model.show("America/Los_Angeles")
+            enteredToday.await()
 
-                model.selectRange(ModelUsageRange.Last7Days)
-                val sevenDay = model.state.first { it.data.value != null }
-                assertEquals(ModelUsageRange.Last7Days, sevenDay.selectedRange)
-                assertEquals("Dec 11", sevenDay.data.value!!.buckets.first().label)
+            model.selectRange(ModelUsageRange.Last7Days)
+            val sevenDay = model.state.first { it.data.value != null }
+            assertEquals(ModelUsageRange.Last7Days, sevenDay.selectedRange)
+            assertEquals("Dec 11", sevenDay.data.value!!.buckets.first().label)
 
-                releaseToday.complete(Unit)
-                runCurrent()
-                assertEquals(ModelUsageRange.Last7Days, model.state.value.selectedRange)
-                assertEquals("Dec 11", model.state.value.data.value!!.buckets.first().label)
-                assertEquals(
-                    listOf("7d" to "America/Los_Angeles"),
-                    fixture.modelUsageReads.toList(),
-                )
-            }
-        } finally {
             releaseToday.complete(Unit)
+            runCurrent()
+            assertEquals(ModelUsageRange.Last7Days, model.state.value.selectedRange)
+            assertEquals("Dec 11", model.state.value.data.value!!.buckets.first().label)
+            assertEquals(
+                listOf("7d" to "America/Los_Angeles"),
+                fixture.modelUsageReads.toList(),
+            )
         }
     }
 
     @Test
     fun timezoneChangeRequestsUpdatedTimezoneWithoutReusingOldTimezoneCache() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = SettingsApiFixture(api)
-            val model =
-                ModelUsageSettings(
-                    backgroundScope,
-                    api.service,
-                    { true },
-                    { throw it },
-                    {},
-                    clock = TestTimeSource(),
-                )
+        withModelUsage { fixture, model, _ ->
             model.show("Asia/Shanghai")
             val shanghai = model.state.first { it.data.value?.timezone == "Asia/Shanghai" }
             assertEquals("Asia/Shanghai", shanghai.timezone)
@@ -162,68 +171,47 @@ class ModelUsageSettingsTest {
     }
 
     @Test
-    fun switchDisabledBeforeHideDiscardsLateSuccessAndReopensUncached() = runTest {
-        val release = CompletableDeferred<Unit>()
-        try {
-            ChatListApiFixture().use { api ->
-                val fixture = SettingsApiFixture(api)
-                val refreshReady = CompletableDeferred<Unit>()
-                var reads = 0
-                val service =
-                    object : WorkspaceSession by api.service {
-                        override suspend fun subscriptionTokenUsage(
-                            query: SubscriptionTokenUsageQuery,
-                        ): UsageSubscriptionTokens {
-                            val response = api.service.subscriptionTokenUsage(query)
-                            if (++reads == 2) {
-                                refreshReady.complete(Unit)
-                                withContext(NonCancellable) { release.await() }
-                            }
-                            return response
-                        }
-                    }
-                val model =
-                    ModelUsageSettings(backgroundScope, service, { true }, {}, {}, TestTimeSource())
-                model.show("UTC")
-                val cached = model.state.first { it.data.value != null }.data.value
-                model.hide()
-                model.show("UTC")
-                assertEquals(cached, model.state.value.data.value)
-                refreshReady.await()
+    fun switchDisabledBeforeHideDiscardsLateSuccessAndReopensUncached() = withRelease { release ->
+        val refreshReady = CompletableDeferred<Unit>()
+        var reads = 0
+        withModelUsage(
+            onSessionFailure = {},
+            intercept = { _, _, proceed ->
+                val response = proceed()
+                if (++reads == 2) {
+                    refreshReady.complete(Unit)
+                    withContext(NonCancellable) { release.await() }
+                }
+                response
+            },
+        ) { fixture, model, _ ->
+            model.show("UTC")
+            val cached = model.state.first { it.data.value != null }.data.value
+            model.hide()
+            model.show("UTC")
+            assertEquals(cached, model.state.value.data.value)
+            refreshReady.await()
 
-                model.clearUsage()
-                assertNull(model.state.value.data.value)
-                release.complete(Unit)
-                runCurrent()
-                assertNull(model.state.value.data.value)
-                model.hide()
-
-                fixture.modelUsageStatus = 400
-                model.show("UTC")
-                assertNull(model.state.value.data.value)
-                val failed = model.state.first { it.data.unavailable }
-                assertTrue(failed.data.initialFailure)
-                assertNull(failed.data.refreshFailure)
-            }
-        } finally {
+            model.clearUsage()
+            assertNull(model.state.value.data.value)
             release.complete(Unit)
+            runCurrent()
+            assertNull(model.state.value.data.value)
+            model.hide()
+
+            fixture.modelUsageStatus = 400
+            model.show("UTC")
+            assertNull(model.state.value.data.value)
+            val failed = model.state.first { it.data.unavailable }
+            assertTrue(failed.data.initialFailure)
+            assertNull(failed.data.refreshFailure)
         }
     }
 
     @Test
     fun http404ClearsCacheAndNotifiesSwitchDisabled() = runTest {
-        ChatListApiFixture().use { api ->
-            val fixture = SettingsApiFixture(api)
-            var disabledCount = 0
-            val model =
-                ModelUsageSettings(
-                    backgroundScope,
-                    api.service,
-                    { true },
-                    { throw it },
-                    onSwitchDisabled = { disabledCount++ },
-                    clock = TestTimeSource(),
-                )
+        var disabledCount = 0
+        withModelUsage(onSwitchDisabled = { disabledCount++ }) { fixture, model, _ ->
             model.show("UTC")
             model.state.first { it.data.value != null }
 
@@ -239,18 +227,8 @@ class ModelUsageSettingsTest {
     @Test
     fun initialFailureIsUnavailableWhileCachedRefreshFailureRetainsSnapshotAndDismisses() =
         runTest {
-            ChatListApiFixture().use { api ->
-                val fixture = SettingsApiFixture(api)
+            withModelUsage(onSessionFailure = {}) { fixture, model, _ ->
                 fixture.modelUsageStatus = 400
-                val model =
-                    ModelUsageSettings(
-                        backgroundScope,
-                        api.service,
-                        { true },
-                        {},
-                        {},
-                        clock = TestTimeSource(),
-                    )
                 model.show("UTC")
                 val failed = model.state.first { it.data.initialFailure }
                 assertNull(failed.data.value)
@@ -275,17 +253,7 @@ class ModelUsageSettingsTest {
 
     @Test
     fun leaveSettingsResetsSelectedRangeWhilePreservingFreshCache() = runTest {
-        ChatListApiFixture().use { api ->
-            SettingsApiFixture(api)
-            val model =
-                ModelUsageSettings(
-                    backgroundScope,
-                    api.service,
-                    { true },
-                    { throw it },
-                    {},
-                    clock = TestTimeSource(),
-                )
+        withModelUsage { _, model, _ ->
             model.show("Asia/Tokyo")
             model.state.first { it.data.value != null }
             model.selectRange(ModelUsageRange.Last7Days)
@@ -304,33 +272,20 @@ class ModelUsageSettingsTest {
     }
 
     @Test
-    fun retiredOwnerCannotPublishLateUsageAndSessionFailureClearsSnapshots() = runTest {
-        val release = CompletableDeferred<Unit>()
-        var authorized = true
-        try {
-            ChatListApiFixture().use { api ->
-                SettingsApiFixture(api)
-                val entered = CompletableDeferred<Unit>()
-                val service =
-                    object : WorkspaceSession by api.service {
-                        override suspend fun subscriptionTokenUsage(
-                            query: SubscriptionTokenUsageQuery,
-                        ): UsageSubscriptionTokens {
-                            val response = api.service.subscriptionTokenUsage(query)
-                            entered.complete(Unit)
-                            release.await()
-                            return response
-                        }
-                    }
-                val model =
-                    ModelUsageSettings(
-                        backgroundScope,
-                        service,
-                        { authorized },
-                        {},
-                        {},
-                        clock = TestTimeSource(),
-                    )
+    fun retiredOwnerCannotPublishLateUsageAndSessionFailureClearsSnapshots() =
+        withRelease { release ->
+            var authorized = true
+            val entered = CompletableDeferred<Unit>()
+            withModelUsage(
+                isAuthorized = { authorized },
+                onSessionFailure = {},
+                intercept = { _, _, proceed ->
+                    val response = proceed()
+                    entered.complete(Unit)
+                    release.await()
+                    response
+                },
+            ) { _, model, _ ->
                 model.show("UTC")
                 entered.await()
                 authorized = false
@@ -339,8 +294,34 @@ class ModelUsageSettingsTest {
                 runCurrent()
                 assertNull(model.state.value.data.value)
             }
-        } finally {
-            release.complete(Unit)
+        }
+
+    @Test
+    fun http403EvictsAllCachedRangeSnapshotsWithoutRefreshFailure() = runTest {
+        withModelUsage(onSessionFailure = {}) { fixture, model, _ ->
+            model.show("UTC")
+            model.state.first { it.data.value != null }
+            model.selectRange(ModelUsageRange.Last7Days)
+            model.state.first {
+                it.selectedRange == ModelUsageRange.Last7Days && it.data.value != null
+            }
+
+            fixture.modelUsageStatus = 403
+            model.setForeground(false)
+            model.setForeground(true)
+            val denied = model.state.first { it.data.unavailable && !it.data.refreshing }
+            assertEquals(ModelUsageRange.Last7Days, denied.selectedRange)
+            assertNull(denied.data.value)
+            assertTrue(denied.data.initialFailure)
+            assertNull(denied.data.refreshFailure)
+
+            fixture.modelUsageStatus = 400
+            model.selectRange(ModelUsageRange.Today)
+            assertNull(model.state.value.data.value)
+            val todayFailed = model.state.first { it.data.unavailable && !it.data.refreshing }
+            assertNull(todayFailed.data.value)
+            assertTrue(todayFailed.data.initialFailure)
+            assertNull(todayFailed.data.refreshFailure)
         }
     }
 }

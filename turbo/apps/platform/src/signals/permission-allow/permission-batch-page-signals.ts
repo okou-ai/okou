@@ -1,3 +1,8 @@
+import { remoteBatchPath } from "@okouai/api-contracts/validators/remote-device-approval";
+import {
+  createRemoteBatchSignals,
+  parseRemoteBatch,
+} from "../chat-page/remote-batch.ts";
 import { parseTrustedPlatformLink } from "../chat-page/trusted-platform-url.ts";
 import { computed } from "ccstate";
 import { createPermissionBatchSignals } from "../chat-page/permission-batch-signals.ts";
@@ -21,4 +26,18 @@ export const permissionBatchPageDescriptor$ = computed((get) => {
 export const permissionBatchPageSignals$ = computed((get) => {
   const descriptor = get(permissionBatchPageDescriptor$);
   return descriptor ? createPermissionBatchSignals(descriptor) : null;
+});
+
+export const remoteBatchPage$ = computed((get) => {
+  const params = get(searchParams$);
+  const link = parseTrustedPlatformLink(pathname() + search() + hash());
+  if (!link || link.url.pathname !== remoteBatchPath) {
+    return null;
+  }
+  const parsed = parseRemoteBatch(link, {
+    threadId: params.get("threadId") ?? "",
+  });
+  return parsed.status === "valid"
+    ? createRemoteBatchSignals(parsed.descriptor.batch)
+    : null;
 });

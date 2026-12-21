@@ -1,5 +1,6 @@
 package ai.okou.android.state
 
+import ai.okou.android.connectors.ConnectorTarget
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
@@ -8,41 +9,63 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 
+enum class ConnectorDirectoryScope {
+    All,
+    Connected,
+    Custom,
+}
+
 class ConnectorDirectoryState(
-    slug: String? = null,
+    target: ConnectorTarget? = null,
     category: String? = null,
-    connected: Boolean = false,
+    scope: ConnectorDirectoryScope = ConnectorDirectoryScope.All,
 ) {
-    var slug by mutableStateOf(slug)
+    var target by mutableStateOf(target)
     var category by mutableStateOf(category)
-    var connected by mutableStateOf(connected)
+    var scope by mutableStateOf(scope)
 
     fun reset() {
-        slug = null
+        target = null
         category = null
-        connected = false
+        scope = ConnectorDirectoryScope.All
     }
 }
 
 @Composable
-fun rememberConnectorDirectory(initialSlug: String? = null): ConnectorDirectoryState =
+fun rememberConnectorDirectory(
+    initialTarget: ConnectorTarget? = null,
+): ConnectorDirectoryState =
     rememberSaveable(
-        initialSlug,
+        initialTarget,
         saver =
             listSaver<ConnectorDirectoryState, Any>(
-                save = { listOf(it.slug.orEmpty(), it.category.orEmpty(), it.connected) },
+                save = {
+                    listOf(
+                        it.target?.wireKey.orEmpty(),
+                        it.category.orEmpty(),
+                        it.scope.name,
+                    )
+                },
                 restore = {
                     ConnectorDirectoryState(
-                        (it[0] as String).ifEmpty { null },
-                        (it[1] as String).ifEmpty { null },
-                        it[2] as Boolean,
+                        target = ConnectorTarget.parseWireKey(it[0] as String),
+                        category = (it[1] as String).ifEmpty { null },
+                        scope =
+                            ConnectorDirectoryScope.entries.firstOrNull { entry ->
+                                entry.name == it[2] as? String
+                            } ?: ConnectorDirectoryScope.All,
                     )
                 },
             ),
     ) {
-        ConnectorDirectoryState(slug = initialSlug)
+        ConnectorDirectoryState(target = initialTarget)
     }
 
 @Composable
-internal fun rememberConnectorPermissionsOpen(slug: String): MutableState<Boolean> =
-    rememberSaveable(slug) { mutableStateOf(false) }
+internal fun rememberConnectorPermissionsOpen(targetKey: String): MutableState<Boolean> =
+    rememberSaveable(targetKey) { mutableStateOf(false) }
+
+@Composable
+internal fun rememberConnectorEditorDiscardConfirmation(
+    editorKey: String,
+): MutableState<Boolean> = rememberSaveable(editorKey) { mutableStateOf(false) }

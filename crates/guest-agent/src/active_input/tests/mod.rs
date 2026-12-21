@@ -38,7 +38,7 @@ fn mark_accepted(controller: &ActiveInputController, uuid: &str, expects_replay:
         .mark_backend_accepted(
             &ActiveInputFrame {
                 uuid: uuid.to_owned(),
-                secondary_context: false,
+                origin: InputOrigin::User,
                 text: String::new(),
                 voice: None,
             },
@@ -1156,33 +1156,11 @@ fn active_input_retry_cannot_substitute_other_voice_clips() {
 }
 
 #[tokio::test]
-async fn secondary_context_echo_is_filtered_without_a_delivery_or_pending_result() {
-    use httpmock::prelude::*;
-    let server = MockServer::start();
-    let request = server.mock(|when, then| {
-        when.method(POST)
-            .path("/api/runs/current/secondary-context");
-        then.status(200)
-            .json_body(json!({"prompt": "Read the connected skill."}));
-    });
+async fn active_image_reminder_echo_is_internal_without_pending_delivery() {
     let runtime = enabled_runtime();
     let controller = runtime.controller();
     let mut writer = runtime.into_writer();
-    writer.start_secondary_context(
-        HttpClient::with_api_config(
-            server.base_url(),
-            "test-token",
-            TEST_RUN_ID,
-            std::time::Duration::ZERO,
-        )
-        .expect("configured Guest client"),
-    );
-    let frame = tokio::time::timeout(std::time::Duration::from_secs(3), writer.next_frame())
-        .await
-        .expect("hint should become ready")
-        .expect("secondary frame");
-    request.assert_calls(1);
-    assert_eq!(frame.text, "Read the connected skill.");
+    let frame = writer.whisper_frame("Upload the image.".into()).unwrap();
     writer.mark_writing(&frame.uuid);
     writer.mark_backend_accepted_with_replay(&frame).unwrap();
     assert!(!controller.has_activity());

@@ -1,23 +1,25 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouFormActions
+import ai.okou.android.OkouFormFooter
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
-import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
 import ai.okou.android.chat.ConnectorConversationAction.Permissions
 import ai.okou.android.chat.ConnectorConversationAction.Policy
 import ai.okou.android.connectors.ConnectorMark
-import ai.okou.android.connectors.ConnectorPolicyMenuRow
 import ai.okou.android.connectors.CustomConnectorMark
 import ai.okou.android.connectors.PermissionDuration
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R as ConnectorsR
-import android.text.format.DateUtils
+import ai.okou.android.okouFormFooterAllowance
+import ai.okou.android.rememberShortDateTime
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -25,7 +27,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -45,6 +46,7 @@ internal fun ConnectorPolicyApprovalCard(
         return
     }
     val entry = model.activeEntry(id, request)
+    val memberDuration = entry?.chosenDuration ?: PermissionDuration.Hour
     if (entry?.phase == Phase.Unavailable || entry != null && entry.request != request) {
         ConversationUnavailableActionCard(modifier)
         return
@@ -85,6 +87,13 @@ internal fun ConnectorPolicyApprovalCard(
                     member.identity?.let { ConversationActionText(it) }
                     if (!member.enabled && !followup.isReceipt) {
                         ConversationActionText(stringResource(R.string.chat_connector_member_scope))
+                        DurationRow(
+                            memberDuration,
+                            phase == Phase.Ready || phase == Phase.ApplyFailed,
+                            inline = true,
+                        ) {
+                            model.selectDuration(id, it)
+                        }
                     }
                     if (member.reconnectRequired) {
                         ConversationActionNote(
@@ -131,7 +140,7 @@ internal fun ConnectorPolicyApprovalCard(
         val button =
             when (action) {
                 is MemberApproval ->
-                    if (entry?.needsPolicyChange == true) R.string.chat_connector_allow
+                    if (entry?.needsPolicyChange == true) UiR.string.access_allow
                     else UiR.string.conversation_action_continue
                 is Permissions -> R.string.chat_connector_review
             }
@@ -165,7 +174,7 @@ internal fun ConnectorPolicyApprovalCard(
                 model.retryFollowup(id)
             } else {
                 when (action) {
-                    is MemberApproval -> entry?.let { model.confirmPolicy(id, it) }
+                    is MemberApproval -> entry?.let { model.confirmPolicy(id, it, memberDuration) }
                     is Permissions ->
                         permissionsFocus?.open(ConversationCardOverlay.Permissions(id, request))
                 }
@@ -206,7 +215,7 @@ internal fun PermissionReviewSheet(
     val continueLabel = stringResource(UiR.string.conversation_action_continue)
     val changeLabel =
         stringResource(
-            if (action.allow) R.string.chat_connector_allow else R.string.chat_connector_deny,
+            if (action.allow) UiR.string.access_allow else UiR.string.access_deny,
         )
     val savingLabel = stringResource(UiR.string.settings_saving)
     val status =
@@ -229,9 +238,10 @@ internal fun PermissionReviewSheet(
         fullScreenInShortWindow = true,
         dismissible = !busy,
         pinActions = true,
-        actionStatusHeight = conversationFormFooterAllowance(),
+        animateSize = true,
+        actionStatusHeight = okouFormFooterAllowance(),
         actions = {
-            ConversationFormFooter(
+            OkouFormFooter(
                 statusLabels = permissionFormStatusLabels,
                 status = { status?.let { ConversationActionNote(it) } },
             ) {
@@ -252,7 +262,7 @@ internal fun PermissionReviewSheet(
                     confirmEnabled = !busy && !reading && !readFailed,
                     cancelEnabled = !busy,
                     confirmLayoutLabels = listOf(continueLabel, changeLabel, savingLabel),
-                    keepConfirmFocusWhilePending = busy,
+                    confirmPending = busy,
                 )
             }
         },
@@ -283,12 +293,7 @@ internal fun PermissionReviewSheet(
                     )
                 }
                 row.grant?.expiresAt?.let { expiry ->
-                    val formatted =
-                        DateUtils.formatDateTime(
-                            LocalContext.current,
-                            expiry.toEpochMilliseconds(),
-                            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
-                        )
+                    val formatted = rememberShortDateTime(expiry.toEpochMilliseconds())
                     ConversationActionText(
                         stringResource(R.string.chat_connector_grant_expires, formatted),
                     )
@@ -301,24 +306,11 @@ internal fun PermissionReviewSheet(
             .takeIf { it.isNotEmpty() }
             ?.let { ConversationActionText(it) }
         if (action.allow && needed) {
-            ConnectorPolicyMenuRow(
-                enabled = !busy && !reading && !readFailed && entry.selectedDuration == null,
-                supportingContent = { Text(stringResource(duration.label())) },
-                items = { close ->
-                    PermissionDuration.entries.map { option ->
-                        WorkspaceMenuItem(
-                            stringResource(option.label()),
-                            selected = option == duration,
-                            key = option,
-                        ) {
-                            close()
-                            onSelectDuration(option)
-                        }
-                    }
-                },
-            ) {
-                Text(stringResource(R.string.chat_connector_access_duration))
-            }
+            DurationRow(
+                duration,
+                !busy && !reading && !readFailed && entry.selectedDuration == null,
+                onSelectDuration = onSelectDuration,
+            )
         }
     }
 }
@@ -334,10 +326,10 @@ private val permissionFormStatusLabels =
 
 private fun PermissionDuration.label(): Int =
     when (this) {
-        PermissionDuration.Hour -> R.string.chat_connector_duration_hour
-        PermissionDuration.Day -> R.string.chat_connector_duration_day
-        PermissionDuration.Week -> R.string.chat_connector_duration_week
-        PermissionDuration.Always -> R.string.chat_connector_duration_always
+        PermissionDuration.Hour -> UiR.string.access_duration_hour
+        PermissionDuration.Day -> UiR.string.access_duration_day
+        PermissionDuration.Week -> UiR.string.access_duration_week
+        PermissionDuration.Always -> UiR.string.access_duration_always
     }
 
 @Composable
@@ -345,3 +337,21 @@ private fun permissionName(name: String): String =
     if (name == "__unknown__") {
         stringResource(ConnectorsR.string.connector_permissions_other_endpoints)
     } else name
+
+@Composable
+private fun DurationRow(
+    duration: PermissionDuration,
+    enabled: Boolean,
+    inline: Boolean = false,
+    onSelectDuration: (PermissionDuration) -> Unit,
+) {
+    AccessDurationRow(
+        options = PermissionDuration.entries,
+        value = duration,
+        enabled = enabled,
+        label = PermissionDuration::label,
+        contentPadding =
+            if (inline) PaddingValues(vertical = 10.dp) else ListItemDefaults.ContentPadding,
+        onSelect = onSelectDuration,
+    )
+}

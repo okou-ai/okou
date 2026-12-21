@@ -113,10 +113,6 @@
       "schedule": "0 * * * *"
     },
     {
-      "path": "/api/cron/sync-skills",
-      "schedule": "* * * * *"
-    },
-    {
       "path": "/api/cron/prune-connector-catalog",
       "schedule": "5-59/10 * * * *"
     },

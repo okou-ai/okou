@@ -145,6 +145,7 @@ export function toDocumentGenerationTemplate(
 export type ComposerTemplatePreviewCategory = "illustration" | "website";
 
 export type ComposerTemplatePreview = {
+  readonly pages?: readonly string[];
   readonly slug: string;
   readonly title: string;
   readonly coverUrl: string;

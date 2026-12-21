@@ -109,8 +109,6 @@ pub struct HostPermissions {
 #[serde(rename_all = "camelCase")]
 pub struct HostRegisterBody {
     pub installation_id: String,
-    pub liveness_mode: &'static str,
-    pub presence_only: bool,
     pub host_name: String,
     pub app_version: String,
     pub os_version: String,
@@ -144,8 +142,7 @@ pub struct HostEnrollResponse {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostRegisterResponse {
-    pub rendezvous: bool,
-    pub v3_channel: Option<String>,
+    pub v3_channel: String,
     pub host_id: String,
     pub connection_generation: i64,
     #[serde(default)]
@@ -434,21 +431,8 @@ impl ApiClient {
         body: &HostRegisterBody,
     ) -> Result<HostRegisterResponse, ApiError> {
         let url = format!("{}/api/computer-use/hosts/register", self.base_url);
-        #[derive(Serialize)]
-        struct Registration<'a> {
-            #[serde(flatten)]
-            host: &'a HostRegisterBody,
-            rendezvous: bool,
-        }
-        self.authed_post_json(
-            &url,
-            &Registration {
-                host: body,
-                rendezvous: true,
-            },
-            Duration::from_secs(10),
-        )
-        .await
+        self.authed_post_json(&url, body, Duration::from_secs(10))
+            .await
     }
 
     pub(crate) async fn publish_state(
@@ -466,41 +450,22 @@ impl ApiClient {
         id: &str,
         generation: i64,
         request: crate::node::v3_presence::Request,
-    ) {
-        if !matches!(request.route, "realtime-token" | "v3-access" | "v3-pair") {
-            return;
+    ) -> Result<(), ApiError> {
+        if !matches!(request.route, "realtime-token" | "v3-access") {
+            return Ok(());
         }
         let url = format!(
             "{}/api/computer-use/hosts/{id}/{}",
             self.base_url, request.route
         );
-        let body = match request.ticket {
-            Some(ticket) => {
-                serde_json::json!({"connectionGeneration":generation,"ticketId":ticket})
-            }
-            None => serde_json::json!({"connectionGeneration":generation}),
-        };
-        if let Ok(response) = self
+        let body = serde_json::json!({"connectionGeneration":generation});
+        let response = self
             .authed_post_json(&url, &body, Duration::from_secs(10))
-            .await
-        {
-            let _ = request.reply.send(response);
-        }
+            .await?;
+        let _ = request.reply.send(response);
+        Ok(())
     }
 
-    pub(crate) async fn rendezvous(
-        &self,
-        id: &str,
-        generation: i64,
-    ) -> Result<crate::node::rendezvous::Credentials, ApiError> {
-        let url = format!("{}/api/computer-use/hosts/{id}/rendezvous", self.base_url);
-        self.authed_post_json(
-            &url,
-            &serde_json::json!({"connectionGeneration":generation}),
-            Duration::from_secs(10),
-        )
-        .await
-    }
     pub async fn stop_host(
         &self,
         host_id: &str,

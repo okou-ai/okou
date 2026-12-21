@@ -3,6 +3,8 @@
 import json
 from typing import cast
 
+import pytest
+
 import mitm_addon
 import registry
 import upstream_destination_binding
@@ -20,6 +22,32 @@ class TestTlsClienthello:
 
         assert data.ignore_connection is True
 
+    @pytest.mark.parametrize("destination", [("203.0.113.10", 443), ("2001:db8::1", 8443)])
+    def test_no_server_name_passes_encrypted_stream_to_original_destination(
+        self, tmp_path, make_tls_data, mitm_ctx, destination
+    ):
+        registry_file = _write_github_firewall_registry(tmp_path)
+        data = make_tls_data(client_ip="10.200.0.5", sni=None, server_address=destination)
+
+        with mitm_ctx(registry_path=str(registry_file), api_url="https://api.okou.ai"):
+            mitm_addon.tls_clienthello(data)
+            mitm_addon.server_connect(data.context)
+
+        assert data.ignore_connection is True
+        assert data.context.server.address == destination
+        assert upstream_destination_binding.binding_snapshot_for_tests() == {}
+
+    def test_unusable_server_name_extension_stays_intercepted(
+        self, registry_file, make_tls_data, mitm_ctx
+    ):
+        data = make_tls_data(sni=None)
+        data.client_hello.extensions = [(0, b"\x00\x00")]
+
+        with mitm_ctx(registry_path=str(registry_file), api_url="https://api.okou.ai"):
+            mitm_addon.tls_clienthello(data)
+
+        assert data.ignore_connection is False
+
     def test_mitm_enabled_returns_early(self, registry_file, make_tls_data, mitm_ctx):
         """When MITM is enabled, tls_clienthello should return without setting ignore_connection."""
         data = make_tls_data(client_ip="10.200.0.1", sni="blocked.com")
@@ -33,7 +61,7 @@ class TestTlsClienthello:
         assert data.ignore_connection is False
 
     def test_registered_sandbox_allows_mitm(self, registry_file, make_tls_data, mitm_ctx):
-        """Registered sandbox does NOT set ignore_connection (allows MITM interception)."""
+        """A named TLS connection from a registered sandbox stays intercepted."""
         data = make_tls_data(client_ip="10.200.0.2", sni="anything.com")
 
         with (
@@ -41,7 +69,6 @@ class TestTlsClienthello:
         ):
             mitm_addon.tls_clienthello(data)
 
-        # All registered sandboxes use MITM — should NOT set ignore_connection
         assert data.ignore_connection is False
 
     def test_non_tuple_client_peer_does_not_supply_registry_identity(
@@ -220,24 +247,26 @@ class TestTlsClienthello:
             data.context.server.id not in upstream_destination_binding.binding_snapshot_for_tests()
         )
 
-    def test_invalid_registered_sandbox_allows_mitm(self, tmp_path, make_tls_data, mitm_ctx):
+    @pytest.mark.parametrize("sni", ["anything.com", None])
+    def test_invalid_registered_sandbox_allows_mitm(self, tmp_path, make_tls_data, mitm_ctx, sni):
         registry_file = tmp_path / "registry.json"
         registry_file.write_text(
             json.dumps({"sandboxes": {"10.200.0.9": "broken"}, "updatedAt": 0})
         )
-        data = make_tls_data(client_ip="10.200.0.9", sni="anything.com")
+        data = make_tls_data(client_ip="10.200.0.9", sni=sni)
 
         with mitm_ctx(registry_path=str(registry_file), api_url="https://api.okou.ai"):
             mitm_addon.tls_clienthello(data)
 
         assert data.ignore_connection is False
 
+    @pytest.mark.parametrize("sni", ["anything.com", None])
     def test_registry_unavailable_does_not_ignore_connection(
-        self, registry_file, make_tls_data, mitm_ctx
+        self, registry_file, make_tls_data, mitm_ctx, sni
     ):
         registry.load_registry(str(registry_file))
         registry_file.unlink()
-        data = make_tls_data(client_ip="10.200.0.1", sni="anything.com")
+        data = make_tls_data(client_ip="10.200.0.1", sni=sni)
 
         with mitm_ctx(registry_path=str(registry_file), api_url="https://api.okou.ai"):
             mitm_addon.tls_clienthello(data)

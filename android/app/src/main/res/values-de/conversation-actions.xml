@@ -1,12 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_browser_title">Cloud-Browser-Zugriff</string>
-    <string name="conversation_browser_description">Erlaube dieser Unterhaltung, den Cloud-Browser zu verwenden.</string>
-    <string name="conversation_browser_allow">Cloud-Browser erlauben</string>
-    <string name="conversation_browser_read_failed">Diese Cloud-Browser-Anfrage konnte nicht geprüft werden.</string>
-    <string name="conversation_browser_approving">Cloud-Browser-Zugriff wird geprüft…</string>
-    <string name="conversation_browser_allow_failed">Der Cloud-Browser-Zugriff konnte nicht erlaubt werden.</string>
-    <string name="conversation_browser_allowed">Cloud-Browser-Zugriff erlaubt</string>
     <string name="conversation_reset_title">Codex-Nutzung zurücksetzen</string>
     <string name="conversation_reset_reconnect">Verbinde dieses Codex-Konto erneut, um die Nutzung zurückzusetzen.</string>
     <string name="conversation_reset_unsupported">Für dieses Konto kann die Nutzung nicht zurückgesetzt werden.</string>
@@ -16,4 +9,11 @@
     <string name="conversation_reset_done">Codex-Nutzung zurückgesetzt</string>
     <string name="conversation_reset_nothing">Es gab keine Nutzung zum Zurücksetzen.</string>
     <string name="conversation_reset_already_redeemed">Diese Zurücksetzungsanfrage wurde bereits eingelöst.</string>
+    <string name="options_action_select_option">Option</string>
+    <string name="options_action_confirmed">Auswahl gesendet</string>
+    <string name="options_action_read_failed">Diese Anfrage konnte nicht geprüft werden. Sie können trotzdem senden.</string>
+    <string name="options_action_write_failed">Ihre Auswahl konnte nicht gesendet werden. Bitte versuchen Sie es erneut.</string>
+    <string name="gmail_attachment_title">Gmail-Anhang hinzufügen</string>
+    <string name="gmail_attachment_hint">Gespeicherte Datei auswählen und vor dem Senden im Chat prüfen.</string>
+    <string name="gmail_attachment_choose_file">Datei wählen</string>
 </resources>

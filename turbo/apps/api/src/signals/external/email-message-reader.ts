@@ -112,7 +112,6 @@ async function readJson(
             }
           : {}),
       },
-      redirect: "error",
       signal,
     }),
     signal,

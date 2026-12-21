@@ -15,9 +15,14 @@ import sys
 SERVICES = (
     "ai.okou.android.api.generated.CanonicalApi",
     "ai.okou.android.api.generated.artifacts.ArtifactsApi",
+    "ai.okou.android.api.generated.banking.BankingApi",
+    "ai.okou.android.api.generated.browser.BrowserApi",
     "ai.okou.android.api.generated.connectors.ConnectorsApi",
+    "ai.okou.android.api.generated.mail.MailApi",
     "ai.okou.android.api.generated.push.PushApi",
     "ai.okou.android.api.generated.remotedevices.RemoteDevicesApi",
+    "ai.okou.android.api.generated.settings.SettingsApi",
+    "ai.okou.android.api.generated.workflows.WorkflowsApi",
 )
 
 

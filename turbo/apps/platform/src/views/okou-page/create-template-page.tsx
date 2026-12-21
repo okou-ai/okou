@@ -8,7 +8,6 @@ import type { ComposerSignals } from "../../signals/okou-page/composer-signals.t
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { CREATE_TASKS } from "./composer-capabilities.ts";
-import { COMPOSER_CREATE_ICONS } from "./slash-workflow.tsx";
 import { ComposerPresentationRecommendations } from "./chat-composer.tsx";
 import {
   ComposerDocumentTemplateCategories,
@@ -16,8 +15,10 @@ import {
   ComposerTaskTemplates,
 } from "./composer-task-chips.tsx";
 import { ComposerWebsiteExamples } from "./composer-website-examples.tsx";
+import { ComposerVisualizationPage } from "./composer-visualization-options.tsx";
+import { SearchField } from "./search-field.tsx";
 import {
-  TemplatePageHeader,
+  type TemplatePage,
   revealTemplateTab,
   resetTemplateScroll,
 } from "./template-category-filter.tsx";
@@ -38,8 +39,21 @@ export function useTemplatePages() {
   );
 }
 
-/** A direct choice shares its title line with the category filter. Create
- * keeps a separate, persistent row of type tabs above that filter. */
+/**
+ * Every template page has the same two lines. The first names the page (its
+ * title from a home card, or Create's types) and holds its search and close;
+ * the second, `TemplatePageHeader`, narrows it (categories, or Chart's output).
+ * A narrow page gives the search a line of its own under the first, so the
+ * title or types keep the width.
+ */
+const FIRST_LINE =
+  "sticky top-0 z-30 -mx-3 flex h-14 items-end gap-x-3 bg-background px-3 motion-safe:animate-template-header-in @max-lg:h-auto @max-lg:flex-wrap @max-lg:gap-y-2 @max-lg:pt-4";
+/** A home card's page title, set exactly as Create's `title` type tabs are. */
+const PAGE_TITLE =
+  "truncate text-[17px] leading-6 font-semibold tracking-[-0.01em] text-foreground";
+const SEARCH_SLOT =
+  "ml-auto flex h-10 w-44 items-center @2xl:w-56 @max-lg:order-last @max-lg:ml-0 @max-lg:h-9 @max-lg:w-full";
+
 export function CreateTemplatePage({
   signals,
   selected,
@@ -53,6 +67,7 @@ export function CreateTemplatePage({
   const switches = useLastResolved(featureSwitches$);
   const tabbed = useGet(signals.taskChips.home.kindTabs$);
   const open = useSet(signals.taskChips.home.openCreation$);
+  const query = useGet(signals.taskChips.home.templateQuery$);
   const lifetime = useGet(pageSignal$);
   const tasks = t(
     ($) => {
@@ -60,32 +75,56 @@ export function CreateTemplatePage({
     },
     { returnObjects: true },
   );
-  const page = { title: tasks[selected], tabbed, closeButton };
-  const choices =
+  const page: TemplatePage = {
+    title: tasks[selected],
+    tabbed,
+    closeButton,
+    query,
+  };
+  const imageCategories =
+    switches?.[FeatureSwitchKey.ComposerImageCategories] === true;
+  const websiteCategories =
+    switches?.[FeatureSwitchKey.ComposerWebsiteCategories] === true;
+  const body =
     selected === "presentation" ? (
       <ComposerPresentationRecommendations signals={signals} page={page} />
     ) : selected === "document" ? (
       <ComposerDocumentTemplateCategories signals={signals} page={page} />
-    ) : selected === "image" &&
-      switches?.[FeatureSwitchKey.ComposerImageCategories] ? (
+    ) : selected === "image" && imageCategories ? (
       <ComposerImageTemplateCategories signals={signals} page={page} />
-    ) : selected === "website" &&
-      switches?.[FeatureSwitchKey.ComposerWebsiteCategories] ? (
+    ) : selected === "website" && websiteCategories ? (
       <ComposerWebsiteExamples signals={signals} page={page} />
+    ) : selected === "visualization" ? (
+      <ComposerVisualizationPage signals={signals} page={page} />
     ) : (
-      <div className="flex min-w-0 flex-col gap-2">
-        <TemplatePageHeader page={page} />
-        <ComposerTaskTemplates
-          page={page}
-          signals={signals}
-          selected={selected}
-        />
-      </div>
+      <ComposerTaskTemplates
+        page={page}
+        signals={signals}
+        selected={selected}
+      />
     );
+  // Only the catalogs that read the query offer a search; the uncategorised
+  // image and website shelves do not.
+  const searchable =
+    (selected !== "image" || imageCategories) &&
+    (selected !== "website" || websiteCategories);
+  const search = searchable && (
+    <TemplatePageSearch signals={signals} selected={selected} />
+  );
+  const close = (
+    <div className="flex h-10 shrink-0 items-center">{closeButton}</div>
+  );
   if (!tabbed) {
     return (
       <section aria-label={page.title} className="min-w-0 pb-16">
-        {choices}
+        <div className={FIRST_LINE}>
+          <div className="flex h-10 min-w-0 flex-1 items-center">
+            <h2 className={PAGE_TITLE}>{page.title}</h2>
+          </div>
+          {search}
+          {close}
+        </div>
+        <div className="flex min-w-0 flex-col gap-2">{body}</div>
       </section>
     );
   }
@@ -98,16 +137,20 @@ export function CreateTemplatePage({
       }}
       className="min-w-0 pb-16"
     >
-      <div className="sticky top-0 z-30 -mx-3 flex h-16 items-center gap-3 bg-background px-3 pt-4">
+      {/* The type is what the page is about, so the types are its title:
+          `title` tabs, set as a home card's page title, their labels on the
+          column's edge. The category line under it keeps `plain`, one size
+          down, so the two levels never share a shape. The row plays the
+          page's entry once. */}
+      <div className={FIRST_LINE}>
         <TabsList
-          variant="plain"
+          variant="title"
           aria-label={t(($) => {
             return $.chat.capabilityHome.create.title;
           })}
-          className="h-8 min-w-0 flex-1 justify-start gap-1 overflow-x-auto [scrollbar-width:none]"
+          className="h-10 min-w-0 flex-1 justify-start overflow-x-auto [scrollbar-width:none]"
         >
           {CREATE_TASKS.map(({ task }) => {
-            const Icon = COMPOSER_CREATE_ICONS[task];
             return (
               <TabsTrigger
                 key={task}
@@ -115,17 +158,52 @@ export function CreateTemplatePage({
                 value={task}
                 className="focus-visible:ring-inset"
               >
-                <Icon aria-hidden />
                 {tasks[task]}
               </TabsTrigger>
             );
           })}
         </TabsList>
-        {closeButton}
+        {search}
+        {close}
       </div>
-      <TabsContent value={selected} className="min-w-0">
-        {choices}
+      <TabsContent value={selected} className="flex min-w-0 flex-col gap-2">
+        {body}
       </TabsContent>
     </Tabs>
+  );
+}
+
+/** The page's search: the product's `SearchField`, named for what it finds. */
+function TemplatePageSearch({
+  signals,
+  selected,
+}: {
+  readonly signals: ComposerSignals;
+  readonly selected: CreateTask;
+}) {
+  const { t } = useTranslation();
+  const query = useGet(signals.taskChips.home.templateQuery$);
+  const setQuery = useSet(signals.taskChips.home.templateQuery$);
+  const label =
+    selected === "website"
+      ? t(($) => {
+          return $.chat.websiteExamples.search;
+        })
+      : selected === "visualization"
+        ? t(($) => {
+            return $.chat.templates.searchCharts;
+          })
+        : t(($) => {
+            return $.chat.templates.search;
+          });
+  return (
+    <div className={SEARCH_SLOT}>
+      <SearchField
+        label={label}
+        value={query}
+        onChange={setQuery}
+        className="w-full"
+      />
+    </div>
   );
 }

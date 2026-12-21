@@ -105,6 +105,7 @@ fn test_event_loop_state(event_tx: EventSender) -> EventLoopState {
         heartbeat_interval: None,
         enter_presence: false,
         report_presence_latency: false,
+        presence_data: None,
         next_msg_serial: 0,
         http: reqwest::Client::new(),
         get_token: Box::new(|| -> TokenFuture {

@@ -8,6 +8,7 @@ import socket
 import struct
 import subprocess
 import sys
+from queue import SimpleQueue
 
 import gi
 
@@ -366,7 +367,7 @@ class Input:
             self.desktop.key(key, False)
 
 
-def pipeline(source, width, height, cursor):
+def pipeline(source, width, height):
     # Only discard raw buffers; a missing reference picture breaks H.264.
     if Gst.ElementFactory.find("x264enc"):
         codec = ("x264enc name=encoder tune=zerolatency speed-preset=ultrafast threads=1 "
@@ -377,11 +378,13 @@ def pipeline(source, width, height, cursor):
                  "rate-control=bitrate multi-thread=1 num-slices=1 gop-size=120")
     else:
         raise RuntimeError("Screen capture requires x264enc or openh264enc")
-    pipe = Gst.parse_launch(
+    return Gst.parse_launch(
         f"{source} ! queue leaky=downstream max-size-buffers=1 max-size-bytes=0 max-size-time=0 "
         f"! videoconvert ! videoscale ! video/x-raw,format=I420,width={width},height={height} "
         f"! {codec} ! appsink name=frames sync=false emit-signals=true max-buffers=1")
 
+
+def send_frames(pipe, cursor, grants):
     def send(sink):
         sample = sink.emit("pull-sample")
         buffer = sample.get_buffer()
@@ -396,10 +399,13 @@ def pipeline(source, width, height, cursor):
             sys.stdout.buffer.write(struct.pack(">BI", kind, size) + buffer.extract_dup(0, size))
         except BrokenPipeError:
             return Gst.FlowReturn.ERROR
+        # Only the encoder thread waits. The leaky queue keeps the newest
+        # raw picture and GLib continues to process controls and disconnects.
+        if not grants.get():
+            return Gst.FlowReturn.FLUSHING
         return Gst.FlowReturn.OK
 
     pipe.get_by_name("frames").connect("new-sample", send)
-    return pipe
 
 
 def logind(kind, path):
@@ -455,7 +461,7 @@ def seat_session(loop, greeter):
 
 
 def bridge_greeter(path):
-    # stdin and stdout are the paired node's pipes. Only the GDM service
+    # stdin and stdout are the node's pipes. Only the GDM service
     # can read the greeter's Xauthority. EOF in either direction ends both.
     with socket.socket(socket.AF_UNIX) as client:
         client.connect(path)
@@ -470,7 +476,7 @@ def main():
     loop = GLib.MainLoop()
     if len(sys.argv) > 1:
         # Keep the proxy alive for the lifetime of this session. A seat
-        # change ends the stream and a fresh pairing selects the next one.
+        # change ends the stream and a new stream selects the next one.
         seat = seat_session(loop, sys.argv[1] == "--greeter")
         if seat is None:
             return bridge_greeter(sys.argv[2])
@@ -495,22 +501,21 @@ def main():
     if fast and not wayland:
         source = source.replace("framerate=60/1", "framerate=120/1")
     cursor = desktop.cursor
-    pipe = pipeline(source, width, height, cursor)
+    pipe = pipeline(source, width, height)
     # The private helper header marks portals locked to embedded cursors.
     # Keep the X11 greeter socket and its five-byte header unchanged.
     embedded_only = 0x80 if wayland and cursor is None else 0
     sys.stdout.buffer.write(struct.pack(">HHB", width, height, 1 | embedded_only))
-    mode = commands.readline()
-    if not mode:
+    if commands.readline() != b"V\n":
         return
+    grants = SimpleQueue()
+    send_frames(pipe, cursor, grants)
     encoder = pipe.get_by_name("encoder")
 
     def bitrate(bps):
         kbps = encoder.get_factory().get_name() == "x264enc"
         encoder.set_property("bitrate", bps // 1000 if kbps else bps)
 
-    if mode == b"D\n":
-        bitrate(50000000 if width * height > 1920 * 1080 else 16000000)
     controls = Input(desktop, width, height)
     pending = bytearray()
 
@@ -525,13 +530,10 @@ def main():
             pending[:] = rest
             if line.startswith(b"B "):
                 bitrate(int(line[2:]))
+            elif line == b"G":
+                grants.put(True)
             elif line in (b"C 0", b"C 1") and cursor:
                 cursor.control(pipe, line == b"C 1")
-            elif line == b"I":
-                event = Gst.Structure.new_empty("GstForceKeyUnit")
-                event.set_value("all-headers", True)
-                encoder.get_static_pad("src").send_event(
-                    Gst.Event.new_custom(Gst.EventType.CUSTOM_UPSTREAM, event))
             else:
                 controls.apply(line)
         return True
@@ -548,6 +550,7 @@ def main():
             cursor.start(pipe)
         loop.run()
     finally:
+        grants.put(False)
         if wayland and cursor:
             cursor.stop()
         controls.release()

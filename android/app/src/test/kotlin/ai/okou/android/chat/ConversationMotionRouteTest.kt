@@ -18,7 +18,6 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.DpRect
 import androidx.core.view.descendants
 import androidx.lifecycle.*
-import androidx.lifecycle.viewmodel.*
 import kotlinx.coroutines.*
 import org.junit.*
 import org.junit.Assert.*
@@ -56,7 +55,7 @@ class ConversationMotionRouteTest {
     fun shortTranscriptLiftsOnlyLiveRowsAndUpdatesDirectlyAtZeroScale() {
         open(1)
         val first = row(1).bounds()
-        withManualClock {
+        compose.runWithManualClock {
             // History can advance before the displayed projection.
             holdControls(true)
             publish(2)
@@ -83,7 +82,7 @@ class ConversationMotionRouteTest {
         open(10)
         val newest = row(10)
         val previousTop = newest.bounds().top
-        withManualClock {
+        compose.runWithManualClock {
             publish(11)
             appear(11)
             val enteringTop = newest.bounds().top
@@ -98,7 +97,7 @@ class ConversationMotionRouteTest {
         scrollTo(4)
         val anchor = row(8).assertIsDisplayed()
         val oldPosition = anchor.bounds()
-        withManualClock {
+        compose.runWithManualClock {
             publish(12)
             awaitNode(
                 hasTestTag("conversation_jump") and
@@ -152,7 +151,7 @@ class ConversationMotionRouteTest {
         val (before, animation) = activeAvatar()
         val footer = text(R.string.conversation_replying)
         val opening = "Opening paragraph"
-        withManualClock {
+        compose.runWithManualClock {
             streamChunk(0, opening)
             assertEquals(before, avatar().assertIsDisplayed().bounds())
             assertSame(animation, playingAvatar())
@@ -210,7 +209,7 @@ class ConversationMotionRouteTest {
     fun streamGrowthFollowsTheEndAndPreservesAnOlderReadingPosition() {
         open(10, running = true)
         val footer = text(R.string.conversation_replying)
-        withManualClock {
+        compose.runWithManualClock {
             streamChunk(0, "Opening paragraph")
             compose.mainClock.advanceTimeBy(224)
             val atEnd = footer.bounds()
@@ -246,15 +245,6 @@ class ConversationMotionRouteTest {
         compose.mainClock.advanceTimeUntil(500) {
             compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
         }
-
-    private fun withManualClock(block: () -> Unit) {
-        compose.mainClock.autoAdvance = false
-        try {
-            block()
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-    }
 
     private fun waitIdle(pred: () -> Boolean) = compose.waitUntil(5_000) { compose.runOnIdle(pred) }
 
@@ -335,14 +325,9 @@ class ConversationMotionRouteTest {
             ConversationHistoryModel(service, lease, scope, { true }, {}, {}).also { it.open(chat) }
         }
         val controlsModel = compose.runOnUiThread {
-            ViewModelProvider(
-                controlsStore,
-                viewModelFactory {
-                    initializer {
-                        RunControlsModel(service, RunControlOwners(), identity, model, { true }, {})
-                    }
-                },
-            )[RunControlsModel::class.java]
+            RunControlsModel(service, RunControlOwners(), identity, model, { true }, {}).also {
+                controlsStore.put("controls", it)
+            }
         }
         compose.setContent {
             val controls =

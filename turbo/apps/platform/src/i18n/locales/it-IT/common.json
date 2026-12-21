@@ -33,8 +33,9 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "Computer attivi",
-      "connectors": "Connettori utilizzati",
+      "computers": "Dispositivo",
+      "connectors": "Connettore",
+      "subagents": "Sottoagente",
       "tasks": "Attività",
       "title": "Attività in corso"
     },
@@ -780,8 +781,8 @@
       "durationOptions": {
         "always": "Sempre",
         "oneHour": "1 ora",
-        "sevenDays": "7 giorni",
-        "twentyFourHours": "24 ore"
+        "twentyFourHours": "24 ore",
+        "twoHours": "2 ore"
       },
       "errors": {
         "loadGrants": "Impossibile caricare le concessioni di autorizzazioni",
@@ -1531,8 +1532,6 @@
       "institutionFallback": "Istituto finanziario",
       "loadFailed": "Impossibile caricare l'accesso bancario",
       "noAccounts": "Non sono disponibili conti attivi. Ricollega o ripara prima l'istituto.",
-      "oneDay": "24 ore",
-      "oneHour": "1 ora",
       "popupBlocked": "Consenti i popup per {{assistantName}} e riprova.",
       "readOnly": "Conti, saldi e transazioni · sola lettura",
       "repair": "Ripara",
@@ -1540,8 +1539,6 @@
       "revoke": "Revoca",
       "revokeConfirm": "Revocare l’accesso bancario di questo spazio di lavoro?",
       "selectAccounts": "Seleziona conti",
-      "sevenDays": "7 giorni",
-      "thirtyDays": "30 giorni",
       "title": "Richiesta di accesso bancario",
       "waiting": "In attesa di Mastercard Data Connect. Completa la procedura lì, quindi torna alla Chat."
     },
@@ -1818,7 +1815,6 @@
       "accountFallback": "Account del connettore",
       "actionFailed": "Impossibile confermare l’accesso all’account.",
       "allowed": "Accesso a {{account}} consentito",
-      "allowForHour": "Consenti per 1 ora",
       "continuationSent": "Richiesta di continuare inviata",
       "continue": "Continua",
       "continuing": "Continuazione…",
@@ -2718,7 +2714,38 @@
       }
     },
     "templates": {
+      "brandGuides": {
+        "alder-fell": "Ospitalità · Alder Fell",
+        "axiom": "Architettura · AXIOM",
+        "bytebloom": "Floricoltura · bytebloom",
+        "cairn": "Editoria · cairn",
+        "coda": "Teatro · Coda",
+        "deka": "Design industriale · Deka",
+        "fallow": "Vino · Fallow",
+        "folio": "Software · Folio",
+        "iriel": "Gioielli · IRIEL",
+        "kiln": "Ceramica · Kiln",
+        "kumo": "Commercio · kumo",
+        "limone": "Ristorazione · limone",
+        "mingle": "Software · mingle",
+        "noctelle": "Opera · NOCTELLE",
+        "onda": "Vetro · Onda",
+        "orika": "Floricoltura · Orika",
+        "pace": "Software · PACE",
+        "parall": "Ottica · Parall",
+        "phase": "Software · Phase",
+        "pomp": "Design · POMP",
+        "puffin": "Casa · Puffin",
+        "relai": "Ciclismo · Relai",
+        "revia": "Danza · Revia",
+        "selo": "Tessile · Selo",
+        "sovra": "Musica · SOVRA",
+        "tally": "Software · Tally",
+        "twice": "Mostre · TWICE",
+        "velin": "Profumeria · Velin"
+      },
       "categories": {
+        "brandGuides": "Guide del marchio",
         "illustration": "Illustrazione",
         "poster": "Poster",
         "presentation": "Presentazione",
@@ -2729,10 +2756,13 @@
         "website": "Sito web",
         "workflow": "Flusso di lavoro"
       },
+      "noMatches": "Nessun modello corrispondente",
       "previewTemplate": "Modello di anteprima {{title}}",
       "removeTemplate": "Rimuovi modello {{title}}",
       "removeWebsite": "Rimuovi modello di sito web {{title}}",
       "removeWorkflow": "Rimuovi modello di flusso di lavoro {{title}}",
+      "search": "Cerca modelli",
+      "searchCharts": "Cerca grafici",
       "socialFormats": {
         "articleCover": "Copertina articolo",
         "cover": "Copertina pagina",
@@ -2974,7 +3004,6 @@
     "workspace": {
       "back": "Indietro",
       "browseFailed": "Impossibile caricare le cartelle.",
-      "browseTimeout": "Tempo scaduto durante la lettura delle cartelle.",
       "chooseComputer": "Scegli computer",
       "computerOffline": "Il computer è offline.",
       "enterPath": "Inserisci percorso",
@@ -3027,7 +3056,7 @@
     "scopeHint": "Qui appaiono solo le chat attive recenti. Altre attività potrebbero ancora usare un computer.",
     "team": "Condivisi con me",
     "teamHint": "Usa i dispositivi condivisi con te nei limiti delle autorizzazioni ricevute.",
-    "title": "Computer e dispositivi",
+    "title": "Computer",
     "usage": "{{active}} / {{limit}} attivi nello spazio di lavoro",
     "view": "Vedi computer e dispositivi",
     "waitHint": "Tutti i computer cloud sono occupati. Le nuove attività iniziano automaticamente quando se ne libera uno.",
@@ -3463,10 +3492,7 @@
         "mixed": "Misto"
       },
       "allowDuration": {
-        "always": "Consenti sempre",
-        "oneHour": "Consentire 1 ora",
-        "sevenDays": "Consentire 7 giorni",
-        "twentyFourHours": "Consentire 24 ore"
+        "always": "Consenti sempre"
       },
       "allowOptions": "{{permission}} consenti opzioni",
       "always": "Sempre",
@@ -5165,7 +5191,6 @@
     "description": "Raggruppa le chat correlate.",
     "empty": "No chats here yet",
     "expand": "Espandi",
-    "folderAlreadyLinked": "Questa cartella è già collegata a \"{{name}}\".",
     "fromChat": "Create a Project from this chat",
     "hidePath": "Nascondi percorso",
     "localFolder": "Cartella locale (facoltativa)",
@@ -5180,7 +5205,6 @@
     "new": "Nuovo progetto",
     "noMatches": "Nessun progetto trovato",
     "noProject": "Nessun progetto",
-    "openExistingProject": "Apri progetto",
     "openHome": "Nuova chat in {{name}}",
     "options": "Options for {{name}}",
     "project": "Project",
@@ -5265,7 +5289,6 @@
   "remoteDesktop": {
     "automatic": "Automatica",
     "browserRelay": "Relay principale del browser",
-    "buffer": "Buffer jitter",
     "clipCopy": "Copia dal computer remoto",
     "clipDisconnected": "Appunti disconnessi",
     "clipFailed": "Trasferimento degli appunti non riuscito",
@@ -5279,7 +5302,6 @@
     "connectionFailed": "Impossibile connettersi al desktop. Riprova.",
     "control": "Prendi controllo",
     "controlling": "In controllo",
-    "decode": "Decodifica",
     "denied": "Consenti l’accesso in Dispositivi remoti e riprova.",
     "disconnect": "Disconnetti",
     "disconnected": "Disconnesso. Verifica l’accesso prima di riconnetterti.",
@@ -5296,7 +5318,6 @@
     "pathRelay": "Relay del percorso attivo",
     "popout": "Apri in una nuova scheda",
     "received": "Ricevuti",
-    "relay": "Relay",
     "release": "Rilascia",
     "resolution": "Risoluzione di acquisizione",
     "resolutionFailed": "Connessione non riuscita con la risoluzione scelta.",
@@ -5314,15 +5335,14 @@
     "watching": "Sola lettura"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "La revoca blocca i nuovi accessi in tutte le chat. Le connessioni WebRTC attive possono restare aperte.",
+    "accessImmediateHelp": "La revoca blocca i nuovi accessi in tutte le chat. Le connessioni attive possono restare aperte.",
     "accessOff": "Accesso disattivato",
-    "accessScope": "La revoca blocca i nuovi accessi in tutte le chat. Le connessioni WebRTC attive possono restare aperte.",
+    "accessScope": "La revoca blocca i nuovi accessi in tutte le chat. Le connessioni attive possono restare aperte.",
     "accessStillActive": "Accesso ancora attivo",
     "accessUntil": "fino al {{time}}",
     "addNode": "Aggiungi nodo",
     "agentAccess": "Permessi dell’agente",
     "allowDuration": "Consenti {{duration}}",
-    "allowOneHour": "Consenti per 1 ora",
     "alwaysAllowed": "Sempre consentito",
     "approval": "Accesso a un dispositivo remoto",
     "approvalReason": "Motivo dell’accesso",
@@ -5330,6 +5350,10 @@
     "approved": "Accesso al dispositivo concesso",
     "ask": "Chiedi ogni volta",
     "authorizedCount": "{{value}} con accesso",
+    "batchDevices_one": "Dispositivi: {{count}}",
+    "batchDevices_many": "Dispositivi: {{count}}",
+    "batchDevices_other": "Dispositivi: {{count}}",
+    "batchScope": "Vale per tutte le chat. Le autorizzazioni esistenti mantengono la scadenza.",
     "blockAccess": "Blocca accesso",
     "blocked": "Bloccato",
     "cancel": "Annulla",
@@ -5351,7 +5375,6 @@
     "linux": "Linux",
     "loadFailed": "Impossibile caricare i dispositivi remoti.",
     "mac": "Mac",
-    "macAccessScope": "In tutte le tue chat, l’agente può eseguire comandi, accedere ai file e alla rete, controllare questo Mac e vedere l’utilizzo delle risorse.",
     "manage": "Gestisci dispositivi",
     "minutesLeft": "Ancora {{minutes}} min",
     "moreOptions": "Altre opzioni per {{name}}",
@@ -5384,7 +5407,7 @@
     "shared": "Condiviso",
     "shareDevice": "Condividi dispositivo",
     "sharedWithMe": "Condiviso con me",
-    "sharingHelp": "I membri possono visualizzare e controllare il desktop. I membri possono autorizzare i propri agenti a eseguire comandi, accedere ai file e inoltrare qualsiasi porta TCP raggiungibile da questo dispositivo. Solo tu gestisci la condivisione. I membri possono aprire una shell locale e vedere, controllare o chiudere i terminali esistenti. La revoca blocca i nuovi accessi in tutte le chat. Le connessioni WebRTC attive possono restare aperte.",
+    "sharingHelp": "I membri possono visualizzare e controllare il desktop. I membri possono autorizzare i propri agenti a eseguire comandi, accedere ai file e inoltrare qualsiasi porta TCP raggiungibile da questo dispositivo. Solo tu gestisci la condivisione. I membri possono aprire una shell locale e vedere, controllare o chiudere i terminali esistenti. La revoca blocca i nuovi accessi in tutte le chat. Le connessioni attive possono restare aperte.",
     "sharingScope": "Condiviso con",
     "specificMembers": "Membri specifici",
     "stopAndAsk": "Interrompi e chiedi la prossima volta",
@@ -5402,7 +5425,6 @@
     "usage": {
       "browser": "Browser",
       "computer": "Computer",
-      "computerEgress": "Uscita Internet del computer",
       "cpuLabel": "CPU",
       "cpuUsage": "Utilizzo CPU",
       "direct": "Diretta",
@@ -5413,10 +5435,10 @@
       "memoryUsed": "Memoria utilizzata",
       "network": "Rete",
       "relay": "Relay",
-      "relayNode": "Nodo relay",
       "relayRegions": {
         "ap-cn2": "Asia Pacifico CN2",
         "apac": "Asia Pacifico",
+        "cn-beijing": "Pechino",
         "eeur": "Europa orientale",
         "enam": "Nord America orientale",
         "sam": "Sud America",
@@ -5425,7 +5447,6 @@
         "wnam": "Nord America occidentale"
       },
       "unavailable": "Risorse non disponibili",
-      "unknownLocation": "Sconosciuto",
       "upload": "↑ Caricamento"
     },
     "wholeOrganization": "Intera organizzazione"
@@ -5471,6 +5492,7 @@
   },
   "settings": {
     "accountMenu": {
+      "accountSettings": "Impostazioni account",
       "addAccount": "Aggiungi account",
       "creditBalance_one": "{{value}} credito",
       "creditBalance_many": "{{value}} crediti",
@@ -5799,7 +5821,6 @@
       "description": "Questi strumenti consumano crediti integrati e Okou li usa automaticamente mentre lavora alle tue attività. Se disattivi uno strumento, Okou non lo userà.",
       "disabledForCreation": "{{tool}} è disattivato per te",
       "imageModel": {
-        "description": "La generazione di immagini integrata usa questo modello per le tue attività.",
         "label": "Modello",
         "saveError": "Il modello di immagine non è stato salvato."
       },
@@ -5808,8 +5829,6 @@
       "openSettings": "Apri le impostazioni",
       "saveError": "La modifica non è stata salvata.",
       "saving": "Salvataggio…",
-      "scope": "Queste impostazioni si applicano solo a te in {{workspace}}.",
-      "timing": "Le modifiche valgono per le esecuzioni future. Le attività in corso o già preparate potrebbero mantenere le impostazioni precedenti.",
       "title": "Strumenti integrati",
       "tools": {
         "image-generation": {
@@ -5824,8 +5843,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "Gestisci",
-        "sectionTitle": "Conto e sicurezza"
+        "manage": "Gestisci"
       },
       "appearance": {
         "colorTheme": {
@@ -5914,7 +5932,7 @@
         "sectionTitle": "Iscrizioni email",
         "title": "Aggiornamenti email",
         "unavailable": "Email non disponibile",
-        "unavailableDescription": "Controlla l’email in Account e sicurezza o contatta l’assistenza se la consegna è bloccata."
+        "unavailableDescription": "Controlla l’email in Impostazioni account o contatta l’assistenza se la consegna è bloccata."
       },
       "language": {
         "description": "Scegli la tua lingua preferita per l'interfaccia {{brandName}}",

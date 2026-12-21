@@ -7,6 +7,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.historyEventWire
 import ai.okou.android.resolvePalette
+import ai.okou.android.textLayoutResult
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
@@ -24,7 +25,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
@@ -38,7 +38,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -118,11 +117,10 @@ class ConversationShareMessageTest {
         for (expected in
             listOf(linksLine, artifactsLine, contactLine, imagesLine, unsupportedLine)) {
             val text =
-                textLayout(
-                        compose
-                            .onNodeWithText(expected, useUnmergedTree = true)
-                            .assertIsDisplayed(),
-                    )
+                compose
+                    .onNodeWithText(expected, useUnmergedTree = true)
+                    .assertIsDisplayed()
+                    .textLayoutResult()
                     .layoutInput
                     .text
             assertTrue(
@@ -159,7 +157,9 @@ class ConversationShareMessageTest {
             val palette = resolvePalette(OkouColorPalette.DEFAULT, dark = isDark)
             assertEquals(
                 if (isSelected) palette.onSecondaryContainer else palette.onSurface,
-                textLayout(compose.onNodeWithText(linksLine, useUnmergedTree = true))
+                compose
+                    .onNodeWithText(linksLine, useUnmergedTree = true)
+                    .textLayoutResult()
                     .layoutInput
                     .style
                     .color,
@@ -270,7 +270,10 @@ class ConversationShareMessageTest {
         assertStyledText("brief.pdf", 14.sp, palette.onSurfaceVariant)
         assertEquals(
             1,
-            textLayout(compose.onNodeWithText("Scheduled run started.").assertIsDisplayed())
+            compose
+                .onNodeWithText("Scheduled run started.")
+                .assertIsDisplayed()
+                .textLayoutResult()
                 .lineCount,
         )
         compose.onNodeWithText(HistoryTriggerTemplate.Scheduled.wireText).assertDoesNotExist()
@@ -430,7 +433,7 @@ class ConversationShareMessageTest {
             }
         }
         val text = compose.onNodeWithText(subject, useUnmergedTree = true).assertIsDisplayed()
-        val layout = textLayout(text.assertHasNoClickAction())
+        val layout = text.assertHasNoClickAction().textLayoutResult()
         assertTrue(layout.lineCount > 1)
         assertFalse(layout.hasVisualOverflow)
         assertSubstringsAbsent("Private source")
@@ -462,7 +465,7 @@ class ConversationShareMessageTest {
         val row = compose.onNodeWithTag("conversation_share_choice_path")
         row.assertIsOff()
         val label = compose.onNodeWithText("@$path", useUnmergedTree = true)
-        val layout = textLayout(label.assertIsDisplayed().assertHasNoClickAction())
+        val layout = label.assertIsDisplayed().assertHasNoClickAction().textLayoutResult()
         assertTrue(layout.lineCount > 1)
         assertFalse(layout.hasVisualOverflow)
         assertTrue(layout.layoutInput.text.getLinkAnnotations(0, path.length + 1).isEmpty())
@@ -528,7 +531,10 @@ class ConversationShareMessageTest {
                     expectedAssistant,
                 )) {
                 val node = compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
-                assertFalse("$label overflowed vertically", textLayout(node).didOverflowHeight)
+                assertFalse(
+                    "$label overflowed vertically",
+                    node.textLayoutResult().didOverflowHeight,
+                )
                 val bounds = node.getUnclippedBoundsInRoot()
                 assertTrue(
                     "$label exceeded container width: $bounds vs $container",
@@ -668,22 +674,13 @@ class ConversationShareMessageTest {
         useUnmergedTree: Boolean = false,
     ) {
         val style =
-            textLayout(
-                    compose
-                        .onNodeWithText(text, useUnmergedTree = useUnmergedTree)
-                        .assertIsDisplayed(),
-                )
+            compose
+                .onNodeWithText(text, useUnmergedTree = useUnmergedTree)
+                .assertIsDisplayed()
+                .textLayoutResult()
                 .layoutInput
                 .style
         assertEquals(fontSize, style.fontSize)
         assertEquals(color, style.color)
-    }
-
-    private fun textLayout(node: SemanticsNodeInteraction): TextLayoutResult {
-        val layouts = mutableListOf<TextLayoutResult>()
-        node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-            assertTrue(it(layouts))
-        }
-        return layouts.single()
     }
 }

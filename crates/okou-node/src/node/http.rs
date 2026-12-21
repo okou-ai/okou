@@ -248,15 +248,6 @@ pub fn header_lossy(headers: &HeaderMap, name: &str) -> Option<String> {
     Some(String::from_utf8_lossy(value.as_bytes()).trim().to_string())
 }
 
-pub fn bearer(headers: &HeaderMap) -> Option<&str> {
-    let (scheme, token) = header(headers, "authorization")?.split_once(' ')?;
-    if !scheme.eq_ignore_ascii_case("bearer") {
-        return None;
-    }
-    let token = token.trim();
-    (!token.is_empty()).then_some(token)
-}
-
 pub fn has_upgrade(headers: &HeaderMap, protocol: &str) -> bool {
     headers.get_all(header::UPGRADE).iter().any(|value| {
         std::str::from_utf8(value.as_bytes()).is_ok_and(|raw| {
@@ -400,27 +391,6 @@ mod tests {
         client_io.read_to_end(&mut out).await.unwrap();
         let _ = server.await.unwrap();
         String::from_utf8(out).unwrap()
-    }
-
-    #[test]
-    fn bearer_is_case_insensitive_and_rejects_empty_token() {
-        assert_eq!(
-            bearer(&headers_from(&[("authorization", "Bearer tok123")])),
-            Some("tok123")
-        );
-        assert_eq!(
-            bearer(&headers_from(&[("authorization", "bearer   tok456  ")])),
-            Some("tok456")
-        );
-        assert_eq!(
-            bearer(&headers_from(&[("authorization", "Bearer   ")])),
-            None
-        );
-        assert_eq!(bearer(&headers_from(&[("authorization", "Bearer")])), None);
-        assert_eq!(
-            bearer(&headers_from(&[("authorization", "Basic dXNlcjpwYXNz")])),
-            None
-        );
     }
 
     #[test]

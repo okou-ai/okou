@@ -4,9 +4,11 @@ import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.ArtifactQuery
+import ai.okou.android.artifacts.isInMemoryOnlyArtifactLink
 import ai.okou.android.artifacts.previewMode
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,28 +19,23 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 
-private fun savedArtifactRecord(vararg fields: Pair<String, Any?>): HashMap<String, Any> =
-    HashMap<String, Any>().apply {
-        for ((key, value) in fields) {
-            if (value != null) put(key, value)
-        }
+fun String?.restorableArtifactId(): String? =
+    this?.takeIf { it.isNotEmpty() && !it.isInMemoryOnlyArtifactLink() }
+
+@Composable
+fun rememberLocalFileSaveTarget(): MutableState<String?> =
+    rememberSaveable(
+        stateSaver =
+            Saver<String?, String>(
+                save = { target -> target.restorableArtifactId() },
+                restore = { saved -> saved.restorableArtifactId() },
+            ),
+    ) {
+        mutableStateOf(null)
     }
 
-fun restoreArtifactPreviewMode(
-    raw: Any?,
-    isImage: Any?,
-    isVideo: Any?,
-    isPdf: Any?,
-    isPresentation: Any?,
-): ArtifactPreviewMode =
-    ArtifactPreviewMode.entries.firstOrNull { it.name == raw }
-        ?: when {
-            isImage == true -> ArtifactPreviewMode.Image
-            isVideo == true -> ArtifactPreviewMode.Video
-            isPdf == true -> ArtifactPreviewMode.Pdf
-            isPresentation == true -> ArtifactPreviewMode.Presentation
-            else -> ArtifactPreviewMode.Standard
-        }
+fun restoreArtifactPreviewMode(raw: Any?): ArtifactPreviewMode =
+    ArtifactPreviewMode.entries.firstOrNull { it.name == raw } ?: ArtifactPreviewMode.Standard
 
 data class ArtifactCatalogOpening(
     val query: ArtifactQuery,
@@ -84,13 +81,14 @@ fun rememberArtifactPageState(
                         opening == null ||
                             opening.query.keyword.length <= MAX_SAVED_SEARCH_QUERY_CHARS
                     val savedOpeningRow = page.openingRow.takeIf { withinQueryBudget }
-                    val resolvedKind = page.selectedId?.let(resolvedPreviewKind)
+                    val selectedId = page.selectedId.restorableArtifactId()
+                    val resolvedKind = selectedId?.let(resolvedPreviewKind)
                     val openingMode = opening?.let { resolvedKind?.previewMode() ?: it.mode }
-                    savedArtifactRecord(
+                    savedRecord(
                         "filter" to page.filter.name,
-                        "selectedId" to page.selectedId,
-                        "sourceArtifactId" to page.restoreSourceArtifactId,
-                        "pickerArtifactId" to page.pickerArtifactId,
+                        "selectedId" to selectedId,
+                        "sourceArtifactId" to page.restoreSourceArtifactId.restorableArtifactId(),
+                        "pickerArtifactId" to page.pickerArtifactId.restorableArtifactId(),
                         "openingIndex" to savedOpeningRow?.index,
                         "openingFilter" to opening?.query?.filter?.name,
                         "openingKeyword" to opening?.query?.keyword?.takeIf { withinQueryBudget },
@@ -106,9 +104,9 @@ fun rememberArtifactPageState(
                     ArtifactPageState(
                         ArtifactFilter.entries.firstOrNull { it.name == fields["filter"] }
                             ?: ArtifactFilter.All,
-                        (fields["selectedId"] as? String)?.ifEmpty { null },
-                        (fields["sourceArtifactId"] as? String)?.ifEmpty { null },
-                        (fields["pickerArtifactId"] as? String)?.ifEmpty { null },
+                        (fields["selectedId"] as? String).restorableArtifactId(),
+                        (fields["sourceArtifactId"] as? String).restorableArtifactId(),
+                        (fields["pickerArtifactId"] as? String).restorableArtifactId(),
                         openingRow =
                             (fields["openingIndex"] as Int?)?.let { index ->
                                 DirectoryOpeningRow(index, fields["openingOffset"] as Int?)
@@ -118,15 +116,13 @@ fun rememberArtifactPageState(
                                 ArtifactCatalogOpening(
                                     ArtifactQuery(
                                         it,
-                                        (fields["openingKeyword"] as? String).orEmpty(),
+                                        (fields["openingKeyword"] as? String)
+                                            ?.takeIf { keyword ->
+                                                keyword.length <= MAX_SAVED_SEARCH_QUERY_CHARS
+                                            }
+                                            .orEmpty(),
                                     ),
-                                    restoreArtifactPreviewMode(
-                                        raw = fields["openingMode"],
-                                        isImage = fields["openingImage"],
-                                        isVideo = fields["openingVideo"],
-                                        isPdf = fields["openingPdf"],
-                                        isPresentation = fields["openingPresentation"],
-                                    ),
+                                    restoreArtifactPreviewMode(fields["openingMode"]),
                                 )
                             },
                     )

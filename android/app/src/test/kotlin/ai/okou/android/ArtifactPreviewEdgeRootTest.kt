@@ -38,7 +38,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h850dp", application = ChatListApplication::class)
 internal class ArtifactPreviewEdgeRootTest : ArtifactCatalogRootTestFixture() {
     @Test
-    fun workspaceResumesFailedFilteredEdgeAndPreservesFocusWhenItsFirstNeighborArrives() {
+    fun workspaceResumesFailedFilteredEdgeAndKeepsFocusOnArrival() = compose.withKeyboardInput {
         val fixture = ArtifactApiFixture(app.fixture, includeGalleryImages = true)
         fixture.pageSize = 1
         fixture.install()

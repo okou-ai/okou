@@ -1,7 +1,6 @@
 // Full development stack. Own the API, its listeners and the local relay together.
-import { Buffer } from "node:buffer";
 import { spawn, execFileSync } from "node:child_process";
-import { hkdfSync, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import {
   existsSync,
   readFileSync,
@@ -12,7 +11,7 @@ import {
 import process from "node:process";
 import { createInterface } from "node:readline";
 import { clearTimeout, setTimeout } from "node:timers";
-import { fileURLToPath, URL } from "node:url";
+import { URL } from "node:url";
 import { parseEnv, stripVTControlCharacters } from "node:util";
 import { Cron } from "croner";
 
@@ -65,35 +64,6 @@ function run(command, args, options) {
     stopped.resolve(new Error(`${command} exited (${signal ?? code})`));
   });
   return child;
-}
-
-function startPipe() {
-  const key = env.SECRETS_ENCRYPTION_KEY;
-  if (!/^[0-9a-f]{64}$/i.test(key)) {
-    throw new Error("Expected a development SECRETS_ENCRYPTION_KEY");
-  }
-  const secret = hkdfSync(
-    "sha256",
-    Buffer.from(key, "hex"),
-    "",
-    "okou-pipe-signing-v1",
-    32,
-  );
-  const script = new URL("../../../scripts/dev-pipe.mjs", import.meta.url);
-  const child = run(process.execPath, [fileURLToPath(script)], {
-    env: {
-      PATH: process.env.PATH,
-      HOME: process.env.HOME,
-      PIPE_SIGNING_SECRET: Buffer.from(secret).toString("hex"),
-    },
-    stdio: ["ignore", "inherit", "inherit", "ipc"],
-  });
-  return new Promise((resolve) => {
-    child.once("message", () => {
-      report("Pipe", "local Worker ready");
-      resolve();
-    });
-  });
 }
 
 // CLI output includes endpoint secrets and complete payloads. Retain only
@@ -209,7 +179,6 @@ function schedule() {
             `http://127.0.0.1:3001${path}`,
             {
               headers: { Authorization: `Bearer ${cronSecret}` },
-              redirect: "error",
               signal: globalThis.AbortSignal.any([
                 shutdown.signal,
                 globalThis.AbortSignal.timeout(55_000),
@@ -233,7 +202,6 @@ function schedule() {
 
 try {
   rmSync(relayPath, { force: true });
-  report("Pipe", "starting");
   report(
     "Private R2",
     env.R2_PRIVATE_ARTIFACTS_BUCKET_NAME &&
@@ -257,7 +225,7 @@ try {
   try {
     const result = await Promise.race([
       stopped.promise,
-      Promise.all([stripe(), clerk(), startPipe()]),
+      Promise.all([stripe(), clerk()]),
     ]);
     if (result instanceof Error) {
       throw result;
@@ -271,7 +239,6 @@ try {
           OKOU_DEBUG: "*",
           STRIPE_WEBHOOK_SECRET: secret,
           CRON_SECRET: cronSecret,
-          OKOU_PIPE_RELAY_URL: `wss://${tunnel.host}`,
           FAL_WEBHOOK_BASE_URL: tunnel.origin,
           FEISHU_CALLBACK_BASE_URL: tunnel.origin,
           FINICITY_WEBHOOK_BASE_URL: tunnel.origin,

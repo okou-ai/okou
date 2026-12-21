@@ -193,7 +193,6 @@ export function MobileChatThreadMoreMenu({
     setChatThreadArchivedWithFeedback$,
   );
   const archiving = archiveLoadable.state === "loading";
-  const reloadAutomations = useSet(thread.headerAutomations.reloadAutomations$);
   const openAutomations = useSet(openThreadAutomations$);
   const transitioning = useChatHeaderTransitioning(thread);
 
@@ -268,7 +267,6 @@ export function MobileChatThreadMoreMenu({
           className="min-h-11"
           disabled={transitioning}
           onClick={() => {
-            reloadAutomations();
             openAutomations(thread);
           }}
         >
@@ -294,7 +292,6 @@ export function DesktopChatThreadMoreMenu({
   const anchorRef = useSet(thread.mail.menuAnchorRef$);
   const transitioning = useChatHeaderTransitioning(thread);
   const openAutomations = useSet(openThreadAutomations$);
-  const reloadAutomations = useSet(thread.headerAutomations.reloadAutomations$);
   const openBrowser = useSet(openThreadBrowserSession$);
   const openMail = useSet(openThreadMailList$);
   const mailOpen = useGet(thread.mail.open$);
@@ -329,7 +326,6 @@ export function DesktopChatThreadMoreMenu({
               closeOnClick
               disabled={transitioning}
               onClick={() => {
-                reloadAutomations();
                 openAutomations(thread);
               }}
             >

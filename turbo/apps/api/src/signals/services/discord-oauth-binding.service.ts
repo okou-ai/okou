@@ -160,6 +160,7 @@ const commitDiscordOauthBinding$ = command(
       .with(claimed, reconnected, connection)
       .select({
         attemptId: claimed.id,
+        linkedOrgId: discordOrgConnections.orgId,
         connectionId:
           sql`COALESCE(${reconnected.id}, ${connection.id})`.mapWith(
             nullableDriverValueDecoder(discordOrgConnections.id),
@@ -167,7 +168,14 @@ const commitDiscordOauthBinding$ = command(
       })
       .from(claimed)
       .leftJoin(reconnected, sql`true`)
-      .leftJoin(connection, sql`true`);
+      .leftJoin(connection, sql`true`)
+      .leftJoin(
+        discordOrgConnections,
+        and(
+          eq(discordOrgConnections.userId, attempt.userId),
+          eq(discordOrgConnections.discordUserId, args.evidence.discordUserId),
+        ),
+      );
     signal.throwIfAborted();
     return result;
   },
@@ -181,11 +189,12 @@ export const persistDiscordOauth$ = command(
     signal: AbortSignal,
   ): Promise<"saved" | "conflict" | "invalid"> => {
     const proposedConnectionId = randomUUID();
-    const [claimed] = await set(
+    const bindings = await set(
       commitDiscordOauthBinding$,
       { ...args, connectionId: proposedConnectionId },
       signal,
     );
+    const [claimed] = bindings;
     if (!claimed) {
       return "invalid";
     }
@@ -199,7 +208,17 @@ export const persistDiscordOauth$ = command(
       signal.throwIfAborted();
       return committed ? "conflict" : "invalid";
     }
-    await publishDiscordChanged([args.attempt.userId]);
+    const members = [
+      { userId: args.attempt.userId, orgId: args.attempt.orgId },
+    ];
+    if (committed.connectionId === proposedConnectionId) {
+      for (const { linkedOrgId } of bindings) {
+        if (linkedOrgId && linkedOrgId !== args.attempt.orgId) {
+          members.push({ userId: args.attempt.userId, orgId: linkedOrgId });
+        }
+      }
+    }
+    await publishDiscordChanged(members);
     signal.throwIfAborted();
     if (committed.connectionId === proposedConnectionId) {
       await set(

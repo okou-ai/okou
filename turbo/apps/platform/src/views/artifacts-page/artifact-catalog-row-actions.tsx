@@ -124,7 +124,6 @@ export function ArtifactCatalogRowActions({
         {artifact.chatReference && (
           <DropdownMenuItem
             onClick={() => {
-              dismiss();
               detach(addToChat(artifact.id, pageSignal), Reason.DomCallback);
             }}
           >

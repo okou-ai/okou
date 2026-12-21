@@ -580,6 +580,9 @@ pub mod runners {
                     pub event_id: String,
                     /// Materialized prompt sent to the active Guest.
                     pub prompt: String,
+                    /// Internal reminder that still requires a steered declaration.
+                    #[serde(default, skip_serializing_if = "Option::is_none")]
+                    pub inner_voice: Option<bool>,
                     /// Ordered voice attachment metadata for native audio input.
                     #[serde(default, skip_serializing_if = "Option::is_none")]
                     pub voice: Option<ResponseInputVoice>,

@@ -1,5 +1,51 @@
 # Changelog
 
+## [0.17.0](https://github.com/okou-ai/okou/compare/runner-storage-v0.16.0...runner-storage-v0.17.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** restore the previous session in a fresh guest after local reuse misses ([#57998](https://github.com/okou-ai/okou/issues/57998)) ([cfa43e5](https://github.com/okou-ai/okou/commit/cfa43e5f8e08c591248425673d04e647f5532181))
+
+## [0.16.0](https://github.com/okou-ai/okou/compare/runner-storage-v0.15.0...runner-storage-v0.16.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** prune oversized sessions during offline backup export ([#57964](https://github.com/okou-ai/okou/issues/57964)) ([dcd1c6c](https://github.com/okou-ai/okou/commit/dcd1c6c078b718d8415725df492917064f967b5b))
+
+## [0.15.0](https://github.com/okou-ai/okou/compare/runner-storage-v0.14.1...runner-storage-v0.15.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** bound uncompressed session backup size limit ([#57946](https://github.com/okou-ai/okou/issues/57946)) ([e776eca](https://github.com/okou-ai/okou/commit/e776eca53321c7e3ed8d25bc88906929bbb37845))
+
+## [0.14.1](https://github.com/okou-ai/okou/compare/runner-storage-v0.14.0...runner-storage-v0.14.1) (2026-12-20)
+
+## [0.14.0](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.55...runner-storage-v0.14.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** export versionless session archives offline ([#57587](https://github.com/okou-ai/okou/issues/57587)) ([28b5eda](https://github.com/okou-ai/okou/commit/28b5eda30ccf064ef786a1361112a228fdc4ed0c))
+
+## [0.13.55](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.54...runner-storage-v0.13.55) (2026-12-20)
+
+
+### Refactoring
+
+* **runner:** retire startup template mounts ([#57875](https://github.com/okou-ai/okou/issues/57875)) ([af97cf4](https://github.com/okou-ai/okou/commit/af97cf49bb11b021e84d9dda68a16e32c9c92a76))
+
+## [0.13.54](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.53...runner-storage-v0.13.54) (2026-12-19)
+
+## [0.13.53](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.52...runner-storage-v0.13.53) (2026-12-19)
+
+
+### Performance Improvements
+
+* **runner:** deliver guest and runner telemetry directly to axiom ([#57792](https://github.com/okou-ai/okou/issues/57792)) ([5716c0c](https://github.com/okou-ai/okou/commit/5716c0c47eeeb119f6572c2333a6e5fb75fc9409))
+
 ## [0.13.52](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.51...runner-storage-v0.13.52) (2026-12-18)
 
 ## [0.13.51](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.50...runner-storage-v0.13.51) (2026-12-18)

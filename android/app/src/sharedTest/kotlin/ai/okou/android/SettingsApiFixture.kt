@@ -6,6 +6,7 @@ import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -14,6 +15,17 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 
+@Serializable
+private data class FixtureLabSwitch(
+    val key: String,
+    val enabled: Boolean,
+    val maintainer: String,
+    val description: String,
+    val rolloutStage: String,
+)
+
+@Serializable private data class FixtureLabSwitches(val items: List<FixtureLabSwitch>)
+
 internal class SettingsApiFixture(api: ChatListApiFixture) {
     @Volatile var labReadStatus = 200
     @Volatile var featureWriteStatus = 200
@@ -21,28 +33,28 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
     val labReads = AtomicInteger()
     val featureWrites = CopyOnWriteArrayList<Map<String, Boolean>>()
     val featureResets = AtomicInteger()
-    var labItems =
+    private val labItems =
         listOf(
-            ai.okou.android.api.generated.LabFeatureSwitchesItemsItem(
+            FixtureLabSwitch(
                 "_debug",
                 false,
                 "ethan@okou.ai",
                 "Show developer diagnostics and debug controls.",
-                ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage.INTERNAL,
+                "internal",
             ),
-            ai.okou.android.api.generated.LabFeatureSwitchesItemsItem(
+            FixtureLabSwitch(
                 "futureFeature",
                 false,
                 "liangyou@okou.ai",
                 "A server-added feature with a long description that wraps without losing its original content.",
-                ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage.ALPHA,
+                "alpha",
             ),
-            ai.okou.android.api.generated.LabFeatureSwitchesItemsItem(
+            FixtureLabSwitch(
                 "remoteDevices",
                 true,
                 "liangyou@okou.ai",
                 "Manage remote connections and access at the device level.",
-                ai.okou.android.api.generated.LabFeatureSwitchesItemsItemRolloutStage.RELEASED,
+                "released",
             ),
         )
     @Volatile var activeAccount = primaryAccount
@@ -63,14 +75,26 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
     val resetRequests = CopyOnWriteArrayList<Pair<String, String>>()
     private val redeemedResetKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     @Volatile var billingStatus = 200
+    @Volatile var billingResponse: (() -> String)? = null
     @Volatile var usagePackStatus = 200
+    @Volatile var usagePackResponse: (() -> String)? = null
+    @Volatile var orgMembersStatus = 200
+    @Volatile var orgMembersResponse: (() -> String)? = null
+    @Volatile var creditUsageRecordStatus = 200
+    @Volatile
+    var creditUsageRecordResponse:
+        ((range: String, tz: String, page: Int, pageSize: Int) -> String)? =
+        null
+    @Volatile var creditUsageMembersStatus = 200
+    @Volatile var creditUsageMembersEmptyBillingPeriod = false
+    @Volatile var creditUsageMembersResponse: ((range: String, tz: String) -> String)? = null
     @Volatile var modelUsageStatus = 200
     @Volatile var modelUsageEmptyBillingPeriod = false
-    @Volatile
-    var modelUsageResponse:
-        ((range: String, tz: String) -> ai.okou.android.api.generated.UsageSubscriptionTokens)? =
-        null
+    @Volatile var modelUsageResponse: ((range: String, tz: String) -> String)? = null
     val modelUsageReads = CopyOnWriteArrayList<Pair<String, String>>()
+    val creditUsageRecordReads = CopyOnWriteArrayList<Triple<String, String, Int>>()
+    val creditUsageMembersReads = CopyOnWriteArrayList<Pair<String, String>>()
+    val orgMembersReads = AtomicInteger()
     @Volatile var emailSubscribed = false
     @Volatile var emailDelivery = "available"
     @Volatile var emailReadStatus = 200
@@ -135,7 +159,7 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                     else
                         jsonResponse(
                             Json.encodeToString(
-                                ai.okou.android.api.generated.LabFeatureSwitches(
+                                FixtureLabSwitches(
                                     labItems.map {
                                         it.copy(enabled = it.key in enabledFeatureSwitches)
                                     },
@@ -145,12 +169,11 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                 }
                 path == "/api/feature-switches" && request.method == "POST" -> {
                     val patch =
-                        Json.decodeFromString<
-                                ai.okou.android.api.generated.UpdateFeatureSwitchesRequest,
-                            >(
-                                request.body.readUtf8(),
-                            )
-                            .switches
+                        Json.parseToJsonElement(request.body.readUtf8())
+                            .jsonObject
+                            .getValue("switches")
+                            .jsonObject
+                            .mapValues { it.value.jsonPrimitive.boolean }
                     featureWrites += patch
                     if (featureWriteStatus == 200 || applyFeatureSwitchBeforeError) {
                         enabledFeatureSwitches =
@@ -224,10 +247,45 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                 path == "/api/billing/usage-pack-credits" -> {
                     usagePackReads.incrementAndGet()
                     if (usagePackStatus != 200) failed(usagePackStatus)
-                    else
-                        jsonResponse(
-                            """{"totalCredits":860,"purchasedCredits":800,"bonusCredits":60,"creditGrants":[]}""",
-                        )
+                    else {
+                        val payload = usagePackResponse?.invoke() ?: defaultUsagePackJson()
+                        jsonResponse(payload)
+                    }
+                }
+                path == "/api/org/members" -> {
+                    orgMembersReads.incrementAndGet()
+                    if (orgMembersStatus != 200) failed(orgMembersStatus)
+                    else {
+                        val payload = orgMembersResponse?.invoke() ?: defaultOrgMembersJson()
+                        jsonResponse(payload)
+                    }
+                }
+                path == "/api/usage/record" -> {
+                    val range = request.requestUrl?.queryParameter("range").orEmpty()
+                    val tz = request.requestUrl?.queryParameter("tz").orEmpty()
+                    val page = request.requestUrl?.queryParameter("page")?.toIntOrNull() ?: 1
+                    val pageSize =
+                        request.requestUrl?.queryParameter("pageSize")?.toIntOrNull() ?: 20
+                    creditUsageRecordReads += Triple(range, tz, page)
+                    if (creditUsageRecordStatus != 200) failed(creditUsageRecordStatus)
+                    else {
+                        val payload =
+                            creditUsageRecordResponse?.invoke(range, tz, page, pageSize)
+                                ?: defaultCreditUsageRecordJson(page, pageSize)
+                        jsonResponse(payload)
+                    }
+                }
+                path == "/api/usage/members" -> {
+                    val range = request.requestUrl?.queryParameter("range").orEmpty()
+                    val tz = request.requestUrl?.queryParameter("tz").orEmpty()
+                    creditUsageMembersReads += range to tz
+                    if (creditUsageMembersStatus != 200) failed(creditUsageMembersStatus)
+                    else {
+                        val payload =
+                            creditUsageMembersResponse?.invoke(range, tz)
+                                ?: defaultCreditUsageMembersJson(range)
+                        jsonResponse(payload)
+                    }
                 }
                 path == "/api/usage/subscription-tokens" -> {
                     val range = request.requestUrl?.queryParameter("range").orEmpty()
@@ -236,35 +294,37 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                     if (modelUsageStatus != 200) failed(modelUsageStatus)
                     else {
                         val payload =
-                            modelUsageResponse?.invoke(range, tz) ?: defaultModelUsage(range, tz)
-                        jsonResponse(
-                            Json.encodeToString(
-                                ai.okou.android.api.generated.UsageSubscriptionTokens.serializer(),
-                                payload,
-                            ),
-                        )
+                            modelUsageResponse?.invoke(range, tz)
+                                ?: defaultModelUsageJson(range, tz)
+                        jsonResponse(payload)
                     }
                 }
                 path == "/api/billing/status" -> {
                     billingReads.incrementAndGet()
                     if (billingStatus != 200) failed(billingStatus)
                     else {
-                        val previous =
-                            Json.parseToJsonElement(RecoveryApiFixture.billing).jsonObject
-                        val breakdown =
-                            Json.parseToJsonElement(
-                                """[{"category":"plan","label":"Team","credits":2000,"tier":"team"},{"category":"payAsYouGo","label":"Top-up","credits":400}]""",
-                            )
-                        jsonResponse(
-                            JsonObject(
-                                    previous +
-                                        mapOf(
-                                            "credits" to JsonPrimitive(2400),
-                                            "creditBreakdown" to breakdown,
-                                        ),
+                        val override = billingResponse?.invoke()
+                        if (override != null) {
+                            jsonResponse(override)
+                        } else {
+                            val previous =
+                                Json.parseToJsonElement(RecoveryApiFixture.billing).jsonObject
+                            val breakdown =
+                                Json.parseToJsonElement(
+                                    """[{"category":"plan","label":"Team","credits":2000,"tier":"team"},{"category":"payAsYouGo","label":"Top-up","credits":400}]""",
                                 )
-                                .toString(),
-                        )
+                            jsonResponse(
+                                JsonObject(
+                                        previous +
+                                            mapOf(
+                                                "tier" to JsonPrimitive("team"),
+                                                "credits" to JsonPrimitive(2400),
+                                                "creditBreakdown" to breakdown,
+                                            ),
+                                    )
+                                    .toString(),
+                            )
+                        }
                     }
                 }
                 else -> previous(request)
@@ -356,157 +416,32 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
     private fun window(remaining: Int, seconds: Int, reset: Instant) =
         """{"usedPercent":${100 - remaining},"remainingPercent":$remaining,"windowSeconds":$seconds,"resetAt":"$reset"}"""
 
-    private fun defaultModelUsage(
-        range: String,
-        tz: String,
-    ): ai.okou.android.api.generated.UsageSubscriptionTokens {
-        val granularity =
-            if (range in setOf("7d", "billingPeriod")) {
-                ai.okou.android.api.generated.UsageSubscriptionTokensGranularity.DAY
-            } else {
-                ai.okou.android.api.generated.UsageSubscriptionTokensGranularity.HOUR
-            }
-        if (range == "billingPeriod" && modelUsageEmptyBillingPeriod) {
-            return ai.okou.android.api.generated.UsageSubscriptionTokens(
-                period = null,
-                granularity = granularity,
-                timezone = tz,
-                totals =
-                    ai.okou.android.api.generated.UsageSubscriptionTokensTotals(
-                        totalTokens = 0.0,
-                        inputTokens = 0.0,
-                        outputTokens = 0.0,
-                        cacheReadTokens = 0.0,
-                        cacheWriteTokens = 0.0,
-                        requests = 0.0,
-                    ),
-                models = emptyList(),
-                buckets = emptyList(),
-            )
+    private fun defaultUsagePackJson(): String =
+        """{"totalCredits":860,"purchasedCredits":800,"bonusCredits":60,"creditGrants":[{"id":"grant-pack-1","grantType":"purchased","amount":800,"remaining":800,"createdAt":"2026-12-01T00:00:00Z","expiresAt":"2027-01-31T00:00:00Z"},{"id":"grant-pack-2","grantType":"bonus","amount":60,"remaining":60,"createdAt":"2026-12-05T00:00:00Z","expiresAt":"2027-02-05T00:00:00Z"}],"hasUsagePack":true,"memberCredits":[{"memberId":"user-1","totalCredits":860,"purchasedCredits":800,"bonusCredits":60,"creditGrants":[{"id":"grant-pack-1","grantType":"purchased","amount":800,"remaining":800,"createdAt":"2026-12-01T00:00:00Z","expiresAt":"2027-01-31T00:00:00Z"}]}]}"""
+
+    private fun defaultOrgMembersJson(): String =
+        """{"members":[{"userId":"user-1","email":"alex@okou.ai","firstName":"Alex","lastName":"Chen","imageUrl":"","role":"admin","joinedAt":"2026-01-01T00:00:00Z"},{"userId":"user-2","email":"sam@okou.ai","firstName":"Sam","lastName":"Patel","imageUrl":"","role":"member","joinedAt":"2026-02-01T00:00:00Z"}]}"""
+
+    private fun defaultCreditUsageRecordJson(page: Int, pageSize: Int): String =
+        """{"period":{"start":"2026-12-13T00:00:00.000Z","end":"2026-12-13T23:59:59.000Z"},"rows":[{"threadId":"$CHAT_PERSONAL","title":"Quarterly forecast","credits":120.5,"tokens":45000,"breakdown":[{"kind":"model","credits":100.5,"providers":[{"provider":"claude-sonnet-4","displayName":"Claude Sonnet 4","credits":100.5,"usageKinds":[{"kind":"model","credits":100.5}]}]},{"kind":"other","credits":20.0,"providers":[{"provider":"exa","credits":20.0,"usageKinds":[{"kind":"web-search","credits":20.0}]}]}],"member":{"userId":"user-1","email":"alex@okou.ai"},"lastActivityAt":"2026-12-13T10:00:00.000Z"},{"threadId":null,"title":null,"credits":30.0,"tokens":8000,"breakdown":[{"kind":"image","credits":30.0,"providers":[{"provider":"gpt-image-2","credits":30.0,"usageKinds":[{"kind":"image","credits":30.0}]}]}],"member":{"userId":"user-1","email":"alex@okou.ai"},"lastActivityAt":"2026-12-13T09:00:00.000Z"}],"totalCredits":150.5,"pagination":{"page":$page,"pageSize":$pageSize,"total":2}}"""
+
+    private fun defaultCreditUsageMembersJson(range: String): String {
+        if (range == "billingPeriod" && creditUsageMembersEmptyBillingPeriod) {
+            return """{"period":null,"members":[]}"""
         }
-        val period =
-            ai.okou.android.api.generated.UsageSubscriptionTokensPeriod(
-                start = "2026-12-13T00:00:00.000Z",
-                end = "2026-12-13T23:59:59.000Z",
-            )
-        val models =
-            listOf(
-                ai.okou.android.api.generated.UsageSubscriptionTokensModelsItem(
-                    modelKey = "claude-sonnet-4",
-                    label = "Claude Sonnet 4",
-                    totalTokens = 125_000.0,
-                    inputTokens = 20_000.0,
-                    outputTokens = 15_000.0,
-                    cacheReadTokens = 80_000.0,
-                    cacheWriteTokens = 10_000.0,
-                    requests = 12.0,
-                ),
-                ai.okou.android.api.generated.UsageSubscriptionTokensModelsItem(
-                    modelKey = "gpt-5.4",
-                    label = "GPT-5.4",
-                    totalTokens = 45_000.0,
-                    inputTokens = 15_000.0,
-                    outputTokens = 10_000.0,
-                    cacheReadTokens = 15_000.0,
-                    cacheWriteTokens = 5_000.0,
-                    requests = 6.0,
-                ),
-            )
+        return """{"period":{"start":"2026-12-01T00:00:00.000Z","end":"2026-12-31T23:59:59.000Z"},"members":[{"userId":"user-1","email":"alex@okou.ai","inputTokens":30000,"outputTokens":15000,"cacheReadInputTokens":10000,"cacheCreationInputTokens":2000,"creditsCharged":240.0,"breakdown":[{"kind":"model","credits":240.0,"providers":[{"provider":"claude-sonnet-4","displayName":"Claude Sonnet 4","credits":240.0,"usageKinds":[{"kind":"model","credits":240.0}]}]}]},{"userId":"user-2","email":"sam@okou.ai","inputTokens":10000,"outputTokens":5000,"cacheReadInputTokens":0,"cacheCreationInputTokens":0,"creditsCharged":80.0,"breakdown":[{"kind":"connector","credits":80.0,"providers":[{"provider":"slack","credits":80.0,"usageKinds":[{"kind":"connector","credits":80.0}]}]}]}]}"""
+    }
+
+    private fun defaultModelUsageJson(range: String, tz: String): String {
+        val granularity = if (range in setOf("7d", "billingPeriod")) "day" else "hour"
+        val escapedTz = JsonPrimitive(tz).toString()
+        if (range == "billingPeriod" && modelUsageEmptyBillingPeriod) {
+            return """{"period":null,"granularity":"$granularity","timezone":$escapedTz,"totals":{"totalTokens":0.0,"inputTokens":0.0,"outputTokens":0.0,"cacheReadTokens":0.0,"cacheWriteTokens":0.0,"requests":0.0},"models":[],"buckets":[]}"""
+        }
         val labels =
-            if (
-                granularity == ai.okou.android.api.generated.UsageSubscriptionTokensGranularity.DAY
-            ) {
-                listOf("Dec 11", "Dec 12", "Dec 13")
-            } else {
-                listOf("09:00", "10:00", "11:00")
-            }
-        val buckets =
-            listOf(
-                ai.okou.android.api.generated.UsageSubscriptionTokensBucketsItem(
-                    bucketStart = "2026-12-13T09:00:00.000Z",
-                    bucketKey = "b0",
-                    label = labels[0],
-                    totalTokens = 90_000.0,
-                    requests = 10.0,
-                    byModel =
-                        listOf(
-                            ai.okou.android.api.generated
-                                .UsageSubscriptionTokensBucketsItemByModelItem(
-                                    modelKey = "claude-sonnet-4",
-                                    totalTokens = 65_000.0,
-                                    inputTokens = 10_000.0,
-                                    outputTokens = 10_000.0,
-                                    cacheReadTokens = 40_000.0,
-                                    cacheWriteTokens = 5_000.0,
-                                    requests = 7.0,
-                                ),
-                            ai.okou.android.api.generated
-                                .UsageSubscriptionTokensBucketsItemByModelItem(
-                                    modelKey = "gpt-5.4",
-                                    totalTokens = 25_000.0,
-                                    inputTokens = 10_000.0,
-                                    outputTokens = 5_000.0,
-                                    cacheReadTokens = 7_500.0,
-                                    cacheWriteTokens = 2_500.0,
-                                    requests = 3.0,
-                                ),
-                        ),
-                ),
-                ai.okou.android.api.generated.UsageSubscriptionTokensBucketsItem(
-                    bucketStart = "2026-12-13T10:00:00.000Z",
-                    bucketKey = "b1",
-                    label = labels[1],
-                    totalTokens = 0.0,
-                    requests = 0.0,
-                    byModel = emptyList(),
-                ),
-                ai.okou.android.api.generated.UsageSubscriptionTokensBucketsItem(
-                    bucketStart = "2026-12-13T11:00:00.000Z",
-                    bucketKey = "b2",
-                    label = labels[2],
-                    totalTokens = 80_000.0,
-                    requests = 8.0,
-                    byModel =
-                        listOf(
-                            ai.okou.android.api.generated
-                                .UsageSubscriptionTokensBucketsItemByModelItem(
-                                    modelKey = "claude-sonnet-4",
-                                    totalTokens = 60_000.0,
-                                    inputTokens = 10_000.0,
-                                    outputTokens = 5_000.0,
-                                    cacheReadTokens = 40_000.0,
-                                    cacheWriteTokens = 5_000.0,
-                                    requests = 5.0,
-                                ),
-                            ai.okou.android.api.generated
-                                .UsageSubscriptionTokensBucketsItemByModelItem(
-                                    modelKey = "gpt-5.4",
-                                    totalTokens = 20_000.0,
-                                    inputTokens = 5_000.0,
-                                    outputTokens = 5_000.0,
-                                    cacheReadTokens = 7_500.0,
-                                    cacheWriteTokens = 2_500.0,
-                                    requests = 3.0,
-                                ),
-                        ),
-                ),
-            )
-        return ai.okou.android.api.generated.UsageSubscriptionTokens(
-            period = period,
-            granularity = granularity,
-            timezone = tz,
-            totals =
-                ai.okou.android.api.generated.UsageSubscriptionTokensTotals(
-                    totalTokens = 170_000.0,
-                    inputTokens = 35_000.0,
-                    outputTokens = 25_000.0,
-                    cacheReadTokens = 95_000.0,
-                    cacheWriteTokens = 15_000.0,
-                    requests = 18.0,
-                ),
-            models = models,
-            buckets = buckets,
-        )
+            if (granularity == "day") listOf("Dec 11", "Dec 12", "Dec 13")
+            else listOf("09:00", "10:00", "11:00")
+        return """{"period":{"start":"2026-12-13T00:00:00.000Z","end":"2026-12-13T23:59:59.000Z"},"granularity":"$granularity","timezone":$escapedTz,"totals":{"totalTokens":170000.0,"inputTokens":35000.0,"outputTokens":25000.0,"cacheReadTokens":95000.0,"cacheWriteTokens":15000.0,"requests":18.0},"models":[{"modelKey":"claude-sonnet-4","label":"Claude Sonnet 4","totalTokens":125000.0,"inputTokens":20000.0,"outputTokens":15000.0,"cacheReadTokens":80000.0,"cacheWriteTokens":10000.0,"requests":12.0},{"modelKey":"gpt-5.4","label":"GPT-5.4","totalTokens":45000.0,"inputTokens":15000.0,"outputTokens":10000.0,"cacheReadTokens":15000.0,"cacheWriteTokens":5000.0,"requests":6.0}],"buckets":[{"bucketStart":"2026-12-13T09:00:00.000Z","bucketKey":"b0","label":"${labels[0]}","totalTokens":90000.0,"requests":10.0,"byModel":[{"modelKey":"claude-sonnet-4","totalTokens":65000.0,"inputTokens":10000.0,"outputTokens":10000.0,"cacheReadTokens":40000.0,"cacheWriteTokens":5000.0,"requests":7.0},{"modelKey":"gpt-5.4","totalTokens":25000.0,"inputTokens":10000.0,"outputTokens":5000.0,"cacheReadTokens":7500.0,"cacheWriteTokens":2500.0,"requests":3.0}]},{"bucketStart":"2026-12-13T10:00:00.000Z","bucketKey":"b1","label":"${labels[1]}","totalTokens":0.0,"requests":0.0,"byModel":[]},{"bucketStart":"2026-12-13T11:00:00.000Z","bucketKey":"b2","label":"${labels[2]}","totalTokens":80000.0,"requests":8.0,"byModel":[{"modelKey":"claude-sonnet-4","totalTokens":60000.0,"inputTokens":10000.0,"outputTokens":5000.0,"cacheReadTokens":40000.0,"cacheWriteTokens":5000.0,"requests":5.0},{"modelKey":"gpt-5.4","totalTokens":20000.0,"inputTokens":5000.0,"outputTokens":5000.0,"cacheReadTokens":7500.0,"cacheWriteTokens":2500.0,"requests":3.0}]}]}"""
     }
 
     private fun failed(status: Int): MockResponse =

@@ -4,22 +4,13 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.chat.ArtifactMarkdownDocument
-import ai.okou.android.chat.ChatArtifactActions
-import ai.okou.android.chat.ConversationCodeActions
-import ai.okou.android.chat.ConversationLink
-import ai.okou.android.chat.ConversationLinkActions
 import ai.okou.android.chat.markdownTimeFormat
-import ai.okou.android.chat.normalizeExportMediaType
-import ai.okou.android.chat.sanitizeAttachmentFilename
+import ai.okou.android.chat.rememberReadOnlyMarkdownActions
 import ai.okou.android.core.media.R as MediaR
-import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.artifacts.R as ArtifactsR
-import ai.okou.android.openMailLink
-import ai.okou.android.openWebLink
+import ai.okou.android.rememberPagerSettlement
 import ai.okou.android.rememberPreparationSkeleton
 import ai.okou.android.state.rememberImageViewerExpanded
 import ai.okou.android.state.rememberLocalFileSaveTarget
-import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,41 +29,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-
-private sealed interface ZipEntryPrepared {
-    data object Loading : ZipEntryPrepared
-
-    data object Encrypted : ZipEntryPrepared
-
-    data object Unsupported : ZipEntryPrepared
-
-    data object TooLarge : ZipEntryPrepared
-
-    data object Unsafe : ZipEntryPrepared
-
-    data object Failed : ZipEntryPrepared
-
-    data class FileReady(val file: File) : ZipEntryPrepared
-
-    data class TextReady(
-        val text: String,
-        val markdown: ArtifactMarkdownDocument?,
-        val structured: ArtifactStructuredText?,
-        val truncation: ArtifactTextTruncation? = null,
-    ) : ZipEntryPrepared
-
-    data class NestedZipReady(val file: File, val index: ZipArchiveIndex) : ZipEntryPrepared
-
-    data object NestedZipEmpty : ZipEntryPrepared
-
-    data object NestedZipTooManyEntries : ZipEntryPrepared
-}
 
 private val ZipArchiveEntry.usesFullViewport: Boolean
     get() =
@@ -81,226 +42,67 @@ private val ZipArchiveEntry.usesFullViewport: Boolean
 
 internal fun ZipEntryOverlay.usesImageTransition(settled: Boolean): Boolean {
     if (initiallyExpanded) return false
-    val indexInList = if (settled) settledEntryIndex else initialEntryIndex
+    val indexInList = if (settled) selection.index else initialEntryIndex
     val entry = index.entries.getOrNull(indexInList) ?: return false
     return !entry.isEncrypted && entry.kind == ZipEntryKind.Image
 }
 
 @Composable
 internal fun ZipEntrySequenceScreen(
+    overlays: PreviewOverlayStack,
     overlay: ZipEntryOverlay,
     wide: Boolean,
-    previewOnly: Boolean,
-    onBack: () -> Unit,
-    onOpenNestedZip:
-        (
-            archiveName: String,
-            archiveFile: File,
-            index: ZipArchiveIndex,
-            entryIndex: Int,
-            expanded: Boolean,
-        ) -> Unit,
-    returnFocus: ZipReturnFocus? = null,
-    onConsumeReturnFocus: (ZipReturnFocus) -> Unit = {},
-    canExportArchive: () -> Boolean = { true },
-    isCurrentOverlay: () -> Boolean = { true },
+    canExportArchive: () -> Boolean,
 ) {
     val entries = overlay.index.entries
-    if (entries.isEmpty()) return
     val context = LocalContext.current
-    val pager =
-        remember(overlay.overlayId) {
-            PagerState(overlay.settledEntryIndex.coerceIn(0, entries.lastIndex)) { entries.size }
-        }
-    val expandedState = rememberImageViewerExpanded(overlay.initiallyExpanded)
-    val settledIndex = pager.settledPage.coerceIn(0, entries.lastIndex)
-    val settledEntry = entries[settledIndex]
-
-    LaunchedEffect(overlay, settledIndex) { overlay.settledEntryIndex = settledIndex }
-
-    var preparedKey by remember(overlay.overlayId) { mutableStateOf<String?>(null) }
-    var preparedState by
-        remember(overlay.overlayId) { mutableStateOf<ZipEntryPrepared>(ZipEntryPrepared.Loading) }
-    val extractedFileRef = remember(overlay.overlayId) { mutableStateOf<File?>(null) }
-
-    // Keyed only on (overlayId, settledIndex) so a nested ZIP file stays intact on disk while a
-    // deeper child layer is pushed on top and this layer becomes non-interactive.
-    LaunchedEffect(overlay.overlayId, settledIndex) {
-        val entry = entries[settledIndex]
-        val previousFile = extractedFileRef.value
-        if (previousFile != null && preparedKey != entry.key) {
-            extractedFileRef.value = null
-            withContext(Dispatchers.IO) { previousFile.delete() }
-        }
-        if (preparedKey == entry.key && preparedState !is ZipEntryPrepared.Loading) {
-            return@LaunchedEffect
-        }
-        preparedKey = entry.key
-        preparedState = ZipEntryPrepared.Loading
-        val result =
-            when {
-                entry.isEncrypted -> ZipEntryPrepared.Encrypted
-                entry.kind == ZipEntryKind.Other -> ZipEntryPrepared.Unsupported
-                entry.kind == ZipEntryKind.Document -> {
-                    val extracted =
-                        withContext(Dispatchers.IO) {
-                            val coroutineContext = currentCoroutineContext()
-                            ZipArchiveReader.extractEntryToText(
-                                archiveFile = overlay.archiveFile,
-                                entry = entry,
-                                maxBytes = MAX_ZIP_TEXT_BYTES,
-                                checkActive = { coroutineContext.ensureActive() },
-                                format = overlay.index.format,
-                            )
-                        }
-                    when (extracted) {
-                        is ZipTextExtractResult.Ready -> {
-                            val format = artifactDocumentFormat(entry.mimeType, entry.filename)
-                            val prepared =
-                                withContext(Dispatchers.Default) {
-                                    prepareArtifactDocumentText(
-                                        format = format,
-                                        rawText = extracted.text,
-                                        byteTruncated = extracted.truncated,
-                                        previewBytes = extracted.previewBytes,
-                                        totalBytes = extracted.totalBytes,
-                                    )
-                                }
-                            val markdown =
-                                if (format == ArtifactDocumentFormat.Markdown) {
-                                    withContext(Dispatchers.Default) {
-                                        ArtifactMarkdownDocument(
-                                            prepared.text,
-                                            inlineImages = false,
-                                        ) {
-                                            markdownTimeFormat(context)
-                                        }
-                                    }
-                                } else null
-                            ZipEntryPrepared.TextReady(
-                                text = prepared.text,
-                                markdown = markdown,
-                                structured = prepared.structured,
-                                truncation = prepared.truncation,
-                            )
-                        }
-                        ZipTextExtractResult.TooLarge -> ZipEntryPrepared.TooLarge
-                        ZipTextExtractResult.Unsafe -> ZipEntryPrepared.Unsafe
-                        ZipTextExtractResult.Encrypted -> ZipEntryPrepared.Encrypted
-                        ZipTextExtractResult.Binary -> ZipEntryPrepared.Unsupported
-                        ZipTextExtractResult.Failed -> ZipEntryPrepared.Failed
-                    }
-                }
-                entry.kind == ZipEntryKind.Zip -> {
-                    val nestedFormat = archiveFormatForFilename(entry.filename)
-                    if (nestedFormat == null) {
-                        ZipEntryPrepared.Failed
-                    } else {
-                        val extracted =
-                            withContext(Dispatchers.IO) {
-                                val coroutineContext = currentCoroutineContext()
-                                ZipArchiveReader.extractEntryToFile(
-                                    archiveFile = overlay.archiveFile,
-                                    entry = entry,
-                                    targetDir = overlay.tempDir,
-                                    maxBytes = MAX_ZIP_BYTES,
-                                    checkActive = { coroutineContext.ensureActive() },
-                                    format = overlay.index.format,
-                                )
-                            }
-                        when (extracted) {
-                            is ZipExtractResult.Ready -> {
-                                extractedFileRef.value = extracted.file
-                                val inspected =
-                                    withContext(Dispatchers.IO) {
-                                        val coroutineContext = currentCoroutineContext()
-                                        ZipArchiveReader.inspect(
-                                            file = extracted.file,
-                                            format = nestedFormat,
-                                            checkActive = { coroutineContext.ensureActive() },
-                                        )
-                                    }
-                                when (inspected) {
-                                    is ZipInspectResult.Ready ->
-                                        ZipEntryPrepared.NestedZipReady(
-                                            extracted.file,
-                                            inspected.index,
-                                        )
-                                    ZipInspectResult.Empty -> {
-                                        extractedFileRef.value = null
-                                        withContext(Dispatchers.IO) { extracted.file.delete() }
-                                        ZipEntryPrepared.NestedZipEmpty
-                                    }
-                                    ZipInspectResult.Oversized -> {
-                                        extractedFileRef.value = null
-                                        withContext(Dispatchers.IO) { extracted.file.delete() }
-                                        ZipEntryPrepared.TooLarge
-                                    }
-                                    ZipInspectResult.TooManyEntries -> {
-                                        extractedFileRef.value = null
-                                        withContext(Dispatchers.IO) { extracted.file.delete() }
-                                        ZipEntryPrepared.NestedZipTooManyEntries
-                                    }
-                                    ZipInspectResult.Unsafe -> {
-                                        extractedFileRef.value = null
-                                        withContext(Dispatchers.IO) { extracted.file.delete() }
-                                        ZipEntryPrepared.Unsafe
-                                    }
-                                    ZipInspectResult.Corrupt -> {
-                                        extractedFileRef.value = null
-                                        withContext(Dispatchers.IO) { extracted.file.delete() }
-                                        ZipEntryPrepared.Failed
-                                    }
-                                }
-                            }
-                            ZipExtractResult.TooLarge -> ZipEntryPrepared.TooLarge
-                            ZipExtractResult.Unsafe -> ZipEntryPrepared.Unsafe
-                            ZipExtractResult.Encrypted -> ZipEntryPrepared.Encrypted
-                            ZipExtractResult.Failed -> ZipEntryPrepared.Failed
-                        }
-                    }
-                }
-                else -> {
-                    val extracted =
-                        withContext(Dispatchers.IO) {
-                            val coroutineContext = currentCoroutineContext()
-                            ZipArchiveReader.extractEntryToFile(
-                                archiveFile = overlay.archiveFile,
-                                entry = entry,
-                                targetDir = overlay.tempDir,
-                                maxBytes = ZipArchiveReader.previewByteLimit(entry.kind),
-                                checkActive = { coroutineContext.ensureActive() },
-                                format = overlay.index.format,
-                            )
-                        }
-                    when (extracted) {
-                        is ZipExtractResult.Ready -> {
-                            extractedFileRef.value = extracted.file
-                            ZipEntryPrepared.FileReady(extracted.file)
-                        }
-                        ZipExtractResult.TooLarge -> ZipEntryPrepared.TooLarge
-                        ZipExtractResult.Unsafe -> ZipEntryPrepared.Unsafe
-                        ZipExtractResult.Encrypted -> ZipEntryPrepared.Encrypted
-                        ZipExtractResult.Failed -> ZipEntryPrepared.Failed
-                    }
-                }
+    val selection = overlay.selection
+    val isTop = overlays.topArchive === overlay
+    // An outgoing scene can stay composed through a quick Back. Drop its in-flight scroll.
+    val pager = remember(overlay, isTop) { PagerState(selection.index) { entries.size } }
+    val settlement = rememberPagerSettlement(pager)
+    if (isTop) {
+        LaunchedEffect(pager, settlement.settledPage) {
+            overlays.prepareEntry(overlay, settlement.settledPage) { text ->
+                ArtifactMarkdownDocument(text, inlineImages = false) { markdownTimeFormat(context) }
             }
-        preparedState = result
+        }
     }
 
-    val currentPreviewOnly by rememberUpdatedState(previewOnly)
+    val expandedState = rememberImageViewerExpanded(overlay.initiallyExpanded)
+    val settledIndex = selection.index
+    val settledEntry = overlay.selectedEntry
+    val settledPrepared = selection.prepared
+    val paging = !settlement.isSettled
+    val findPageKey = Pair(overlay.overlayId, settledIndex)
+    val find = rememberPreviewFindController(pageKey = findPageKey, store = overlay.findStore)
+    val returnFocus = overlays.returnFocusFor(overlay.openerArtifactId, overlay.overlayId)
     val currentCanExportArchive by rememberUpdatedState(canExportArchive)
-    val currentIsCurrentOverlay by rememberUpdatedState(isCurrentOverlay)
-    val currentSettledKey by rememberUpdatedState(settledEntry.key)
-    val entriesByKey = remember(overlay.overlayId) { entries.associateBy { it.key } }
 
-    fun canExportEntryKey(key: String): Boolean {
-        val entry = entriesByKey[key] ?: return false
-        return !currentPreviewOnly && !entry.isEncrypted && currentCanExportArchive()
-    }
+    fun isCurrentEntry(key: String): Boolean =
+        overlays.topArchive === overlay && key == overlay.selectedEntry.key
 
     fun canCommitEntry(key: String): Boolean =
-        currentIsCurrentOverlay() && key == currentSettledKey && canExportEntryKey(key)
+        isCurrentEntry(key) &&
+            !overlay.previewOnly &&
+            !overlay.selectedEntry.isEncrypted &&
+            currentCanExportArchive()
+
+    val archiveExportable = !overlay.previewOnly && canExportArchive()
+    val canExportSettled = archiveExportable && !settledEntry.isEncrypted
+    val fileExport =
+        rememberPreviewFileExport(
+            settledEntry.mimeType,
+            settledEntry.filename,
+            settledPrepared.inspection,
+            archive = settledEntry.kind == ZipEntryKind.Zip,
+            blocked =
+                settledPrepared == ZipEntryPrepared.Unsafe ||
+                    settledPrepared == ZipEntryPrepared.Encrypted,
+        )
+    val safeFilename = fileExport.filename
+    val exportMediaType = fileExport.mediaType
+    val openContentType = fileExport.openType
 
     val pickerTargetState = rememberLocalFileSaveTarget()
     val export =
@@ -308,64 +110,39 @@ internal fun ZipEntrySequenceScreen(
             activeKey = settledEntry.key,
             pickerTarget = pickerTargetState,
             feedbackKey = "${overlay.overlayId}:${settledEntry.key}",
-            canStartExport = ::canExportEntryKey,
-            isCurrentDestination = { currentIsCurrentOverlay() },
-            acceptSaveDestination = { key -> key in entriesByKey },
+            canStartExport = ::canCommitEntry,
+            openEnabled = canExportSettled && openContentType != null,
+            isCurrentDestination = { overlays.topArchive === overlay },
+            acceptSaveDestination = ::isCurrentEntry,
             writeSave = { key, uri ->
-                val target = entriesByKey[key]
-                when {
-                    target == null -> ArtifactSaveResult.Failed
-                    !canExportEntryKey(key) -> ArtifactSaveResult.Denied
-                    else ->
-                        streamZipEntryToExport(overlay, target) {
-                            context.contentResolver.openDocumentOutputStream(uri)
-                        }
-                }
+                if (!canCommitEntry(key)) ArtifactSaveResult.Denied
+                else
+                    streamZipEntryToExport(overlay, overlay.selectedEntry) {
+                        context.contentResolver.openDocumentOutputStream(uri)
+                    }
             },
             shouldPublishSaveResult = { key, outcome ->
                 when (outcome) {
                     ArtifactSaveResult.Saving -> true
-                    ArtifactSaveResult.Saved -> key == currentSettledKey && canExportEntryKey(key)
+                    ArtifactSaveResult.Saved -> canCommitEntry(key)
                     ArtifactSaveResult.Denied,
-                    ArtifactSaveResult.Failed -> key == currentSettledKey
+                    ArtifactSaveResult.Failed -> isCurrentEntry(key)
                 }
             },
         )
 
-    val archiveExportable = !previewOnly && canExportArchive()
-    val canExportSettled = archiveExportable && !settledEntry.isEncrypted
-    val safeFilename =
-        remember(settledEntry.filename) { sanitizeAttachmentFilename(settledEntry.filename) }
-    val exportMediaType =
-        remember(settledEntry.mimeType, settledEntry.filename) {
-            normalizeExportMediaType(settledEntry.mimeType, settledEntry.filename)
-        }
-    val settledPrepared =
-        if (preparedKey == settledEntry.key) {
-            preparedState
-        } else {
-            when {
-                settledEntry.isEncrypted -> ZipEntryPrepared.Encrypted
-                settledEntry.kind == ZipEntryKind.Other -> ZipEntryPrepared.Unsupported
-                else -> ZipEntryPrepared.Loading
-            }
-        }
     val openSettledExternally: (() -> Unit)? =
-        if (
-            canExportSettled &&
-                settledPrepared != ZipEntryPrepared.Unsafe &&
-                settledPrepared != ZipEntryPrepared.Encrypted &&
-                canOpenOriginalExternally(exportMediaType, safeFilename)
-        ) {
+        if (canExportSettled && openContentType != null) {
             {
                 val openKey = settledEntry.key
                 val openEntry = settledEntry
-                export.openWith(openKey) {
+                export.openWith(openKey, safeFilename, openContentType) { allowPackageInstall ->
                     openOriginalFile(
                         context = context,
                         filename = safeFilename,
-                        contentType = exportMediaType,
+                        contentType = openContentType,
                         canCommit = { canCommitEntry(openKey) },
+                        allowPackageInstall = allowPackageInstall,
                     ) { copy ->
                         streamZipEntryToExport(overlay, openEntry) { copy.outputStream() }
                     }
@@ -390,63 +167,67 @@ internal fun ZipEntrySequenceScreen(
         mixedTypes = true,
         keepNeighbors = entries.size > 1,
         lockPaging = settledEntry.kind == ZipEntryKind.Pdf && pdfPagingLocked,
+        settlement = settlement,
         activeKey = settledEntry.key,
         expandedState = expandedState,
         toolbar = { fullWindow, toggle ->
-            ImageViewerToolbar(
-                backLabel = R.string.artifact_zip_back,
-                onBack = {
-                    export.cancelHandoff()
-                    onBack()
-                },
+            PreviewFindToolbarHost(
+                find = find,
                 wide = wide,
                 expanded = fullWindow,
-                onExpand = toggle,
-                saveEnabled = export.enabled,
-                onSave =
-                    if (canExportSettled) {
-                        { export.save(settledEntry.key, safeFilename, exportMediaType) }
-                    } else null,
-                onShare =
-                    if (canExportSettled) {
-                        {
-                            val shareKey = settledEntry.key
-                            val shareEntry = settledEntry
-                            export.share(shareKey) {
-                                shareOriginalFile(
-                                    context = context,
-                                    filename = safeFilename,
-                                    contentType = exportMediaType,
-                                    canCommit = { canCommitEntry(shareKey) },
-                                ) { copy ->
-                                    streamZipEntryToExport(overlay, shareEntry) {
-                                        copy.outputStream()
+                wideDetailInset = !settledUsesFullViewport,
+                resetKey = findPageKey,
+            ) { onFind ->
+                ImageViewerToolbar(
+                    backLabel = R.string.artifact_zip_back,
+                    onBack = {
+                        export.cancelHandoff()
+                        overlays.popZipOverlay(overlay)
+                    },
+                    wide = wide,
+                    expanded = fullWindow,
+                    onExpand = toggle,
+                    saveEnabled = export.enabled,
+                    onSave =
+                        if (canExportSettled) {
+                            { export.save(settledEntry.key, safeFilename, exportMediaType) }
+                        } else null,
+                    onShare =
+                        if (canExportSettled) {
+                            {
+                                val shareKey = settledEntry.key
+                                val shareEntry = settledEntry
+                                export.share(shareKey) {
+                                    shareOriginalFile(
+                                        context = context,
+                                        filename = safeFilename,
+                                        contentType = exportMediaType,
+                                        canCommit = { canCommitEntry(shareKey) },
+                                    ) { copy ->
+                                        streamZipEntryToExport(overlay, shareEntry) {
+                                            copy.outputStream()
+                                        }
                                     }
                                 }
                             }
-                        }
-                    } else null,
-                onSource = null,
-                links = null,
-                scopeTitle = overlay.archiveName,
-                imageActions = settledUsesFullViewport && settledEntry.kind == ZipEntryKind.Image,
-                wideDetailInset = !settledUsesFullViewport,
-                onOpenWith = openSettledExternally,
-            )
+                        } else null,
+                    onSource = null,
+                    links = null,
+                    restoreSourceFocus = find.pendingRestoreTriggerFocus,
+                    onSourceFocusRestored = find::consumeRestoreTriggerFocus,
+                    scopeTitle = overlay.archiveName,
+                    imageActions =
+                        settledUsesFullViewport && settledEntry.kind == ZipEntryKind.Image,
+                    wideDetailInset = !settledUsesFullViewport,
+                    onOpenWith = openSettledExternally,
+                    onFind = onFind,
+                )
+            }
         },
     ) { index, zoom, viewer, pagingActions, pageModifier, animationScale ->
         val entry = entries[index]
         val active = index == settledIndex
-        val pagePrepared =
-            if (active && preparedKey == entry.key) {
-                preparedState
-            } else {
-                when {
-                    entry.isEncrypted -> ZipEntryPrepared.Encrypted
-                    entry.kind == ZipEntryKind.Other -> ZipEntryPrepared.Unsupported
-                    else -> ZipEntryPrepared.Loading
-                }
-            }
+        val pagePrepared = if (active) settledPrepared else entry.previewPlaceholder
         val pageSaveResult = export.saveResultFor(entry.key).takeIf { active }
         val pageSnackbar = export.snackbar.takeIf { active }
         val pageSharing = active && export.isSharing(entry.key)
@@ -460,11 +241,7 @@ internal fun ZipEntrySequenceScreen(
                 onFeedback = export::reportFeedback.takeIf { active },
             )
         val pagePagingFocus = ViewerPagingFocus(actions = pagingActions)
-        val matchingReturn = returnFocus?.takeIf {
-            active &&
-                it.targetArtifactId == overlay.openerArtifactId &&
-                it.targetOverlayId == overlay.overlayId
-        }
+        val matchingReturn = returnFocus.takeIf { active }
         key(overlay.overlayId, entry.key) {
             when {
                 entry.usesFullViewport &&
@@ -500,6 +277,7 @@ internal fun ZipEntrySequenceScreen(
                                 onLockPagingChanged = { locked ->
                                     if (active) pdfPagingLocked = locked
                                 },
+                                find = find.takeIf { active },
                             )
                         ZipEntryKind.Video ->
                             VideoViewerPage(
@@ -507,7 +285,7 @@ internal fun ZipEntrySequenceScreen(
                                 description = entry.filename,
                                 modifier = pageModifier,
                                 active = active,
-                                paging = pager.isScrollInProgress,
+                                paging = paging,
                                 autoPlay = false,
                                 animationScale = animationScale,
                                 pagingFocus = pagePagingFocus,
@@ -521,7 +299,7 @@ internal fun ZipEntrySequenceScreen(
                         entry = entry,
                         prepared = pagePrepared,
                         active = active,
-                        paging = pager.isScrollInProgress,
+                        paging = paging,
                         wideDetail = wideDetail,
                         saveResult = pageSaveResult,
                         shareSnackbar = pageSnackbar,
@@ -531,20 +309,34 @@ internal fun ZipEntrySequenceScreen(
                         onOpenWith = openSettledExternally.takeIf { active },
                         openWithEnabled = export.enabled,
                         onFeedback = export::reportFeedback,
-                        onOpenNestedZip = { file, nestedIndex, entryIdx ->
-                            export.cancelHandoff()
-                            onOpenNestedZip(
-                                entry.filename,
-                                file,
-                                nestedIndex,
-                                entryIdx,
-                                expandedState.value,
-                            )
+                        onOpenNestedZip = { entryIndex ->
+                            if (
+                                overlays.openNestedArchive(
+                                    selection,
+                                    entryIndex,
+                                    expandedState.value,
+                                )
+                            ) {
+                                export.cancelHandoff()
+                            }
                         },
-                        returnFocusKey = matchingReturn?.entryKey,
+                        onOpenSqliteObject = { objectKey ->
+                            if (
+                                overlays.openNestedTable(
+                                    selection,
+                                    objectKey,
+                                    archiveExportable,
+                                    expandedState.value,
+                                )
+                            ) {
+                                export.cancelHandoff()
+                            }
+                        },
+                        returnFocusKey = matchingReturn?.key,
                         onReturnFocusConsumed = {
-                            if (matchingReturn != null) onConsumeReturnFocus(matchingReturn)
+                            if (matchingReturn != null) overlays.consumeReturnFocus(matchingReturn)
                         },
+                        find = find.takeIf { active },
                         modifier = pageModifier,
                     )
             }
@@ -567,24 +359,36 @@ private fun ZipEntryReadingPage(
     onOpenWith: (() -> Unit)?,
     openWithEnabled: Boolean,
     onFeedback: (CopyFeedbackNotice) -> Unit,
-    onOpenNestedZip: (File, ZipArchiveIndex, Int) -> Unit,
+    onOpenNestedZip: (Int) -> Unit,
+    onOpenSqliteObject: (String) -> Unit,
     returnFocusKey: String?,
     onReturnFocusConsumed: () -> Unit,
+    find: PreviewFindController?,
     modifier: Modifier,
 ) {
     val interactiveActive = active && LocalDestinationInteractive.current
     val showLoading = rememberPreparationSkeleton(active && prepared is ZipEntryPrepared.Loading)
     val scrollState = rememberScrollState()
     val markdownActions =
-        if ((prepared as? ZipEntryPrepared.TextReady)?.markdown != null) {
-            rememberZipMarkdownActions(active = active, onFeedback = onFeedback)
+        if ((prepared as? ZipEntryPrepared.TextReady)?.document?.markdown != null) {
+            rememberReadOnlyMarkdownActions(active = active, onFeedback = onFeedback)
         } else null
+    val inspection = prepared.inspection
+    val supportsFindBranch =
+        prepared is ZipEntryPrepared.Loading ||
+            prepared is ZipEntryPrepared.TextReady ||
+            inspection is ArtifactContent.Zip
+    if (active && !supportsFindBranch) {
+        DisablePreviewFind(find)
+    }
+    val headerEntry =
+        if (inspection.genericFileType != null) entry.copy(kind = ZipEntryKind.Other) else entry
     ArtifactReadingPreviewFrame(
         header =
             ArtifactReadingPreviewHeader(
-                icon = entry.iconRes(),
+                icon = headerEntry.iconRes(),
                 title = entry.filename,
-                metadata = zipEntrySubtitle(entry),
+                metadata = zipEntrySubtitle(headerEntry),
             ),
         wide = wideDetail,
         saveResult = saveResult,
@@ -598,15 +402,17 @@ private fun ZipEntryReadingPage(
         when (prepared) {
             is ZipEntryPrepared.TextReady ->
                 ArtifactTextPreviewBody(
-                    text = prepared.text,
-                    markdown = prepared.markdown,
+                    text = prepared.document.text,
+                    markdown = prepared.document.markdown,
                     interactiveActive = interactiveActive,
                     documentActions = markdownActions,
                     modifier = surface,
-                    structured = prepared.structured,
-                    truncation = prepared.truncation,
+                    structured = prepared.document.structured,
+                    truncation = prepared.document.truncation,
                     canExport = canExport,
                     onCopyFeedback = onFeedback,
+                    active = active,
+                    find = find,
                 )
             is ZipEntryPrepared.FileReady ->
                 if (entry.kind == ZipEntryKind.Audio) {
@@ -628,28 +434,21 @@ private fun ZipEntryReadingPage(
                         )
                     }
                 }
-            is ZipEntryPrepared.NestedZipReady ->
-                ArtifactZipArchiveBody(
-                    index = prepared.index,
+            is ZipEntryPrepared.Inspected ->
+                FilePreviewBody(
+                    content = prepared.preview,
                     active = active,
-                    onOpenEntry = { nestedIdx ->
-                        onOpenNestedZip(prepared.file, prepared.index, nestedIdx)
-                    },
                     modifier = surface,
+                    onOpenEntry = { _, index -> onOpenNestedZip(index) },
+                    onOpenObject = { _, schema -> onOpenSqliteObject(schema.key) },
                     returnFocusKey = returnFocusKey,
                     onReturnFocusConsumed = onReturnFocusConsumed,
+                    find = find,
+                    onOpenWith =
+                        onOpenWith.takeUnless { prepared.preview == ArtifactContent.ZipInvalid },
+                    openWithEnabled = openWithEnabled,
+                    unsafeLabel = R.string.artifact_zip_entry_unsafe,
                 )
-            ZipEntryPrepared.NestedZipEmpty ->
-                Box(surface) { PreviewStatus(ArtifactsR.string.artifact_zip_empty) }
-            ZipEntryPrepared.NestedZipTooManyEntries ->
-                Box(surface) {
-                    PreviewStatus(
-                        ArtifactsR.string.artifact_zip_too_many_entries,
-                        onOpenWith = onOpenWith,
-                        openWithEnabled = openWithEnabled,
-                        openWithFocusable = interactiveActive,
-                    )
-                }
             ZipEntryPrepared.Encrypted ->
                 Box(surface) { PreviewStatus(R.string.artifact_zip_entry_encrypted) }
             ZipEntryPrepared.Unsupported ->
@@ -664,8 +463,7 @@ private fun ZipEntryReadingPage(
             ZipEntryPrepared.TooLarge ->
                 Box(surface) {
                     PreviewStatus(
-                        if (entry.kind == ZipEntryKind.Zip) ArtifactsR.string.artifact_zip_too_large
-                        else R.string.artifact_zip_entry_too_large,
+                        R.string.artifact_zip_entry_too_large,
                         onOpenWith = onOpenWith,
                         openWithEnabled = openWithEnabled,
                         openWithFocusable = interactiveActive,
@@ -675,10 +473,7 @@ private fun ZipEntryReadingPage(
                 Box(surface) { PreviewStatus(R.string.artifact_zip_entry_unsafe) }
             ZipEntryPrepared.Failed ->
                 Box(surface) {
-                    PreviewStatus(
-                        if (entry.kind == ZipEntryKind.Zip) ArtifactsR.string.artifact_zip_invalid
-                        else R.string.artifact_zip_entry_load_failed,
-                    )
+                    PreviewStatus(R.string.artifact_zip_entry_load_failed)
                 }
             ZipEntryPrepared.Loading ->
                 if (showLoading) {
@@ -697,63 +492,6 @@ private fun ZipEntryReadingPage(
                     }
                 }
         }
-    }
-}
-
-@Composable
-private fun rememberZipMarkdownActions(
-    active: Boolean,
-    onFeedback: (CopyFeedbackNotice) -> Unit,
-): ArtifactDocumentActions {
-    val context = LocalContext.current
-    val latestInteractive by rememberUpdatedState(active && LocalDestinationInteractive.current)
-    val latestFeedback by rememberUpdatedState(onFeedback)
-    fun reportError(@StringRes message: Int) {
-        latestFeedback(CopyFeedbackNotice(message, isError = true))
-    }
-    return remember(context) {
-        ChatArtifactDocumentActions(
-            media =
-                ChatArtifactActions(
-                    open = { _, _ ->
-                        if (latestInteractive) {
-                            reportError(ArtifactsR.string.artifact_link_unavailable)
-                        }
-                    },
-                    restoreKey = null,
-                    restored = {},
-                    canOpenInlineMedia = false,
-                ),
-            links =
-                ConversationLinkActions(
-                    open = { link, _ ->
-                        if (!latestInteractive) return@ConversationLinkActions
-                        when (link) {
-                            is ConversationLink.Web ->
-                                if (!openWebLink(context, link.url)) {
-                                    reportError(UiR.string.browser_unavailable)
-                                }
-                            is ConversationLink.Mail ->
-                                if (!openMailLink(context, link.uri)) {
-                                    reportError(UiR.string.mail_app_unavailable)
-                                }
-                            is ConversationLink.Chat,
-                            is ConversationLink.Workflow ->
-                                reportError(R.string.conversation_link_unavailable)
-                        }
-                    },
-                    restoreKey = null,
-                    restored = {},
-                ),
-            code =
-                ConversationCodeActions(
-                    open = null,
-                    returning = null,
-                    restored = {},
-                    feedback = { if (latestInteractive) latestFeedback(it) },
-                    mermaid = null,
-                ),
-        )
     }
 }
 

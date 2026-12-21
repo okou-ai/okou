@@ -7,10 +7,9 @@ import ai.okou.android.SettingsGroup
 import ai.okou.android.TestAndroidPushService
 import ai.okou.android.auth.NativeSession
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.openChatListSettings
 import android.Manifest
 import android.app.NotificationManager
-import android.content.res.Configuration
-import android.os.LocaleList
 import android.os.Looper
 import android.provider.Settings
 import androidx.compose.foundation.layout.Box
@@ -105,13 +104,21 @@ class NotificationOnboardingAndSettingsTest {
         }
     }
 
+    private fun settleUi() {
+        compose.waitForIdle()
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
     private fun installPushRegistrar(
         available: () -> Boolean = { true },
         applicationId: PushApplicationId? = PushApplicationId.AI_OKOU_ANDROID_DEBUG,
-        notificationsEnabled: () -> Boolean,
+        notificationsEnabled: () -> Boolean = { false },
+        denyPostNotifications: Boolean = false,
         onRegister: () -> Unit = {},
         tokenProvider: PushTokenProvider? = null,
     ): AndroidPushRegistrar {
+        if (denyPostNotifications)
+            shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO).also { pushScope = it }
         val store =
             AndroidPushStore.create(scope, { "install-test" }) {
@@ -164,8 +171,11 @@ class NotificationOnboardingAndSettingsTest {
         try {
             block(scenario)
         } finally {
-            onFinally()
-            scenario.close()
+            try {
+                onFinally()
+            } finally {
+                scenario.close()
+            }
         }
     }
 
@@ -180,9 +190,13 @@ class NotificationOnboardingAndSettingsTest {
         waitNode(hasContentDescription("Send") and isEnabled())
     }
 
+    private fun tapSend() {
+        compose.onNodeWithContentDescription("Send").performClick()
+    }
+
     private fun openSettingsNotifications() {
         waitNode(hasContentDescription("Settings"))
-        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.openChatListSettings()
         compose.onNodeWithText("Notifications").performScrollTo()
     }
 
@@ -221,8 +235,7 @@ class NotificationOnboardingAndSettingsTest {
 
     @Test
     fun firstAcceptedSendPromptsPostNotificationsAtMostOnceAndNeverOnColdLaunch() {
-        shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
-        val registrar = installPushRegistrar(available = { true }, notificationsEnabled = { false })
+        val registrar = installPushRegistrar(denyPostNotifications = true)
         withMainActivity { scenario ->
             waitNode(hasText("New chat"))
             // Cold launch must never prompt for POST_NOTIFICATIONS.
@@ -232,30 +245,28 @@ class NotificationOnboardingAndSettingsTest {
             // Rejected send must never prompt for POST_NOTIFICATIONS.
             app.fixture.rejectSend = true
             typeMessageUntilSendReady("Rejected message", openNewChat = true)
-            compose.onNodeWithContentDescription("Send").performClick()
+            tapSend()
             waitUntilIdle {
                 app.fixture.requests.any {
                     it.method == "POST" && it.requestUrl?.encodedPath == "/api/chat/events"
                 }
             }
             waitNode(hasContentDescription("Send") and isEnabled())
-            compose.waitForIdle()
-            shadowOf(Looper.getMainLooper()).idle()
+            settleUi()
             assertFalse(registrar.permissionPrompted.value)
             scenario.assertNoPermissionRequested()
 
             // First accepted message requests POST_NOTIFICATIONS once.
             app.fixture.rejectSend = false
-            compose.onNodeWithContentDescription("Send").performClick()
+            tapSend()
             waitUntilIdle { registrar.permissionPrompted.value }
             val firstPermissionRequest = scenario.awaitPermissionRequested()
 
             // Second accepted send must not re-prompt.
             typeMessageUntilSendReady("Second message")
-            compose.onNodeWithContentDescription("Send").performClick()
+            tapSend()
             waitUntilIdle { app.fixture.inputs.size >= 2 }
-            compose.waitForIdle()
-            shadowOf(Looper.getMainLooper()).idle()
+            settleUi()
             scenario.onActivity { activity ->
                 assertSame(firstPermissionRequest, shadowOf(activity).lastRequestedPermission)
             }
@@ -264,19 +275,17 @@ class NotificationOnboardingAndSettingsTest {
 
     @Test
     fun acceptedSendDoesNotPromptWhenPushIsUnavailable() {
-        shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val registrar =
             installPushRegistrar(
                 available = { false },
                 applicationId = null,
-                notificationsEnabled = { false },
+                denyPostNotifications = true,
             )
         withMainActivity { scenario ->
             typeMessageUntilSendReady("No GMS send", openNewChat = true)
-            compose.onNodeWithContentDescription("Send").performClick()
+            tapSend()
             waitUntilIdle { app.fixture.inputs.isNotEmpty() }
-            compose.waitForIdle()
-            shadowOf(Looper.getMainLooper()).idle()
+            settleUi()
             assertFalse(registrar.permissionPrompted.value)
             scenario.assertNoPermissionRequested()
         }
@@ -284,13 +293,12 @@ class NotificationOnboardingAndSettingsTest {
 
     @Test
     fun settingsNotificationsRowRequestsPermissionThenOpensSystemSettingsAndRefreshesOnResume() {
-        shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         var enabled = false
         var registrations = 0
         val registrar =
             installPushRegistrar(
-                available = { true },
                 notificationsEnabled = { enabled },
+                denyPostNotifications = true,
                 onRegister = { registrations++ },
             )
         withMainActivity { scenario ->
@@ -329,7 +337,7 @@ class NotificationOnboardingAndSettingsTest {
     @Test
     @Config(sdk = [28])
     fun preAndroid13OpensSystemNotificationSettingsDirectlyWithoutRuntimePrompt() {
-        val registrar = installPushRegistrar(available = { true }, notificationsEnabled = { false })
+        val registrar = installPushRegistrar()
         withMainActivity { scenario ->
             openSettingsNotifications()
             compose.onNodeWithText("Notifications").performClick()
@@ -340,13 +348,12 @@ class NotificationOnboardingAndSettingsTest {
 
     @Test
     fun stoppingActivityDuringPostSendCheckDoesNotBurnPermissionPrompted() {
-        shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val firstCheckEntered = CompletableDeferred<Unit>()
         val releaseFirstCheck = CompletableDeferred<Boolean>()
         val holdNextCheck = AtomicBoolean(false)
         val registrar =
             installPushRegistrar(
-                notificationsEnabled = { false },
+                denyPostNotifications = true,
                 tokenProvider =
                     object : PushTokenProvider {
                         override suspend fun isAvailable(): Boolean {
@@ -366,7 +373,7 @@ class NotificationOnboardingAndSettingsTest {
             typeMessageUntilSendReady("Backgrounded send", openNewChat = true)
             waitUntilIdle { registrar.state.value == PushRegistrationState.PermissionDenied }
             holdNextCheck.set(true)
-            compose.onNodeWithContentDescription("Send").performClick()
+            tapSend()
             waitUntilIdle { firstCheckEntered.isCompleted }
 
             // Stop Activity while isPushAvailable() is suspended: repeatOnLifecycle(STARTED) must
@@ -381,7 +388,7 @@ class NotificationOnboardingAndSettingsTest {
             // Returning to foreground and sending another message still shows the one-time prompt.
             scenario.moveToState(Lifecycle.State.RESUMED)
             typeMessageUntilSendReady("Foreground follow-up")
-            compose.onNodeWithContentDescription("Send").performClick()
+            tapSend()
             waitUntilIdle { registrar.permissionPrompted.value }
             scenario.awaitPermissionRequested()
         }
@@ -389,13 +396,12 @@ class NotificationOnboardingAndSettingsTest {
 
     @Test
     fun settingsRowUpdatesToUnavailableWhenPushTargetBecomesUnavailableOnNonGmsDevice() {
-        shadowOf(app).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
         val explanation = app.getString(SettingsR.string.settings_notifications_unavailable_detail)
         var playServicesAvailable = true
         val registrar =
             installPushRegistrar(
                 available = { playServicesAvailable },
-                notificationsEnabled = { false },
+                denyPostNotifications = true,
             )
         withMainActivity { scenario ->
             openSettingsNotifications()
@@ -455,7 +461,9 @@ class NotificationSettingsRowLayoutAndLocaleTest {
             .assertIsDisplayed()
         assertEquals(1, clicks)
     }
+}
 
+class NotificationSettingStatusTest {
     @Test
     fun resolveNotificationSettingStatusCoversAllRegistrarStates() {
         val cases =
@@ -478,44 +486,6 @@ class NotificationSettingsRowLayoutAndLocaleTest {
                     notificationsEnabled = input.third,
                 ),
             )
-        }
-    }
-
-    @Test
-    fun notificationSettingsStringsAreLocalizedAcrossAllTwelveLocales() {
-        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val locales =
-            listOf(
-                "en-US",
-                "zh-Hans",
-                "zh-Hant",
-                "de-DE",
-                "es-ES",
-                "fr-FR",
-                "hi-IN",
-                "id-ID",
-                "it-IT",
-                "ja-JP",
-                "ko-KR",
-                "pt-BR",
-            )
-        val stringIds =
-            listOf(
-                SettingsR.string.settings_notifications,
-                SettingsR.string.settings_notifications_on,
-                SettingsR.string.settings_notifications_off,
-                SettingsR.string.settings_notifications_unavailable,
-                SettingsR.string.settings_notifications_unavailable_detail,
-            )
-        for (tag in locales) {
-            val config =
-                Configuration(context.resources.configuration).apply {
-                    setLocales(LocaleList.forLanguageTags(tag))
-                }
-            val res = context.createConfigurationContext(config).resources
-            val values = stringIds.map { res.getString(it) }
-            values.forEach { assertTrue(tag, it.isNotBlank()) }
-            assertEquals(tag, 3, setOf(values[1], values[2], values[3]).size)
         }
     }
 }

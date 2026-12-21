@@ -5,7 +5,6 @@ package ai.okou.android.settings
 import ai.okou.android.*
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.HttpRejection
-import ai.okou.android.api.generated.*
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.state.SettingsDestination as Dest
@@ -16,6 +15,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
+import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
@@ -292,6 +292,7 @@ class BuiltInToolsCatalogCacheTest {
                     onSessionFailure = {},
                     notice = {},
                     nowMillis = { fixed },
+                    clock = TimeSource.Monotonic,
                 )
             m.show()
             val _ = m.morningBrief.state.first { it.confirmed != null }
@@ -361,7 +362,7 @@ class BuiltInToolsCatalogCacheTest {
                         catalogError?.let { throw it } ?: api.service.userModels()
 
                     override suspend fun updateDefaultModelPreference(
-                        update: UpdateDefaultModelPreference,
+                        update: DefaultModelPreferenceUpdate,
                     ) =
                         writeError?.let { throw it }
                             ?: api.service.updateDefaultModelPreference(update)
@@ -407,12 +408,13 @@ class BuiltInToolsCatalogCacheTest {
                 reload = false,
                 trigger = ::reforeground,
             )
+            assertNull(m.ui.record)
             assertNull(m.ui.settingsCatalogRefreshFailure)
             catalogError = null
             reforeground()
-            val _ = m.state.first { it.options != null }
+            val _ = m.state.first { it.options != null && it.record != null }
             writeError = http(403)
-            m.select("gpt-test")
+            m.select("claude-test")
             val rolledBack = m.state.first { it.saveFeedback != null }
             assertNotNull(rolledBack.options)
             assertEquals(DefaultModelNotice.SaveRolledBack, rolledBack.saveFeedback?.value)
@@ -436,6 +438,7 @@ class BuiltInToolsCatalogCacheTest {
                 m.showSettings(null)
             }
             checkCatalogError(403, expectedAuth = true, unavailable = true) { m.showSettings(null) }
+            assertNull(m.ui.record)
         }
     }
 
@@ -496,7 +499,7 @@ class BuiltInToolsCatalogCacheTest {
                         }
 
                     override suspend fun updateDefaultModelPreference(
-                        update: UpdateDefaultModelPreference,
+                        update: DefaultModelPreferenceUpdate,
                     ): DefaultModelPreference {
                         modelSaves++
                         throw http(429, 60)
@@ -653,6 +656,7 @@ class BuiltInToolsCatalogCacheTest {
             defaultModelStore(fileName),
             { auth.ok },
             { testScheduler.currentTime },
+            clock = TimeSource.Monotonic,
         ) {
             if (it is ApiFailure.Unauthenticated || it is ApiFailure.Http && it.status == 401)
                 auth.revoke()

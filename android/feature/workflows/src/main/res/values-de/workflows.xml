@@ -1,18 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="workflow_add_automation">Automatisierung hinzufügen</string>
-    <string name="workflow_all">Alle</string>
     <string name="workflow_automations">Automatisierungen</string>
+    <string name="workflow_last_run">Letzte Ausführung · %1$s</string>
+    <string name="workflow_view_rule">Regel ansehen</string>
+    <string name="workflow_run_now">Jetzt ausführen</string>
+    <string name="workflow_queueing">Wird eingereiht</string>
+    <string name="workflow_queued">Zur Warteschlange hinzugefügt</string>
+    <string name="workflow_run_rejected">Automatisierung konnte nicht ausgeführt werden.</string>
+    <string name="workflow_run_unconfirmed">Ausführung unbestätigt. Prüfe vor einem erneuten Versuch den Chat.</string>
     <string name="workflow_calendar">Google Calendar</string>
     <string name="workflow_calendar_id">Kalender-ID</string>
-    <string name="workflow_cancel">Abbrechen</string>
     <string name="workflow_chat">Chat</string>
     <string name="workflow_chat_finished">Chat-Ausführung beendet</string>
     <string name="workflow_connect_provider">Verbinde %1$s, um die Regel zu aktivieren.</string>
     <string name="workflow_create_uncertain">Erstellung konnte nicht bestätigt werden. Schließe den Editor und prüfe die Regeln, bevor du es erneut versuchst.</string>
     <string name="workflow_daily">Täglich</string>
     <string name="workflow_daily_schedule">Täglich um %1$s</string>
-    <string name="workflow_edit">Bearbeiten</string>
     <string name="workflow_edit_automation">Automatisierung bearbeiten</string>
     <string name="workflow_edit_instructions">Anweisungen bearbeiten</string>
     <string name="workflow_empty">Noch keine Workflows</string>
@@ -86,14 +90,12 @@
     <string name="workflow_notion_updated">Notion-Seite aktualisiert</string>
     <string name="workflow_pause">Pausieren</string>
     <string name="workflow_paused">Automatisierungen pausiert</string>
-    <string name="workflow_private">Nur ich</string>
     <string name="workflow_purpose">Zweck</string>
     <string name="workflow_resume_provider">Verbinde %1$s, um diese Regel fortzusetzen.</string>
     <string name="workflow_refresh_failed">Aktualisierung fehlgeschlagen. Die zuletzt geladenen Daten werden angezeigt.</string>
     <string name="workflow_rule_paused">Pausiert</string>
     <string name="workflow_rule_stays_paused">Die Regel bleibt pausiert, bis du sie aktivierst.</string>
     <string name="workflow_rule_timezone">Zeitzone · %1$s</string>
-    <string name="workflow_save">Speichern</string>
     <string name="workflow_schedule">Zeitplan</string>
     <string name="workflow_scope_filter">Nach Workflow-Bereich filtern</string>
     <string name="workflow_select">Wähle einen Workflow, um seine Details zu sehen</string>
@@ -104,7 +106,6 @@
     <string name="workflow_show_all">Alle anzeigen</string>
     <string name="workflow_status_connection">%1$s · Verbindung erforderlich</string>
     <string name="workflow_time">Uhrzeit</string>
-    <string name="workflow_timezone">Zeitzone</string>
     <string name="workflow_transcript">Google-Meet-Transkript verfügbar</string>
     <string name="workflow_trigger">Auslöser</string>
     <string name="workflow_trigger_rules">Auslöseregeln</string>

@@ -298,7 +298,7 @@ assert.deepEqual(faviconEntries(favicon), [
   { bitDepth: 32, height: 256, width: 256 },
 ]);
 const sharedThreadId = "10000000-0000-4000-8000-000000000001";
-const previewOrigin = "https://pr-25304-api.vm6.ai";
+const previewOrigin = "https://okou-api-preview-pr-25304.vm0.workers.dev";
 const clerkJsVersion = "6.25.8";
 const previewClerkHost = "informed-calf-6.clerk.accounts.dev";
 const productionClerkHost = "clerk.okou.ai";
@@ -2262,7 +2262,10 @@ for (const identity of ["pr-25304", "staging"]) {
     });
     assert.equal(apiRequests.length, 4);
     for (const { url, headers } of apiRequests) {
-      assert.equal(url.origin, `https://${identity}-api.vm6.ai`);
+      assert.equal(
+        url.origin,
+        `https://okou-api-preview-${identity}.vm0.workers.dev`,
+      );
       assert.equal(headers.get("Origin"), publicOrigin);
       assert.equal(headers.get("Cookie"), "__session=public-preview-session");
     }
@@ -2379,7 +2382,10 @@ for (const scenario of [
   assert.equal(assetLinks.headers.get("Cache-Control"), "public, max-age=3600");
   assert.deepEqual(await assetLinks.json(), [
     {
-      relation: ["delegate_permission/common.get_login_creds"],
+      relation: [
+        "delegate_permission/common.handle_all_urls",
+        "delegate_permission/common.get_login_creds",
+      ],
       target: {
         namespace: "android_app",
         package_name: "ai.okou.android",
@@ -2421,9 +2427,43 @@ for (const scenario of [
     html.includes(`href="ai.okou.ios://connector-authorization/${id}"`),
   );
   assert.doesNotMatch(html, /connected|access_token|refresh_token|<script/iu);
+  const iosExplicit = await worker.fetch(
+    new Request(
+      `https://app.okou.ai/native/connector-authorization?attemptId=${id}&platform=ios`,
+    ),
+    {},
+  );
+  assert.equal(iosExplicit.status, 200);
+  assert.ok(
+    (await iosExplicit.text()).includes(
+      `href="ai.okou.ios://connector-authorization/${id}"`,
+    ),
+  );
+  const androidRecovery = await worker.fetch(
+    new Request(
+      `https://app.okou.ai/native/connector-authorization?attemptId=${id}&platform=android`,
+    ),
+    {},
+  );
+  assert.equal(androidRecovery.status, 200);
+  assert.equal(androidRecovery.headers.get("Cache-Control"), "no-store");
+  assert.equal(androidRecovery.headers.get("Referrer-Policy"), "no-referrer");
+  const androidHtml = await androidRecovery.text();
+  assert.ok(
+    androidHtml.includes(
+      `href="ai.okou.android://connector-authorization/${id}"`,
+    ),
+  );
+  assert.doesNotMatch(
+    androidHtml,
+    /connected|access_token|refresh_token|<script/iu,
+  );
   for (const query of [
     "attemptId=bad",
     `attemptId=${id}&attemptId=${id}`,
+    `attemptId=${id}&platform=web`,
+    `attemptId=${id}&platform=android&platform=ios`,
+    `attemptId=${id}&platform=android&returnUrl=https://evil.invalid`,
     `attemptId=${id}&returnUrl=https://evil.invalid`,
   ]) {
     const invalid = await worker.fetch(
@@ -2434,6 +2474,118 @@ for (const scenario of [
     );
     assert.equal(invalid.status, 400);
     assert.equal(invalid.headers.get("Location"), null);
+  }
+
+  for (const scenario of [
+    {
+      requestUrl:
+        "https://app.okou.ai/connectors/gmail/callback?code=abc&state=android-https-v1:deadbeef&scope=read%20write",
+      expectedLocation:
+        "https://api.okou.ai/api/connectors/gmail/callback?code=abc&state=android-https-v1:deadbeef&scope=read%20write",
+    },
+    {
+      requestUrl:
+        "https://app.okou.ai/connectors/GitHub/callback?code=abc&state=android-https-v1:deadbeef",
+      expectedLocation:
+        "https://api.okou.ai/api/connectors/github/callback?code=abc&state=android-https-v1:deadbeef",
+    },
+    {
+      requestUrl:
+        "https://app.okou.ai/connectors/custom/callback?code=abc&state=android-https-v1:deadbeef&iss=https%3A%2F%2Fauth.example.com",
+      expectedLocation:
+        "https://api.okou.ai/api/custom-connectors/oauth2/callback?code=abc&state=android-https-v1:deadbeef&iss=https%3A%2F%2Fauth.example.com",
+    },
+    {
+      requestUrl:
+        "https://staging-app.omby.ai/connectors/github/callback?error=access_denied&state=android-https-v1:deadbeef",
+      expectedLocation:
+        "https://okou-api-preview-staging.vm0.workers.dev/api/connectors/github/callback?error=access_denied&state=android-https-v1:deadbeef",
+    },
+  ]) {
+    const redirected = await worker.fetch(new Request(scenario.requestUrl), {});
+    assert.equal(redirected.status, 307);
+    assert.equal(redirected.headers.get("Location"), scenario.expectedLocation);
+    assert.equal(redirected.headers.get("Cache-Control"), "no-store");
+    assert.equal(redirected.headers.get("CDN-Cache-Control"), "no-store");
+    assert.equal(
+      redirected.headers.get("Cloudflare-CDN-Cache-Control"),
+      "no-store",
+    );
+    assert.equal(redirected.headers.get("Referrer-Policy"), "no-referrer");
+    assert.equal(redirected.headers.get("X-Robots-Tag"), "noindex, nofollow");
+    assert.equal(await redirected.text(), "");
+  }
+
+  const copperAndroidPost = await worker.fetch(
+    new Request("https://app.okou.ai/connectors/copper/callback", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new globalThis.URLSearchParams({
+        code: "copper-code",
+        state: "android-https-v1:deadbeef",
+      }),
+    }),
+    {},
+  );
+  assert.equal(copperAndroidPost.status, 303);
+  const copperAndroidGet = await worker.fetch(
+    new Request(copperAndroidPost.headers.get("Location")),
+    {},
+  );
+  assert.equal(copperAndroidGet.status, 307);
+  assert.equal(
+    copperAndroidGet.headers.get("Location"),
+    "https://api.okou.ai/api/connectors/copper/callback?code=copper-code&state=android-https-v1%3Adeadbeef",
+  );
+  assert.equal(copperAndroidGet.headers.get("Referrer-Policy"), "no-referrer");
+
+  const androidCallbackHead = await worker.fetch(
+    new Request(
+      "https://app.okou.ai/connectors/gmail/callback?code=abc&state=android-https-v1:deadbeef",
+      { method: "HEAD" },
+    ),
+    {},
+  );
+  assert.equal(androidCallbackHead.status, 200);
+  assert.equal(androidCallbackHead.headers.get("Location"), null);
+  assert.equal(androidCallbackHead.headers.get("Cache-Control"), "no-store");
+  assert.equal(
+    androidCallbackHead.headers.get("Referrer-Policy"),
+    "no-referrer",
+  );
+  assert.equal(await androidCallbackHead.text(), "");
+
+  const androidCallbackPost = await worker.fetch(
+    new Request(
+      "https://app.okou.ai/connectors/gmail/callback?state=android-https-v1:deadbeef",
+      { method: "POST" },
+    ),
+    {},
+  );
+  assert.equal(androidCallbackPost.status, 405);
+  assert.equal(androidCallbackPost.headers.get("Location"), null);
+
+  for (const passthroughUrl of [
+    "https://app.okou.ai/connectors/gmail/callback?code=abc&state=web-state",
+    "https://app.okou.ai/connectors/tiktok/callback?code=abc&state=ios-https-v1:app-tiktok:deadbeef",
+    "https://app.okou.ai/connectors/gmail/callback?code=abc&state=android-https-v1:",
+    "https://app.okou.ai/connectors/gmail/callback?code=abc&state=android-https-v1:a&state=android-https-v1:b",
+    "https://app.okou.ai/connectors/slack/callback?integration=slack&code=abc&state=android-https-v1:deadbeef",
+    "https://app.okou.ai/connectors/gmail/callback?code=abc&state=android-https-v1:deadbeef&responseMode=json",
+    "https://app.okou.ai/connectors/link/callback?code=abc&state=android-https-v1:deadbeef",
+    "https://app.okou.ai/connectors/feishu/callback?code=abc&state=android-https-v1:deadbeef",
+    "https://app.okou.ai/connectors/automatic/callback?code=abc&state=android-https-v1:deadbeef",
+    "https://app.okou.ai/connectors/gmail/callback/success?state=android-https-v1:deadbeef",
+    "https://app.okou.ai/connectors/custom/callback/error?state=android-https-v1:deadbeef",
+    "https://app.okou.ai/connectors/-bad/callback?code=abc&state=android-https-v1:deadbeef",
+    `https://app.okou.ai/connectors/${"a".repeat(65)}/callback?code=abc&state=android-https-v1:deadbeef`,
+    "https://pr-42-app.omby.ai/connectors/gmail/callback?code=abc&state=android-https-v1:deadbeef",
+    "http://app.okou.ai/connectors/gmail/callback?code=abc&state=android-https-v1:deadbeef",
+    "https://app.okou.ai:8443/connectors/gmail/callback?code=abc&state=android-https-v1:deadbeef",
+  ]) {
+    const passthrough = await worker.fetch(new Request(passthroughUrl), {});
+    assert.equal(passthrough.status, 200, passthroughUrl);
+    assert.equal(passthrough.headers.get("Location"), null, passthroughUrl);
   }
 }
 console.log("okou app worker tests passed");

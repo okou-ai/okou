@@ -1,4 +1,4 @@
-import { createRunActivity, createRunActivitySync } from "./run-activity.ts";
+import { createAgentActivity } from "./run-activity.ts";
 import { isChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
 import {
   parseChatOptionsSelectionMessage,
@@ -1581,7 +1581,8 @@ function createPagedEventResources({
       threadConnectors,
       connectorCardSignals,
       connectorAccountActionCardSignals,
-      remoteDeviceApprovalSignals: createRemoteDeviceApprovalRegistry(),
+      remoteDeviceApprovalSignals:
+        createRemoteDeviceApprovalRegistry(receipts$),
       permissionCardSignals,
       permissionBatchCardSignals,
       bankingCardSignals,
@@ -1993,9 +1994,12 @@ function createChatThreadMessagePipeline({
   const initialEventsReadyView$ = computed((get): boolean => {
     return get(initialEventsReady$);
   });
-  const run = createRunActivitySync(chatEvents);
+  const agentActivity = createAgentActivity(
+    chatEvents,
+    projections.thinkingIndicators$,
+  );
   const renderWindow = createChatRenderWindow({
-    syncRun$: run.syncRun$,
+    syncRun$: agentActivity.sync$,
     allSemanticChatGroups$: projections.allSemanticChatGroups$,
     threadScrollPosition$: position.threadScrollPosition$,
     eventRenderResources$: resources.eventRenderResources$,
@@ -2066,11 +2070,7 @@ function createChatThreadMessagePipeline({
       effects.sidebar,
     ),
     ...lifecycle,
-    diagnostics: run.diagnostics,
-    runActivity: createRunActivity(chatEvents, {
-      ...run,
-      syncVisibleRows$: renderWindow.syncVisibleRows$,
-    }),
+    agentActivity,
     initialEventsReady$: initialEventsReadyView$,
     ...assistantErrorRecovery,
     ...projections,
@@ -2104,10 +2104,8 @@ function createThreadDraftPersistence(
   const sync = createDraftSync(draft, threadId);
   return {
     ...sync,
-    loadDraft$: createThreadDraftLoad(
-      threadDraft$,
-      draft,
-      sync.queueDraftSync$,
+    loadDraft$: sync.withRealtime(
+      createThreadDraftLoad(threadDraft$, draft, sync.queueDraftSync$),
     ),
   };
 }
@@ -2159,8 +2157,8 @@ interface RunTrackingDeps {
     MessageListSignals,
     | "setup$"
     | "catchUp$"
-    | "diagnostics"
-    | "runActivity"
+    | "agentActivity"
+    | "syncVisibleRows$"
     | "subscribeBrowserSessions$"
     | "sidebar"
     | "refreshArtifactPreviews$"
@@ -2617,17 +2615,10 @@ function createRunTracking({
 
   const subscribeChatThread$ = command(async ({ set }, signal: AbortSignal) => {
     L.debug("subscribeChatThread$ start", { threadId });
-    signal.addEventListener(
-      "abort",
-      () => {
-        set(messages.diagnostics.close$);
-      },
-      { once: true },
-    );
     detach(
-      set(messages.runActivity.setup$, signal),
+      set(messages.agentActivity.setup$, messages.syncVisibleRows$, signal),
       Reason.Daemon,
-      "Track run activity visibility",
+      "Track thread agent activity",
     );
     set(messages.sidebar.artifactDetails.restartRequests$, signal);
     await set(messages.setup$, signal);
@@ -2676,7 +2667,10 @@ interface MessageCommandsDeps {
   >;
   readonly draft: DraftSignals;
   readonly cancelDraftSync$: Command<void, []>;
-  readonly flushDraftClear$: Command<Promise<void>, [AbortSignal]>;
+  readonly flushDraftClear$: Command<
+    Promise<void>,
+    [Promise<void>, AbortSignal]
+  >;
   readonly sendEvent$: ChatEventSignals["sendEvent$"];
   readonly queuedEvents$: ChatEventSignals["queuedEvents$"];
   readonly liveRunIds$: ChatEventSignals["liveRunIds$"];
@@ -2752,33 +2746,31 @@ function createThreadSubmitMessageSignal({
       const runOptions = runOptionsFromModelProviderSelection(
         modelSelection.selection,
       );
-      await Promise.all([
-        set(flushDraftClear$, signal),
-        set(
-          sendEvent$,
-          {
-            kind: "input",
-            delivery: action === "queue" ? "queue" : "run",
-            suggestionDirection,
-            prompt: result.prompt,
-            hasTextContent: result.hasTextContent,
-            userMessage,
-            selectedModel: modelSelection.selection.selectedModel,
-            ...(runOptions === undefined ? {} : { runOptions }),
-            ...(features[FeatureSwitchKey.RealAgentInPreview]
-              ? { realAgentInPreview: true }
-              : {}),
-            ...(onOptimisticSend
-              ? {
-                  onOptimisticSend: () => {
-                    onOptimisticSend(submission);
-                  },
-                }
-              : {}),
-          },
-          signal,
-        ),
-      ]);
+      const sent = set(
+        sendEvent$,
+        {
+          kind: "input",
+          delivery: action === "queue" ? "queue" : "run",
+          suggestionDirection,
+          prompt: result.prompt,
+          hasTextContent: result.hasTextContent,
+          userMessage,
+          selectedModel: modelSelection.selection.selectedModel,
+          ...(runOptions === undefined ? {} : { runOptions }),
+          ...(features[FeatureSwitchKey.RealAgentInPreview]
+            ? { realAgentInPreview: true }
+            : {}),
+          ...(onOptimisticSend
+            ? {
+                onOptimisticSend: () => {
+                  onOptimisticSend(submission);
+                },
+              }
+            : {}),
+        },
+        signal,
+      );
+      await Promise.all([sent, set(flushDraftClear$, sent, signal)]);
       signal.throwIfAborted();
       if (action === "send") {
         L.debug("sendMessage$ POST accepted", { threadId });
@@ -2877,8 +2869,7 @@ function createThinkingIndicatorSignals() {
 
 function publicChatThreadEventSignals(events: MessageListSignals) {
   return {
-    runActivity: events.runActivity,
-    diagnostics: events.diagnostics,
+    agentActivity: events.agentActivity,
     latestRunFinishCreatedAt$: events.latestRunFinishCreatedAt$,
     visibleRows$: events.visibleRows$,
     transcriptPages: events.transcriptPages,
@@ -2891,7 +2882,6 @@ function publicChatThreadEventSignals(events: MessageListSignals) {
     imageNavigation: events.imageNavigation,
     browserSessionSignals: events.browserSessionSignals,
     hasEvents$: events.hasEvents$,
-    thinkingIndicators$: events.thinkingIndicators$,
     thinkingIndicatorsShown$: events.thinkingIndicatorsShown$,
     runFinished$: events.runFinished$,
     donePhrase$: events.donePhrase$,
@@ -2990,7 +2980,12 @@ function createThreadComposerSignalsWithContext(
       cancelDraftSync$: command(() => {
         return undefined;
       }),
-      flushDraftClear$: noOpComposerDraftAction$,
+      flushDraftClear$: command(
+        (_context, sent: Promise<void>, signal: AbortSignal) => {
+          signal.throwIfAborted();
+          return sent;
+        },
+      ),
       loadDraft$: noOpComposerDraftAction$,
     };
   const messageActions = createThreadMessageActions({

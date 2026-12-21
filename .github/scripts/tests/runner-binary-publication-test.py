@@ -512,16 +512,17 @@ if [ "$policy" = kill ]; then
 else
   runner_binary_r2_run "early-${policy}" 60 - - forward \
     "$TEST_PYTHON" -c '
-import os, pathlib, signal, sys, time
+import os, pathlib, signal, sys
 ready, marker = sys.argv[1], pathlib.Path(sys.argv[2])
 marker.write_text("active\n")
-def on_term(_signum, _frame):
-    marker.unlink(missing_ok=True)
-    sys.exit(143)
-signal.signal(signal.SIGTERM, on_term)
+# Block before announcing readiness so an early TERM stays pending for sigwait.
+term = {signal.SIGTERM}
+signal.pthread_sigmask(signal.SIG_BLOCK, term)
 with open(ready, "w") as handle:
     handle.write(f"{os.getpid()}\n")
-time.sleep(300)
+signal.sigwait(term)
+marker.unlink()
+sys.exit(143)
 ' "$ready" "$child_marker"
 fi
 """

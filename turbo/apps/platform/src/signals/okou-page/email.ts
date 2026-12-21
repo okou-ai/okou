@@ -153,6 +153,7 @@ export const watchEmailConnection$ = command(({ set }, signal: AbortSignal) => {
   set(
     setAblyLoop$,
     {
+      scope: "member",
       topic: "email:changed",
       loopCommand$: refreshEmailFromChange$,
     },
@@ -161,6 +162,7 @@ export const watchEmailConnection$ = command(({ set }, signal: AbortSignal) => {
   set(
     setAblyLoop$,
     {
+      scope: "member",
       topic: "connector:changed",
       loopCommand$: refreshEmailFromChange$,
     },

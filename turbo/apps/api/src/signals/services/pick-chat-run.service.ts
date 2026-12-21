@@ -621,9 +621,7 @@ function createPickObjects() {
         return { result: { kind: "none" }, cursor };
       }
       const activation = (async () => {
-        await publishDesktopShellAuthorizationChangedSafely(
-          pending.head.userId,
-        );
+        await publishDesktopShellAuthorizationChangedSafely(pending.head);
         signal.throwIfAborted();
         await set(claimed.publishPendingRun$, pending, signal);
       })();

@@ -1,7 +1,7 @@
 import { command } from "ccstate";
 import { userTemplatesContract } from "@okouai/api-contracts/contracts/user-templates";
 import { userTemplates } from "@okouai/db/schema/user-template";
-import { and, desc, eq, or } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 
 import { conflict, notFound } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
@@ -36,6 +36,7 @@ import {
   resolveCatalogPreviewAssets$,
   templatePreviewAssetsForRow,
   templateReadAuth,
+  visibleUserTemplatesWhere,
   templateWriteAuth,
   updateOwnedUserTemplateMetadata$,
 } from "../services/template-package.service";
@@ -51,19 +52,6 @@ const templatePublishAuth = {
 
 function templateNotFound(templateId: string) {
   return notFound(`User template not found: ${templateId}`);
-}
-
-function visibleUserTemplatesWhere(auth: {
-  readonly orgId: string;
-  readonly userId: string;
-}) {
-  return and(
-    eq(userTemplates.orgId, auth.orgId),
-    or(
-      eq(userTemplates.ownerUserId, auth.userId),
-      eq(userTemplates.visibility, "organization"),
-    ),
-  );
 }
 
 const listVisibleUserTemplates$ = command(async ({ get }) => {

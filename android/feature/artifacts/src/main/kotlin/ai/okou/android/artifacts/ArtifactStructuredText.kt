@@ -2,6 +2,8 @@ package ai.okou.android.artifacts
 
 import ai.okou.android.chat.codeDisplayText
 import ai.okou.android.chat.codeLanguageName
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 const val MAX_STRUCTURED_TABLE_ROWS = 500
 const val MAX_STRUCTURED_TABLE_COLUMNS = 64
@@ -29,6 +31,44 @@ data class PreparedArtifactText(
     val structured: ArtifactStructuredText?,
     val truncation: ArtifactTextTruncation?,
 )
+
+data class PreparedArtifactDocument<M : ArtifactMarkdownContent>(
+    val text: String,
+    val markdown: M?,
+    val structured: ArtifactStructuredText?,
+    val truncation: ArtifactTextTruncation?,
+)
+
+suspend fun <M : ArtifactMarkdownContent> prepareArtifactDocumentPreview(
+    contentType: String,
+    filename: String,
+    rawText: String,
+    byteTruncated: Boolean,
+    previewBytes: Long? = null,
+    totalBytes: Long? = null,
+    parseMarkdown: (String) -> M? = { null },
+): PreparedArtifactDocument<M> =
+    withContext(Dispatchers.Default) {
+        val format = artifactDocumentFormat(contentType, filename)
+        val prepared =
+            prepareArtifactDocumentText(
+                format = format,
+                rawText = rawText,
+                byteTruncated = byteTruncated,
+                previewBytes = previewBytes,
+                totalBytes = totalBytes,
+            )
+        val markdown =
+            if (format == ArtifactDocumentFormat.Markdown) {
+                parseMarkdown(prepared.text)
+            } else null
+        PreparedArtifactDocument(
+            text = prepared.text,
+            markdown = markdown,
+            structured = prepared.structured,
+            truncation = prepared.truncation,
+        )
+    }
 
 sealed interface ArtifactStructuredText {
     data class Table(

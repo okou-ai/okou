@@ -214,19 +214,10 @@ async fn send(api_url: String, ops: Vec<Operation>) {
     if ops.is_empty() {
         return;
     }
-    let payload = serde_json::json!({
-        "runId": "00000000-0000-0000-0000-000000000000",
-        "runnerVersion": env!("CARGO_PKG_VERSION"),
-        "sandboxOperations": ops,
-    });
     let _ = reqwest::Client::new()
-        .post(format!(
-            "{}/api/webhooks/run/telemetry",
-            api_url.trim_end_matches('/')
-        ))
-        .bearer_auth("test-token")
+        .post(format!("{}/observations", api_url.trim_end_matches('/')))
         .timeout(Duration::from_secs(10))
-        .json(&payload)
+        .json(&ops)
         .send()
         .await;
 }

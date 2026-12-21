@@ -267,6 +267,7 @@ function createEditorActions(
         target ? { kind: "target", id: target } : { kind: "unselected" },
       );
     }
+    set(beginAddressEdit$, "interaction");
   });
   return { beginAddressEdit$, blurAddress$, editAddress$, resetAddress$ };
 }

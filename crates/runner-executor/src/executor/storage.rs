@@ -2197,7 +2197,6 @@ fn measure_decoded_entry(
             single.storages.push(std::mem::replace(
                 storage,
                 guest_contracts::storage_manifest::StorageEntry {
-                    template_guidance: None,
                     mount_path: String::new(),
                     archive_url: None,
                     cached: false,

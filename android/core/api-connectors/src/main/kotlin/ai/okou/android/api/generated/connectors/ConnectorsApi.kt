@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.HTTP
 import retrofit2.http.Header
@@ -19,6 +20,19 @@ import retrofit2.http.Query
 import retrofit2.http.QueryMap
 
 interface ConnectorsApi {
+    @GET("/api/mcp-connectors/tools/form")
+    suspend fun `mcpToolForm`(
+        @Header("Authorization") token: String,
+        @Query("requestId") `queryRequestId`: String,
+        @Query("threadId") `queryThreadId`: String,
+    ): Response<McpToolConfirmation>
+
+    @POST("/api/mcp-connectors/tools/answer")
+    suspend fun `answerMcpToolForm`(
+        @Header("Authorization") token: String,
+        @Body body: McpToolAnswerRequest,
+    ): Response<McpToolCallback>
+
     @GET("/api/connector-catalog/discovery")
     suspend fun `connectorDiscovery`(
         @Header("Authorization") token: String,
@@ -130,6 +144,13 @@ interface ConnectorsApi {
         @Body body: ConnectorOauthStartRequest,
     ): Response<ConnectorOauthStart>
 
+    @GET("/api/connectors/{connectorSlug}/callback")
+    suspend fun `connectorOauthCallbackWire`(
+        @Header("Authorization") token: String,
+        @Path("connectorSlug") `pathConnectorSlug`: String,
+        @QueryMap parameters: Map<String, String>,
+    ): Response<ConnectorOauthCallback>
+
     @POST("/api/connectors/{connectorSlug}/openid/start")
     suspend fun `connectorOpenIdStart`(
         @Header("Authorization") token: String,
@@ -193,11 +214,45 @@ interface ConnectorsApi {
         @Header("Authorization") token: String,
     ): Response<CustomConnectors>
 
+    @POST("/api/custom-connectors")
+    suspend fun `customConnectorCreate`(
+        @Header("Authorization") token: String,
+        @Body body: CustomConnectorCreateRequest,
+    ): Response<CustomConnector>
+
+    @GET("/api/custom-connectors/{id}")
+    suspend fun `customConnectorGet`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+    ): Response<CustomConnector>
+
+    @PUT("/api/custom-connectors/{id}")
+    suspend fun `customConnectorUpdate`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+        @Body body: CustomConnectorUpdateRequest,
+    ): Response<CustomConnector>
+
+    @PUT("/api/custom-connectors/{id}/access")
+    suspend fun `customConnectorShare`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+        @Body body: CustomConnectorShareRequest,
+    ): Response<Unit>
+
+    @DELETE("/api/custom-connectors/{id}")
+    suspend fun `customConnectorDelete`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+    ): Response<Unit>
+
     @POST("/api/custom-connectors/{id}/oauth2/start")
     suspend fun `customConnectorOauthStart`(
         @Header("Authorization") token: String,
         @Path("id") `pathId`: String,
         @Body body: CustomConnectorOauthStartRequest,
+        @Header("x-okou-native-connector-callback")
+        `headerXOkouNativeConnectorCallback`: String? = null,
     ): Response<CustomConnectorOauthStart>
 
     @PUT("/api/custom-connectors/{id}/values")
@@ -533,6 +588,32 @@ fun ConnectorOauthCompletionQuery.toQueryParameters(): Map<String, String> {
             .count { it } == 1,
     ) {
         "Invalid ConnectorOauthCompletionQuery"
+    }
+    return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
+}
+
+suspend fun ConnectorsApi.`connectorOauthCallback`(
+    token: String,
+    `pathConnectorSlug`: String,
+    query: ConnectorOauthCallbackQuery,
+): Response<ConnectorOauthCallback> =
+    `connectorOauthCallbackWire`(token, `pathConnectorSlug`, query.toQueryParameters())
+
+fun ConnectorOauthCallbackQuery.toQueryParameters(): Map<String, String> {
+    val value =
+        Json.encodeToJsonElement(ConnectorOauthCallbackQuery.serializer(), this) as JsonObject
+    require(
+        listOf(
+                (value.keys.all { it in setOf("code", "state", "responseMode") } &&
+                    value["code"].let { field -> (field is JsonPrimitive && field.isString) } &&
+                    value["state"].let { field -> (field is JsonPrimitive && field.isString) } &&
+                    value["responseMode"].let { field ->
+                        (field is JsonPrimitive && field.isString && field.content == "json")
+                    }),
+            )
+            .count { it } == 1,
+    ) {
+        "Invalid ConnectorOauthCallbackQuery"
     }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }

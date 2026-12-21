@@ -31,6 +31,8 @@ pub mod managed_command;
 pub mod managed_task;
 pub mod memory_snapshot;
 pub mod model_transport;
+#[cfg(all(target_os = "linux", feature = "session-files"))]
+pub mod nofollow_fs;
 pub mod okou_cli;
 pub mod oom_evidence;
 pub mod process_containment;
@@ -40,6 +42,10 @@ pub mod runtime_paths;
 pub mod sandbox_startup;
 #[cfg(target_os = "linux")]
 pub mod sealed_input;
+pub mod session_backup;
+#[cfg(all(target_os = "linux", feature = "session-files"))]
+pub mod session_files;
+pub mod session_source;
 pub mod stdout_framing;
 pub mod storage_files;
 pub mod storage_manifest;

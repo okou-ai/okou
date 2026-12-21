@@ -540,6 +540,19 @@ composer variant. They are not a supported API for a new surface; reach for
 `surfaceVariants` instead. The chat transcript card reads its own
 `--okou-chat-card-*` siblings.
 
+### Tab levels and search fields
+
+A page whose first line switches what the page is uses `TabsList
+variant="title"`: each label is set as the page's title, the active one in full
+ink and the rest receding, with no icon, rule, or fill, so selection changes
+only colour and never shifts the line. A line under it that only narrows the
+content keeps `plain`; pass `indicator` when one selection layer should slide
+between its tabs instead of filling each. The two levels never share a shape.
+
+A search input is `SearchField`: the shared `Input`, a leading search glyph,
+and a clear button that returns focus to the field. Do not compose a new search
+box from `Input` and an icon.
+
 ### Menu and select rows
 
 Every popup list draws one row height: 36px, the same figure `Button` ships as
@@ -1872,7 +1885,8 @@ borrowed-name rule above is what separates the two.
 ## Clerk Customization
 
 This section defines the styling boundary for the hosted Clerk authentication UI
-under `turbo/apps/platform/src/views/auth-v1`. The goal is a branded, legible,
+under `turbo/apps/platform/src/views/auth-v1` and the standalone `UserProfile`
+dialog for account settings. The goal is a branded, legible,
 accessible auth surface that continues to use Clerk's public customization
 contract.
 

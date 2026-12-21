@@ -46,7 +46,10 @@ import {
 import { claudeCodeDeviceAuthContract } from "../contracts/claude-code-device-auth";
 import { codexDeviceAuthContract } from "../contracts/codex-device-auth";
 import { connectedConnectorsContract } from "../contracts/connected-connectors";
-import { computerUseAuthorizationRequestsContract } from "../contracts/computer-use";
+import {
+  computerUseAuthorizationRequestsContract,
+  computerUseHostsContract,
+} from "../contracts/computer-use";
 import { connectorAccountsContract } from "../contracts/connector-accounts";
 import { connectorPermissionsContract } from "../contracts/connector-permissions";
 import { connectorCatalogContract } from "../contracts/connector-catalog";
@@ -78,6 +81,7 @@ import { iosLiveActivitiesContract } from "../contracts/ios-live-activities";
 import { iosPushRegistrationsContract } from "../contracts/ios-push-registrations";
 import { modelCatalogContract } from "../contracts/model-catalog";
 import { modelsV2Contract } from "../contracts/models";
+import { nodeTunnelContract } from "../contracts/node-tunnel";
 import { orgContract } from "../contracts/org-routes";
 import {
   personalModelProviderAccountsByIdContract,
@@ -135,6 +139,7 @@ export const iosClientContracts: readonly {
 }[] = [
   { id: "ios.instructionsContract.get", route: instructionsContract.get },
   { id: "ios.instructionsContract.update", route: instructionsContract.update },
+  { id: "ios.composerDraftContract.sync", route: composerDraftContract.sync },
   { id: "ios.composerDraftContract.get", route: composerDraftContract.get },
   { id: "ios.composerDraftContract.patch", route: composerDraftContract.patch },
   {
@@ -175,6 +180,10 @@ export const iosClientContracts: readonly {
   {
     id: "ios.browserAuthorizationRequestsContract.apply",
     route: browserAuthorizationRequestsContract.apply,
+  },
+  {
+    id: "ios.computerUseHostsContract.get",
+    route: computerUseHostsContract.get,
   },
   {
     id: "ios.computerUseAuthorizationRequestsContract.get",
@@ -297,6 +306,10 @@ export const iosClientContracts: readonly {
   {
     id: "ios.chatThreadDraftContract.readComposer",
     route: chatThreadDraftContract.readComposer,
+  },
+  {
+    id: "ios.chatThreadDraftContract.syncComposer",
+    route: chatThreadDraftContract.syncComposer,
   },
   {
     id: "ios.chatThreadDraftContract.saveComposer",
@@ -541,6 +554,18 @@ export const iosClientContracts: readonly {
   },
   { id: "ios.modelCatalogContract.get", route: modelCatalogContract.get },
   { id: "ios.modelsV2Contract.list", route: modelsV2Contract.list },
+  {
+    id: "ios.nodeTunnelContract.authorizeStream",
+    route: nodeTunnelContract.authorizeStream,
+  },
+  {
+    id: "ios.nodeTunnelContract.connectV3",
+    route: nodeTunnelContract.connectV3,
+  },
+  {
+    id: "ios.nodeTunnelContract.pairStream",
+    route: nodeTunnelContract.pairStream,
+  },
   { id: "ios.orgContract.get", route: orgContract.get },
   { id: "ios.orgContract.reverification", route: orgContract.reverification },
   {
@@ -599,6 +624,10 @@ export const iosClientContracts: readonly {
   {
     id: "ios.remoteDevicesContract.moveConnection",
     route: remoteDevicesContract.moveConnection,
+  },
+  {
+    id: "ios.remoteDevicesContract.approveBatch",
+    route: remoteDevicesContract.approveBatch,
   },
   {
     id: "ios.remoteDevicesContract.setServiceAccess",

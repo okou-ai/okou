@@ -4092,7 +4092,7 @@ describe("connectors BDD", () => {
       connectedGithubUsername: "bdd-github-user",
     });
     expect(channelsPublishedTo(context.mocks, "github:changed")).toContain(
-      `user:${admin.userId}`,
+      `user-org:${admin.userId}:${admin.orgId}:member`,
     );
   });
 });
@@ -5087,6 +5087,9 @@ describe("connectors BDD Run flows", () => {
     async () => {
       const envSetup = prepareConnectorRunEnv();
       const { actor } = envSetup;
+      await connectors.updateFeatureSwitches(actor, {
+        [FeatureSwitchKey.OnDemandConnectorSkills]: false,
+      });
       const prefix = `https://skill-versions-${randomUUID().slice(0, 8)}.example.test/v1`;
       const initialMarkdown = "# Initial Connector Skill\nUse v1 endpoint.";
       const updatedMarkdown = "# Updated Connector Skill\nUse v2 endpoint.";

@@ -37,10 +37,6 @@ const invalidTokenResponse = Object.freeze({
 
 const invalidBodyResponse = badRequestMessage("Invalid firewall auth body");
 
-function unsupportedIntent(intent: { readonly kind: string } | undefined) {
-  return intent !== undefined && intent.kind !== "direct";
-}
-
 const firewallAuthRoute$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const authHeader = get(authorization$);
@@ -65,11 +61,6 @@ const firewallAuthRoute$ = command(
         return badRequestMessage("Invalid JSON body");
       }
       return invalidBodyResponse;
-    }
-
-    const { networkIntent, networkRequest } = bodyResult.data;
-    if ([networkIntent, networkRequest?.intent].some(unsupportedIntent)) {
-      return badRequestMessage("Unsupported connector network intent");
     }
 
     if (

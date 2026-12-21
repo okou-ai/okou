@@ -1,13 +1,14 @@
-import { redeemStreamPairing$ } from "../services/node-stream-pairing";
-import { nodeCredentials } from "../services/pipe-grant";
+import { nodeMemberVersions$ } from "../services/node-access-versions";
 import {
-  NODE_RENDEZVOUS_CAPABILITY,
+  type IrohHostTransport,
   NODE_V3_PRESENCE,
   NODE_TUNNEL_V3_CAPABILITY,
 } from "@okouai/api-contracts/contracts/node-tunnel";
-import { trace } from "@opentelemetry/api";
+import {
+  REMOTE_SHARE_CAPABILITY,
+  REMOTE_UPDATE_CAPABILITY,
+} from "@okouai/api-contracts/contracts/remote-devices";
 import { desktopUpgradeRequired } from "../../lib/desktop-compatibility";
-import { logger } from "../../lib/log";
 import {
   command,
   type Command,
@@ -17,10 +18,7 @@ import {
 } from "ccstate";
 import { computerUseSessionHostsContract as contract } from "@okouai/api-contracts/contracts/computer-use";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
-import {
-  computerUseHostChannelName,
-  computerUseCommandsChangedEvent,
-} from "@okouai/api-contracts/contracts/realtime";
+import { computerUseHostChannelName } from "@okouai/api-contracts/contracts/realtime";
 
 import { httpError, notFound, providerUnavailable } from "../../lib/error";
 import { authRoute } from "../auth/auth-route";
@@ -30,11 +28,11 @@ import {
   setAuthContext$,
 } from "../auth/auth-context";
 import { bodyResultOf, pathParamsOf } from "../context/request";
-import { authorization$, cfIpCountry$, setResHeader$ } from "../context/hono";
+import { authorization$, setResHeader$ } from "../context/hono";
 import { clerkRateLimit, clerkReadUnavailable } from "../external/clerk";
 import {
   createComputerUseHostRealtimeToken,
-  publishUserSignal,
+  publishRequiredComputerUpdateSafely,
 } from "../external/realtime";
 import {
   isNodeHostCredential,
@@ -46,13 +44,13 @@ import {
 import { settle } from "../utils";
 import type { RouteEntry } from "../route-entry";
 import {
+  requiredHostUpgrade,
   enrollNodeComputerUseHost$,
   startComputerUseHost$,
   startNodeComputerUseHost$,
   revokeNodeComputerUseHost$,
-  heartbeatComputerUseHost$,
+  syncComputerUseHostState$,
   stopComputerUseHost$,
-  claimNextComputerUseHostCommand$,
 } from "../services/computer-use.service";
 import { resolveIrohRelaySession$ } from "../services/iroh-transport";
 import {
@@ -98,7 +96,6 @@ const invalidIrohTransport = Object.freeze({
     },
   },
 });
-const L = logger("ComputerUseConnection");
 const invalidConnection = Object.freeze(
   createErrorResponse(
     "HOST_CONNECTION_INVALID",
@@ -347,6 +344,39 @@ const enroll$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 
+const hostRelay$ = command(
+  async (
+    { set },
+    { identity }: HostRouteAuth,
+    host: {
+      readonly supportedCapabilities: readonly string[];
+      readonly irohTransport?: IrohHostTransport | null | undefined;
+    },
+    signal: AbortSignal,
+  ) => {
+    if (
+      !host.irohTransport &&
+      !host.supportedCapabilities.includes(NODE_TUNNEL_V3_CAPABILITY)
+    ) {
+      return {};
+    }
+    const relay = await set(
+      resolveIrohRelaySession$,
+      { userId: identity.userId, orgId: identity.orgId },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!relay) {
+      return {};
+    }
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    return {
+      irohRelays: [...relay.relayUrls],
+      irohRelayToken: relay.relayToken,
+    };
+  },
+);
+
 const registerBody$ = bodyResultOf(contract.register);
 const register$ = command(
   async ({ get, set }, auth: HostRouteAuth, signal: AbortSignal) => {
@@ -355,23 +385,7 @@ const register$ = command(
     if (!body.ok) {
       return body.response;
     }
-    // Old APIs store capabilities verbatim but ignore the separate opt-in.
-    // Retire negotiation after old hosts drain, floors exclude them and
-    // pre-rendezvous APIs are no longer serving or retained for rollback.
-    const supportedCapabilities = body.data.supportedCapabilities.filter(
-      (name) => {
-        return name !== NODE_RENDEZVOUS_CAPABILITY;
-      },
-    );
-    const rendezvous =
-      body.data.rendezvous &&
-      body.data.livenessMode === "presence" &&
-      body.data.presenceOnly &&
-      supportedCapabilities.length < 50;
-    if (rendezvous) {
-      supportedCapabilities.push(NODE_RENDEZVOUS_CAPABILITY);
-    }
-    const registration = { ...body.data, supportedCapabilities };
+    const registration = body.data;
     const result =
       auth.kind === "node"
         ? await set(
@@ -402,145 +416,59 @@ const register$ = command(
     if (result.status === "invalid_iroh_transport") {
       return invalidIrohTransport;
     }
-    const wantsIrohRelay =
-      Boolean(body.data.irohTransport) ||
-      supportedCapabilities.includes(NODE_TUNNEL_V3_CAPABILITY);
-    const relaySession = wantsIrohRelay
-      ? await set(
-          resolveIrohRelaySession$,
-          {
-            userId: auth.identity.userId,
-            orgId: auth.identity.orgId,
-            callerCountry: get(cfIpCountry$),
-          },
-          signal,
-        )
-      : null;
+    const relay = await set(hostRelay$, auth, registration, signal);
     signal.throwIfAborted();
-    if (relaySession) {
-      set(setResHeader$, "Cache-Control", "private, no-store");
-    }
     return {
       status: 200 as const,
       body: {
         hostId: result.hostId,
-        ...(result.livenessMode !== "heartbeat"
-          ? { livenessMode: "presence" as const }
-          : {}),
-        ...(result.livenessMode === "presence-only"
-          ? { presenceOnly: true }
-          : {}),
         connectionGeneration: result.connectionGeneration,
-        ...(rendezvous ? { rendezvous: true } : {}),
-        ...(rendezvous && supportedCapabilities.includes(NODE_V3_PRESENCE)
-          ? {
-              v3Channel: computerUseHostChannelName(
-                auth.identity.userId,
-                auth.identity.orgId,
-                result.hostId,
-                result.connectionGeneration,
-              ),
-            }
-          : {}),
-        ...(relaySession
-          ? {
-              irohRelays: [...relaySession.relayUrls],
-              irohRelayToken: relaySession.relayToken,
-            }
-          : {}),
-        commandNotifications: {
-          channelName: computerUseHostChannelName(
-            auth.identity.userId,
-            auth.identity.orgId,
-            result.hostId,
-            result.connectionGeneration,
-          ),
-          eventName: computerUseCommandsChangedEvent,
-        },
+        // Required by installed Desktop registration decoders.
+        rendezvous: false as const,
+        v3Channel: computerUseHostChannelName(
+          auth.identity.userId,
+          auth.identity.orgId,
+          result.hostId,
+          result.connectionGeneration,
+        ),
+        ...relay,
       },
     };
   },
 );
 
-function createHeartbeatHandler(
-  route: typeof contract.heartbeat | typeof contract.state,
-  publishHostsChanged: boolean,
-) {
-  return hostBodyHandler(
-    pathParamsOf(route),
-    bodyResultOf(route),
-    async ({ get, set }, { auth, params, body }, signal) => {
-      const result = await set(
-        heartbeatComputerUseHost$,
-        { ...params, ...body, ...auth.identity },
-        signal,
-      );
-      signal.throwIfAborted();
-      if (result.status === "invalid_connection") {
-        return invalidConnection;
-      }
-      if (result.status === "invalid_iroh_transport") {
-        return invalidIrohTransport;
-      }
-      const wantsIrohRelay =
-        Boolean(body.irohTransport) ||
-        body.supportedCapabilities.includes(NODE_TUNNEL_V3_CAPABILITY);
-      const relaySession = wantsIrohRelay
-        ? await set(
-            resolveIrohRelaySession$,
-            {
-              userId: auth.identity.userId,
-              orgId: auth.identity.orgId,
-              callerCountry: get(cfIpCountry$),
-            },
-            signal,
-          )
-        : null;
-      signal.throwIfAborted();
-      if (relaySession) {
-        set(setResHeader$, "Cache-Control", "private, no-store");
-      }
-      if (publishHostsChanged) {
-        await publishUserSignal(
-          [auth.identity.userId],
-          "computerUseHostsChanged",
-        );
-        signal.throwIfAborted();
-      }
-      return {
-        status: 200 as const,
-        body: {
-          ok: true as const,
-          hostId: result.hostId,
-          hasPendingCommands: result.hasPendingCommands,
-          ...(relaySession
-            ? {
-                irohRelays: [...relaySession.relayUrls],
-                irohRelayToken: relaySession.relayToken,
-              }
-            : {}),
-        },
-      };
-    },
-  );
-}
-
-const heartbeat$ = createHeartbeatHandler(contract.heartbeat, false);
-const state$ = createHeartbeatHandler(contract.state, true);
-
-const rendezvous$ = hostBodyHandler(
-  pathParamsOf(contract.rendezvous),
-  bodyResultOf(contract.rendezvous),
+const state$ = hostBodyHandler(
+  pathParamsOf(contract.state),
+  bodyResultOf(contract.state),
   async ({ set }, { auth, params, body }, signal) => {
-    const authority = { ...params, ...body, ...auth.identity };
-    const host = await set(resolveComputerUseHost$, authority, signal);
-    if (!host?.supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY)) {
+    const result = await set(
+      syncComputerUseHostState$,
+      { ...params, ...body, ...auth.identity },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (result.status === "upgrade_required") {
+      return desktopUpgradeRequired(result.minimumSupportedVersion);
+    }
+    if (result.status === "invalid_connection") {
       return invalidConnection;
     }
-    set(setResHeader$, "Cache-Control", "private, no-store");
-    return { status: 200 as const, body: nodeCredentials(authority) };
+    if (result.status === "invalid_iroh_transport") {
+      return invalidIrohTransport;
+    }
+    const relay = await set(hostRelay$, auth, body, signal);
+    signal.throwIfAborted();
+    return {
+      status: 200 as const,
+      body: {
+        ok: true as const,
+        hostId: result.hostId,
+        ...relay,
+      },
+    };
   },
 );
+
 const v3Access$ = hostBodyHandler(
   pathParamsOf(contract.v3Access),
   bodyResultOf(contract.v3Access),
@@ -559,33 +487,12 @@ const v3Access$ = hostBodyHandler(
       body: {
         control: host.controlRevocation,
         network: host.networkRevocation,
+        generation: host.connectionGeneration,
+        ...(host.supportedCapabilities.includes(REMOTE_SHARE_CAPABILITY)
+          ? { members: await set(nodeMemberVersions$, host.id, signal) }
+          : {}),
       },
     };
-  },
-);
-const v3Pair$ = hostBodyHandler(
-  pathParamsOf(contract.v3Pair),
-  bodyResultOf(contract.v3Pair),
-  async ({ set }, { auth, params, body }, signal) => {
-    const authority = {
-      ...auth.identity,
-      ...params,
-      connectionGeneration: body.connectionGeneration,
-    };
-    const host = await set(resolveComputerUseHost$, authority, signal);
-    if (!host?.supportedCapabilities.includes(NODE_V3_PRESENCE)) {
-      return invalidConnection;
-    }
-    set(setResHeader$, "Cache-Control", "private, no-store");
-    const pairingKey = await set(
-      redeemStreamPairing$,
-      authority,
-      body.ticketId,
-      signal,
-    );
-    return pairingKey
-      ? { status: 200 as const, body: { pairingKey } }
-      : invalidConnection;
   },
 );
 const realtimeToken$ = hostBodyHandler(
@@ -594,65 +501,19 @@ const realtimeToken$ = hostBodyHandler(
   async ({ set }, { auth, params, body }, signal) => {
     const authority = { ...params, ...body, ...auth.identity };
     const host = await set(resolveComputerUseHost$, authority, signal);
-    if (
-      !host ||
-      (host.supportedCapabilities.includes(NODE_RENDEZVOUS_CAPABILITY) &&
-        !host.supportedCapabilities.includes(NODE_V3_PRESENCE))
-    ) {
-      return invalidConnection;
-    }
-    const token = await createComputerUseHostRealtimeToken(
-      authority,
-      signal,
-      host.supportedCapabilities.includes(NODE_V3_PRESENCE),
-    );
-    return { status: 200 as const, body: token };
-  },
-);
-
-const connectionEvent$ = hostBodyHandler(
-  pathParamsOf(contract.connectionEvent),
-  bodyResultOf(contract.connectionEvent),
-  async ({ set }, { auth, params, body }, signal) => {
-    const host = await set(
-      resolveComputerUseHost$,
-      {
-        ...params,
-        ...auth.identity,
-        connectionGeneration: body.connectionGeneration,
-      },
-      signal,
-    );
     if (!host) {
       return invalidConnection;
     }
-    const span = trace
-      .getTracer("computer-use")
-      .startSpan("computer_use.notification.transition", {
-        attributes: {
-          "computer_use.host_id": host.id,
-          "computer_use.connection_generation": host.connectionGeneration,
-          "computer_use.app_version": host.appVersion,
-          "computer_use.liveness_mode": host.livenessMode,
-          "computer_use.notification.event": body.event,
-          ...(body.reasonCode === undefined
-            ? {}
-            : {
-                "computer_use.notification.reason_code": body.reasonCode,
-              }),
-        },
-      });
-    span.end();
-    L.debug("Desktop notification connection transition", {
-      hostId: host.id,
-      connectionGeneration: host.connectionGeneration,
-      appVersion: host.appVersion,
-      mode: host.livenessMode,
-      source: "desktop_sdk",
-      event: body.event,
-      reasonCode: body.reasonCode,
-    });
-    return { status: 204 as const, body: undefined };
+    const token = await createComputerUseHostRealtimeToken(authority, signal);
+    // An idle host can renew its presence indefinitely without a state change.
+    // Keep its subscription alive to deliver the update on this generation.
+    if (
+      host.supportedCapabilities.includes(REMOTE_UPDATE_CAPABILITY) &&
+      requiredHostUpgrade(host)
+    ) {
+      publishRequiredComputerUpdateSafely(authority);
+    }
+    return { status: 200 as const, body: token };
   },
 );
 
@@ -700,26 +561,6 @@ const revoke$ = hostBodyHandler(
       status: 200 as const,
       body: { ok: true as const, hostId: result.hostId },
     };
-  },
-);
-
-const next$ = hostBodyHandler(
-  pathParamsOf(contract.next),
-  bodyResultOf(contract.next),
-  async ({ set }, { auth, params, body }, signal) => {
-    const result = await set(
-      claimNextComputerUseHostCommand$,
-      { ...params, ...body, ...auth.identity },
-      signal,
-    );
-    signal.throwIfAborted();
-    if (result.status === "upgrade_required") {
-      return desktopUpgradeRequired(result.minimumSupportedVersion);
-    }
-    if (result.status === "invalid_connection") {
-      return invalidConnection;
-    }
-    return { status: 200 as const, body: { status: "idle" as const } };
   },
 );
 
@@ -812,19 +653,11 @@ const syncWorkspaceSkillsRoute$ = createSyncSkillsHandler("workspace");
 export const computerUseSessionHostRoutes: readonly RouteEntry[] = [
   { route: contract.enroll, handler: enrollRoute(enroll$) },
   { route: contract.register, handler: hostRoute(register$) },
-  { route: contract.heartbeat, handler: hostRoute(heartbeat$) },
   { route: contract.state, handler: hostRoute(state$) },
-  { route: contract.rendezvous, handler: hostRoute(rendezvous$) },
   { route: contract.v3Access, handler: hostRoute(v3Access$) },
-  { route: contract.v3Pair, handler: hostRoute(v3Pair$) },
   { route: contract.realtimeToken, handler: hostRoute(realtimeToken$) },
-  { route: contract.connectionEvent, handler: hostRoute(connectionEvent$) },
   { route: contract.stop, handler: hostRoute(stop$) },
   { route: contract.revoke, handler: hostRoute(revoke$) },
-  {
-    route: contract.next,
-    handler: hostRoute(next$),
-  },
   { route: contract.workspaces, handler: hostRoute(hostWorkspaces$) },
   {
     route: contract.syncPersonalSkills,

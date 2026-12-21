@@ -1,9 +1,11 @@
 package ai.okou.android.auth
 
+import ai.okou.android.ConnectorAuthorizationReturnInbox
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.Organization
+import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryContinuousForegroundRead
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.chat.AssistantRecoveryModel
@@ -22,6 +24,8 @@ import ai.okou.android.chat.WorkspaceNamePresentation
 import ai.okou.android.chat.WorkspaceSearchModel
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorPermissionInvalidation
+import ai.okou.android.connectors.ConnectorRealtimeInvalidation
+import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.entry.AppEntryAction
 import ai.okou.android.entry.AppEntryInbox
 import ai.okou.android.entry.AppEntryRequest
@@ -38,10 +42,14 @@ import ai.okou.android.push.AndroidPushRegistrar
 import ai.okou.android.push.NotificationDestination
 import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.push.PushForegroundTracker
+import ai.okou.android.remotedevices.RemoteDeviceDirectoryModel
+import ai.okou.android.remotedevices.RemoteDeviceRealtimeInvalidation
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsCache
 import ai.okou.android.settings.WorkspaceSettingsModel
+import ai.okou.android.settings.WorkspaceSettingsRealtimeInvalidation
 import ai.okou.android.share.IncomingShareInbox
+import ai.okou.android.web.AuthenticatedWebProfileStore
 import ai.okou.android.workflows.WorkflowModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -58,6 +66,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
@@ -71,6 +80,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -118,6 +128,9 @@ data class ReadyWorkspace(
     val connectors
         get() = entries.connectors
 
+    val computers
+        get() = entries.computers
+
     val search
         get() = entries.search
 }
@@ -129,6 +142,7 @@ internal constructor(
     val search: WorkspaceSearchModel,
     val workflows: WorkflowModel?,
     val connectors: ConnectorModel?,
+    val computers: RemoteDeviceDirectoryModel?,
     val settings: WorkspaceSettingsModel,
     val instructions: PersonalInstructionsModel,
 ) {
@@ -298,12 +312,14 @@ class SessionModel(
     private val settingsCache: WorkspaceSettingsCache? = null,
     private val searchRecents: SearchRecentChatsStore? = null,
     private val incomingShares: IncomingShareInbox? = null,
+    private val connectorAuthorizationReturns: ConnectorAuthorizationReturnInbox? = null,
     private val pushRegistrar: AndroidPushRegistrar? = null,
     private val pushForeground: PushForegroundTracker? = null,
     private val notificationTaps: NotificationTapInbox? = null,
     private val notificationReconciler: AndroidNotificationReconciler? = null,
     private val appEntries: AppEntryInbox? = null,
     private val homeScreenSync: HomeScreenSync? = null,
+    private val authenticatedWebProfileStore: AuthenticatedWebProfileStore? = null,
     private val defaultWorkspaceName: () -> String = { "My Workspace" },
 ) : ViewModel() {
     @Volatile private var generation = 0L
@@ -322,6 +338,8 @@ class SessionModel(
     private val pendingPreferences = mutableMapOf<Pair<String, String>, PreferenceChange>()
     private var observed: AuthenticationState? = null
     private var operation: Job? = null
+    private var organizationObserver: Job? = null
+    private var organizationRefreshRequests: Channel<Unit>? = null
     private var membershipLoad: Job? = null
     private var membershipLoadIncludesInvitations = false
     private var membershipsComplete = false
@@ -377,6 +395,18 @@ class SessionModel(
                 }
             }
         }
+        if (connectorAuthorizationReturns != null) {
+            viewModelScope.launch {
+                connectorAuthorizationReturns.pending.collect { pending ->
+                    if (pending == null) return@collect
+                    val consumed =
+                        connectorAuthorizationReturns.consume(pending.id) ?: return@collect
+                    val ready = mutable.value.ready ?: return@collect
+                    ready.entries.connectors?.onNativeAuthorizationReturn(consumed.attemptId)
+                    ready.actionCards?.onConnectorAuthorizationReturn(consumed.attemptId)
+                }
+            }
+        }
     }
 
     private fun retire(retainWorkspaceMemory: Boolean = true) {
@@ -396,12 +426,17 @@ class SessionModel(
             }
         }
         generation++
+        connectorAuthorizationReturns?.clear()
         pushForeground?.clearWorkspace(this)
         entrySelection = null
         workspaceSwitchJob?.cancel()
         workspaceSwitchJob = null
         operation?.cancel()
         operation = null
+        organizationObserver?.cancel()
+        organizationObserver = null
+        organizationRefreshRequests?.close()
+        organizationRefreshRequests = null
         cancelMembershipLoad()
         membershipsComplete = false
         val retiredWorkspace = workspace
@@ -771,6 +806,7 @@ class SessionModel(
         if (resetWorkspaceMemory) {
             clearWorkspaceMemory()
             workspaceSetup = null
+            authenticatedWebProfileStore?.clearAllAsync()
         }
         retire(retainWorkspaceMemory = !resetWorkspaceMemory)
         when {
@@ -1079,9 +1115,9 @@ class SessionModel(
                             ConnectorModel(
                                 service,
                                 authorized = { current(ticket, snapshot) },
-                                onAccountChanged = { slug, connectionId ->
+                                onAccountChanged = { target, connectionId ->
                                     entries.connectors?.invalidateExternalChange(
-                                        slug,
+                                        target,
                                         connectionId,
                                     )
                                 },
@@ -1101,8 +1137,11 @@ class SessionModel(
                             entries.settings.defaultModel.evictCatalogOptions()
                             entries.settings.defaultModel.foreground(foreground.value)
                         },
-                        onConnectorChanged = { slug, connectionId ->
-                            entries.connectors?.invalidateExternalChange(slug, connectionId)
+                        onConnectorChanged = { target, connectionId ->
+                            entries.connectors?.invalidateExternalChange(target, connectionId)
+                        },
+                        onRemoteDeviceChanged = {
+                            entries.computers?.onExternalChange()
                         },
                         recovery = recovery,
                         composer = composer,
@@ -1620,6 +1659,7 @@ class SessionModel(
                     catalogChanges = chats.artifactCatalogChanges,
                     unavailableThreads = chats.history.unavailableThreads,
                     onCatalogDenied = onCatalogDenied,
+                    authorized = { current(ticket, snapshot) },
                 ) {
                     workspaceFailure(ticket, snapshot, it)
                 }
@@ -1631,6 +1671,7 @@ class SessionModel(
                 onCatalogRefreshed = search::catalogRefreshed,
                 sharedInlineImages = chatArtifacts.inlineImages,
                 sharedLinkEditors = chatArtifacts.linkEditors,
+                authorized = { current(ticket, snapshot) },
             ) {
                 workspaceFailure(ticket, snapshot, it)
             }
@@ -1666,6 +1707,18 @@ class SessionModel(
                     cache = settingsCache,
                     onFeedSourcesChanged = chats::invalidateForYou,
                     workspaceFeatureSwitches = featureSwitches,
+                    realtimeInvalidations =
+                        chats.chatChanges.mapNotNull { changes ->
+                            if (!changes.resync && !changes.billing && !changes.runModels) {
+                                null
+                            } else {
+                                WorkspaceSettingsRealtimeInvalidation(
+                                    billing = changes.billing,
+                                    runModels = changes.runModels,
+                                    resync = changes.resync,
+                                )
+                            }
+                        },
                 )
                 .also { it.defaultModel.foreground(foreground.value) }
         }
@@ -1676,6 +1729,7 @@ class SessionModel(
                         service,
                         authorized = { current(ticket, snapshot) },
                         onFailure = { workspaceFailure(ticket, snapshot, it) },
+                        onRunAccepted = chats.history::invalidate,
                     )
                 }
             }
@@ -1686,6 +1740,26 @@ class SessionModel(
                         service,
                         authorized = { current(ticket, snapshot) },
                         permissionInvalidations = chats.connectorPermissionInvalidations,
+                        realtimeInvalidations =
+                            chats.chatChanges.mapNotNull { changes ->
+                                val targets =
+                                    changes.connectorSlugs
+                                        .mapNotNull(ConnectorTarget::parseWireKey)
+                                        .toSet()
+                                if (
+                                    !changes.resync &&
+                                        !changes.connectorAccountAccess &&
+                                        targets.isEmpty()
+                                ) {
+                                    null
+                                } else {
+                                    ConnectorRealtimeInvalidation(
+                                        targets = targets,
+                                        accountAccessChanged = changes.connectorAccountAccess,
+                                        resync = changes.resync,
+                                    )
+                                }
+                            },
                         onPermissionsSaved = {
                             chats.notifyConnectorPermissionsChanged(
                                 ConnectorPermissionInvalidation.EditorSaved,
@@ -1695,15 +1769,97 @@ class SessionModel(
                     )
                 }
             }
+        val computers =
+            owner.remoteDeviceDirectory?.let { service ->
+                workspaceModel {
+                    RemoteDeviceDirectoryModel(
+                        service = service,
+                        authorized = { current(ticket, snapshot) },
+                        realtimeInvalidations =
+                            chats.chatChanges.mapNotNull { changes ->
+                                if (
+                                    !changes.resync &&
+                                        !changes.remoteDevices &&
+                                        !changes.runQueue &&
+                                        !changes.indicators &&
+                                        !changes.list
+                                ) {
+                                    null
+                                } else {
+                                    RemoteDeviceRealtimeInvalidation(
+                                        remoteDevices = changes.remoteDevices,
+                                        cloudUsage =
+                                            changes.runQueue || changes.indicators || changes.list,
+                                        resync = changes.resync,
+                                    )
+                                }
+                            },
+                        onDirectoryMutated = {
+                            val currentState = mutable.value
+                            val cards =
+                                currentState.ready?.actionCards
+                                    ?: (currentState.opening as? OpeningWorkspace.Authorized)
+                                        ?.actionCards
+                            cards?.remoteDeviceActions?.onDirectoryInvalidated()
+                        },
+                        onSessionFailure = { error -> workspaceFailure(ticket, snapshot, error) },
+                    )
+                }
+            }
         return WorkspaceEntryModels(
             artifacts,
             chatArtifacts,
             search,
             workflows,
             connectors,
+            computers,
             settings,
             instructions,
         )
+    }
+
+    private fun observeOrganizationChanges(
+        owner: WorkspaceSession,
+        chats: ChatListModel,
+        ticket: Long,
+        snapshot: AuthenticationState,
+    ) {
+        organizationObserver?.cancel()
+        organizationRefreshRequests?.close()
+        val requests = Channel<Unit>(Channel.CONFLATED)
+        organizationRefreshRequests = requests
+        organizationObserver = viewModelScope.launch {
+            val collector = launch {
+                chats.chatChanges.collect { changes ->
+                    if (changes.organization || changes.billing) {
+                        requests.trySend(Unit)
+                    }
+                }
+            }
+            try {
+                for (ignored in requests) {
+                    if (!current(ticket, snapshot)) break
+                    try {
+                        val updated =
+                            readWithBoundedRetry({ current(ticket, snapshot) }) {
+                                owner.organization()
+                            }
+                        if (!current(ticket, snapshot)) break
+                        val state = mutable.value
+                        val ready = state.ready ?: continue
+                        if (ready.organization != updated) {
+                            setUiState(state.copy(ready = ready.copy(organization = updated)))
+                        }
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (error: Exception) {
+                        if (workspaceFailure(ticket, snapshot, error)) break
+                    }
+                }
+            } finally {
+                collector.cancel()
+            }
+        }
     }
 
     private suspend fun finishPreparation(
@@ -1774,6 +1930,7 @@ class SessionModel(
                 opening = null,
             ),
         )
+        observeOrganizationChanges(owner, opened.chats, ticket, snapshot)
         preferences.uiState
             .map { it.localSnapshot }
             .distinctUntilChanged()
@@ -1869,7 +2026,10 @@ class SessionModel(
             }
         (state.ready?.chats ?: openingChats)?.activityForegroundChanged(active)
         if (!active) return
-        if (state.ready != null) observed?.let { refreshMemberships(state.generation, it) }
+        if (state.ready != null) {
+            observed?.let { refreshMemberships(state.generation, it) }
+            if (returning) organizationRefreshRequests?.trySend(Unit)
+        }
     }
 
     private fun workspaceFailure(
@@ -2277,6 +2437,13 @@ class SessionModel(
                     currentCoroutineContext().ensureActive()
                     authentication.signOut()
                     currentCoroutineContext().ensureActive()
+                    try {
+                        authenticatedWebProfileStore?.clearAll()
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        // Pre-open owner check repeats cleanup before any authenticated load.
+                    }
                     // A signed-in request stays pending until Clerk publishes a session change.
                     if (session == null) {
                         incomingShares?.clear()

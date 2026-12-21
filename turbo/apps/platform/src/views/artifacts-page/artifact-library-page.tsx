@@ -69,9 +69,8 @@ import {
   setArtifactLibraryCollection$,
   loadMoreArtifactCatalog$,
   loadMoreArtifactCatalogNearEnd$,
-  openArtifact$,
+  openArtifactFromTrigger$,
   reloadArtifactCatalog$,
-  rememberArtifactCatalogTrigger$,
   scrollArtifactCardIntoViewRef$,
   selectedArtifactCatalogCategory$,
   selectedArtifactCatalogKind$,
@@ -294,9 +293,8 @@ function moveArtifactFocus(event: KeyboardEvent<HTMLElement>) {
 
 function useArtifactPreview(artifact: CatalogArtifact) {
   const { t } = useTranslation();
-  const openArtifact = useSet(openArtifact$);
+  const openArtifact = useSet(openArtifactFromTrigger$);
   const signal = useGet(pageSignal$);
-  const rememberTrigger = useSet(rememberArtifactCatalogTrigger$);
   return {
     label: t(
       ($) => {
@@ -305,9 +303,8 @@ function useArtifactPreview(artifact: CatalogArtifact) {
       { title: artifact.title },
     ),
     open: (trigger: HTMLElement) => {
-      rememberTrigger(trigger);
       detach(
-        openArtifact(artifact.id, signal),
+        openArtifact(artifact.id, trigger, signal),
         Reason.DomCallback,
         "open library artifact",
       );

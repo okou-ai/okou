@@ -18,7 +18,7 @@ slots (`4dp` apart):
   visible prompt to `Search`; below `2em`, center the search icon only.
 - Place [For You](for-you.md#inbox-entry) at the top of the scrolling Inbox
   list above Projects and chats. Do not add separate Home shortcut bars or
-  Settings entries for Workflows, Connectors, or Artifacts—all three live inside
+  Settings entries for Workflows, Connectors, Computers, or Artifacts—all four live inside
   the unified [Workspace search](workspace-search.md) hub alongside their
   contextual entries.
 
@@ -32,13 +32,16 @@ slots (`4dp` apart):
 | `Muted`    | Muted chats, including individually archived ones.                                      |
 
 Filters affect the list pane only, preserving each filter's scroll position.
-`Inbox` omits a filter header; other filters display a list header (`18dp`
-matching icon sharing the chat/Project leading icon size, `8dp` gap,
-`bodyLarge` `OnSurfaceVariant`, `4dp` top gap, and a trailing `Back to Inbox`
-`TextButton` with `bodyLarge` label text—a deliberate typography override over
+`Inbox` omits a filter header; other filters display a list header matching
+one-line `ListItem` height (`>= 56dp` beneath a `4dp` top gap, applying
+`ListItem` vertical content padding to the filter label so switching between
+`Inbox` and filtered views preserves header height at standard and single-line
+scaled text sizes—`18dp` matching icon sharing the chat/Project leading icon
+size, `8dp` gap, `bodyLarge` `OnSurfaceVariant`, and a trailing `Back to Inbox`
+`TextButton` with `bodyLarge` label text, a deliberate typography override over
 `TextButton`'s default `labelLarge` so the filter header matches adjacent chat
-and Project rows—wrapping on narrow/large text). Returning to `Inbox` restores
-its scroll position and list focus.
+and Project rows, wrapping on narrow/large text). Returning to `Inbox` restores
+its scroll position and, for keyboard navigation, list focus.
 
 Open the shared anchored `DropdownMenu` from Filter (or Filter submenu under
 More): `Mark all as read` → divider → the four filters (with `24dp` icons and
@@ -119,14 +122,18 @@ every frame, no center dot, distinct from the solid `8dp` unread dot):
     transitioning from `SecondaryContainer` to `Primary` accent, scaling the
     icon to `112%` over `150ms`, and playing threshold haptics. Commit only on
     release while ready.
-  - Cancelled or in-filter swipes spring back over `200ms` standard easing.
-    Accepted swipes leaving the filter exit over `150ms` accelerating and close
-    their list slot over `200ms` standard easing (revealing the empty-Project
-    new-chat row in place when the last Inbox child leaves, closing empty
-    pinned separators or Archived Project headers cleanly with their last
-    child, reversing smoothly if interrupted or undone, and updating directly
-    at reduced motion). Menu actions and background sync never trigger swipe
-    exit motion.
+  - Cancelled or in-filter swipes (including active Project `New chat` swipes)
+    spring back over `200ms` standard easing, keeping the committed action's
+    armed accent and label while returning. Accepted swipes leaving the filter
+    (`Inbox` archive, `Archived` restore outside archived Projects, and
+    `Unread` mark read) exit in the swipe direction over `150ms` accelerating
+    and close their list slot over `200ms` standard easing (clearing the row's
+    unread dot and bold title immediately on release for `Unread` mark read,
+    revealing the empty-Project new-chat row in place when the last Inbox child
+    leaves, closing empty pinned separators and `Unread` or `Archived` Project
+    headers cleanly with their last child, reversing smoothly if interrupted or
+    undone, and updating directly at reduced motion). Menu actions and
+    background sync never trigger swipe exit motion.
 
 ## New chat action and list bottom
 
@@ -174,8 +181,8 @@ errors stay silent while preserving in-memory state.
   `Creating…` / `Checking…`, keeps the name on failure
   (`Couldn’t create the Project. Your name is kept.`), replays with the same
   Project identity if the same trimmed name is resubmitted after an uncertain
-  result, and on confirmation switches to `Inbox`, expands, scrolls to, and
-  focuses the new Project. Rename shows `Saving…` and
+  result, and on confirmation switches to `Inbox`, expands the new Project,
+  scrolls to it, and restores keyboard focus to its header. Rename shows `Saving…` and
   `Couldn’t save. Your changes are kept.` on failure.
 - **Delete Project:** Uses the
   [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)

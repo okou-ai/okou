@@ -3,6 +3,7 @@ import {
   workflowsCollectionContract,
   workflowsDetailContract,
 } from "@okouai/api-contracts/contracts/workflows";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
@@ -99,6 +100,10 @@ async function signedArchiveOwner(
     });
   }
   async function publishConnector() {
+    owner.ownsFeatureSwitches();
+    await connectors.updateFeatureSwitches(actor, {
+      [FeatureSwitchKey.OnDemandConnectorSkills]: false,
+    });
     const startWrite = context.mocks.s3.send.mock.calls.length;
     const connector = await owner.run(() => {
       return connectors.createCustomConnector(actor, {
@@ -297,13 +302,8 @@ test(
       "The rollout starts Friday.",
     );
     expect(second.startupInputs.contentBundles).toStrictEqual(bundles);
-    expect(bundles.skills).toHaveLength(4);
-    for (const bundle of [
-      ...bundles.skills.map((skill) => {
-        return skill.bundle;
-      }),
-      bundles.instructions,
-    ]) {
+    expect(bundles.skills).toStrictEqual([workflow]);
+    for (const bundle of [workflow.bundle, bundles.instructions]) {
       expect(
         new URL(bundle.downloadUrl).searchParams.get("X-Amz-Expires"),
       ).toBe("172800");

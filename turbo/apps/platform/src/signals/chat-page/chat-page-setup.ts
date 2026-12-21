@@ -1,3 +1,4 @@
+import { setupAmbientClips$ } from "../okou-page/website-motion-preview.ts";
 import { command } from "ccstate";
 import { createElement } from "react";
 import { ChatThreadPage } from "../../views/okou-page/chat-thread-page.tsx";
@@ -79,6 +80,7 @@ const internalSetupChatPage$ = command(
       throw new Error("threadId is required to load chat page");
     }
 
+    set(setupAmbientClips$, signal);
     set(updatePage$, createElement(ChatThreadPage), "chat");
 
     const sidebarThreadId = get(searchParams$).get(SIDEBAR_PARAM);

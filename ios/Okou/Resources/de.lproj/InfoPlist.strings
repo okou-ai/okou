@@ -11,7 +11,7 @@
 "NSMicrophoneUsageDescription" = "Okou verwendet das Mikrofon, wenn Sie eine Nachricht diktieren.";
 
 /* Privacy - Photo Library Usage Description */
-"NSPhotoLibraryUsageDescription" = "Okou zeigt Ihre neuesten Fotos, damit Sie sie an eine Nachricht anhängen können.";
+"NSPhotoLibraryUsageDescription" = "Okou zeigt Ihre neuesten Fotos und Videos, damit Sie sie an eine Nachricht anhängen können.";
 
 /* Home Screen quick action */
 "New chat" = "Neuer Chat";

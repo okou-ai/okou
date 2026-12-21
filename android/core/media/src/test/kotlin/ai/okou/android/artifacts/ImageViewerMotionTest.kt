@@ -111,20 +111,9 @@ class ImageViewerMotionTest {
     }
 
     @Test
-    fun reopeningTheViewerReadsTheSystemMotionSettingForItsSkeleton() {
-        val resolver = RuntimeEnvironment.getApplication().contentResolver
-        val setting = Settings.Global.ANIMATOR_DURATION_SCALE
-        val saved = Settings.Global.getString(resolver, setting)
-        val open = mutableStateOf(true)
-        val colors = lightColorScheme()
-        val skeleton = compose.onNodeWithTag("artifact_image_loading_skeleton")
-        fun sampleColor() =
-            skeleton.captureToImage().toPixelMap().let {
-                it[it.width / 2, 4]
-            }
-        compose.mainClock.autoAdvance = false
-        try {
-            Settings.Global.putFloat(resolver, setting, 1f)
+    fun reopeningTheViewerReadsTheSystemMotionSettingForItsSkeleton() =
+        withMotionSetting("artifact_image_loading_skeleton") {
+            val open = mutableStateOf(true)
             compose.setContent {
                 MaterialTheme(colorScheme = colors) {
                     if (open.value) {
@@ -143,42 +132,22 @@ class ImageViewerMotionTest {
             }
             compose.mainClock.advanceTimeBy(352)
             assertLoading("Loading image…", visible = false)
-            val firstShade = sampleColor()
-            compose.mainClock.advanceTimeBy(600)
-            assertNotEquals(firstShade, sampleColor())
+            assertPulses()
             compose.runOnIdle { Snapshot.withMutableSnapshot { open.value = false } }
             compose.mainClock.advanceTimeByFrame()
             skeleton.assertDoesNotExist()
 
-            Settings.Global.putFloat(resolver, setting, 0f)
+            setScale(0f)
             compose.runOnIdle { Snapshot.withMutableSnapshot { open.value = true } }
             compose.mainClock.advanceTimeBy(352)
             assertLoading("Loading image…", visible = true)
-            repeat(2) {
-                assertEquals(colors.surfaceContainerHigh, sampleColor())
-                compose.mainClock.advanceTimeBy(800)
-            }
-        } finally {
-            Settings.Global.putString(resolver, setting, saved)
-            compose.mainClock.autoAdvance = true
+            assertStatic()
         }
-    }
 
     @Test
-    fun videoViewerSkeletonPulsesWhenActiveAndStaysStaticWhenAdjacentOrReducedMotion() {
-        val resolver = RuntimeEnvironment.getApplication().contentResolver
-        val setting = Settings.Global.ANIMATOR_DURATION_SCALE
-        val saved = Settings.Global.getString(resolver, setting)
-        val active = mutableStateOf(false)
-        val colors = lightColorScheme()
-        val skeleton = compose.onNodeWithTag("artifact_video_loading_skeleton")
-        fun sampleColor() =
-            skeleton.captureToImage().toPixelMap().let {
-                it[it.width / 2, 4]
-            }
-        compose.mainClock.autoAdvance = false
-        try {
-            Settings.Global.putFloat(resolver, setting, 1f)
+    fun videoViewerSkeletonPulsesWhenActiveAndStaysStaticWhenAdjacentOrReducedMotion() =
+        withMotionSetting("artifact_video_loading_skeleton") {
+            val active = mutableStateOf(false)
             compose.setContent {
                 MaterialTheme(colorScheme = colors) {
                     Surface(Modifier.size(320.dp, 300.dp)) {
@@ -194,9 +163,7 @@ class ImageViewerMotionTest {
                 }
             }
             compose.mainClock.advanceTimeByFrame()
-            assertEquals(colors.surfaceContainerHigh, sampleColor())
-            compose.mainClock.advanceTimeBy(800)
-            assertEquals(colors.surfaceContainerHigh, sampleColor())
+            assertStatic()
             val label = "Loading video…"
             compose.onNodeWithText(label, useUnmergedTree = true).assertDoesNotExist()
             compose.onNodeWithContentDescription(label).assertDoesNotExist()
@@ -204,18 +171,13 @@ class ImageViewerMotionTest {
             compose.runOnIdle { Snapshot.withMutableSnapshot { active.value = true } }
             compose.mainClock.advanceTimeBy(352)
             assertLoading(label, visible = false)
-            val firstShade = sampleColor()
-            compose.mainClock.advanceTimeBy(600)
-            assertNotEquals(firstShade, sampleColor())
+            assertPulses()
 
-            Settings.Global.putFloat(resolver, setting, 0f)
+            setScale(0f)
             compose.runOnIdle { shadowOf(Looper.getMainLooper()).idle() }
             compose.mainClock.advanceTimeByFrame()
             assertLoading(label, visible = true)
-            repeat(2) {
-                assertEquals(colors.surfaceContainerHigh, sampleColor())
-                compose.mainClock.advanceTimeBy(800)
-            }
+            assertStatic()
             compose.runOnIdle { Snapshot.withMutableSnapshot { active.value = false } }
             compose.mainClock.advanceTimeByFrame()
             skeleton.assertIsDisplayed()
@@ -224,6 +186,41 @@ class ImageViewerMotionTest {
             compose.runOnIdle { Snapshot.withMutableSnapshot { active.value = true } }
             compose.mainClock.advanceTimeBy(352)
             assertLoading(label, visible = true)
+        }
+
+    private inner class MotionScope(tag: String) {
+        private val resolver = RuntimeEnvironment.getApplication().contentResolver
+        val colors = lightColorScheme()
+        val skeleton = compose.onNodeWithTag(tag)
+
+        fun setScale(scale: Float) {
+            Settings.Global.putFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, scale)
+        }
+
+        fun sampleColor() = skeleton.captureToImage().toPixelMap().let { it[it.width / 2, 4] }
+
+        fun assertPulses() {
+            val firstShade = sampleColor()
+            compose.mainClock.advanceTimeBy(600)
+            assertNotEquals(firstShade, sampleColor())
+        }
+
+        fun assertStatic() {
+            assertEquals(colors.surfaceContainerHigh, sampleColor())
+            compose.mainClock.advanceTimeBy(800)
+            assertEquals(colors.surfaceContainerHigh, sampleColor())
+        }
+    }
+
+    private fun withMotionSetting(tag: String, block: MotionScope.() -> Unit) {
+        val resolver = RuntimeEnvironment.getApplication().contentResolver
+        val setting = Settings.Global.ANIMATOR_DURATION_SCALE
+        val saved = Settings.Global.getString(resolver, setting)
+        compose.mainClock.autoAdvance = false
+        try {
+            val scope = MotionScope(tag)
+            scope.setScale(1f)
+            scope.block()
         } finally {
             Settings.Global.putString(resolver, setting, saved)
             compose.mainClock.autoAdvance = true

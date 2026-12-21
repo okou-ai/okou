@@ -31,10 +31,9 @@ STARTED_LIFECYCLE_ALLOWED = frozenset(
     {
         Path("app/src/main/kotlin/ai/okou/android/MainActivity.kt"),
         Path("core/ui/src/main/kotlin/ai/okou/android/LocalActivityDates.kt"),
-        Path("core/markdown/src/main/kotlin/ai/okou/android/chat/ConversationMarkdownTime.kt"),
+        Path("core/realtime/src/main/kotlin/ai/okou/android/chat/WorkspaceRealtimeLifecycle.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatRunningWave.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ConversationReplyAvatar.kt"),
-        Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorExpiryClock.kt"),
     }
 )
 
@@ -44,7 +43,7 @@ COIL_COMPOSABLE_ALLOWED = frozenset(
         Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorIcon.kt"),
         Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/CustomConnectorIcon.kt"),
         Path("app/src/main/kotlin/ai/okou/android/auth/WorkspaceLogo.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/chat/MailDraftBody.kt"),
+        Path("feature/mail/src/main/kotlin/ai/okou/android/chat/MailDraftBody.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatMessageAttachments.kt"),
         Path("app/src/main/kotlin/ai/okou/android/chat/ChatDraftAttachments.kt"),
         Path("core/media/src/main/kotlin/ai/okou/android/artifacts/ArtifactImageViewer.kt"),
@@ -76,6 +75,13 @@ MODAL_BOTTOM_SHEET_ALLOWED = frozenset(
     }
 )
 
+DIALOG_ALLOWED = frozenset(
+    {
+        Path("core/ui/src/main/kotlin/ai/okou/android/OkouConfirmationDialog.kt"),
+        Path("core/ui/src/main/kotlin/ai/okou/android/SettingsModal.kt"),
+    }
+)
+
 OUTLINED_TEXT_FIELD_ALLOWED = frozenset(
     {
         Path("core/ui/src/main/kotlin/ai/okou/android/OkouFormControls.kt"),
@@ -103,7 +109,44 @@ SNACKBAR_HOST_ALLOWED = frozenset(
 SHOW_SNACKBAR_ALLOWED = frozenset(
     {
         Path("core/ui/src/main/kotlin/ai/okou/android/WorkspaceFeedbackHost.kt"),
-        Path("app/src/main/kotlin/ai/okou/android/WorkspaceFeedback.kt"),
+    }
+)
+
+# Audited external-handoff / Custom Tabs owners that construct outbound ACTION_VIEW or CustomTabsIntent.
+EXTERNAL_INTENT_ALLOWED = frozenset(
+    {
+        Path("core/ui/src/main/kotlin/ai/okou/android/WebLinks.kt"),
+        Path("core/media/src/main/kotlin/ai/okou/android/artifacts/ArtifactOriginalShare.kt"),
+        Path("app/src/main/kotlin/ai/okou/android/MainActivity.kt"),
+        Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/StravaNativeAuthorizer.kt"),
+    }
+)
+
+FILES_DIR_ALLOWED = frozenset(
+    {
+        Path("app/src/main/kotlin/ai/okou/android/OkouApplication.kt"),
+    }
+)
+
+SWITCH_ALLOWED = frozenset(
+    {
+        Path("core/ui/src/main/kotlin/ai/okou/android/SettingsRows.kt"),
+    }
+)
+
+# Audited owners that explicitly own and cancel (or process-scope) a structured CoroutineScope.
+COROUTINE_SCOPE_OWNER_ALLOWED = frozenset(
+    {
+        Path("app/src/main/kotlin/ai/okou/android/OkouApplication.kt"),
+        Path("app/src/main/kotlin/ai/okou/android/chat/ChatComposerOwner.kt"),
+        Path("app/src/main/kotlin/ai/okou/android/chat/ComposerJournalStore.kt"),
+        Path("app/src/main/kotlin/ai/okou/android/chat/ConversationReadSession.kt"),
+        Path("core/auth/src/main/kotlin/ai/okou/android/auth/ClerkAuthentication.kt"),
+        Path("core/media/src/main/kotlin/ai/okou/android/artifacts/PinnedDiskFiles.kt"),
+        Path("feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorAuthorizationRunner.kt"),
+        Path("feature/settings/src/main/kotlin/ai/okou/android/instructions/PersonalInstructionsDraftStore.kt"),
+        Path("feature/settings/src/main/kotlin/ai/okou/android/instructions/PersonalInstructionsOwner.kt"),
+        Path("feature/updates/src/main/kotlin/ai/okou/android/updates/AppUpdates.kt"),
     }
 )
 
@@ -140,6 +183,7 @@ RULES = (
             r"\bLifecycleStartEffect\b"
             r"|\bON_START\b"
             r"|\brepeatOnLifecycle\s*\(\s*(?:state\s*=\s*)?(?:Lifecycle\s*\.\s*State\s*\.\s*)?STARTED\b"
+            r"|\bisAtLeast\s*\(\s*(?:Lifecycle\s*\.\s*State\s*\.\s*)?STARTED\b"
             r"|\bimport\s+androidx\s*\.\s*lifecycle\s*\.\s*compose\s*\.\s*\*"
         ),
         STARTED_LIFECYCLE_ALLOWED,
@@ -174,6 +218,28 @@ RULES = (
         "use SettingsSheet instead of raw ModalBottomSheet",
     ),
     (
+        re.compile(
+            r"\bDialog\s*\("
+            r"|\bimport\s+androidx\s*\.\s*compose\s*\.\s*ui\s*\.\s*window\s*\.\s*(?:Dialog\b|\*)"
+        ),
+        DIALOG_ALLOWED,
+        "use SettingsModal or OkouConfirmationDialog instead of raw Compose Dialog so window animations, system bars, and destination lifecycle gating stay consistent",
+    ),
+    (
+        re.compile(
+            r"\bGlobalScope\b"
+            r"|\bCoroutineScope\s*\(\s*Dispatchers\s*\.\s*(?:IO|Default|Main(?:\s*\.\s*immediate)?|Unconfined)\s*\)"
+            r"|\bCoroutineScope\s*\((?:[^()]|\([^()]*\))*\)\s*\.\s*(?:launch|async)\b"
+        ),
+        frozenset(),
+        "use a structured owner scope (such as OkouApplication.applicationScope, ArtifactMediaHost, viewModelScope, or rememberCoroutineScope) instead of GlobalScope or an ad-hoc CoroutineScope",
+    ),
+    (
+        re.compile(r"\bCoroutineScope\s*\("),
+        COROUTINE_SCOPE_OWNER_ALLOWED,
+        "use an existing structured owner scope (such as OkouApplication.applicationScope, viewModelScope, or rememberCoroutineScope) or audit a cancellable owner in COROUTINE_SCOPE_OWNER_ALLOWED",
+    ),
+    (
         re.compile(r"\b(?:OutlinedTextField|OutlinedSecureTextField)\b"),
         OUTLINED_TEXT_FIELD_ALLOWED,
         "use OkouOutlinedTextField or OkouOutlinedSecureTextField instead of raw OutlinedTextField/OutlinedSecureTextField",
@@ -206,7 +272,56 @@ RULES = (
     (
         re.compile(r"\bshowSnackbar\b"),
         SHOW_SNACKBAR_ALLOWED,
-        "use showFeedbackResult, showFeedbackFailure, or showFeedbackAction instead of raw showSnackbar so WorkspaceFeedbackTimeout owns the deadline",
+        "use showFeedbackResult, showFeedbackFailure, showFeedbackAction, or showFeedbackVisuals instead of raw showSnackbar so WorkspaceFeedbackTimeout owns the deadline",
+    ),
+    (
+        re.compile(r"\bcollectAsState\b"),
+        frozenset(),
+        "use collectAsStateWithLifecycle instead of raw collectAsState so background destinations stop collecting flows",
+    ),
+    (
+        re.compile(r"\b(?:SharedPreferences|getSharedPreferences|getDefaultSharedPreferences)\b"),
+        frozenset(),
+        "use Jetpack DataStore under noBackupFilesDir instead of SharedPreferences",
+    ),
+    (
+        re.compile(r"\bThread\s*\.\s*sleep\b"),
+        frozenset(),
+        "use coroutine delay() instead of blocking Thread.sleep",
+    ),
+    (
+        re.compile(r"\b(?:openFileInput|openFileOutput|getDir)\s*\(|\b(?:filesDir|getFilesDir)\b"),
+        FILES_DIR_ALLOWED,
+        "use noBackupFilesDir or cacheDir instead of filesDir, openFileInput, openFileOutput, or getDir so cloud backups do not retain private local data",
+    ),
+    (
+        re.compile(
+            r"\bSwitch\s*\("
+            r"|\bimport\s+androidx\s*\.\s*compose\s*\.\s*material3\s*\.\s*Switch\b"
+        ),
+        SWITCH_ALLOWED,
+        "use OkouSwitch instead of raw Switch so owning row ripple and thumb motion stay consistent",
+    ),
+    (
+        re.compile(r"\bRECEIVER_EXPORTED\b"),
+        frozenset(),
+        "use ContextCompat.RECEIVER_NOT_EXPORTED when registering dynamic broadcast receivers",
+    ),
+    (
+        re.compile(
+            r"\bIntent\s*\(\s*(?:action\s*=\s*)?(?:(?:android\s*\.\s*content\s*\.\s*)?Intent\s*\.\s*)?ACTION_VIEW\b"
+            r"|\bsetAction\s*\(\s*(?:(?:android\s*\.\s*content\s*\.\s*)?Intent\s*\.\s*)?ACTION_VIEW\b"
+            r"|(?<![!=])=(?!=)\s*(?:(?:android\s*\.\s*content\s*\.\s*)?Intent\s*\.\s*)?ACTION_VIEW\b"
+            r"|\bCustomTabsIntent\b"
+            r"|\bimport\s+androidx\s*\.\s*browser\s*\.\s*customtabs\s*\.\s*\*"
+        ),
+        EXTERNAL_INTENT_ALLOWED,
+        "use WebLinks (openWebLink / openInSystemBrowser / openMailLink) instead of raw ACTION_VIEW or CustomTabsIntent, or audit external handoff in EXTERNAL_INTENT_ALLOWED",
+    ),
+    (
+        re.compile(r"\bLocalConfiguration\s*\.\s*current\s*\.\s*locale\b"),
+        frozenset(),
+        "use LocalConfiguration.current.locales[0] instead of deprecated LocalConfiguration.current.locale",
     ),
 )
 

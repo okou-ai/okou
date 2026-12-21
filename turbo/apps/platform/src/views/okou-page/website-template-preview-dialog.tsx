@@ -34,9 +34,9 @@ function WebsiteTemplatePreviewDialog({
   const markPreviewLoaded = useSet(
     signals.template.markWebsiteTemplatePreviewLoaded$,
   );
-  const setFinalFocus = useSet(signals.template.setTemplatePreviewFinalFocus$);
-  const insert = useSet(signals.taskChips.insertTemplateAndSave$);
-  const choose = useSet(signals.taskChips.websiteExamples.choose$);
+  const confirmPreview = useSet(
+    signals.template.confirmWebsiteTemplatePreview$,
+  );
   const lifetime = useGet(pageSignal$);
   const { examplePrompt } = item;
   const placeholderUrl = r2ImageTransformUrl(item.previewImageUrl, {
@@ -111,18 +111,17 @@ function WebsiteTemplatePreviewDialog({
               size="sm"
               className="shrink-0"
               onClick={() => {
-                setFinalFocus(signals.editor.editor.view.dom);
-                onOpenChange(false);
-                const selection = websitePreview(item);
                 detach(
-                  examplePrompt === undefined
-                    ? insert(selection, lifetime)
-                    : choose(
-                        selection,
-                        examplePrompt,
-                        item.fromPage === true,
-                        lifetime,
-                      ),
+                  confirmPreview(
+                    websitePreview(item),
+                    examplePrompt === undefined
+                      ? undefined
+                      : {
+                          prompt: examplePrompt,
+                          fromPage: item.fromPage === true,
+                        },
+                    lifetime,
+                  ),
                   Reason.DomCallback,
                 );
               }}

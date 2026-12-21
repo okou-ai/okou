@@ -101,66 +101,6 @@ internal class WorkspaceTwoPaneSceneStrategyTest {
     }
 
     @Test
-    fun workspacePhoneTransitionDirectionAndSuppressionRules() {
-        val compactStart = listEntry(WorkspacePane.Start, key = "c1")
-        val compactDetail = detailEntry(WorkspacePane.Detail, key = "c1")
-        val compactHubDetail = detailEntry(WorkspacePane.HubDetail, key = "c1")
-        val compactImage = detailEntry(WorkspacePane.ImagePreview, key = "c1")
-        val wideStart = listEntry(WorkspacePane.Start, wide = true, key = "c1")
-
-        listOf(
-                Triple(
-                    compactStart,
-                    compactDetail,
-                    WorkspacePageTransition(WorkspacePageDirection.Push),
-                ),
-                Triple(
-                    compactDetail,
-                    compactStart,
-                    WorkspacePageTransition(WorkspacePageDirection.Pop),
-                ),
-                Triple(
-                    compactStart,
-                    compactHubDetail,
-                    WorkspacePageTransition(WorkspacePageDirection.Push),
-                ),
-                Triple(
-                    compactHubDetail,
-                    compactStart,
-                    WorkspacePageTransition(WorkspacePageDirection.Pop),
-                ),
-                Triple(
-                    compactStart,
-                    compactImage,
-                    WorkspacePageTransition(
-                        WorkspacePageDirection.Push,
-                        WorkspacePageMotion.ImageViewer,
-                    ),
-                ),
-                Triple(
-                    compactImage,
-                    compactStart,
-                    WorkspacePageTransition(
-                        WorkspacePageDirection.Pop,
-                        WorkspacePageMotion.ImageViewer,
-                    ),
-                ),
-            )
-            .forEach { (from, to, expected) ->
-                assertEquals("$from -> $to", expected, workspacePhoneTransition(from, to))
-            }
-
-        listOf(
-                compactHubDetail to compactImage,
-                wideStart to compactDetail,
-                compactStart to wideStart,
-            )
-            .forEach { (from, to) ->
-                assertNull("$from -> $to", workspacePhoneTransition(from, to))
-            }
-    }
-
-    @Test
     fun sceneStrategyPairsWideListAndDetailAndDeclinesCompactAndExpandedCode() {
         val expandHost = WideDetailExpandHost()
         val wideStrategy = WorkspaceTwoPaneSceneStrategy(listWidth = 320, expandHost = expandHost)

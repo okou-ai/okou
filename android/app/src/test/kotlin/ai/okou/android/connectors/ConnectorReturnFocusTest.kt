@@ -3,10 +3,8 @@ package ai.okou.android.connectors
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
-import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.WorkspaceHubStandalone
-import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
@@ -31,12 +29,8 @@ import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,30 +43,31 @@ class ConnectorReturnFocusTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
-    fun compactConnectorsDirectoryRevealsOffscreenRowAfterViewportShrink() = withKeyboard {
-        val targetSlug = "communication-collaboration-2"
-        val targetTag = "connector-$targetSlug"
-        var viewportHeight by mutableStateOf(800.dp)
-        withDirectory(height = { viewportHeight }) { _, _ ->
-            compose.waitUntilAtLeastOneExists(hasText("Google Calendar"), 10_000)
-            compose.onNodeWithTag("chat_search_query").performTextInput("Service")
-            compose.waitUntilAtLeastOneExists(hasText("Service 0–0"), 10_000)
-            compose.onNodeWithTag("connector-directory").performScrollToKey(targetTag)
-            val row = compose.onNodeWithTag(targetTag).assertIsDisplayed()
-            row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-            row.performKeyInput { pressKey(Key.Enter) }
-            compose.waitUntilAtLeastOneExists(hasTestTag("connector-detail"), 10_000)
+    fun compactConnectorsDirectoryRevealsOffscreenRowAfterViewportShrink() =
+        compose.withKeyboardInput {
+            val targetSlug = "communication-collaboration-2"
+            val targetTag = "connector-$targetSlug"
+            var viewportHeight by mutableStateOf(800.dp)
+            withDirectory(height = { viewportHeight }) { _, _ ->
+                compose.waitUntilAtLeastOneExists(hasText("Google Calendar"), 10_000)
+                compose.onNodeWithTag("chat_search_query").performTextInput("Service")
+                compose.waitUntilAtLeastOneExists(hasText("Service 0–0"), 10_000)
+                compose.onNodeWithTag("connector-directory").performScrollToKey(targetTag)
+                val row = compose.onNodeWithTag(targetTag).assertIsDisplayed()
+                row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+                row.performKeyInput { pressKey(Key.Enter) }
+                compose.waitUntilAtLeastOneExists(hasTestTag("connector-detail"), 10_000)
 
-            compose.runOnIdle { viewportHeight = 280.dp }
-            compose.onNodeWithContentDescription("Back").performClick()
+                compose.runOnIdle { viewportHeight = 280.dp }
+                compose.onNodeWithContentDescription("Back").performClick()
 
-            row.assertIsDisplayed().assertIsFocused()
+                row.assertIsDisplayed().assertIsFocused()
+            }
         }
-    }
 
     @Test
     fun connectedDirectoryFallsBackToNearestVisibleConnectorWhenOpeningRowDisappears() =
-        withKeyboard {
+        compose.withKeyboardInput {
             withDirectory { fixture, model ->
                 compose.waitUntilAtLeastOneExists(hasText("Google Calendar"), 10_000)
                 compose.onNodeWithTag("connector_filter").performClick()
@@ -98,51 +93,11 @@ class ConnectorReturnFocusTest {
         }
 
     private fun withDirectory(
-        height: () -> androidx.compose.ui.unit.Dp = { 800.dp },
+        height: () -> Dp = { 800.dp },
         exercise: (ConnectorApiFixture, ConnectorModel) -> Unit,
-    ) {
-        ConnectorApiFixture().use { fixture ->
-            val store = ViewModelStore()
-            try {
-                val model = compose.runOnUiThread {
-                    ViewModelProvider.create(
-                            store,
-                            viewModelFactory {
-                                initializer {
-                                    ConnectorModel(fixture.service, { true }) { error ->
-                                        throw AssertionError("Unexpected session failure", error)
-                                    }
-                                }
-                            },
-                        )[ConnectorModel::class]
-                }
-                compose.setContent {
-                    OkouTheme(false) {
-                        Box(Modifier.width(412.dp).height(height())) {
-                            WorkspaceHubStandalone(
-                                initialType = WorkspaceSearchType.Connectors,
-                                connectors = model,
-                                listWidth = null,
-                                onClose = {},
-                            )
-                        }
-                    }
-                }
-                exercise(fixture, model)
-            } finally {
-                compose.runOnIdle { store.clear() }
-            }
-        }
-    }
-
-    private fun withKeyboard(exercise: () -> Unit) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            exercise()
-        } finally {
-            instrumentation.resetInTouchMode()
-        }
-    }
+    ) =
+        compose.withConnectorHub(
+            container = { content -> Box(Modifier.width(412.dp).height(height())) { content() } },
+            exercise = exercise,
+        )
 }

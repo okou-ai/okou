@@ -70,7 +70,7 @@ function FormatOptions({
     { returnObjects: true },
   );
   const platform = useGet(chip.platform$);
-  const setPlatform = useSet(chip.platform$);
+  const selectPlatform = useSet(chip.selectPlatform$);
   const preview = useGet(chip.preview$);
   const setPreview = useSet(chip.preview$);
   return (
@@ -99,13 +99,7 @@ function FormatOptions({
                 aria-pressed={name === platform}
                 className="flex h-8 items-center justify-center rounded-lg hover:bg-state-hover aria-pressed:bg-state-selected"
                 onClick={() => {
-                  const first = SOCIAL_FORMATS.find((row) => {
-                    return row.platform === name;
-                  });
-                  if (first) {
-                    setPlatform(name);
-                    setPreview(name === format.platform ? format : first);
-                  }
+                  selectPlatform(name);
                 }}
               >
                 <PlatformIcon platform={name} />
@@ -185,21 +179,12 @@ function SocialImagePicker({
   );
   const { design, format, url } = chip.selection;
   const reset = useSet(chip.reset$);
-  const choose = useSet(chip.choose$);
-  const remember = useSet(composer.taskChips.socialChoices$);
-  const saveDraft = useSet(composer.draft.save$);
+  const chooseSocialImageFormat = useSet(
+    composer.taskChips.chooseSocialImageFormat$,
+  );
   const pageSignal = useGet(pageSignal$);
   function commit(next: SocialFormat | null) {
-    choose(next);
-    if (next) {
-      remember((previous) => {
-        return new Map(previous).set(
-          design.slug,
-          socialImageSelection(design, next),
-        );
-      });
-    }
-    detach(saveDraft(pageSignal), Reason.DomCallback);
+    detach(chooseSocialImageFormat(chip, next, pageSignal), Reason.DomCallback);
   }
   const label = `${design.title} · ${format.platform} · ${labels[format.placement]} ${dimensions(format)}`;
   return (

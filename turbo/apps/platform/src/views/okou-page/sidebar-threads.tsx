@@ -91,7 +91,7 @@ import { pageSignal$ } from "../../signals/page-signal.ts";
 import { rootSignal$ } from "../../signals/root-signal.ts";
 import { mainStylesheetLoaded$ } from "../../signals/app-skeleton.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { deleteChatThread$ } from "../../signals/chat-page/chat-event.ts";
+import { confirmPendingDeleteChatThread$ } from "../../signals/chat-page/chat-event.ts";
 import { renameChatThreadFromInput$ } from "../../signals/chat-page/chat-thread-rename.ts";
 import {
   unreadSidebarChatThreadRows$,
@@ -1006,18 +1006,12 @@ function DeleteChatThreadDialog() {
 }
 
 function DeleteChatThreadDialogBody() {
-  const pendingDeleteThreadId = useGet(pendingDeleteThreadId$);
   const setPendingDeleteThreadId = useSet(setPendingDeleteThreadId$);
-  const deleteChatThread = useSet(deleteChatThread$);
+  const confirmDeleteChatThread = useSet(confirmPendingDeleteChatThread$);
   const pageSignal = useGet(pageSignal$);
 
   function confirmDelete() {
-    if (!pendingDeleteThreadId) {
-      return;
-    }
-    const threadId = pendingDeleteThreadId;
-    setPendingDeleteThreadId(null);
-    detach(deleteChatThread(threadId, pageSignal), Reason.DomCallback);
+    detach(confirmDeleteChatThread(pageSignal), Reason.DomCallback);
   }
 
   function cancelDelete() {

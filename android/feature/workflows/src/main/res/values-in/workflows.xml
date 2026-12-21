@@ -1,18 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="workflow_add_automation">Tambah otomatisasi</string>
-    <string name="workflow_all">Semua</string>
     <string name="workflow_automations">Otomatisasi</string>
+    <string name="workflow_last_run">Terakhir dijalankan · %1$s</string>
+    <string name="workflow_view_rule">Lihat aturan</string>
+    <string name="workflow_run_now">Jalankan sekarang</string>
+    <string name="workflow_queueing">Menambahkan ke antrean</string>
+    <string name="workflow_queued">Ditambahkan ke antrean</string>
+    <string name="workflow_run_rejected">Otomatisasi ini tidak dapat dijalankan.</string>
+    <string name="workflow_run_unconfirmed">Eksekusi belum terkonfirmasi. Periksa chat sebelum mencoba lagi.</string>
     <string name="workflow_calendar">Google Calendar</string>
     <string name="workflow_calendar_id">ID kalender</string>
-    <string name="workflow_cancel">Batal</string>
     <string name="workflow_chat">Chat</string>
     <string name="workflow_chat_finished">Eksekusi chat selesai</string>
     <string name="workflow_connect_provider">Hubungkan %1$s untuk mengaktifkan aturan ini.</string>
     <string name="workflow_create_uncertain">Pembuatan tidak dapat dikonfirmasi. Tutup editor dan periksa aturan sebelum mencoba lagi.</string>
     <string name="workflow_daily">Setiap hari</string>
     <string name="workflow_daily_schedule">Setiap hari pukul %1$s</string>
-    <string name="workflow_edit">Edit</string>
     <string name="workflow_edit_automation">Edit otomatisasi</string>
     <string name="workflow_edit_instructions">Edit petunjuk</string>
     <string name="workflow_empty">Belum ada alur kerja</string>
@@ -86,14 +90,12 @@
     <string name="workflow_notion_updated">Halaman Notion diperbarui</string>
     <string name="workflow_pause">Jeda</string>
     <string name="workflow_paused">Otomatisasi dijeda</string>
-    <string name="workflow_private">Hanya saya</string>
     <string name="workflow_purpose">Tujuan</string>
     <string name="workflow_resume_provider">Hubungkan %1$s untuk melanjutkan aturan ini.</string>
     <string name="workflow_refresh_failed">Pembaruan gagal. Menampilkan data terakhir.</string>
     <string name="workflow_rule_paused">Dijeda</string>
     <string name="workflow_rule_stays_paused">Aturan tetap dijeda sampai Anda mengaktifkannya.</string>
     <string name="workflow_rule_timezone">Zona waktu · %1$s</string>
-    <string name="workflow_save">Simpan</string>
     <string name="workflow_schedule">Jadwal</string>
     <string name="workflow_scope_filter">Filter berdasarkan cakupan alur kerja</string>
     <string name="workflow_select">Pilih alur kerja untuk melihat detailnya</string>
@@ -104,7 +106,6 @@
     <string name="workflow_show_all">Tampilkan semua</string>
     <string name="workflow_status_connection">%1$s · Perlu koneksi</string>
     <string name="workflow_time">Waktu</string>
-    <string name="workflow_timezone">Zona waktu</string>
     <string name="workflow_transcript">Transkrip Google Meet siap</string>
     <string name="workflow_trigger">Pemicu</string>
     <string name="workflow_trigger_rules">Aturan pemicu</string>

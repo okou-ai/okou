@@ -1,5 +1,4 @@
-import { Channel, PROTOCOL_VERSION } from "./frames";
-import { MAX_STREAMS, type TunnelLink } from "./links";
+import { MAX_STREAMS, IROH_CONTROL_VERSION } from "./protocol";
 
 export type NodeKind = "desktop" | "standalone" | "sandbox";
 
@@ -14,13 +13,14 @@ export interface NodeTunnelWelcome {
   readonly kind: NodeKind;
   readonly nodeVersion: string;
   readonly screenFeatures?: readonly string[];
+  readonly streamGrants?: boolean;
   readonly services: string[];
   readonly limits: {
     readonly maxStreams: number;
   };
   readonly sessionId: string;
   readonly ticketExp: number;
-  readonly endpointId?: string;
+  readonly endpointId: string;
   readonly transportPath?: string;
 }
 
@@ -72,6 +72,7 @@ export interface IrohNetworkStats {
 
 export interface IrohSessionStats extends IrohNetworkStats {
   readonly computerRelay: string | undefined;
+  readonly relayRegions: ReadonlyMap<string, string>;
 }
 
 export interface NodeTunnelSession {
@@ -82,7 +83,7 @@ export interface NodeTunnelSession {
     target: string,
     options?: NodeActivityLabels & {
       readonly signal?: AbortSignal;
-      readonly pairId?: string;
+      readonly authorization?: { ticket: string } | { desktop: string };
       /**
        * When true on a native stream transport (Tunnel v3 QUIC), return the
        * stream immediately after sending the Open header without waiting 1 RTT
@@ -91,8 +92,6 @@ export interface NodeTunnelSession {
       readonly pipelined?: boolean;
     },
   ): Promise<NodeTunnelStream>;
-  /** Round trip to the node, including both legs of a relay connection. */
-  ping(): Promise<number>;
   reauth(ticket: string): Promise<void>;
   close(reason?: string): void;
 }
@@ -103,38 +102,48 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-// v2 requests name an operation in target. A service ticket instead
-// advertises one target, and each stream selects an operation within it.
-function streamRoute(services: readonly string[], target: string) {
-  const [service] = services;
-  if (
-    services.length !== 1 ||
-    (service !== "svc:control" && service !== "svc:network")
-  )
+function streamRoute(welcome: NodeTunnelWelcome, target: string) {
+  const [service] = welcome.services;
+  if (welcome.kind === "sandbox") {
+    if (target !== service) {
+      throw new NodeTunnelError("policy_denied", "Unexpected Sandbox target");
+    }
     return { target };
-  if (target.startsWith("tcp://"))
+  }
+  if (service === "svc:network") {
+    if (!target.startsWith("tcp://")) {
+      throw new NodeTunnelError("policy_denied", "Expected a TCP target");
+    }
     return {
       target: service,
       operation: "tcp",
       address: target.slice("tcp://".length),
     };
-  const operation =
-    target === "svc:screen" ? "desktop" : target.replace(/^svc:/, "");
+  }
+  if (!target.startsWith("svc:")) {
+    throw new NodeTunnelError("policy_denied", "Expected a Control operation");
+  }
+  const operation = target === "svc:screen" ? "desktop" : target.slice(4);
   return { target: service, operation };
 }
 
 function parseWelcome(
   value: Record<string, unknown>,
+  expectedEndpointId: string,
 ): NodeTunnelWelcome | null {
-  // Tunnel v2 has a fixed wire spelling for standalone nodes.
-  const kind = value.kind === "gateway" ? "standalone" : value.kind;
+  const kind = value.kind;
   const limits = value.limits;
   if (
-    value.version !== PROTOCOL_VERSION ||
+    value.version !== IROH_CONTROL_VERSION ||
     typeof value.nodeId !== "string" ||
     (kind !== "desktop" && kind !== "standalone" && kind !== "sandbox") ||
     typeof value.nodeVersion !== "string" ||
     !Array.isArray(value.services) ||
+    value.services.length !== 1 ||
+    typeof value.services[0] !== "string" ||
+    (kind !== "sandbox" &&
+      value.services[0] !== "svc:control" &&
+      value.services[0] !== "svc:network") ||
     !isRecord(limits) ||
     typeof limits.maxStreams !== "number" ||
     typeof value.sessionId !== "string" ||
@@ -142,27 +151,30 @@ function parseWelcome(
   ) {
     return null;
   }
+  if (value.endpointId !== expectedEndpointId) {
+    throw new NodeTunnelError(
+      "endpoint_mismatch",
+      "The node answered with an unexpected iroh EndpointId",
+    );
+  }
   return {
     version: value.version,
     nodeId: value.nodeId,
     kind,
     nodeVersion: value.nodeVersion,
+    streamGrants: value.streamGrants === true,
     screenFeatures: Array.isArray(value.screenFeatures)
       ? value.screenFeatures.filter((feature): feature is string => {
           return typeof feature === "string";
         })
       : [],
-    services: value.services.filter((service): service is string => {
-      return typeof service === "string";
-    }),
+    services: [value.services[0]],
     limits: {
       maxStreams: Number(limits.maxStreams),
     },
     sessionId: value.sessionId,
     ticketExp: value.ticketExp,
-    ...(typeof value.endpointId === "string"
-      ? { endpointId: value.endpointId }
-      : {}),
+    endpointId: value.endpointId,
     ...(typeof value.transportPath === "string"
       ? { transportPath: value.transportPath }
       : {}),
@@ -183,20 +195,18 @@ interface PendingControl {
   readonly reject: (error: Error) => void;
 }
 
-export interface StreamChannel extends Pick<
-  Channel,
-  "readControl" | "readHeader" | "sendHeader" | "body"
-> {
+export interface StreamChannel {
+  readControl(): Promise<Record<string, unknown> | null>;
+  readHeader(): Promise<Record<string, unknown>>;
+  sendHeader(value: unknown): Promise<void>;
+  body(opened?: Promise<void>): NodeTunnelStream;
   abort(error: Error): void;
   onClose(callback: () => void): void;
-  /**
-   * Optional write-only body handle safe to use immediately after `sendHeader`
-   * while `readHeader` is still awaiting the server's `opened` / `error` reply.
-   */
-  pipelinedWritable?(): WritableStream<Uint8Array>;
 }
 
-export interface NativeTunnelLink extends Pick<TunnelLink, "closed" | "close"> {
+export interface NativeTunnelLink {
+  readonly closed: Promise<string>;
+  close(reason: string, mode?: "normal" | "abort"): void;
   readonly networkStats?: () => IrohNetworkStats;
   readonly streamCount: number;
   open(): Promise<StreamChannel>;
@@ -207,19 +217,19 @@ class TunnelSessionImpl implements NodeTunnelSession {
   readonly networkStats?: NodeTunnelSession["networkStats"];
   private computerRelay?: string;
 
-  private readonly pendingControls: PendingControl[] = [];
-  // Only end a probe when the link closes. Cancelling one on a live mux
-  // would turn a delayed ACK into an unsolicited ping protocol error.
-  private readonly lifetime = new AbortController();
+  private pending?: PendingControl;
   private draining = false;
   private closeReason: string | null = null;
   private control!: StreamChannel;
 
-  constructor(private readonly link: TunnelLink | NativeTunnelLink) {
-    if ("open" in link && link.networkStats) {
+  constructor(
+    private readonly link: NativeTunnelLink,
+    relayRegions: ReadonlyMap<string, string>,
+  ) {
+    if (link.networkStats) {
       const sample = link.networkStats.bind(link);
       this.networkStats = () => {
-        return { ...sample(), computerRelay: this.computerRelay };
+        return { ...sample(), computerRelay: this.computerRelay, relayRegions };
       };
     }
     void link.closed.then(
@@ -248,43 +258,51 @@ class TunnelSessionImpl implements NodeTunnelSession {
           typeof host === "string" && /^[a-z0-9.:[\]-]{1,253}$/iu.test(host)
             ? host
             : undefined;
-      } else this.pendingControls.shift()?.resolve(message);
+      } else {
+        const pending = this.pending;
+        this.pending = undefined;
+        pending?.resolve(message);
+      }
     }
   }
 
   private request(value: unknown): Promise<Record<string, unknown>> {
     if (this.closeReason !== null)
       throw new NodeTunnelError("internal", this.closeReason);
-    const reply = this.nextControl(HANDSHAKE_TIMEOUT_MS);
+    if (this.pending)
+      throw new NodeTunnelError(
+        "protocol_error",
+        "Control request already in progress",
+      );
+    const reply = this.nextControl();
     void this.control.sendHeader(value).catch(() => {
       this.close("Control write failed", "abort");
     });
     return reply;
   }
 
-  private async openChannel(): Promise<StreamChannel> {
-    if ("open" in this.link) return this.link.open();
-    return new Channel(await this.link.mux.createStream());
-  }
-
   async handshake(
     ticket: string,
     client: NodeTunnelClientInfo,
     expectedNodeId: string,
+    expectedEndpointId: string,
   ): Promise<void> {
-    this.control = await this.openChannel();
+    this.control = await this.link.open();
     void this.receiveControl().catch(() => {
       this.close("Control stream closed", "abort");
     });
     const message = await this.request({
       type: "hello",
       ...(this.networkStats ? { watchRelay: true } : {}),
-      versions: [PROTOCOL_VERSION, PROTOCOL_VERSION],
+      versions: [IROH_CONTROL_VERSION, IROH_CONTROL_VERSION],
       ticket,
       client,
     });
     if (message.type === "error") throw controlError(message);
-    const welcome = message.type === "welcome" ? parseWelcome(message) : null;
+    const welcome =
+      message.type === "welcome"
+        ? parseWelcome(message, expectedEndpointId)
+        : null;
     if (!welcome) {
       throw new NodeTunnelError("protocol_error", "Expected welcome from node");
     }
@@ -297,22 +315,11 @@ class TunnelSessionImpl implements NodeTunnelSession {
     this.welcome = welcome;
   }
 
-  async ping() {
-    const { signal } = this.lifetime;
-    signal.throwIfAborted();
-    if (!("mux" in this.link))
-      throw new NodeTunnelError(
-        "unsupported",
-        "Native relay does not expose probes",
-      );
-    return this.link.mux.ping({ signal });
-  }
-
   async openStream(
     target: string,
     options: NodeActivityLabels & {
       readonly signal?: AbortSignal;
-      readonly pairId?: string;
+      readonly authorization?: { ticket: string } | { desktop: string };
       readonly pipelined?: boolean;
     } = {},
   ): Promise<NodeTunnelStream> {
@@ -323,16 +330,13 @@ class TunnelSessionImpl implements NodeTunnelSession {
     if (this.closeReason !== null)
       throw new NodeTunnelError("internal", this.closeReason);
     const limit = Math.min(MAX_STREAMS, this.welcome.limits.maxStreams);
-    if (
-      ("mux" in this.link
-        ? this.link.mux.streams.length
-        : this.link.streamCount) > limit
-    )
+    if (this.link.streamCount > limit)
       throw new NodeTunnelError(
         "too_many_streams",
         `At most ${limit} streams can be open`,
       );
-    const channel = await this.openChannel();
+    const route = streamRoute(this.welcome, target);
+    const channel = await this.link.open();
     const abort = () => {
       channel.abort(new NodeTunnelError("cancelled", "Request aborted"));
     };
@@ -345,113 +349,18 @@ class TunnelSessionImpl implements NodeTunnelSession {
     try {
       signal?.throwIfAborted();
       await channel.sendHeader({
-        ...streamRoute(this.welcome.services, target),
-        pairId: options.pairId,
+        ...route,
+        authorization: options.authorization,
         ...definedLabels(options),
       });
-      if (
-        options.pipelined &&
-        "open" in this.link &&
-        channel.pipelinedWritable
-      ) {
-        const openAck = channel
-          .readHeader()
-          .then((reply) => {
-            if (reply.type === "error") throw controlError(reply);
-            if (reply.type !== "opened") {
-              throw new NodeTunnelError("protocol_error", "Expected opened");
-            }
-          })
-          .catch((error: unknown) => {
-            cleanup();
-            channel.abort(new Error("Open failed"));
-            throw error;
-          });
-        // Avoid unhandled rejection warnings when the caller cancels early.
-        openAck.catch(() => {
-          return undefined;
-        });
-
-        const rawWriter = channel.pipelinedWritable().getWriter();
-        let bodyReader: ReadableStreamDefaultReader<Uint8Array> | null = null;
-        let failed: unknown = null;
-
-        const rethrowOpenOrFallback = async (
-          fallback: unknown,
-        ): Promise<never> => {
-          await openAck;
-          throw fallback;
-        };
-
-        const readable = new ReadableStream<Uint8Array>({
-          async pull(controller) {
-            try {
-              if (!bodyReader) {
-                await openAck;
-                bodyReader = channel.body().readable.getReader();
-              }
-              const next = await bodyReader.read();
-              if (next.done) {
-                controller.close();
-              } else {
-                controller.enqueue(next.value);
-              }
-            } catch (error) {
-              failed = error;
-              controller.error(error);
-            }
-          },
-          async cancel(reason) {
-            if (bodyReader) {
-              await bodyReader.cancel(reason).catch(() => {
-                return undefined;
-              });
-            } else {
-              channel.abort(
-                new NodeTunnelError("cancelled", "Stream cancelled"),
-              );
-            }
-          },
-        });
-
-        const writable = new WritableStream<Uint8Array>({
-          async write(chunk) {
-            if (failed !== null) throw failed;
-            try {
-              await rawWriter.write(chunk);
-            } catch (writeError) {
-              await rethrowOpenOrFallback(writeError);
-            }
-          },
-          async close() {
-            if (failed !== null) throw failed;
-            try {
-              await rawWriter.close();
-            } catch (closeError) {
-              await rethrowOpenOrFallback(closeError);
-            }
-          },
-          async abort(reason) {
-            await rawWriter.abort(reason).catch(() => {
-              return undefined;
-            });
-            channel.abort(new NodeTunnelError("cancelled", "Stream aborted"));
-          },
-        });
-
-        return {
-          readable,
-          writable,
-          reset(code: string, message: string) {
-            channel.abort(new NodeTunnelError(code, message));
-          },
-        };
-      }
-      const reply = await channel.readHeader();
-      if (reply.type === "error") throw controlError(reply);
-      if (reply.type !== "opened")
-        throw new NodeTunnelError("protocol_error", "Expected opened");
-      return channel.body();
+      const opened = channel.readHeader().then((reply) => {
+        if (reply.type === "error") throw controlError(reply);
+        if (reply.type !== "opened") {
+          throw new NodeTunnelError("protocol_error", "Expected opened");
+        }
+      });
+      if (!options.pipelined) await opened;
+      return channel.body(opened);
     } catch (error) {
       cleanup();
       channel.abort(new Error("Open failed"));
@@ -474,22 +383,19 @@ class TunnelSessionImpl implements NodeTunnelSession {
   close(reason = "closed by client", mode?: "normal" | "abort"): void {
     if (this.closeReason !== null) return;
     this.closeReason = reason;
-    this.lifetime.abort();
-    const pending = this.pendingControls.splice(0);
-    for (const request of pending)
-      request.reject(new NodeTunnelError("internal", reason));
-    this.link.close(reason, pending.length ? "abort" : mode);
+    const pending = this.pending;
+    this.pending = undefined;
+    pending?.reject(new NodeTunnelError("internal", reason));
+    this.link.close(reason, pending ? "abort" : mode);
   }
 
-  private nextControl(timeoutMs: number): Promise<Record<string, unknown>> {
+  private nextControl(): Promise<Record<string, unknown>> {
     return new Promise<Record<string, unknown>>((resolve, reject) => {
       const timer = setTimeout(() => {
-        const index = this.pendingControls.indexOf(entry);
-        if (index !== -1) this.pendingControls.splice(index, 1);
         reject(new NodeTunnelError("timeout", "Node did not answer in time"));
         this.close("Control timed out", "abort");
-      }, timeoutMs);
-      const entry: PendingControl = {
+      }, HANDSHAKE_TIMEOUT_MS);
+      this.pending = {
         resolve: (value) => {
           clearTimeout(timer);
           resolve(value);
@@ -499,21 +405,25 @@ class TunnelSessionImpl implements NodeTunnelSession {
           reject(error);
         },
       };
-      this.pendingControls.push(entry);
     });
   }
 }
 
 export async function startTunnelSession(
-  link: TunnelLink | NativeTunnelLink,
+  link: NativeTunnelLink,
   options: {
     readonly ticket: string;
     readonly client: NodeTunnelClientInfo;
     readonly expectedNodeId: string;
+    readonly expectedEndpointId: string;
+    readonly relayRegions?: Readonly<Record<string, string>>;
     readonly signal: AbortSignal;
   },
 ): Promise<NodeTunnelSession> {
-  const session = new TunnelSessionImpl(link);
+  const session = new TunnelSessionImpl(
+    link,
+    new Map(Object.entries(options.relayRegions ?? {})),
+  );
   const onAbort = () => {
     session.close("aborted", "abort");
   };
@@ -524,6 +434,7 @@ export async function startTunnelSession(
       options.ticket,
       options.client,
       options.expectedNodeId,
+      options.expectedEndpointId,
     );
     return session;
   } catch (error) {

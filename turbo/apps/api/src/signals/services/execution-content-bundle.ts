@@ -28,26 +28,21 @@ export function selectExecutionContentBundles(
     }),
   );
   const instructions = packages.instructionsBundle;
-  const preparedSkills = context.seedSkillBundles.filter(({ name }) => {
+  const preparedSkills = context.connectorSkillBundles.filter(({ name }) => {
     return !workflowNames.has(name);
   });
   const skills = [...packages.workflows, ...preparedSkills];
-  const templates = context.templateGuidanceBundles;
   const hashes = [
     ...new Set([
       instructions.sha256,
       ...skills.map(({ contentBundle }) => {
         return contentBundle.sha256;
       }),
-      ...templates.map(({ sha256 }) => {
-        return sha256;
-      }),
     ]),
   ];
   return {
     instructions,
     skills,
-    templates,
     hashes,
   };
 }
@@ -129,9 +124,6 @@ export const signExecutionContentBundles$ = command(
         skills: bundles.skills.map(({ name, contentBundle }) => {
           return { name, bundle: withDownloadUrl(contentBundle) };
         }),
-        ...(bundles.templates.length > 0
-          ? { templates: bundles.templates.map(withDownloadUrl) }
-          : {}),
       },
       timing: {
         timestamp: clock.toISOString(),

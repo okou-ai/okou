@@ -23,7 +23,6 @@
     <string name="conversation_work_hours">%1$d시간</string>
     <string name="conversation_work_minutes_seconds">%1$d분 %2$d초</string>
     <string name="conversation_work_hours_minutes">%1$d시간 %2$d분</string>
-    <string name="conversation_feedback_pair">%1$s · %2$s</string>
     <plurals name="conversation_reply_steps">
         <item quantity="other">%d단계</item>
     </plurals>
@@ -43,6 +42,7 @@
     <string name="conversation_queue_automation">워크플로 자동화</string>
     <string name="conversation_skip_automation">이번 자동화 건너뛰기</string>
     <string name="conversation_skip_failed">자동화를 건너뛰지 못했습니다</string>
+    <string name="conversation_open_browser">브라우저 열기</string>
     <string name="conversation_find">메시지 찾기</string>
     <string name="conversation_find_date_unavailable">날짜 알 수 없음</string>
     <string name="conversation_find_empty">검색할 메시지가 없습니다</string>
@@ -55,21 +55,6 @@
     </plurals>
     <string name="conversation_link_unavailable">이 대화 링크를 사용할 수 없습니다</string>
     <string name="chat_model_save_failed">이 채팅의 모델 변경을 확인하지 못했습니다.</string>
-    <string name="conversation_code_generic">코드</string>
-    <string name="conversation_table">표</string>
-    <string name="conversation_mermaid_show_source">소스 보기</string>
-    <string name="conversation_mermaid_hide_source">소스 숨기기</string>
-    <string name="conversation_mermaid_unavailable">이 다이어그램을 표시할 수 없습니다</string>
-    <string name="conversation_mermaid_diagram">Mermaid 다이어그램</string>
-    <string name="conversation_mermaid_open">Mermaid 다이어그램 열기</string>
-    <plurals name="conversation_code_lines">
-        <item quantity="other">%2$d줄 중 %1$d줄 표시</item>
-    </plurals>
-    <string name="conversation_code_view">전체 코드 보기</string>
-    <string name="conversation_code_full">전체 코드</string>
-    <string name="conversation_code_loading">코드 불러오는 중…</string>
-    <string name="conversation_code_expand">코드 뷰어 확장</string>
-    <string name="conversation_code_collapse">코드 뷰어 축소</string>
     <string name="conversation_feedback_suggestion">제안</string>
     <string name="conversation_feedback_email_draft">이메일 초안</string>
     <string name="conversation_feedback_sent_email">보낸 이메일</string>
@@ -85,8 +70,6 @@
     <plurals name="conversation_feedback_forward_many">
         <item quantity="other">“%2$s”에서 %1$d개 부분 전달됨</item>
     </plurals>
-    <string name="conversation_task_completed">완료됨</string>
-    <string name="conversation_task_incomplete">미완료</string>
     <string name="conversation_selection_quote">인용</string>
     <string name="conversation_selection_fork">분기</string>
     <string name="composer_quote_note_hint">이 인용에 대해 질문하거나 댓글을 남기세요</string>

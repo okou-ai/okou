@@ -222,4 +222,7 @@ test("guides users to check copied schedules before adding automations", async (
   expect(text()).toContain("Check the copy's automations before adding any");
   expect(text()).toContain("okou workflow automation add --help");
   expect(text()).toContain("okou workflow automation list");
+  expect(text()).toContain(
+    "A triggered run executes the existing instructions",
+  );
 });

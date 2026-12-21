@@ -15,24 +15,27 @@ import ai.okou.android.OkouOutlinedTextField
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.WorkspaceFilterRow
+import ai.okou.android.WorkspaceFormPaneLayout
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.WorkflowAutomation
-import ai.okou.android.api.generated.WorkflowAutomationVariant1
-import ai.okou.android.api.generated.WorkflowAutomationVariant1ScheduleVariant1
-import ai.okou.android.api.generated.WorkflowAutomationVariant1ScheduleVariant3
-import ai.okou.android.api.generated.WorkflowDetail
+import ai.okou.android.api.generated.workflows.WorkflowAutomation
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant1
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant3
+import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.api.parseApiTimestampMillis
 import ai.okou.android.collectFocusedSelection
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R
+import ai.okou.android.formatShortDateTime
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.preferences.TimezoneSelectionSheet
 import ai.okou.android.preferences.timezoneLabel
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberSystemTimeFormatRevision
 import ai.okou.android.restoreFormSelection
-import ai.okou.android.updateFocusOutline
+import ai.okou.android.workspaceDetailHorizontalInset
 import android.app.TimePickerDialog
 import android.icu.text.ListFormatter
 import android.text.format.DateFormat as AndroidDateFormat
@@ -50,7 +53,6 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.then
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -92,10 +94,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import java.text.DateFormat
 import java.text.DateFormatSymbols
 import java.text.NumberFormat
-import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 import kotlinx.coroutines.flow.first
@@ -115,8 +115,120 @@ internal fun WorkflowRuleRow(
     restoreConnectionFocus: Boolean,
     onConnectionFocusRestored: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
     val connectionRequired = rule.needsConnection(state.connections)
+    val editable = remember(rule, timezone) { rule.editableRule(timezone) }
+    val connector = rule.source.connector
+    val canOpenConnection = connector != null && onViewConnection != null
+    val toggle = state.toggles[rule.id]
+    val pendingToggle = toggle?.takeUnless { it.phase == WorkflowTogglePhase.Failed }
+    fun viewConnections() {
+        if (connector != null) onViewConnection?.invoke(connector, rule.id)
+    }
+    WorkflowRuleContent(
+        rule,
+        namedSource,
+        timezone,
+        connectionRequired,
+        feedback = {
+            val failure = state.issue?.takeIf { it.ruleId == rule.id }?.failure
+            when {
+                toggle?.phase == WorkflowTogglePhase.Unconfirmed ->
+                    WorkflowNotice(R.string.workflow_rule_unconfirmed)
+                toggle?.phase == WorkflowTogglePhase.Failed ||
+                    failure == WorkflowWriteFailure.Failed ->
+                    WorkflowNotice(R.string.workflow_rule_change_failed)
+                failure == WorkflowWriteFailure.Network ->
+                    WorkflowNotice(R.string.workflow_rule_network_failed)
+            }
+        },
+    ) {
+        val toggleFocus = remember { FocusRequester() }
+        val recoveryFocus = remember { FocusRequester() }
+        var connectionFocused by remember { mutableStateOf(false) }
+        val showSeparateConnection = connectionRequired && rule.enabled
+        val restoreToggleFocus = !showSeparateConnection && connectionFocused
+        val needsRecovery = connectionRequired && !rule.enabled && pendingToggle == null
+        val canToggle = rule.enabled || rule.canEnable(state.connections)
+        val toggleEnabled =
+            actionsEnabled &&
+                (pendingToggle != null ||
+                    !state.writing && (if (needsRecovery) canOpenConnection else canToggle))
+        val pendingStatus =
+            when (pendingToggle?.phase) {
+                WorkflowTogglePhase.Submitting -> UiR.string.settings_saving
+                WorkflowTogglePhase.Checking -> R.string.workflow_rule_checking
+                WorkflowTogglePhase.Unconfirmed -> R.string.workflow_rule_unconfirmed
+                else -> null
+            }
+        LaunchedWhenInteractive(
+            showSeparateConnection,
+            restoreConnectionFocus,
+            toggleEnabled,
+            restoreToggleFocus,
+        ) {
+            if (restoreConnectionFocus && actionsEnabled) {
+                val target =
+                    if (showSeparateConnection && canOpenConnection) recoveryFocus
+                    else if (toggleEnabled) toggleFocus else return@LaunchedWhenInteractive
+                if (target.requestFocus()) onConnectionFocusRestored()
+            } else if (restoreToggleFocus && toggleEnabled) toggleFocus.requestFocus()
+        }
+        if (showSeparateConnection)
+            WorkflowAction(
+                stringResource(R.string.workflow_view_connection),
+                ::viewConnections,
+                Modifier.focusRequester(recoveryFocus).onFocusChanged {
+                    connectionFocused = it.isFocused
+                },
+                enabled = actionsEnabled && canOpenConnection && !state.writing,
+            )
+        WorkflowAction(
+            stringResource(
+                when {
+                    pendingToggle?.enabled == true -> R.string.workflow_enable
+                    pendingToggle?.enabled == false -> R.string.workflow_pause
+                    rule.enabled -> R.string.workflow_pause
+                    needsRecovery -> R.string.workflow_view_connection
+                    else -> R.string.workflow_enable
+                },
+            ),
+            {
+                if (needsRecovery) viewConnections()
+                else if (!state.writing && pendingToggle == null) onToggle(rule)
+            },
+            enabled = toggleEnabled,
+            pendingStatus = pendingStatus,
+            showPendingProgress = pendingToggle?.phase != WorkflowTogglePhase.Unconfirmed,
+            modifier =
+                Modifier.focusRequester(toggleFocus)
+                    .then(
+                        if (needsRecovery) Modifier
+                        else Modifier.testTag("workflow_toggle_${rule.id}"),
+                    ),
+        )
+        if (editable != null)
+            WorkflowEditorAction(
+                UiR.string.okou_action_edit,
+                enabled = actionsEnabled && !state.writing && pendingToggle == null,
+                restoreFocus = restoreEditorFocus,
+                onFocusRestored = onEditorFocusRestored,
+            ) { focused ->
+                onEdit(editable, focused)
+            }
+    }
+}
+
+@Composable
+internal fun WorkflowRuleContent(
+    rule: WorkflowAutomation,
+    namedSource: WorkflowEventSource?,
+    timezone: String,
+    connectionRequired: Boolean,
+    showLastRun: Boolean = false,
+    feedback: @Composable () -> Unit = {},
+    actions: @Composable () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
     val status =
         stringResource(
             if (rule.enabled) R.string.workflow_enabled else R.string.workflow_rule_paused,
@@ -130,14 +242,6 @@ internal fun WorkflowRuleRow(
             rule.enabled -> MaterialTheme.colorScheme.primary
             else -> colors.onSurfaceVariant
         }
-    val editable = remember(rule, timezone) { rule.editableRule(timezone) }
-    val connector = rule.source.connector
-    val canOpenConnection = connector != null && onViewConnection != null
-    val toggle = state.toggles[rule.id]
-    val pendingToggle = toggle?.takeUnless { it.phase == WorkflowTogglePhase.Failed }
-    fun viewConnections() {
-        if (connector != null) onViewConnection?.invoke(connector, rule.id)
-    }
     Column(
         Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag("workflow_rule_${rule.id}"),
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -168,6 +272,17 @@ internal fun WorkflowRuleRow(
             WorkflowEventDetails(rule, namedSource)
             if (nextRun != null) WorkflowSecondary(nextRun, small = true)
         }
+        if (showLastRun) {
+            rule.lastRunAt?.let {
+                WorkflowSecondary(
+                    stringResource(
+                        R.string.workflow_last_run,
+                        workflowTimestamp(it, scheduleZone ?: timezone),
+                    ),
+                    small = true,
+                )
+            }
+        }
         FlowRow(
             Modifier.padding(top = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -191,91 +306,9 @@ internal fun WorkflowRuleRow(
                         small = true,
                     )
                 }
-                val failure = state.issue?.takeIf { it.ruleId == rule.id }?.failure
-                when {
-                    toggle?.phase == WorkflowTogglePhase.Unconfirmed ->
-                        WorkflowNotice(R.string.workflow_rule_unconfirmed)
-                    toggle?.phase == WorkflowTogglePhase.Failed ||
-                        failure == WorkflowWriteFailure.Failed ->
-                        WorkflowNotice(R.string.workflow_rule_change_failed)
-                    failure == WorkflowWriteFailure.Network ->
-                        WorkflowNotice(R.string.workflow_rule_network_failed)
-                }
+                feedback()
             }
-            if (rule.official != null) return@FlowRow
-            val toggleFocus = remember { FocusRequester() }
-            val recoveryFocus = remember { FocusRequester() }
-            var connectionFocused by remember { mutableStateOf(false) }
-            val showSeparateConnection = connectionRequired && rule.enabled
-            val restoreToggleFocus = !showSeparateConnection && connectionFocused
-            val needsRecovery = connectionRequired && !rule.enabled && pendingToggle == null
-            val canToggle = rule.enabled || rule.canEnable(state.connections)
-            val toggleEnabled =
-                actionsEnabled &&
-                    (pendingToggle != null ||
-                        !state.writing && (if (needsRecovery) canOpenConnection else canToggle))
-            val pendingStatus =
-                when (pendingToggle?.phase) {
-                    WorkflowTogglePhase.Submitting -> UiR.string.settings_saving
-                    WorkflowTogglePhase.Checking -> R.string.workflow_rule_checking
-                    WorkflowTogglePhase.Unconfirmed -> R.string.workflow_rule_unconfirmed
-                    else -> null
-                }
-            LaunchedWhenInteractive(
-                showSeparateConnection,
-                restoreConnectionFocus,
-                toggleEnabled,
-                restoreToggleFocus,
-            ) {
-                if (restoreConnectionFocus && actionsEnabled) {
-                    val target =
-                        if (showSeparateConnection && canOpenConnection) recoveryFocus
-                        else if (toggleEnabled) toggleFocus else return@LaunchedWhenInteractive
-                    if (target.requestFocus()) onConnectionFocusRestored()
-                } else if (restoreToggleFocus && toggleEnabled) toggleFocus.requestFocus()
-            }
-            if (showSeparateConnection)
-                WorkflowAction(
-                    stringResource(R.string.workflow_view_connection),
-                    ::viewConnections,
-                    Modifier.focusRequester(recoveryFocus).onFocusChanged {
-                        connectionFocused = it.isFocused
-                    },
-                    enabled = actionsEnabled && canOpenConnection && !state.writing,
-                )
-            WorkflowAction(
-                stringResource(
-                    when {
-                        pendingToggle?.enabled == true -> R.string.workflow_enable
-                        pendingToggle?.enabled == false -> R.string.workflow_pause
-                        rule.enabled -> R.string.workflow_pause
-                        needsRecovery -> R.string.workflow_view_connection
-                        else -> R.string.workflow_enable
-                    },
-                ),
-                {
-                    if (needsRecovery) viewConnections()
-                    else if (!state.writing && pendingToggle == null) onToggle(rule)
-                },
-                enabled = toggleEnabled,
-                pendingStatus = pendingStatus,
-                showPendingProgress = pendingToggle?.phase != WorkflowTogglePhase.Unconfirmed,
-                modifier =
-                    Modifier.focusRequester(toggleFocus)
-                        .then(
-                            if (needsRecovery) Modifier
-                            else Modifier.testTag("workflow_toggle_${rule.id}"),
-                        ),
-            )
-            if (editable != null)
-                WorkflowEditorAction(
-                    R.string.workflow_edit,
-                    enabled = actionsEnabled && !state.writing && pendingToggle == null,
-                    restoreFocus = restoreEditorFocus,
-                    onFocusRestored = onEditorFocusRestored,
-                ) { focused ->
-                    onEdit(editable, focused)
-                }
+            if (rule.official == null) actions()
         }
     }
 }
@@ -342,12 +375,17 @@ private fun ruleScheduleZone(rule: WorkflowAutomation): String? =
 
 @Composable
 private fun workflowTimestamp(time: String, timezone: String): String {
+    val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
-    return remember(time, timezone, locale) {
+    val revision = rememberSystemTimeFormatRevision()
+    return remember(context, time, timezone, locale, revision) {
         try {
-            DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale)
-                .apply { timeZone = TimeZone.getTimeZone(timezone) }
-                .format(Date(parseApiTimestampMillis(time)))
+            formatShortDateTime(
+                context,
+                locale,
+                parseApiTimestampMillis(time),
+                TimeZone.getTimeZone(timezone),
+            )
         } catch (_: ApiFailure.IncompatibleResponse) {
             time
         }
@@ -355,7 +393,7 @@ private fun workflowTimestamp(time: String, timezone: String): String {
 }
 
 @Composable
-fun WorkflowEditor(
+internal fun WorkflowEditor(
     detail: WorkflowDetail,
     editing: WorkflowEditSession,
     state: WorkflowState,
@@ -369,7 +407,7 @@ fun WorkflowEditor(
     onConnectionFocusRestored: () -> Unit,
 ) {
     val editor = editing.draft
-    val horizontalPadding = workflowPaneHorizontalInset(wide)
+    val horizontalPadding = workspaceDetailHorizontalInset(wide)
     val colors = MaterialTheme.colorScheme
     val activeRule = editor as? WorkflowEdit.Rule
     val available = !state.writing && detail.canEdit(editor)
@@ -424,7 +462,7 @@ fun WorkflowEditor(
             saveFocus.requestFocus()
         }
     }
-    WorkflowPaneLayout(
+    WorkspaceFormPaneLayout(
         minimumBodyHeight = workflowEditorMinimumFieldHeight(),
         feedback = feedback,
         body = {
@@ -517,14 +555,9 @@ fun WorkflowEditor(
                 verticalArrangement = Arrangement.spacedBy(OkouFormLayout.ActionGap),
             ) {
                 OkouActionButton(
-                    stringResource(R.string.workflow_cancel),
+                    stringResource(UiR.string.settings_cancel),
                     onCancel,
-                    Modifier.focusRequester(cancelFocus)
-                        .updateFocusOutline(
-                            ButtonDefaults.textShape,
-                            colors.onBackground,
-                            keyboardOnly = true,
-                        ),
+                    Modifier.focusRequester(cancelFocus),
                     enabled = !state.writing,
                     treatment = OkouActionTreatment.Text,
                 )
@@ -538,7 +571,7 @@ fun WorkflowEditor(
                         enabled = !state.writing && onViewConnection != null,
                     )
                 }
-                val saveLabel = stringResource(R.string.workflow_save)
+                val saveLabel = stringResource(UiR.string.instructions_save)
                 val savingLabel = stringResource(UiR.string.settings_saving)
                 val pendingSemantics =
                     if (state.writing)
@@ -552,26 +585,18 @@ fun WorkflowEditor(
                             disabled()
                         }
                     else Modifier
-                WorkflowActionRipple(state.writing) {
-                    OkouActionButton(
-                        if (state.writing) savingLabel else saveLabel,
-                        onClick = { if (model.canEdit(editing)) model.save(editing.draft) },
-                        enabled = saveEnabled,
-                        layoutLabels = listOf(saveLabel, savingLabel),
-                        retainDisabledFocus = state.writing,
-                        modifier =
-                            Modifier.focusRequester(saveFocus)
-                                .onFocusChanged { saveFocused.value = it.isFocused }
-                                .updateFocusOutline(
-                                    ButtonDefaults.shape,
-                                    if (state.writing) colors.onBackground else colors.onPrimary,
-                                    keyboardOnly = true,
-                                    outlineInset = WorkflowFilledActionFocusInset,
-                                )
-                                .testTag("workflow_save")
-                                .then(pendingSemantics),
-                    )
-                }
+                OkouActionButton(
+                    if (state.writing) savingLabel else saveLabel,
+                    onClick = { if (model.canEdit(editing)) model.save(editing.draft) },
+                    enabled = saveEnabled,
+                    layoutLabels = listOf(saveLabel, savingLabel),
+                    pending = state.writing,
+                    modifier =
+                        Modifier.focusRequester(saveFocus)
+                            .onFocusChanged { saveFocused.value = it.isFocused }
+                            .testTag("workflow_save")
+                            .then(pendingSemantics),
+                )
             }
         }
     }
@@ -875,7 +900,7 @@ private val RuleFrequency.label: Int
             RuleFrequency.Monthly -> R.string.workflow_monthly
         }
 
-enum class TriggerMode {
+internal enum class TriggerMode {
     Schedule,
     Event,
 }
@@ -1089,7 +1114,7 @@ private fun WorkflowTimezone(
     fieldFocus: WorkflowFieldFocus,
     pick: (String) -> Unit,
 ) {
-    val title = stringResource(R.string.workflow_timezone)
+    val title = stringResource(UiR.string.settings_timezone)
     Box {
         SettingsTrigger(
             enabled = enabled,

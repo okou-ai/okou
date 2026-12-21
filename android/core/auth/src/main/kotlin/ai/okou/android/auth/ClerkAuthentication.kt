@@ -1,6 +1,7 @@
 package ai.okou.android.auth
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isTransientHttpStatus
 import ai.okou.android.api.retryAfter
 import android.content.Context
 import com.clerk.api.Clerk
@@ -417,7 +418,7 @@ internal fun <T : Any> ClerkResult<T, ClerkErrorResponse>.requiredForWorkspaceAc
             ) {
                 throw WorkspaceSlugConflictException()
             }
-            if (status != null && (status == 408 || status == 429 || status in 500..599)) {
+            if (status != null && isTransientHttpStatus(status)) {
                 val response = tags[Response::class] as? Response
                 throw ApiFailure.Http(
                     status,
@@ -464,7 +465,7 @@ internal fun <T : Any, E : Any> ClerkResult<T, E>.required(): T =
         is ClerkResult.Failure -> {
             val status = code
             if (status == 401 || status == 403) throw ApiFailure.Unauthenticated()
-            if (status != null && (status == 408 || status == 429 || status in 500..599)) {
+            if (status != null && isTransientHttpStatus(status)) {
                 val response = tags[Response::class] as? Response
                 throw ApiFailure.Http(
                     status,

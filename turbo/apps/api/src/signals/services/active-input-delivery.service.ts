@@ -41,11 +41,8 @@ import {
   pendingChatInputsReadPlan,
   pendingChatInputsFromRows,
 } from "./chat-event-queue.service";
-import type { VoiceInput } from "@okouai/api-contracts/contracts/runners";
-import {
-  projectLeadingVoice,
-  projectUserMessage,
-} from "./chat-user-message.service";
+import type { NextSteerableInput } from "@okouai/api-contracts/contracts/runners";
+import { projectUserMessage } from "./chat-user-message.service";
 import { canonicalChatEventUserMessage } from "./canonical-chat-event-read.service";
 
 /*
@@ -86,12 +83,6 @@ type SteeredInputDeclarationResult =
     }
   | { readonly outcome: "not_found" }
   | { readonly outcome: "forbidden" };
-
-interface NextSteerableInput {
-  readonly eventId: string;
-  readonly prompt: string;
-  readonly voice?: VoiceInput;
-}
 
 type NextSteerableInputResult =
   | { readonly outcome: "found"; readonly input: NextSteerableInput | null }
@@ -378,26 +369,11 @@ export const loadNextSteerableInput$ = command(
       }
       return { outcome: "found", input: null };
     }
-    const voice = source.userMessage
-      ? projectLeadingVoice(source.userMessage)?.voice
-      : undefined;
-    if (
-      !activeInputDeliveryPromptFitsControlPayload(
-        source.id,
-        prompt.value,
-        voice,
-      )
-    ) {
+    const input = { eventId: source.id, ...prompt.value };
+    if (!activeInputDeliveryPromptFitsControlPayload(input)) {
       return { outcome: "found", input: null };
     }
-    return {
-      outcome: "found",
-      input: {
-        eventId: source.id,
-        prompt: prompt.value,
-        ...(voice && { voice }),
-      },
-    };
+    return { outcome: "found", input };
   },
 );
 
@@ -457,14 +433,10 @@ export const declareSteeredInput$ = command(
           // Record the committed winner before the caller observes cancellation.
           if (source.eventType === "input.prompt") {
             const projection = projectUserMessage(source.userMessage);
-            // Reparse the immutable selection at declaration time, not the earlier
-            // GET's exact guidance. Steering cannot add mounts to the running run.
             const { identities } = resolveThreadGenerationTemplates({
               explicit: projection.primaryTemplate,
               explicitTemplates: projection.templates,
               includeManagedImageInstructions: false,
-              mountedUserPresentationTemplateIds: [],
-              mountedUserTemplates: [],
             });
             recordTemplateUsage(
               {

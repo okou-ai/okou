@@ -13,7 +13,9 @@ import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.MermaidChatImageSource
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.connectors.ConnectorBrowseFilter
+import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.state.ArtifactsDestination
+import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.RetainedExternalImagePreview
 import ai.okou.android.state.SettingsDestination
@@ -197,9 +199,19 @@ internal class WorkspaceBackStackTransitionsTest {
 
     @Test
     fun resolveSelectedHubDetailActiveKindAndConnectorBrowseFilter() {
-        assertEquals(HubDetailKind.Workflow, resolveSelectedHubDetail("wf-1", "github", "art-1"))
-        assertEquals(HubDetailKind.Connector, resolveSelectedHubDetail(null, "github", "art-1"))
+        assertEquals(
+            HubDetailKind.Workflow,
+            resolveSelectedHubDetail("wf-1", ConnectorTarget.Builtin("github"), "art-1"),
+        )
+        assertEquals(
+            HubDetailKind.Connector,
+            resolveSelectedHubDetail(null, ConnectorTarget.Builtin("github"), "art-1"),
+        )
         assertEquals(HubDetailKind.Artifact, resolveSelectedHubDetail(null, null, "art-1"))
+        assertEquals(
+            HubDetailKind.Connector,
+            resolveSelectedHubDetail(null, null, null, hubCreatingCustomConnector = true),
+        )
         assertNull(resolveSelectedHubDetail(null, null, null))
 
         assertEquals(
@@ -232,7 +244,16 @@ internal class WorkspaceBackStackTransitionsTest {
         assertNull(connectorFilter(open = false, type = WorkspaceSearchType.Connectors))
         assertEquals(
             ConnectorBrowseFilter.of("", "dev"),
-            connectorFilter(type = WorkspaceSearchType.Connectors, connected = true),
+            connectorFilter(
+                type = WorkspaceSearchType.Connectors,
+                scope = ConnectorDirectoryScope.Connected,
+            ),
+        )
+        assertNull(
+            connectorFilter(
+                type = WorkspaceSearchType.Connectors,
+                scope = ConnectorDirectoryScope.Custom,
+            ),
         )
         assertEquals(ConnectorBrowseFilter.of("git", null), connectorFilter())
         assertNull(connectorFilter(keyword = ""))
@@ -288,6 +309,9 @@ internal class WorkspaceBackStackTransitionsTest {
         val detail = WorkspaceScreen.Settings(SettingsDestination.OpenSourceLicenseDetail, 0)
         val licenses = WorkspaceScreen.Settings(SettingsDestination.OpenSourceLicenses, 0)
         val overview = WorkspaceScreen.Settings(SettingsDestination.Overview, 0)
+        val usage = WorkspaceScreen.Settings(SettingsDestination.CreditUsage, 0)
+        val balance = WorkspaceScreen.Settings(SettingsDestination.CreditBalance, 0)
+        val members = WorkspaceScreen.Settings(SettingsDestination.MemberCreditBalances, 0)
         val wfChat = WorkspaceScreen.Workspace(2)
 
         assertEquals(
@@ -297,6 +321,9 @@ internal class WorkspaceBackStackTransitionsTest {
         assertEquals(listOf(root, conn), outerBackStack(conn, wf, search = true))
         assertEquals(listOf(root, overview, licenses, detail), outerBackStack(detail))
         assertEquals(listOf(root, licenses, detail), outerBackStack(detail, direct = true))
+        assertEquals(listOf(root, overview, usage), outerBackStack(usage))
+        assertEquals(listOf(root, overview, balance, members), outerBackStack(members))
+        assertEquals(listOf(root, balance, members), outerBackStack(members, direct = true))
         assertEquals(
             listOf(WorkspaceScreen.DirectWorkflow(wf, 1), wfChat),
             outerBackStack(
@@ -309,9 +336,10 @@ internal class WorkspaceBackStackTransitionsTest {
     }
 
     @Test
-    fun resolveContextualBackPageAndBuildDetailBackStack() {
+    fun resolveContextualBackPagesAndBuildDetailBackStack() {
         val origin = WorkspaceNavigation(WorkspaceTarget.Chat("chat-origin"))
-        assertNull(
+        assertEquals(
+            emptyList<WorkspaceDetailPage>(),
             contextualBack(
                 linked = true,
                 recovery = origin,
@@ -321,7 +349,7 @@ internal class WorkspaceBackStackTransitionsTest {
             ),
         )
         assertEquals(
-            mainPage(WorkspaceTarget.Chat("chat-origin")),
+            listOf(mainPage(WorkspaceTarget.Chat("chat-origin"))),
             contextualBack(
                 linked = false,
                 recovery = origin,
@@ -331,7 +359,20 @@ internal class WorkspaceBackStackTransitionsTest {
             ),
         )
         assertEquals(
-            WorkspaceDetailPage.Hub(HubDetailKind.Artifact),
+            listOf(
+                mainPage(WorkspaceTarget.ForYou),
+                mainPage(WorkspaceTarget.Chat("chat-origin")),
+            ),
+            contextualBack(
+                linked = false,
+                recovery = origin.copy(forYouReturnThread = "chat-origin"),
+                target = WorkspaceTarget.NewChat(null),
+                forYou = true,
+                artifact = "chat-a",
+            ),
+        )
+        assertEquals(
+            listOf(WorkspaceDetailPage.Hub(HubDetailKind.Artifact)),
             contextualBack(target = WorkspaceTarget.Chat("chat-a"), artifact = "chat-a"),
         )
 
@@ -513,6 +554,7 @@ internal class WorkspaceBackStackTransitionsTest {
 
         assertTrue(fallbackBack())
         assertFalse(fallbackBack(outer = true, code = true))
+        assertFalse(fallbackBack(search = true, connectorEditorOwnsBack = true))
 
         fun checkStep(
             expected: WorkspaceFallbackBackStep,
@@ -579,8 +621,8 @@ internal class WorkspaceBackStackTransitionsTest {
         open: Boolean = true,
         type: WorkspaceSearchType = WorkspaceSearchType.All,
         keyword: String = "git",
-        connected: Boolean = false,
-    ) = resolveConnectorBrowseFilter(open, type, keyword, connected, "dev")
+        scope: ConnectorDirectoryScope = ConnectorDirectoryScope.All,
+    ) = resolveConnectorBrowseFilter(open, type, keyword, scope, "dev")
 
     private fun outerScreen(
         visit: WorkflowConnectorVisit? = null,
@@ -618,7 +660,7 @@ internal class WorkspaceBackStackTransitionsTest {
         target: WorkspaceTarget,
         forYou: Boolean = false,
         artifact: String?,
-    ) = resolveContextualBackPage(linked, recovery, target, forYou, artifact, mainPage)
+    ) = resolveContextualBackPages(linked, recovery, target, forYou, artifact, mainPage)
 
     private fun linkReturn(
         threadId: String = "chat-a",
@@ -691,7 +733,12 @@ internal class WorkspaceBackStackTransitionsTest {
             workflowGuards = guards,
         )
 
-    private fun fallbackBack(outer: Boolean = false, code: Boolean = false) =
+    private fun fallbackBack(
+        outer: Boolean = false,
+        code: Boolean = false,
+        search: Boolean = false,
+        connectorEditorOwnsBack: Boolean = false,
+    ) =
         isFallbackBackEnabled(
             directTool = false,
             hasActiveShare = false,
@@ -704,8 +751,9 @@ internal class WorkspaceBackStackTransitionsTest {
             codeVisible = code,
             hasSettings = false,
             showWorkspaceBack = true,
-            searchActive = false,
+            searchActive = search,
             hasFindVisit = false,
+            connectorEditorOwnsBack = connectorEditorOwnsBack,
         )
 
     private fun codeVisit(expanded: Boolean) =

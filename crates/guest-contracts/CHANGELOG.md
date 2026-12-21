@@ -1,5 +1,54 @@
 # Changelog
 
+## [0.50.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.49.0...guest-contracts-v0.50.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** restore the previous session in a fresh guest after local reuse misses ([#57998](https://github.com/okou-ai/okou/issues/57998)) ([cfa43e5](https://github.com/okou-ai/okou/commit/cfa43e5f8e08c591248425673d04e647f5532181))
+
+## [0.49.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.48.1...guest-contracts-v0.49.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** bound uncompressed session backup size limit ([#57946](https://github.com/okou-ai/okou/issues/57946)) ([e776eca](https://github.com/okou-ai/okou/commit/e776eca53321c7e3ed8d25bc88906929bbb37845))
+
+## [0.48.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.48.0...guest-contracts-v0.48.1) (2026-12-20)
+
+## [0.48.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.47.4...guest-contracts-v0.48.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** export versionless session archives offline ([#57587](https://github.com/okou-ai/okou/issues/57587)) ([28b5eda](https://github.com/okou-ai/okou/commit/28b5eda30ccf064ef786a1361112a228fdc4ed0c))
+
+## [0.47.4](https://github.com/okou-ai/okou/compare/guest-contracts-v0.47.3...guest-contracts-v0.47.4) (2026-12-20)
+
+
+### Refactoring
+
+* **runner:** retire startup template mounts ([#57875](https://github.com/okou-ai/okou/issues/57875)) ([af97cf4](https://github.com/okou-ai/okou/commit/af97cf49bb11b021e84d9dda68a16e32c9c92a76))
+
+## [0.47.3](https://github.com/okou-ai/okou/compare/guest-contracts-v0.47.2...guest-contracts-v0.47.3) (2026-12-19)
+
+## [0.47.2](https://github.com/okou-ai/okou/compare/guest-contracts-v0.47.1...guest-contracts-v0.47.2) (2026-12-19)
+
+
+### Bug Fixes
+
+* deliver connector Inner Voice hints without steering the agent ([#57805](https://github.com/okou-ai/okou/issues/57805)) ([a043b27](https://github.com/okou-ai/okou/commit/a043b274fbe1247177fa5942108c29ed377f57eb))
+
+
+### Refactoring
+
+* unify connector, budget and web image reminders under inner voice ([#57794](https://github.com/okou-ai/okou/issues/57794)) ([4102b98](https://github.com/okou-ai/okou/commit/4102b983fa404f1beea8dd09463305e03b13094b))
+
+
+### Performance Improvements
+
+* **runner:** deliver guest and runner telemetry directly to axiom ([#57792](https://github.com/okou-ai/okou/issues/57792)) ([5716c0c](https://github.com/okou-ai/okou/commit/5716c0c47eeeb119f6572c2333a6e5fb75fc9409))
+
 ## [0.47.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.47.0...guest-contracts-v0.47.1) (2026-12-18)
 
 ## [0.47.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.46.1...guest-contracts-v0.47.0) (2026-12-18)

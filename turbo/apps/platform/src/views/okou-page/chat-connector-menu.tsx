@@ -308,8 +308,7 @@ export function PermissionsAction({
 }
 
 function PermissionsButton({ signals, entry }: ConnectorEntryProps) {
-  const permissions = useSet(signals.connector.chatAccess.setPermissions$);
-  const setPopoverOpen = useSet(signals.connector.setPopoverOpen$);
+  const openPermissions = useSet(signals.connector.openConnectorPermissions$);
   const { target, label } = entry;
   if (target.kind !== "builtin" || !entry.hasPermissions) {
     return null;
@@ -319,8 +318,7 @@ function PermissionsButton({ signals, entry }: ConnectorEntryProps) {
       label={label}
       disabled={!entry.accounts.length}
       onClick={() => {
-        permissions({ target, label });
-        setPopoverOpen(false);
+        openPermissions({ slug: target.connectorSlug, label });
       }}
     />
   );

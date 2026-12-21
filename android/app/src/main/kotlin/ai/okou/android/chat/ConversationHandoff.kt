@@ -10,6 +10,7 @@ import ai.okou.android.api.generated.WalletSpendStatusRequest
 import ai.okou.android.api.generated.WalletSpendStatusStatus
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.settings.WorkspaceBillingSummary
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ensureActive
@@ -23,7 +24,8 @@ import kotlinx.coroutines.isActive
 internal sealed interface ConversationHandoff {
     val url: String
 
-    data class Plan(override val url: String) : ConversationHandoff
+    data class Plan(override val url: String, val presentationPaywall: Boolean = false) :
+        ConversationHandoff
 
     data class Consent(override val url: String, val threadId: String, val oauthState: String) :
         ConversationHandoff
@@ -31,8 +33,6 @@ internal sealed interface ConversationHandoff {
     data class Spend(override val url: String, val threadId: String) : ConversationHandoff
 
     data class Hosted(override val url: String) : ConversationHandoff
-
-    data class MemberConfirmation(override val url: String) : ConversationHandoff
 }
 
 internal enum class HandoffStatus {
@@ -55,12 +55,16 @@ internal data class HandoffResult(
     val restrictedModels: Boolean? = null,
 )
 
-internal suspend fun ApiClient.readHandoff(request: ConversationHandoff): HandoffResult =
+internal suspend fun ApiClient.readHandoff(
+    request: ConversationHandoff,
+    readBilling: suspend () -> WorkspaceBillingSummary,
+): HandoffResult =
     when (request) {
         is ConversationHandoff.Plan -> {
-            val billing = recoveryBilling()
+            val billing = readBilling()
             HandoffResult(
-                if (billing.tier == "limited-free-1") HandoffStatus.Unavailable
+                if (!request.presentationPaywall && billing.tier == "limited-free-1")
+                    HandoffStatus.Unavailable
                 else HandoffStatus.Open,
                 tier = billing.tier,
                 planKey = billing.planKey,
@@ -104,8 +108,7 @@ internal suspend fun ApiClient.readHandoff(request: ConversationHandoff): Handof
                 },
             )
         }
-        is ConversationHandoff.Hosted,
-        is ConversationHandoff.MemberConfirmation -> HandoffResult(HandoffStatus.Open)
+        is ConversationHandoff.Hosted -> HandoffResult(HandoffStatus.Open)
     }
 
 class ConversationHandoffModel
@@ -209,7 +212,7 @@ internal constructor(
             key = request,
             onStarted = {
                 preReadEntry[request] = entry
-                put(request, entry.copy(busy = true, failed = false))
+                put(request, entry.copy(busy = true))
             },
             onFinally = {
                 restoreInterruptedRead(request)
@@ -348,6 +351,9 @@ internal constructor(
         }
         val retain =
             entry.followup.isReceipt ||
+                entry.failed &&
+                    (request is ConversationHandoff.Consent ||
+                        request is ConversationHandoff.Spend) ||
                 request is ConversationHandoff.Plan && entry.result != null ||
                 request is ConversationHandoff.Consent && entry.result?.authorizationId != null ||
                 when (entry.result?.status) {

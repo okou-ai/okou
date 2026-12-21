@@ -1,8 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_resources_empty">Noch keine Chat-Ressourcen</string>
+    <string name="chat_resources">Chatressourcen</string>
+    <string name="chat_resources_back">Zurück zu den Chatressourcen</string>
+    <string name="artifact_title">Artefakte</string>
+    <string name="chat_resources_syncing">Chat-Ressourcen werden synchronisiert</string>
+    <string name="chat_resources_related">Verknüpfte Chats</string>
+    <string name="chat_resources_related_access_lost">Verknüpfte Chats sind nicht mehr verfügbar</string>
+    <string name="chat_resources_origin">Quelle</string>
+    <string name="chat_resources_workflows">Bisher ausgelöste Workflows</string>
     <string name="artifact_scope_document_media">Medien im Dokument</string>
     <string name="artifact_type_filter">Nach Artefakttyp filtern</string>
-    <string name="artifact_all">Alle</string>
     <string name="artifact_filter_files">Dateien</string>
     <string name="artifact_filter_sites">Websites</string>
     <string name="artifact_filter_images">Bilder</string>
@@ -42,7 +50,6 @@
     <string name="artifact_link_load_failed">Linkzugriff konnte nicht geprüft werden</string>
     <string name="artifact_link_save_failed">Zugriff konnte nicht bestätigt werden.</string>
     <string name="artifact_link_handoff_failed">Android-Teilen konnte nicht geöffnet werden</string>
-    <string name="artifact_link_who_can_access">Wer hat Zugriff?</string>
     <string name="artifact_workspace_link_hint">Mitglieder von %1$s und eingeladene Personen können diesen Link öffnen.</string>
     <string name="artifact_workspace_unnamed_hint">Mitglieder des ursprünglichen Arbeitsbereichs und eingeladene Personen können diesen Link öffnen.</string>
     <string name="artifact_workspace_role_hint">Wähle eine Rolle, die eine frühere Rolle im Arbeitsbereich ersetzt.</string>
@@ -66,13 +73,11 @@
     <string name="artifact_pdf_unavailable">PDF nicht verfügbar</string>
     <string name="artifact_pdf_password_title">Passwort erforderlich</string>
     <string name="artifact_pdf_password_message">Geben Sie das Passwort ein, um dieses PDF zu öffnen.</string>
-    <string name="artifact_pdf_password_label">Passwort</string>
     <string name="artifact_pdf_password_incorrect">Falsches Passwort. Versuchen Sie es erneut.</string>
     <string name="artifact_pdf_password_unlock">Entsperren</string>
     <string name="artifact_pdf_password_locked">Dieses PDF ist passwortgeschützt</string>
     <string name="artifact_pdf_password_unsupported">Passwortgeschützte PDFs werden auf diesem Gerät nicht unterstützt</string>
     <string name="artifact_pdf_link_title">Link öffnen?</string>
-    <string name="artifact_pdf_link_open">Öffnen</string>
     <string name="artifact_pdf_link_unsupported">Dieser Link konnte nicht geöffnet werden.</string>
     <string name="artifact_zip">Archiv</string>
     <plurals name="artifact_zip_file_count">
@@ -97,4 +102,69 @@
     <string name="artifact_table_truncated_of_total">Die ersten %1$s Zeilen von %2$s werden angezeigt.</string>
     <string name="artifact_table_truncated_exportable">Die ersten %1$s Zeilen werden angezeigt. Speichere oder öffne die Datei für die vollständige Tabelle.</string>
     <string name="artifact_table_truncated">Die ersten %1$s Zeilen werden angezeigt.</string>
+    <string name="artifact_find_hint">In Vorschau suchen</string>
+    <string name="artifact_find_filter_files_hint">Dateien filtern</string>
+    <string name="artifact_find_filter_rows_hint">Zeilen filtern</string>
+    <string name="artifact_find_close">Suche schließen</string>
+    <string name="artifact_find_previous">Vorheriger Treffer</string>
+    <string name="artifact_find_next">Nächster Treffer</string>
+    <string name="artifact_find_searching">Suche läuft…</string>
+    <string name="artifact_find_no_matches">Keine Treffer</string>
+    <string name="artifact_find_no_matching_files">Keine passenden Dateien</string>
+    <string name="artifact_find_no_matching_rows">Keine passenden Zeilen</string>
+    <string name="artifact_find_match_position">Treffer %1$s von %2$s</string>
+    <string name="artifact_find_match_position_capped">Treffer %1$s von mehr als %2$s</string>
+    <plurals name="artifact_find_filtered_files">
+        <item quantity="one">%1$d von %2$d Datei</item>
+        <item quantity="other">%1$d von %2$d Dateien</item>
+    </plurals>
+    <plurals name="artifact_find_filtered_rows">
+        <item quantity="one">%1$d von %2$d Zeile</item>
+        <item quantity="other">%1$d von %2$d Zeilen</item>
+    </plurals>
+    <string name="artifact_database">SQLite-Datenbank</string>
+    <plurals name="artifact_sqlite_table_count">
+        <item quantity="one">%d Tabelle</item>
+        <item quantity="other">%d Tabellen</item>
+    </plurals>
+    <plurals name="artifact_sqlite_view_count">
+        <item quantity="one">%d Ansicht</item>
+        <item quantity="other">%d Ansichten</item>
+    </plurals>
+    <plurals name="artifact_sqlite_column_count">
+        <item quantity="one">%d Spalte</item>
+        <item quantity="other">%d Spalten</item>
+    </plurals>
+    <plurals name="artifact_sqlite_row_count">
+        <item quantity="one">%1$s Zeile</item>
+        <item quantity="other">%1$s Zeilen</item>
+    </plurals>
+    <string name="artifact_sqlite_row_count_capped">%1$s+ Zeilen</string>
+    <string name="artifact_sqlite_column_count_capped">%1$s+ Spalten</string>
+    <string name="artifact_sqlite_empty">Diese Datenbank enthält keine Tabellen oder Ansichten</string>
+    <string name="artifact_sqlite_too_large">Datenbanken über 32 MB können nicht in der Vorschau angezeigt werden</string>
+    <string name="artifact_sqlite_invalid">Diese Datenbank konnte nicht geöffnet werden</string>
+    <string name="artifact_sqlite_table_load_failed">Diese Tabelle konnte nicht geladen werden</string>
+    <string name="artifact_sqlite_table_empty">Diese Tabelle enthält keine Zeilen</string>
+    <string name="artifact_sqlite_tables_section">Tabellen</string>
+    <string name="artifact_sqlite_views_section">Ansichten</string>
+    <string name="artifact_sqlite_unsupported_section">Nicht unterstützt</string>
+    <string name="artifact_sqlite_view_label">Ansicht</string>
+    <string name="artifact_sqlite_virtual_label">Virtuelle Tabelle · Nicht unterstützt</string>
+    <string name="artifact_sqlite_schema_action">Tabellenschema</string>
+    <string name="artifact_sqlite_schema_title">Schema</string>
+    <string name="artifact_sqlite_schema_empty">Keine Spaltendetails verfügbar</string>
+    <string name="artifact_sqlite_primary_key">Primärschlüssel</string>
+    <string name="artifact_sqlite_back">Zurück zur Datenbank</string>
+    <string name="artifact_sqlite_truncated_objects">Die ersten %1$s Einträge werden angezeigt.</string>
+    <string name="artifact_sqlite_truncated_columns">Die ersten %1$s Spalten werden angezeigt.</string>
+    <string name="artifact_sqlite_truncated_columns_exportable">Die ersten %1$s Spalten werden angezeigt. Speichere oder öffne die Datei für die vollständige Tabelle.</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns">Die ersten %1$s Zeilen und %2$s Spalten werden angezeigt.</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns_exportable">Die ersten %1$s Zeilen und %2$s Spalten werden angezeigt. Speichere oder öffne die Datei für die vollständige Tabelle.</string>
+    <string name="artifact_table_sort_ascending">Aufsteigend sortieren</string>
+    <string name="artifact_table_sort_descending">Absteigend sortieren</string>
+    <string name="artifact_table_sort_clear">Sortierung zurücksetzen</string>
+    <string name="artifact_table_sorted_ascending">Aufsteigend sortiert</string>
+    <string name="artifact_table_sorted_descending">Absteigend sortiert</string>
+    <string name="artifact_table_not_sorted">Nicht sortiert</string>
 </resources>

@@ -7,11 +7,13 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactCatalogModel
+import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.InlineImageRequest
 import ai.okou.android.artifacts.InlineImageStatus
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.uploadedAttachmentVideoPosterKey
 import ai.okou.android.jsonResponse
+import ai.okou.android.releaseLatches
 import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.size
@@ -68,9 +70,8 @@ internal class SentAttachmentImageHandoffTest {
         )
 
     @Test
-    fun sentImageNeverShowsPlaceholderAcrossSettleDeletionAndNewChatRemount() {
-        ChatListApiFixture().use { api ->
-            val owners = ViewModelStore()
+    fun sentImageNeverShowsPlaceholderAcrossSettleDeletionAndNewChatRemount() =
+        withInlineImages { api, _, images ->
             val attachment =
                 ChatAttachmentReference(
                     id = "sent-img-1",
@@ -83,33 +84,24 @@ internal class SentAttachmentImageHandoffTest {
             val releaseResolve = CountDownLatch(1)
             val resolveCalls = AtomicInteger()
             val imageDownloads = AtomicInteger()
-            val previous = api.commandResponse
-            api.commandResponse = { request ->
-                val url = checkNotNull(request.requestUrl)
-                when {
-                    url.encodedPath == "/api/web/file-url" &&
-                        url.queryParameter("file_id") == attachment.id -> {
-                        resolveCalls.incrementAndGet()
-                        resolveStarted.complete(Unit)
-                        check(releaseResolve.await(10, TimeUnit.SECONDS))
-                        val signed = api.server.url("/uploaded/snapshot.png?X-Amz-Signature=sig1")
-                        jsonResponse(
-                            """{"url":"$signed","downloadUrl":"$signed","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
-                        )
-                    }
-                    url.encodedPath == "/uploaded/snapshot.png" -> {
-                        imageDownloads.incrementAndGet()
-                        MockResponse().setResponseCode(500)
-                    }
-                    else -> previous(request)
-                }
-            }
+            api.stubFileUrl(
+                fileId = attachment.id,
+                uploadPath = "/uploaded/snapshot.png",
+                query = "?X-Amz-Signature=sig1",
+                onFileUrl = {
+                    resolveCalls.incrementAndGet()
+                    val _ = resolveStarted.complete(Unit)
+                    check(releaseResolve.await(10, TimeUnit.SECONDS))
+                    null
+                },
+                onUpload = {
+                    imageDownloads.incrementAndGet()
+                    MockResponse().setResponseCode(500)
+                },
+            )
 
-            try {
+            releaseLatches(releaseResolve) {
                 runBlocking { api.service.artifacts.cacheUploadedVisual(attachment, staged) }
-                val catalog = ArtifactCatalogModel(api.service.artifacts) { throw it }
-                owners.put("catalog", catalog)
-                val images = catalog.inlineImages
                 val expectedRequest =
                     InlineImageRequest(CHAT_PERSONAL, attachment.attachmentPreviewId(), 180)
                 var localFile by mutableStateOf<File?>(staged)
@@ -133,14 +125,7 @@ internal class SentAttachmentImageHandoffTest {
 
                 // Frame 0 while sending: image renders immediately with zero placeholder and
                 // without hitting /api/web/file-url before settle.
-                compose.onNodeWithTag("chat_attachment_image_content").assertIsDisplayed()
-                assertEquals(
-                    0,
-                    compose
-                        .onAllNodesWithTag("chat_attachment_image_placeholder")
-                        .fetchSemanticsNodes()
-                        .size,
-                )
+                assertNoPlaceholder()
                 assertEquals(0, resolveCalls.get())
 
                 // Settle clears localFile, deletes staged file, remounts route (NewChat -> Chat),
@@ -153,14 +138,7 @@ internal class SentAttachmentImageHandoffTest {
                 }
                 compose.waitForIdle()
                 runBlocking { resolveStarted.await() }
-                compose.onNodeWithTag("chat_attachment_image_content").assertIsDisplayed()
-                assertEquals(
-                    0,
-                    compose
-                        .onAllNodesWithTag("chat_attachment_image_placeholder")
-                        .fetchSemanticsNodes()
-                        .size,
-                )
+                assertNoPlaceholder()
 
                 releaseResolve.countDown()
                 compose.waitUntil(5_000) {
@@ -169,27 +147,15 @@ internal class SentAttachmentImageHandoffTest {
                     }
                 }
                 compose.waitForIdle()
-                compose.onNodeWithTag("chat_attachment_image_content").assertIsDisplayed()
-                assertEquals(
-                    0,
-                    compose
-                        .onAllNodesWithTag("chat_attachment_image_placeholder")
-                        .fetchSemanticsNodes()
-                        .size,
-                )
+                assertNoPlaceholder()
                 assertTrue(resolveCalls.get() >= 1)
                 assertEquals(0, imageDownloads.get())
-            } finally {
-                releaseResolve.countDown()
-                owners.clear()
             }
         }
-    }
 
     @Test
-    fun sentVideoRetainsCachedPosterAfterSettleAndHidesItWhenRevoked() {
-        ChatListApiFixture().use { api ->
-            val owners = ViewModelStore()
+    fun sentVideoRetainsCachedPosterAfterSettleAndHidesItWhenRevoked() =
+        withInlineImages { api, _, images ->
             val video =
                 ChatAttachmentReference(
                     id = "sent-video-1",
@@ -200,88 +166,68 @@ internal class SentAttachmentImageHandoffTest {
             val posterFile = File(temporary.root, "poster.png").apply { writeBytes(testPng) }
             val videoDownloads = AtomicInteger()
             val denied = AtomicBoolean(false)
-            val previous = api.commandResponse
-            api.commandResponse = { request ->
-                val url = checkNotNull(request.requestUrl)
-                when {
-                    url.encodedPath == "/api/web/file-url" &&
-                        url.queryParameter("file_id") == video.id ->
-                        if (denied.get()) {
-                            MockResponse().setResponseCode(403)
-                        } else {
-                            val signed = api.server.url("/uploaded/demo.mp4?X-Amz-Signature=sig1")
-                            jsonResponse(
-                                """{"url":"$signed","downloadUrl":"$signed","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
-                            )
-                        }
-                    url.encodedPath == "/uploaded/demo.mp4" -> {
-                        videoDownloads.incrementAndGet()
-                        MockResponse().setResponseCode(500)
+            api.stubFileUrl(
+                fileId = video.id,
+                uploadPath = "/uploaded/demo.mp4",
+                query = "?X-Amz-Signature=sig1",
+                onFileUrl = { if (denied.get()) MockResponse().setResponseCode(403) else null },
+                onUpload = {
+                    videoDownloads.incrementAndGet()
+                    MockResponse().setResponseCode(500)
+                },
+            )
+
+            // Seed the shared poster cache entry as upload poster extraction does on device.
+            runBlocking {
+                assertTrue(
+                    api.service.artifacts.images.retainLocalFile(
+                        uploadedAttachmentVideoPosterKey(video.id),
+                        posterFile,
+                    ),
+                )
+            }
+
+            compose.setContent {
+                CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                    OkouTheme {
+                        ChatAttachmentImage(
+                            file = video,
+                            images = images,
+                            threadId = CHAT_PERSONAL,
+                            localFile = null,
+                            modifier = Modifier.size(180.dp),
+                        )
                     }
-                    else -> previous(request)
                 }
             }
 
-            try {
-                // Seed the shared poster cache entry as upload poster extraction does on device.
-                runBlocking {
-                    assertTrue(
-                        api.service.artifacts.images.retainLocalFile(
-                            uploadedAttachmentVideoPosterKey(video.id),
-                            posterFile,
-                        ),
-                    )
-                }
-                val catalog = ArtifactCatalogModel(api.service.artifacts) { throw it }
-                owners.put("catalog", catalog)
-                val images = catalog.inlineImages
-
-                compose.setContent {
-                    CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                        OkouTheme {
-                            ChatAttachmentImage(
-                                file = video,
-                                images = images,
-                                threadId = CHAT_PERSONAL,
-                                localFile = null,
-                                modifier = Modifier.size(180.dp),
-                            )
-                        }
-                    }
-                }
-
-                compose.waitUntil(5_000) {
-                    compose
-                        .onAllNodes(hasTestTag("chat_attachment_image_content"))
-                        .fetchSemanticsNodes()
-                        .isNotEmpty()
-                }
-                compose.onNodeWithTag("chat_attachment_image_content").assertIsDisplayed()
-                compose.onNodeWithTag("chat_attachment_video_play_badge").assertIsDisplayed()
-                assertEquals(0, videoDownloads.get())
-
-                denied.set(true)
-                compose.runOnUiThread { images.revisit(CHAT_PERSONAL) }
-                compose.waitUntil(5_000) {
-                    compose
-                        .onAllNodes(hasTestTag("chat_attachment_image_content"))
-                        .fetchSemanticsNodes()
-                        .isEmpty()
-                }
-                compose.onNodeWithTag("chat_attachment_video_play_badge").assertIsDisplayed()
-                assertEquals(0, videoDownloads.get())
-            } finally {
-                owners.clear()
+            compose.waitUntil(5_000) {
+                compose
+                    .onAllNodes(hasTestTag("chat_attachment_image_content"))
+                    .fetchSemanticsNodes()
+                    .isNotEmpty()
             }
+            compose.onNodeWithTag("chat_attachment_image_content").assertIsDisplayed()
+            compose.onNodeWithTag("chat_attachment_video_play_badge").assertIsDisplayed()
+            assertEquals(0, videoDownloads.get())
+
+            denied.set(true)
+            compose.runOnUiThread { images.revisit(CHAT_PERSONAL) }
+            compose.waitUntil(5_000) {
+                compose
+                    .onAllNodes(hasTestTag("chat_attachment_image_content"))
+                    .fetchSemanticsNodes()
+                    .isEmpty()
+            }
+            compose.onNodeWithTag("chat_attachment_video_play_badge").assertIsDisplayed()
+            assertEquals(0, videoDownloads.get())
         }
-    }
 
     @Test
     fun draftImageStaysOnLocalComposableAfterUploadAndFallsBackToRemoteWhenLocalMissing() {
         ComposerApiFixture().use { composerFixture ->
-            ChatListApiFixture().use { api ->
+            withInlineImages { api, viewModels, images ->
                 val journal = ComposerJournalStore(compose.activity, temporary.root)
-                val viewModels = ViewModelStore()
                 val reference =
                     ChatAttachmentReference(
                         id = "draft-img-1",
@@ -290,25 +236,19 @@ internal class SentAttachmentImageHandoffTest {
                         size = testPng.size.toLong(),
                     )
                 val resolveCalls = AtomicInteger()
-                val previous = api.commandResponse
-                api.commandResponse = { request ->
-                    val url = checkNotNull(request.requestUrl)
-                    when {
-                        url.encodedPath == "/api/web/file-url" &&
-                            url.queryParameter("file_id") == reference.id -> {
-                            resolveCalls.incrementAndGet()
-                            val signed = api.server.url("/uploaded/sketch.png")
-                            jsonResponse(
-                                """{"url":"$signed","downloadUrl":"$signed","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
-                            )
-                        }
-                        url.encodedPath == "/uploaded/sketch.png" ->
-                            MockResponse()
-                                .setHeader("Content-Type", "image/png")
-                                .setBody(okio.Buffer().write(testPng))
-                        else -> previous(request)
-                    }
-                }
+                api.stubFileUrl(
+                    fileId = reference.id,
+                    uploadPath = "/uploaded/sketch.png",
+                    onFileUrl = {
+                        resolveCalls.incrementAndGet()
+                        null
+                    },
+                    onUpload = {
+                        MockResponse()
+                            .setHeader("Content-Type", "image/png")
+                            .setBody(okio.Buffer().write(testPng))
+                    },
+                )
                 val initial =
                     DraftChatAttachment(
                         key = "10000000-1000-4000-8000-000000000201",
@@ -355,9 +295,6 @@ internal class SentAttachmentImageHandoffTest {
                     localFile.parentFile!!.mkdirs()
                     localFile.writeBytes(testPng)
 
-                    val catalog = ArtifactCatalogModel(api.service.artifacts) { throw it }
-                    viewModels.put("catalog", catalog)
-                    val images = catalog.inlineImages
                     var currentAttachment by mutableStateOf(initial)
 
                     compose.setContent {
@@ -416,5 +353,57 @@ internal class SentAttachmentImageHandoffTest {
                 }
             }
         }
+    }
+
+    private fun withInlineImages(
+        block:
+            (api: ChatListApiFixture, owners: ViewModelStore, images: InlineArtifactImages) -> Unit,
+    ) {
+        ChatListApiFixture().use { api ->
+            val owners = ViewModelStore()
+            val catalog = ArtifactCatalogModel(api.service.artifacts) { throw it }
+            owners.put("catalog", catalog)
+            try {
+                block(api, owners, catalog.inlineImages)
+            } finally {
+                owners.clear()
+            }
+        }
+    }
+
+    private fun ChatListApiFixture.stubFileUrl(
+        fileId: String,
+        uploadPath: String,
+        query: String = "",
+        onFileUrl: () -> MockResponse? = { null },
+        onUpload: () -> MockResponse,
+    ) {
+        val previous = commandResponse
+        commandResponse = { request ->
+            val url = checkNotNull(request.requestUrl)
+            when {
+                url.encodedPath == "/api/web/file-url" && url.queryParameter("file_id") == fileId ->
+                    onFileUrl()
+                        ?: run {
+                            val signed = server.url("$uploadPath$query")
+                            jsonResponse(
+                                """{"url":"$signed","downloadUrl":"$signed","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
+                            )
+                        }
+                url.encodedPath == uploadPath -> onUpload()
+                else -> previous(request)
+            }
+        }
+    }
+
+    private fun assertNoPlaceholder() {
+        compose.onNodeWithTag("chat_attachment_image_content").assertIsDisplayed()
+        assertEquals(
+            0,
+            compose
+                .onAllNodesWithTag("chat_attachment_image_placeholder")
+                .fetchSemanticsNodes()
+                .size,
+        )
     }
 }

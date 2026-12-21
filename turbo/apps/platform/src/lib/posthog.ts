@@ -1,4 +1,3 @@
-import type { TunnelStage } from "@okouai/core/node-tunnel/index";
 import { BILLING_FEEDBACK_SURVEYS } from "@okouai/core/billing-feedback";
 import type { SuggestionFeedbackRequest } from "@okouai/api-contracts/contracts/feed";
 import type { SuggestionPreset } from "@okouai/api-contracts/validators/chat-threads";
@@ -478,51 +477,30 @@ function elapsedDuration(
 }
 
 /** Offsets from the start of a resource subscription, in milliseconds. */
-export function captureNodeSession(
-  direct: boolean,
-  lastStage: TunnelStage,
-  setupMs: number,
-) {
+export function captureNodeSession(direct: boolean, setupMs: number) {
   runPostHog(() => {
     posthog.capture("node_session_started", {
       service: "control",
       service_version: 1,
-      transport: direct ? "webrtc" : "relay",
+      transport: direct ? "iroh-direct" : "iroh-relay",
       setup_ms: setupMs,
-      fallback: direct
-        ? undefined
-        : lastStage === "grant"
-          ? "direct_unavailable"
-          : "setup_after_" + lastStage,
     });
   });
 }
 
 export function captureNodeResourceStartup({
   direct,
-  stages,
-  bundled,
   authenticatedMs,
   firstDataMs,
 }: {
-  readonly direct?: boolean;
-  readonly stages: Partial<Record<TunnelStage, number>>;
-  readonly bundled: boolean;
+  readonly direct: boolean;
   readonly authenticatedMs: number;
   readonly firstDataMs: number;
 }): void {
   runPostHog(() => {
     posthog.capture("node_resource_startup", {
-      bundled,
-      transport: (direct ?? stages.relay === undefined) ? "webrtc" : "relay",
-      service_version: direct === undefined ? 0 : 1,
-      trickle: stages.trickle !== undefined,
-      grant_ms: stages.grant,
-      offer_ms: stages.offer,
-      answer_ms: stages.answer,
-      ice_ms: stages.ice,
-      channel_ms: stages.channel,
-      relay_start_ms: stages.relay,
+      transport: direct ? "iroh-direct" : "iroh-relay",
+      service_version: 1,
       authenticated_ms: authenticatedMs,
       first_data_ms: firstDataMs,
     });

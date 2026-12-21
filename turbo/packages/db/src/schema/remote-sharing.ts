@@ -4,6 +4,7 @@ import {
   check,
   foreignKey,
   index,
+  integer,
   pgTable,
   primaryKey,
   text,
@@ -69,8 +70,31 @@ export const remoteMemberGrants = pgTable(
   },
 );
 
-// Keep the signed lifetime even after the connection is deleted so a failed
-// Worker revocation can be retried. No socket credentials are stored.
+// One opaque identity per recipient, including interactive-only users.
+// Removing the share invalidates its identities even across a rapid regrant.
+export const remoteMemberVersions = pgTable(
+  "remote_member_versions",
+  {
+    connectionId: uuid("connection_id").notNull(),
+    userId: text("user_id").notNull(),
+    memberId: uuid("member_id").defaultRandom().notNull(),
+    control: integer("control").default(0).notNull(),
+    network: integer("network").default(0).notNull(),
+  },
+  (t) => {
+    return [
+      foreignKey({
+        name: "remote_member_versions_share_fk",
+        columns: [t.connectionId],
+        foreignColumns: [remoteShares.connectionId],
+      }).onDelete("cascade"),
+      primaryKey({ columns: [t.connectionId, t.userId] }),
+    ];
+  },
+);
+
+// Schema only. The outgoing API can still write this table during promotion.
+// Drop it separately once those instances and their rollback window have drained.
 export const remotePipes = pgTable(
   "remote_pipes",
   {

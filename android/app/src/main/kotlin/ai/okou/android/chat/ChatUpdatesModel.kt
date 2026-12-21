@@ -21,7 +21,7 @@ class ChatUpdatesModel(
     private val output: RunOutputModel? = null,
     private val foregroundChanged: (Boolean) -> Unit = {},
     private val invalidate: (ChatChanges) -> Unit,
-) {
+) : RealtimeForegroundController {
     private val mutable = MutableStateFlow(RealtimePhase.Stopped)
     val phase = mutable.asStateFlow()
     private var foreground = false
@@ -31,7 +31,7 @@ class ChatUpdatesModel(
     private val connection = Mutex()
     private val noOutput = MutableStateFlow<RunOutputTarget?>(null)
 
-    fun foreground(value: Boolean) {
+    override fun foreground(value: Boolean) {
         if (closed || foreground == value) return
         foreground = value
         foregroundChanged(value)

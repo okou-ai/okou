@@ -127,6 +127,7 @@
 use aws_sdk_s3::error::SdkError;
 
 mod archive;
+pub(crate) use archive::zstd_workers;
 mod config;
 mod download;
 mod keys;

@@ -1,3 +1,4 @@
+import { setupAmbientClips$ } from "./website-motion-preview.ts";
 import { resetProjectUi$ } from "../projects/project-ui.ts";
 import {
   loadMarketingHandoff$,
@@ -76,6 +77,7 @@ const restoreHandoffWorkspaceDraft$ = command(
 export const setupHomeChatPage$ = command(
   async ({ get, set }, signal: AbortSignal) => {
     const workspaceDraft: WorkspaceDraftEntry = await set(ensureDraft$, signal);
+    set(setupAmbientClips$, signal);
     set(resetProjectUi$);
     set(setPwaComposeRequested$, isPwaComposeRequested(get(searchParams$)));
     set(setWorkspaceComposerContext$, { workspaceDraft });

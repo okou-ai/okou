@@ -56,8 +56,8 @@ draft until it is used or discarded) through the web's voice-io APIs, and camera
 document-scan attachments where the device supports them. The native composer Connector
 sheet supports service access, conversation account choices, permission grants, a
 Manus-style catalog (category chips, cards that connect with "+", connector detail
-pages) and
-connection, Cloud Browser, and Computer Use. Separate
+pages), connection, and Cloud Browser. Open Computers (or Remote devices when
+the `computers` switch is off) from Settings → Connections. Separate
 setup/settings destinations open in Safari and refresh on return. An answer can be
 copied, shared as text, or shared as a workspace or public link to that exchange;
 artifact publishing remains on the web. Mail drafts and Desktop Shell authorizations
@@ -306,7 +306,7 @@ python3 ios/Tools/SwiftLint/Tests/rules.test.py
 ```
 
 A first installation requires Python 3.9+, Git, and a compatible Swift toolchain
-(Xcode 27.1 on macOS; CI uses Swift 6.4.2 on Ubuntu 24.04). It fetches the exact
+(Xcode 27.1 on macOS or Swift 6.4.2 on Ubuntu 24.04). It fetches the exact
 commit in `.swiftlint-version`, uses upstream's locked SwiftPM dependencies,
 and overlays only the native rule module. No App build is required. The default
 `statement_position` check uses SourceKit from that same installed toolchain;
@@ -335,10 +335,11 @@ directory-specific overrides. Strict mode and configuration-warning checks
 reject unknown rules. CI emits GitHub annotations; local output uses Xcode
 diagnostics.
 
-The Linux SwiftLint job restores or builds the pinned binary, runs the CLI rule
-fixtures, checks lint scope and failure handling, and scans the owned Swift
-sources in one digest-pinned container. `main` and pull requests save the tool
-cache; a merge group does not, because nothing reads its queue ref again.
+Both CI paths verify the pinned tool, check rule formatting, run the CLI rule
+fixtures, test lint scope and failure handling, and scan the owned Swift sources.
+The Linux job uses one digest-pinned container. Only `main` and pull requests
+save the Actions tool cache because queue refs are single-use. The full Mac
+worker keeps a separate [local tool cache](../ops/ios-simulator-runner/README.md#full-native-mode).
 Update the source revision, version and relevant toolchain pins together.
 Validate with the commands above, `bash ios/scripts/test-lint.sh`, and
 `python3 ios/scripts/install-swiftlint.test.py`.
@@ -366,8 +367,8 @@ Add account and reconnect on a signed device when changing this integration.
 and manual dispatch. Lightweight Linux jobs detect changes and test CI contracts
 on every run. Native jobs start after change detection while script checks run
 in parallel; archive publication and the required gate both require those checks.
-An independent Linux SwiftLint job runs for selected iOS changes on PRs, merge
-groups, main pushes and manual dispatch. On the native path, `ci-gate-ios`
+Linux runs SwiftLint for selected iOS changes on PRs, main pushes, manual
+dispatch and merge groups without a full native worker. On the native path, `ci-gate-ios`
 and archive publication require successful lint, including when only test
 evidence is reused. A release merge group skips lint when `resolve-release`
 verifies both the published archive and matching test evidence.
@@ -375,10 +376,10 @@ On pull requests, merge groups, and manual dispatch, changes selected by
 `ios/scripts/ci-changed.sh` trigger Swift formatting, property-list validation,
 an app build, standalone ChatDomain/ChatData tests, and simulator tests with
 Xcode 27.1 and iOS 27.0 on iPhone 18 Pro. GitHub's `xcode-27` is the default.
-A single-PR main merge group can use the
+A main merge group can use the
 [optional simulator runner](../ops/ios-simulator-runner/README.md) for App
-tests when the PR author and queue actor are listed team members. No approving
-review is required. Forks and outstanding change requests stay hosted.
+tests when the target author and all queue actors are listed team members.
+No approving review is required. Forks and outstanding change requests stay hosted.
 GitHub runs the tests if the registered worker does not accept within
 20 seconds or reports a verified infrastructure failure. Build and test
 failures block the gate without an automatic retry.
@@ -395,8 +396,19 @@ every restored revision and tracked worktree before resolving the graph once
 in `build-for-testing`. Incomplete or mismatched checkouts require a separate
 locked resolution before compilation.
 
-On an initial or full run of an iOS pull request or a merge group with source
-changes, the package runner compiles the App for testing while the simulator
+With `IOS_MINI_NATIVE=true` the same trusted worker runs SwiftLint alongside
+the App build and simulator tests, package tests and unsigned Release archive.
+Linux and the Mac independently verify the full Git tree
+for the PR and up to two preceding PRs outside `ios/`. Earlier authors must
+be team members, with one exception for verified release-please metadata.
+Unrelated CI files can accompany the change.
+The [queue policy](../ops/ios-simulator-runner/README.md#queue-verification)
+keeps iOS build controls and runner changes on GitHub for every entry.
+GitHub verifies the results before publication. The default uses the worker
+for simulator tests only and requires a single PR directly on main.
+
+For hosted builds on an initial or full run with source changes, the
+package runner compiles the App for testing while the simulator
 runner boots the iPhone. The package runner transfers the test specification
 and linked products, then runs the standalone ChatDomain and ChatData suites.
 Top-level object files and Swift modules stay on the build runner. The transfer
@@ -413,9 +425,18 @@ root files. Keep this selection in sync with native inputs. Merge groups retain
 the full checkout for historical evidence lookup.
 
 Manual runs and release-only groups that require fresh tests compile on the
-simulator runner before booting, with package tests on their own runner. App
-tests retain a 30-minute limit, and the package and device archive jobs each
-retain a 15-minute limit. Measure from the first required job to the gate.
+simulator runner before booting, with package tests on their own runner.
+The hosted `build-test` job has a 30-minute limit. The
+[simulator worker](../.github/workflows/ios-simulator.yml) has a 25-minute
+limit, including setup and cleanup. Hosted package tests and device archiving each
+have a 15-minute limit.
+
+To see where a merge group ran, open `select-native` or `select-simulator` in the
+[iOS workflow](../.github/workflows/ios.yml) and follow the worker link
+if present. Check the runner name and test step in that run. The parent
+`build-native-mini` and `build-test-mini` jobs import verified results on Linux. A hosted
+fallback runs in the parent's `build-test` job. Measure elapsed time from
+the first required job through `ci-gate-ios`.
 Compilation and simulator startup may overlap, and a build-cache hit still runs
 the tests.
 Release-only merge groups can reuse App test evidence only when exact input fingerprints match

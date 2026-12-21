@@ -1,9 +1,11 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
+import { runWebhookContract } from "@okouai/api-contracts/contracts/webhooks";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it, test } from "vitest";
 
 import { testContext } from "../../../__tests__/test-context";
+import { setupRawAppRequest } from "../../../__tests__/test-helpers";
 
 import {
   TEST_WITH_EXTENDED_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
@@ -12,6 +14,7 @@ import {
 import { mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
 import { createDeferredPromise } from "../../utils";
+import { webhooksAgentFirewallAuthRoutes } from "../webhooks-agent-firewall-auth";
 import { createBddApi } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import {
@@ -122,6 +125,7 @@ async function connectConfiguredApi(
       "none" | "client_secret_basic" | "client_secret_post";
     readonly authorizationParams?: Readonly<Record<string, string>>;
     readonly refreshToken?: string | null;
+    readonly rotatedRefreshToken?: string;
     readonly refresh?: Refresh;
     readonly identity?: OAuthIdentityFixtureOptions;
     readonly refreshIdentity?: OAuthIdentityFixtureOptions;
@@ -132,6 +136,9 @@ async function connectConfiguredApi(
     initialExpiresIn: 3600,
     ...(options.refreshToken !== undefined
       ? { initialRefreshToken: options.refreshToken }
+      : {}),
+    ...(options.rotatedRefreshToken
+      ? { rotatedRefreshToken: options.rotatedRefreshToken }
       : {}),
     ...(options.refresh ? { refreshResponse: options.refresh } : {}),
     ...(options.identity ? { identity: options.identity } : {}),
@@ -295,32 +302,34 @@ async function connectorRun(
         [200, 502],
       );
     },
-    async requestProtectedAccess(phase: "credentials" | "admission") {
-      const intent = {
-        kind: "cloudflare_access" as const,
-        configId: randomUUID(),
-        generation: 1,
-      };
-      return await firewall.requestFirewallAuth(
-        headers,
-        phase === "credentials"
-          ? {
-              ...shared,
-              authHeaders: api.auth.headers ?? {},
-              networkIntent: intent,
-            }
-          : {
-              ...shared,
-              authHeaders: {},
-              networkAdmission: true,
-              networkRequest: {
-                method: "GET",
-                url: `${API_BASE}records`,
-                intent,
+    async requestUnsupportedIntent(phase: "credentials" | "admission") {
+      const intent = { kind: "unsupported" };
+      const request = setupRawAppRequest({
+        context,
+        routes: webhooksAgentFirewallAuthRoutes,
+      });
+      return await request(runWebhookContract.firewallAuth.path, {
+        method: "POST",
+        headers: { ...headers, "content-type": "application/json" },
+        body: JSON.stringify(
+          phase === "credentials"
+            ? {
+                ...shared,
+                authHeaders: api.auth.headers ?? {},
+                networkIntent: intent,
+              }
+            : {
+                ...shared,
+                authHeaders: {},
+                networkAdmission: true,
+                networkRequest: {
+                  method: "GET",
+                  url: `${API_BASE}records`,
+                  intent,
+                },
               },
-            },
-        [400],
-      );
+        ),
+      });
     },
     async admitDirect() {
       return await firewall.requestFirewallAuth(
@@ -580,7 +589,7 @@ test(
       const run = await connectorRun(fixture, connector.id);
 
       for (const phase of ["credentials", "admission"] as const) {
-        const denied = await run.requestProtectedAccess(phase);
+        const denied = await run.requestUnsupportedIntent(phase);
         expect(denied.status).toBe(400);
         expect(denied.body).toMatchObject({ error: { code: "BAD_REQUEST" } });
       }
@@ -766,7 +775,9 @@ test(
   async () => {
     const fixture = await ownedOrganization();
     await fixture.run(async () => {
-      const { connector } = await connectConfiguredApi(fixture, {
+      const { connector, refreshes } = await connectConfiguredApi(fixture, {
+        refreshToken: "stalled-refresh-r1",
+        rotatedRefreshToken: "stalled-refresh-r2",
         identity: identity("stalled-initial"),
         refreshIdentity: identity("stalled-refreshed"),
       });
@@ -775,11 +786,27 @@ test(
       // Hang OIDC discovery until the bounded refresh-identity AbortSignal fires.
       // Own the deferred with context.signal so TimeoutError is observed by the
       // abort listener rather than reported as an unhandled deferred rejection.
+      const deadline: { controller?: AbortController } = {};
+      const timeout = new DOMException(
+        "Refresh identity discovery deadline",
+        "TimeoutError",
+      );
+      context.mocks.abortSignal.timeout.mockImplementation((milliseconds) => {
+        if (milliseconds !== 2000) {
+          return undefined;
+        }
+        context.mocks.abortSignal.timeout.mockReset();
+        deadline.controller = new AbortController();
+        return deadline.controller.signal;
+      });
       let discoveryAborted = false;
       server.use(
         http.get(
           "https://custom-oauth.example.test/.well-known/openid-configuration",
           ({ request }) => {
+            if (!deadline.controller) {
+              return HttpResponse.error();
+            }
             const stalled = createDeferredPromise<Response>(context.signal);
             const onAbort = () => {
               discoveryAborted = true;
@@ -792,8 +819,10 @@ test(
             } else {
               request.signal.addEventListener("abort", onAbort, { once: true });
             }
+            deadline.controller.abort(timeout);
             return stalled.promise;
           },
+          { once: true },
         ),
       );
 
@@ -802,9 +831,20 @@ test(
         authorizedWith("custom-oauth-refreshed-access-token"),
       );
       expect(discoveryAborted).toBeTruthy();
+      expect(deadline.controller?.signal.reason).toBe(timeout);
       await expect(accountOf(fixture, connector.id)).resolves.toMatchObject(
         connectedAs("stalled-initial"),
       );
+
+      const followUp = await run.authorize(true);
+      expect(followUp).toMatchObject(
+        authorizedWith("custom-oauth-refreshed-access-token"),
+      );
+      expect(
+        refreshes().map((form) => {
+          return form.get("refresh_token");
+        }),
+      ).toStrictEqual(["stalled-refresh-r1", "stalled-refresh-r2"]);
     });
   },
 );

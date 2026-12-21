@@ -122,15 +122,11 @@ class ArtifactLinkAccessTest {
             val siteId = artifactId(104)
             val otherSiteId = artifactId(199)
             val reads = AtomicInteger()
-            val previous = api.commandResponse
-            api.commandResponse = { request ->
-                when (request.requestUrl?.encodedPath) {
-                    "/api/host/sites/fixture/url" ->
-                        siteUrlResponse(if (reads.incrementAndGet() == 1) siteId else otherSiteId)
-                    "/api/artifacts/$siteId/visibility" ->
-                        sitePolicy(siteId, "public", "viewer", "https://launch.example.com/")
-                    else -> previous(request)
-                }
+            api.onPath("/api/host/sites/fixture/url") {
+                siteUrlResponse(if (reads.incrementAndGet() == 1) siteId else otherSiteId)
+            }
+            api.onVisibility(siteId) {
+                sitePolicy(siteId, "public", "viewer", "https://launch.example.com/")
             }
             val source =
                 ArtifactLinkSource.Website(
@@ -285,21 +281,15 @@ class ArtifactLinkAccessTest {
         ArtifactsTestApi().use { api ->
             val siteId = artifactId(108)
             val bothArrived = CountDownLatch(2)
-            val previous = api.commandResponse
-            api.commandResponse = { request ->
-                when (request.requestUrl?.encodedPath) {
-                    "/api/host/sites/fixture/url" -> {
-                        bothArrived.countDown()
-                        check(bothArrived.await(5, TimeUnit.SECONDS))
-                        siteUrlResponse(siteId)
-                    }
-                    "/api/artifacts/$siteId/visibility" -> {
-                        bothArrived.countDown()
-                        check(bothArrived.await(5, TimeUnit.SECONDS))
-                        sitePolicy(siteId, "organization", "viewer", "https://launch.example.com/")
-                    }
-                    else -> previous(request)
-                }
+            api.onPath("/api/host/sites/fixture/url") {
+                bothArrived.countDown()
+                check(bothArrived.await(5, TimeUnit.SECONDS))
+                siteUrlResponse(siteId)
+            }
+            api.onVisibility(siteId) {
+                bothArrived.countDown()
+                check(bothArrived.await(5, TimeUnit.SECONDS))
+                sitePolicy(siteId, "organization", "viewer", "https://launch.example.com/")
             }
             val source =
                 ArtifactLinkSource.Website(
@@ -489,17 +479,6 @@ class ArtifactLinkAccessTest {
     private fun artifactId(suffix: Int) =
         "10000000-1000-4000-8000-${suffix.toString().padStart(12, '0')}"
 
-    private fun ArtifactsTestApi.onVisibility(
-        id: String,
-        handler: (RecordedRequest) -> MockResponse,
-    ) {
-        val previous = commandResponse
-        commandResponse = { request ->
-            if (request.path == "/api/artifacts/$id/visibility") handler(request)
-            else previous(request)
-        }
-    }
-
     private suspend fun TestScope.withFileEditor(
         id: String,
         onFinally: () -> Unit = {},
@@ -543,37 +522,4 @@ class ArtifactLinkAccessTest {
 
     private fun TestScope.editor(api: ArtifactsTestApi, source: ArtifactLinkSource) =
         ArtifactLinkEditor(source, api.artifacts.links, backgroundScope) {}
-
-    private fun siteUrlResponse(siteId: String) =
-        artifactJsonResponse(
-            """{"siteId":"$siteId","publicSlug":"fixture","url":"https://fixture.okou.app/","isActive":true,"effectiveUrl":"https://launch.example.com/"}""",
-        )
-
-    private fun filePolicy(id: String, audience: String, role: String? = null) =
-        visibilityPolicy(
-            id,
-            "file",
-            audience,
-            role,
-            "https://app.okou.ai/artifacts/o1",
-            "https://app.okou.ai/artifacts/s1",
-        )
-
-    private fun sitePolicy(id: String, audience: String, role: String?, address: String) =
-        visibilityPolicy(id, "hosted-site", audience, role, address, address)
-
-    private fun visibilityPolicy(
-        id: String,
-        kind: String,
-        audience: String,
-        role: String?,
-        ownerUrl: String,
-        shareAddress: String,
-    ): MockResponse {
-        val share = if (audience == "private") "null" else "\"$shareAddress\""
-        val grant = role?.let { ""","audienceRole":"$it"""" }.orEmpty()
-        return artifactJsonResponse(
-            """{"artifactId":"$id","kind":"$kind","visibility":"$audience"$grant,"ownerUrl":"$ownerUrl","shareUrl":$share,"shortUrl":$share,"organization":{"id":"org","name":"Launch team"}}""",
-        )
-    }
 }

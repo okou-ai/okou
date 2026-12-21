@@ -6,10 +6,13 @@ import ai.okou.android.R
 import ai.okou.android.chat.ConversationCardOverlay.Banking
 import ai.okou.android.chat.ConversationCardOverlay.Browser
 import ai.okou.android.chat.ConversationCardOverlay.Form
+import ai.okou.android.chat.ConversationCardOverlay.Options
 import ai.okou.android.chat.ConversationCardOverlay.Permissions
 import ai.okou.android.chat.ConversationCardOverlay.RecoveryReset
+import ai.okou.android.chat.ConversationCardOverlay.RemoteBatch
 import ai.okou.android.chat.ConversationCardOverlay.Reset
 import ai.okou.android.chat.ConversationCardOverlay.Review
+import ai.okou.android.chat.RemoteDeviceActionModel.Status as RemoteStatus
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -18,6 +21,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -31,7 +35,9 @@ internal fun ConversationCardOverlayHost(
 ) {
     // Hidden verification still needs the authorization hosts' resume/stop callbacks.
     cards.connectors?.authorization?.let { ConnectorConversationAuthorizationHost(it) }
-    cards.mailDrafts?.let { MailReconnectAuthorizationHost(it) }
+    cards.mailDrafts?.let { model ->
+        cards.mailReconnectAuthorization?.let { MailReconnectAuthorizationHost(model, it) }
+    }
 
     val overlayState by cards.overlayState.collectAsStateWithLifecycle()
     val target = overlayState.active as? Review ?: return
@@ -51,6 +57,21 @@ internal fun ConversationCardOverlayHost(
                 val editor = state.editor ?: return
                 ElicitationActionSheet(state.entry, editor, model) {
                     if (model.dismiss(target.request)) cards.closeOverlay(target)
+                }
+            }
+            is Options -> {
+                val model = checkNotNull(cards.optionsActions)
+                val state = model.activeCard(target.request)
+                if (!state.controlsDisabled && target.request.payload.options.size > 1) {
+                    OptionsPickerSheet(
+                        request = target.request,
+                        selectedOptionId = state.selectedOption.id,
+                        onSelect = { optionId ->
+                            model.selectOption(target.request, optionId)
+                            cards.closeOverlay(target)
+                        },
+                        onDismiss = { cards.closeOverlay(target) },
+                    )
                 }
             }
             is Banking -> {
@@ -79,6 +100,7 @@ internal fun ConversationCardOverlayHost(
                 }
             }
             is Permissions -> PermissionReview(cards, target)
+            is RemoteBatch -> RemoteBatchReview(cards, target)
             is Reset -> ResetConfirmation(cards, target)
             is RecoveryReset -> RecoveryResetConfirmation(cards, target)
         }
@@ -99,6 +121,135 @@ private fun PermissionReview(cards: ConversationActionCards, target: Permissions
             if (cards.activeOverlay === target) model.confirmPolicy(target.id, entry, duration)
         },
         onSelectDuration = { duration -> model.selectDuration(target.id, duration) },
+    )
+}
+
+@Composable
+private fun RemoteBatchReview(cards: ConversationActionCards, target: RemoteBatch) {
+    val model = cards.remoteDeviceActions ?: return
+    if (target.request.batch == null) return
+    val state = rememberRemoteDeviceCardState(model, target.request)
+    if (!state.isValidRemoteBatchOverlay(target.request)) return
+    RemoteDeviceBatchSheet(
+        request = target.request,
+        cardState = state,
+        model = model,
+        onDismiss = {
+            if (state.status != RemoteStatus.Approving && state.followup != FollowupState.Sending) {
+                cards.closeOverlay(target)
+            }
+        },
+    )
+}
+
+internal fun RemoteDeviceActionModel.CardState.isValidRemoteBatchOverlay(
+    request: RemoteDeviceRequest,
+): Boolean =
+    request.batch != null &&
+        status != RemoteStatus.Unavailable &&
+        status != RemoteStatus.Cancelled &&
+        !followup.isReceipt &&
+        (status != RemoteStatus.Allowed || request.callbackPrompt != null)
+
+@Composable
+internal fun RemoteDeviceConversationCard(
+    request: RemoteDeviceRequest,
+    modifier: Modifier = Modifier,
+) {
+    val cards = LocalConversationActionCards.current
+    val model = cards?.remoteDeviceActions
+    if (cards == null || model == null) {
+        ConversationActionWithoutModel(modifier)
+        return
+    }
+    val cardState = rememberRemoteDeviceCardState(model, request)
+    val reviewFocus =
+        if (request.batch != null) {
+            rememberCardOverlayFocus(
+                cards,
+                request.key,
+                busy = cardState.batchCardActionBusy,
+                enabled = cardState.batchCardActionEnabled,
+            )
+        } else {
+            null
+        }
+    RemoteDeviceApprovalCard(
+        request = request,
+        cardState = cardState,
+        model = model,
+        modifier = modifier,
+        reviewFocusRequester = reviewFocus?.requester,
+        onReviewBatch = reviewFocus?.let { focus -> { focus.open(RemoteBatch(request)) } },
+    )
+}
+
+@Composable
+internal fun BrowserUserActionConversationCard(
+    request: BrowserUserActionRequest,
+    modifier: Modifier = Modifier,
+) {
+    val cards = LocalConversationActionCards.current
+    val model = cards?.browserUserActions
+    if (cards == null || model == null) {
+        ConversationActionWithoutModel(modifier)
+        return
+    }
+    val entry = model.activeEntry(request)
+    val focus =
+        rememberCardOverlayFocus(
+            cards,
+            request,
+            busy = entry?.operation != null || entry?.editor != null,
+            enabled =
+                entry != null &&
+                    !entry.terminalProblem &&
+                    entry.editor == null &&
+                    (entry.showsCheck || entry.canStart || entry.canContinue),
+        )
+    BrowserUserActionCard(
+        request = request,
+        entry = entry,
+        model = model,
+        modifier = modifier,
+        openFocusRequester = focus.requester,
+        onOpen = { focus.open(Browser(request)) },
+    )
+}
+
+@Composable
+internal fun BankingConversationCard(
+    block: ConversationActionBlock.Banking,
+    messageKey: String,
+    modifier: Modifier = Modifier,
+) {
+    val cards = LocalConversationActionCards.current
+    val model = cards?.bankingActions
+    if (cards == null || model == null) {
+        ConversationActionWithoutModel(modifier)
+        return
+    }
+    val key =
+        remember(block, messageKey) {
+            BankingCardKey.forCard(block.request, messageKey, block.originalUrl)
+        }
+    val card = model.activeCard(key, block.request)
+    val state = card.workspace
+    val focus =
+        rememberCardOverlayFocus(
+            cards,
+            key,
+            busy = state.busy,
+            enabled = !state.disabled && state.hasManageableAccounts,
+        )
+    BankingActionCard(
+        key = key,
+        request = block.request,
+        card = card,
+        model = model,
+        modifier = modifier,
+        reviewFocusRequester = focus.requester,
+        onReview = { focus.open(Banking(key, block.request)) },
     )
 }
 

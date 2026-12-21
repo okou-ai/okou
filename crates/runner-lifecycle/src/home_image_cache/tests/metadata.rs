@@ -302,7 +302,6 @@ async fn malformed_future_or_unsafe_storage_fingerprints_fall_back_to_reused_emp
 
     let manifest = StorageManifest {
         storages: vec![StorageEntry {
-            template_guidance: None,
             name: "npm".into(),
             mount_path: "/home/user/.npm".into(),
             vas_storage_name: "npm".into(),

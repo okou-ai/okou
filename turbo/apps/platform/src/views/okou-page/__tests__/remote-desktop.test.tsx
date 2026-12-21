@@ -11,12 +11,6 @@ import {
 import { chatListThread } from "./chat-list-test-helpers.ts";
 import { mockChatLifecycle } from "./chat-test-helpers.ts";
 import { project, projectEditor } from "./project-editor-fixtures.ts";
-import {
-  createCipheriv,
-  createDecipheriv,
-  createECDH,
-  hkdfSync,
-} from "node:crypto";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
 import {
   TestNode,
@@ -29,7 +23,7 @@ import { mockMonotonicNow, mockNow, now } from "../../../lib/time.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 
 // The headless DOM cannot mount Ghostty's WASM canvas. Keep session
-// discovery, snapshots, selection and the encrypted transport real.
+// discovery, snapshots, selection and stream framing real.
 vi.mock("ghostty-web", () => {
   return {
     init() {},
@@ -51,77 +45,35 @@ vi.mock("ghostty-web", () => {
 });
 
 const context = testContext();
-const pairingKey = Buffer.alloc(32).toString("base64url");
-
-// A local video peer with the same framing as the Desktop node. Keep the real
-// transport, cryptography, frame parsing and input in the test.
-async function pairStream(
-  stream: Pick<TestStream, "accept" | "body">,
-  purpose: string,
-) {
+async function quicPeer(stream: Pick<TestStream, "accept" | "body">) {
   await stream.accept();
   const body = stream.body();
   const reader = body.readable.getReader();
   const writer = body.writable.getWriter();
-  const client = (await reader.read()).value;
-  if (!client) {
-    throw new Error("Missing client key");
-  }
-  const pair = createECDH("prime256v1");
-  const host = pair.generateKeys();
-  const key = Buffer.from(
-    hkdfSync(
-      "sha256",
-      pair.computeSecret(client),
-      Buffer.from(pairingKey, "base64url"),
-      Buffer.concat([Buffer.from(purpose), client, host]),
-      64,
-    ),
-  );
-  await writer.write(host);
-  await reader.read();
-  let sequence = 0;
-  function send(payload: Uint8Array) {
-    const iv = Buffer.alloc(12);
-    iv.writeUInt32BE(sequence++, 8);
-    const cipher = createCipheriv("aes-256-gcm", key.subarray(32), iv);
-    const size = Buffer.alloc(2);
-    size.writeUInt16BE(payload.length + 16);
-    const record = Buffer.concat([
-      size,
-      cipher.update(payload),
-      cipher.final(),
-      cipher.getAuthTag(),
-    ]);
-    return writer.write(record);
-  }
-  await send(Buffer.alloc(0));
-  // The pairing confirmation consumed record zero.
-  let incoming = 1;
-  async function receive() {
-    const { value } = await reader.read();
-    if (!value) {
-      return;
-    }
-    const iv = Buffer.alloc(12);
-    iv.writeUInt32BE(incoming++, 8);
-    const decipher = createDecipheriv("aes-256-gcm", key.subarray(0, 32), iv, {
-      authTagLength: 16,
-    });
-    decipher.setAuthTag(value.subarray(-16));
-    return Buffer.concat([
-      decipher.update(value.subarray(2, -16)),
-      decipher.final(),
-    ]);
-  }
-  return { receive, send };
+  return {
+    async receive() {
+      const { value } = await reader.read();
+      return value && Buffer.from(value);
+    },
+    send(payload: Uint8Array) {
+      return writer.write(payload);
+    },
+  };
 }
+
 async function openScreen(
-  stream: Pick<TestStream, "accept" | "body">,
+  stream: TestStream,
   feedback?: Buffer[],
   requests?: number[],
 ) {
-  const { receive, send } = await pairStream(stream, "okou-screen-v2");
+  return serveScreen(await quicPeer(stream), feedback, requests);
+}
+
+async function serveScreen(
+  { receive, send }: Awaited<ReturnType<typeof quicPeer>>,
+  feedback?: Buffer[],
+  requests?: number[],
+) {
   await send(Buffer.from("OKS2"));
   const flags = await receive();
   if (flags) {
@@ -154,7 +106,7 @@ interface TerminalPeer {
   exitOnAttach?: boolean;
 }
 async function listTerminals(stream: TestStream, peer: TerminalPeer) {
-  const { receive, send } = await pairStream(stream, "okou-terminal-v1");
+  const { receive, send } = await quicPeer(stream);
   function publish(event: unknown) {
     const payload = Buffer.from(JSON.stringify(event));
     const size = Buffer.alloc(4);
@@ -233,154 +185,106 @@ function arrangeDesktop(
   if (!terminal) {
     mockDesktopRenderer();
   }
-  const nodeId = controlId ?? crypto.randomUUID();
+  const endpointId = "f".repeat(64);
   const sessionId = crypto.randomUUID();
-  const pairId = crypto.randomUUID();
+  let activeId = crypto.randomUUID();
   const renewals: string[] = [];
-  let paired = false;
   const ticketExp = Math.floor(now() / 1000) + 300;
   const ready = context.mocks.deferred<() => Promise<void>>();
-  const grant = {
-    mode: "tunnel" as const,
-    pipeId: "A".repeat(43),
-    sub: "org:test",
-    port: 1,
-    exp: ticketExp,
-    clientSig: "B".repeat(43),
-    relayUrl: "wss://pipe.okou.test",
-  };
-  function mockDesktopControl(connectionId: string) {
-    mockDevice(connectionId, undefined, true);
-    context.mocks.api(
-      nodeTunnelContract.createTicket,
-      ({ body, query, respond }) => {
-        expect(body.connectionId).toBe(connectionId);
-        expect(query.service).toBe("control");
-        return respond(200, {
-          ticket: query.wake ? "first" : "renewed",
-          ticketExp: Math.floor(now() / 1000) + 300,
-          service: "control",
-          nodeId,
-          localPort: null,
-          ...(query.wake ? { grant } : {}),
-        });
-      },
-    );
-    context.mocks.api(nodeTunnelContract.pairStream, ({ body, respond }) => {
-      expect(body).toStrictEqual({
-        connectionId,
-        operation: "desktop",
-        sessionId,
-      });
-      return respond(200, { pairId, pairingKey });
-    });
-  }
   if (controlId) {
-    mockDesktopControl(controlId);
+    mockDevice(controlId);
   }
+  let requests = 0;
   context.mocks.api(
-    terminal ? nodeTunnelContract.openTerminal : nodeTunnelContract.openDesktop,
-    ({ respond }) => {
+    nodeTunnelContract.connectV3,
+    ({ body, query, respond }) => {
+      expect(query.service).toBe("control");
       return respond(200, {
-        authorization: {
-          ticket: "test-ticket",
-          ticketExp,
-          nodeId,
-          localPort: null,
+        service: "control",
+        ticket: ++requests === 1 ? "first" : "renewed",
+        ticketExp: Math.floor(now() / 1000) + 300,
+        target: {
+          nodeId: body.connectionId,
+          endpointId,
+          relayUrls: ["https://wnam.relay.okou.site"],
+          directAddrs: [],
         },
-        ...(terminal ? {} : { screen: "native" as const }),
-        pairingKey,
-        grant,
       });
     },
   );
-  const nodes = new Map<number, TestNode>();
-  let pipeUrl = "";
-  const sockets = context.mocks.browser.webSocket(
-    () => {
-      return null;
-    },
-    {
-      onConnecting(url, socket) {
-        pipeUrl = url;
-        queueMicrotask(() => {
-          socket.open();
-          socket.receive(JSON.stringify({ type: "paired" }));
-        });
+  context.mocks.api(nodeTunnelContract.authorizeStream, ({ body, respond }) => {
+    expect(body).toMatchObject({
+      operation: terminal ? "terminal" : "desktop",
+      sessionId,
+    });
+    activeId = crypto.randomUUID();
+    return respond(200, { id: activeId, ticket: `grant-${activeId}` });
+  });
+  const nodes = new Set<TestNode>();
+  context.store.set(setPureBrowserIrohDialer$, ({ target }) => {
+    let screenAttached = false;
+    const node = new TestNode({
+      control(request) {
+        if (request.type === "reauth") {
+          renewals.push(String(request.ticket));
+          return {
+            type: "reauthOk",
+            ticketExp: Math.floor(now() / 1000) + 300,
+          };
+        }
+        return {
+          type: "welcome",
+          version: 3,
+          endpointId,
+          nodeId: target.nodeId,
+          kind: "desktop",
+          nodeVersion: "1.18.0",
+          streamGrants: true,
+          screenFeatures,
+          services: ["svc:control"],
+          limits: { maxStreams: 2 },
+          sessionId,
+          ticketExp,
+        };
       },
-      onBinary(bytes, _url, peer) {
-        queueMicrotask(() => {
-          let node = nodes.get(peer.id);
-          if (!node) {
-            node = new TestNode(
-              (chunk) => {
-                peer.receiveBinary(chunk);
-              },
-              {
-                control(request) {
-                  if (request.type === "reauth") {
-                    renewals.push(String(request.ticket));
-                    return {
-                      type: "reauthOk",
-                      ticketExp: Math.floor(now() / 1000) + 300,
-                    };
-                  }
-                  return {
-                    type: "welcome",
-                    version: 2,
-                    nodeId,
-                    kind: "desktop",
-                    nodeVersion: "1.18.0",
-                    screenFeatures,
-                    services: [
-                      controlId
-                        ? "svc:control"
-                        : terminal
-                          ? "svc:terminal"
-                          : "svc:screen",
-                    ],
-                    limits: { maxStreams: 2 },
-                    sessionId,
-                    ticketExp,
-                  };
-                },
-                async open(stream, header) {
-                  if (controlId) {
-                    expect(header).toMatchObject({
-                      target: "svc:control",
-                      operation: "desktop",
-                    });
-                    expect(header.pairId).toBe(paired ? undefined : pairId);
-                    paired = true;
-                  }
-                  if (terminal) {
-                    await listTerminals(stream, terminal);
-                    return;
-                  }
-                  const draw = await open(stream);
-                  if (draw && !ready.settled()) {
-                    ready.resolve(draw);
-                  }
-                },
-              },
-            );
-            nodes.set(peer.id, node);
-          }
-          node.onData(bytes);
+      async open(stream, header) {
+        expect(header).toMatchObject({
+          target: "svc:control",
+          operation: terminal ? "terminal" : "desktop",
         });
+        if (terminal || !screenAttached) {
+          expect(header.authorization).toStrictEqual({
+            ticket: `grant-${activeId}`,
+          });
+          screenAttached = true;
+        } else {
+          expect(header.authorization).toStrictEqual({ desktop: activeId });
+        }
+        if (terminal) {
+          await listTerminals(stream, terminal);
+          return;
+        }
+        const draw = await open(stream);
+        if (draw && !ready.settled()) {
+          ready.resolve(draw);
+        }
       },
-    },
-  );
+    });
+    nodes.add(node);
+    return Promise.resolve({ link: node });
+  });
   return {
     ready: ready.promise,
     renewals,
     disconnect: () => {
-      sockets.disconnect(pipeUrl, { code: 1006, wasClean: false });
+      for (const node of nodes) {
+        node.close("Disconnected");
+      }
     },
   };
 }
 
-test("a paired desktop keeps the browser cursor visible and takes keyboard focus only on explicit control", async () => {
+test("an authorized desktop keeps the browser cursor visible and takes keyboard focus only on explicit control", async () => {
   context.mocks.browser.secureContext();
   const { ready } = arrangeDesktop();
   await setupPage({
@@ -402,7 +306,7 @@ test("a paired desktop keeps the browser cursor visible and takes keyboard focus
   expect(display).not.toHaveFocus();
 });
 
-test("changing the capture limit pairs a new desktop without taking control", async () => {
+test("changing the capture limit opens a new desktop without taking control", async () => {
   const requests: number[] = [];
   context.mocks.browser.secureContext();
   arrangeDesktop(undefined, (stream) => {
@@ -473,7 +377,7 @@ test("a failed manual resolution can reconnect automatically without taking cont
     if (requests.length !== 1) {
       return openScreen(stream, undefined, requests);
     }
-    const peer = await pairStream(stream, "okou-screen-v2");
+    const peer = await quicPeer(stream);
     await peer.send(Buffer.from("OKS2"));
     await expect(peer.receive()).resolves.toStrictEqual(Buffer.of(25));
     requests.push(3);
@@ -641,7 +545,7 @@ test("Linux receives discrete wheel press and release", async () => {
 test("a host selecting an unoffered codec leaves the desktop disconnected", async () => {
   context.mocks.browser.secureContext();
   arrangeDesktop(undefined, async (stream) => {
-    const { receive, send } = await pairStream(stream, "okou-screen-v2");
+    const { receive, send } = await quicPeer(stream);
     await send(Buffer.from("OKS2"));
     await expect(receive()).resolves.toStrictEqual(Buffer.of(1));
     await send(Buffer.of(0, 8, 0, 8, 2, 0));
@@ -661,7 +565,7 @@ test("a failed native session offers reconnection", async () => {
   context.mocks.browser.secureContext();
   context.mocks.browser.canvasRendering();
   arrangeDesktop(undefined, async (stream) => {
-    await pairStream(stream, "okou-screen-v2");
+    await quicPeer(stream);
     stream.reset();
     return undefined;
   });
@@ -719,7 +623,7 @@ test("desktop stats follow the selected QUIC path and each endpoint's home relay
   const endpointId = "b".repeat(64);
   const ticketExp = Math.floor(now() / 1000) + 300;
   mockDesktopRenderer();
-  mockDevice(nodeId, undefined, true, true);
+  mockDevice(nodeId);
   context.mocks.api(nodeTunnelContract.connectV3, ({ respond }) => {
     return respond(200, {
       service: "control",
@@ -728,20 +632,33 @@ test("desktop stats follow the selected QUIC path and each endpoint's home relay
       target: {
         nodeId,
         endpointId,
-        relayUrls: ["https://candidate.example.org"],
+        relayUrls: [
+          "https://192.0.2.41",
+          "https://node.example.org",
+          "https://eeur.relay.okou.site",
+          "https://edge.example.org",
+          "https://path.example.org",
+        ],
+        relayRegions: {
+          "192.0.2.41": "cn-beijing",
+          "node.example.org": "apac",
+          "eeur.relay.okou.site": "us-cn2",
+          "edge.example.org": "eeur",
+          "path.example.org": "future-region",
+        },
         directAddrs: [],
       },
     });
   });
-  context.mocks.api(nodeTunnelContract.pairStream, ({ respond }) => {
-    return respond(200, { pairId: crypto.randomUUID(), pairingKey });
+  context.mocks.api(nodeTunnelContract.authorizeStream, ({ respond }) => {
+    return respond(200, { id: crypto.randomUUID(), ticket: "desktop-ticket" });
   });
   const control = quicChannelPair();
   const video = quicChannelPair();
   let streams = 0;
   let network: IrohNetworkStats = {
     direct: false,
-    homeRelay: "browser.example.org",
+    homeRelay: "192.0.2.41",
     pathRelay: "path.example.org",
     rttMs: 26.8,
   };
@@ -774,10 +691,11 @@ test("desktop stats follow the selected QUIC path and each endpoint's home relay
     expect(hello.watchRelay).toBeTruthy();
     await control.peer.sendHeader({
       type: "welcome",
-      version: 2,
+      version: 3,
       nodeId,
       kind: "desktop",
-      nodeVersion: "1.31.0",
+      nodeVersion: "1.33.3",
+      streamGrants: true,
       services: ["svc:control"],
       limits: { maxStreams: 128 },
       sessionId: crypto.randomUUID(),
@@ -785,15 +703,19 @@ test("desktop stats follow the selected QUIC path and each endpoint's home relay
       endpointId,
       transportPath: "relay",
     });
-    await video.peer.readHeader();
-    await openScreen({
-      accept: () => {
-        return video.peer.sendHeader({ type: "opened" });
-      },
-      body: () => {
-        return video.peer.body();
-      },
+    expect((await video.peer.readHeader()).authorization).toStrictEqual({
+      ticket: "desktop-ticket",
     });
+    await serveScreen(
+      await quicPeer({
+        accept: () => {
+          return video.peer.sendHeader({ type: "opened" });
+        },
+        body: () => {
+          return video.peer.body();
+        },
+      }),
+    );
   };
   await Promise.all([
     serve(),
@@ -809,17 +731,16 @@ test("desktop stats follow the selected QUIC path and each endpoint's home relay
     await screen.findByRole("dialog", { name: "Connection stats" }),
   );
   expect(panel.getByText("QUIC")).toBeInTheDocument();
-  expect(panel.getByText("browser.example.org")).toAppearBefore(
-    panel.getByText("path.example.org"),
-  );
+  expect(panel.getByText("Beijing")).toAppearBefore(panel.getByText("Relay"));
+  expect(panel.queryByText("192.0.2.41")).not.toBeInTheDocument();
   await control.peer.sendHeader({
     type: "homeRelay",
-    host: "apac.relay.okou.site",
+    host: "node.example.org",
   });
   network = {
     direct: false,
     homeRelay: undefined,
-    pathRelay: "eeur.relay.okou.site",
+    pathRelay: "edge.example.org",
     rttMs: 51,
   };
   elapsed = 1000;
@@ -835,8 +756,8 @@ test("desktop stats follow the selected QUIC path and each endpoint's home relay
   );
   network = {
     ...network,
-    homeRelay: "us-cn2.relay.okou.site",
-    pathRelay: "apac.relay.okou.site",
+    homeRelay: "eeur.relay.okou.site",
+    pathRelay: "node.example.org",
     rttMs: 44,
   };
   elapsed = 2000;
@@ -847,7 +768,7 @@ test("desktop stats follow the selected QUIC path and each endpoint's home relay
   expect(panel.queryByText("Eastern Europe")).not.toBeInTheDocument();
   network = {
     ...network,
-    homeRelay: "apac.relay.okou.site",
+    homeRelay: "node.example.org",
     rttMs: 31,
   };
   elapsed = 3000;
@@ -912,7 +833,7 @@ test("an authorized desktop starts with input enabled and measures only fresh sc
   await panel.findByText("1 FPS");
   expect(panel.getByText(/^[0-9]+ ms$/u)).toBeInTheDocument();
   expect(panel.getByText("8 × 8 · H.264")).toBeInTheDocument();
-  expect(panel.getByText("Relay")).toBeInTheDocument();
+  expect(panel.getByText("QUIC")).toBeInTheDocument();
   expect(panel.getByText("72 bps")).toBeInTheDocument();
   expect(panel.getByText("19 B")).toBeInTheDocument();
   elapsed = 2000;
@@ -963,12 +884,7 @@ test("opening the active desktop from the folder again preserves watch-only mode
   );
 });
 
-function mockDevice(
-  connectionId: string,
-  desktopUpdateRequired?: true,
-  serviceSessions = false,
-  supportsTunnelV3 = false,
-) {
+function mockDevice(connectionId: string) {
   context.mocks.api(remoteDevicesContract.list, ({ respond }) => {
     return respond(200, {
       devices: [
@@ -976,16 +892,15 @@ function mockDevice(
           id: connectionId,
           displayName: "Build Mac",
           ownerAccess: true,
-          desktopUpdateRequired,
-          serviceSessions,
-          supportsTunnelV3,
+          serviceSessions: true,
+          supportsTunnelV3: true,
           accessAllowed: false,
           accessExpiresAt: null,
           connections: [
             {
               id: connectionId,
               kind: "desktop",
-              supportsRemoteDesktop: !desktopUpdateRequired,
+              supportsRemoteDesktop: true,
               supportsTerminal: true,
               displayName: "Build Mac",
               lastSeenAt: null,
@@ -997,22 +912,6 @@ function mockDevice(
     });
   });
 }
-
-test("the dashboard explains how to restore desktop on an outdated host", async () => {
-  mockDevice(crypto.randomUUID(), true);
-  arrangeDesktop();
-  await setupPage({
-    context,
-    path: "/connectors?scope=remote-control",
-    featureSwitches: { [FeatureSwitchKey.Computers]: true },
-  });
-  click(await findFastControl("link", /Build Mac/));
-  await expect(
-    screen.findByText(
-      "Update Okou Node or Okou Desktop on this computer to use remote desktop.",
-    ),
-  ).resolves.toBeInTheDocument();
-});
 
 test("switching away from the desktop shortcut releases control without discarding the desktop", async () => {
   const connectionId = crypto.randomUUID();
@@ -1115,8 +1014,7 @@ test.each([true, false])(
       "/computers?scope=remote-control&terminal=" + connectionId + "&sidebar=1",
     );
     click(await findFastControl("link", /Build Mac/));
-    const label = existing ? "Build" : "Terminal";
-    const tab = await findFastControl("tab", label);
+    const tab = await findFastControl("tab", "Terminal");
     expect(tab).not.toHaveAttribute("aria-haspopup");
     expect(requests).toStrictEqual([]);
     click(tab);
@@ -1128,7 +1026,7 @@ test.each([true, false])(
     if (!existing) {
       return;
     }
-    click(await findFastControl("tab", label));
+    click(await findFastControl("tab", "Build"));
     click(await findFastControl("menuitem", "Logs"));
     await waitFor(() => {
       expect(requests.at(-1)).toStrictEqual({ type: "attach", id: ids[1] });
@@ -1168,7 +1066,7 @@ test("when shells exit the sidebar follows the remaining session then returns to
     },
   });
   click(await findFastControl("link", /Build Mac/));
-  click(await findFastControl("tab", "Build"));
+  click(await findFastControl("tab", "Terminal"));
   await waitFor(() => {
     expect(requests).toStrictEqual([
       { type: "attach", id: first },
@@ -1190,7 +1088,7 @@ function clipPacket(kind: number, body = Buffer.alloc(0)) {
   return Buffer.concat([frame, body]);
 }
 
-type ClipboardPeer = Awaited<ReturnType<typeof pairStream>>;
+type ClipboardPeer = Awaited<ReturnType<typeof quicPeer>>;
 async function desktopWithClipboard(
   onReopen?: (peer: ClipboardPeer) => void,
   controlId?: string,
@@ -1206,7 +1104,7 @@ async function desktopWithClipboard(
         primary = false;
         return openScreen(stream, inputs);
       }
-      const peer = await pairStream(stream, "okou-clipboard-v1");
+      const peer = await quicPeer(stream);
       await peer.send(clipPacket(9));
       if (side.settled()) {
         onReopen?.(peer);
@@ -1228,7 +1126,7 @@ async function desktopWithClipboard(
   return { display, inputs, renewals, ...peer };
 }
 
-test("desktop paste sends UTF-8 on a separate paired stream and presses V only after the host commits", async () => {
+test("desktop paste sends UTF-8 on the active desktop clipboard stream and presses V only after the host commits", async () => {
   const clipboard = context.mocks.browser.clipboardWriteText();
   const { display, inputs, send, receive } = await desktopWithClipboard();
   await send(clipPacket(1, Buffer.from("from the Mac")));
@@ -1347,7 +1245,7 @@ test.each([false, true])(
       shared ? crypto.randomUUID() : undefined,
     );
     if (shared) {
-      mockNow(now() + 310_000, context.signal);
+      mockNow(now() + 16 * 60_000, context.signal);
     }
     await send(clipPacket(99));
     const notice = await screen.findByText("Clipboard disconnected");

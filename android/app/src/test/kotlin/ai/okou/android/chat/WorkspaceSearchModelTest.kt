@@ -4,8 +4,6 @@ import ai.okou.android.CHAT_DATE
 import ai.okou.android.EmptyWorkspaceSearchService
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
-import ai.okou.android.api.generated.WorkflowSummary
-import ai.okou.android.api.generated.WorkflowSummaryVisibility
 import ai.okou.android.artifacts.ArtifactFilter
 import ai.okou.android.artifacts.ArtifactKind
 import ai.okou.android.artifacts.ArtifactQuery
@@ -18,11 +16,18 @@ import ai.okou.android.connectors.ConnectorEntry
 import ai.okou.android.connectors.ConnectorMatches
 import ai.okou.android.connectors.ConnectorRead
 import ai.okou.android.connectors.ConnectorSavedAccount
+import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.connectors.ConnectorUiState
+import ai.okou.android.connectors.CustomConnectorAuthMode
+import ai.okou.android.connectors.CustomConnectorDefinition
+import ai.okou.android.connectors.CustomConnectorKind
 import ai.okou.android.connectors.connectorDirectorySections
 import ai.okou.android.feature.connectors.R as ConnectorsR
+import ai.okou.android.state.ConnectorDirectoryScope
+import ai.okou.android.workflows.WorkflowCatalogItem
 import ai.okou.android.workflows.WorkflowReadFailure
 import ai.okou.android.workflows.WorkflowState
+import ai.okou.android.workflows.WorkflowVisibility
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -392,7 +397,7 @@ class WorkspaceSearchModelTest {
             checkNotNull(
                 connectorDirectorySections(
                     state = state,
-                    connectedOnly = false,
+                    scope = ConnectorDirectoryScope.All,
                     category = null,
                     filter = filter,
                     query = "messaging",
@@ -404,22 +409,66 @@ class WorkspaceSearchModelTest {
     }
 
     @Test
-    fun workflowSearchCatalogOrdersPrivateWorkflowsAheadOfSharedMatches() {
+    fun customConnectorsAppearInSearchCatalogAndDirectoryScopesExcludingIntegrationManaged() {
+        val visibleCustom =
+            CustomConnectorDefinition(
+                id = "custom-billing",
+                slug = "billing-api",
+                displayName = "Billing API",
+                iconDataUrl = null,
+                authMode = CustomConnectorAuthMode.Manual,
+                fields = emptyList(),
+                integrationManaged = false,
+                managedStatus = null,
+                kind = CustomConnectorKind.Http,
+                prefixTemplates = listOf("https://billing.internal/v1"),
+            )
+        val managedFeishu =
+            CustomConnectorDefinition(
+                id = "custom-feishu",
+                slug = "feishu-managed",
+                displayName = "Billing Feishu",
+                iconDataUrl = null,
+                authMode = CustomConnectorAuthMode.OAuth,
+                fields = emptyList(),
+                integrationManaged = true,
+                managedStatus = null,
+                kind = CustomConnectorKind.Http,
+                prefixTemplates = listOf("https://open.feishu.cn"),
+            )
+        val filter = checkNotNull(ConnectorBrowseFilter.of("billing", null))
         val state =
-            WorkflowState(
-                catalog =
-                    listOf(
-                        workflowSummary("team-a", WorkflowSummaryVisibility.PUBLIC),
-                        workflowSummary("team-b", WorkflowSummaryVisibility.PUBLIC),
-                        workflowSummary("team-c", WorkflowSummaryVisibility.PUBLIC),
-                        workflowSummary("mine", WorkflowSummaryVisibility.PRIVATE),
+            ConnectorUiState(
+                connected = ConnectorRead(emptyMap()),
+                customConnectors = ConnectorRead(listOf(visibleCustom, managedFeishu)),
+                matches =
+                    ConnectorMatches(
+                        filter,
+                        ConnectorRead(ConnectorBrowse(emptyList(), emptySet())),
                     ),
             )
-        val result = state.searchCatalog("daily") as SearchRead.Ready
+
+        val searchHits = state.searchCatalog("billing") as SearchRead.Ready
         assertEquals(
-            listOf("mine", "team-a", "team-b", "team-c"),
-            result.rows.map { it.id },
+            listOf(ConnectorTarget.Custom("custom-billing")),
+            searchHits.rows.map { it.target },
         )
+
+        val customScope =
+            checkNotNull(
+                connectorDirectorySections(
+                    state = state,
+                    scope = ConnectorDirectoryScope.Custom,
+                    category = null,
+                    filter = null,
+                    query = "",
+                ),
+            )
+        assertEquals(
+            listOf(ConnectorTarget.Custom("custom-billing")),
+            customScope.discover.map { it.target },
+        )
+        assertNull(customScope.discoverHeading)
     }
 
     @Test
@@ -472,22 +521,30 @@ class WorkspaceSearchModelTest {
         val shared =
             workflowSummary(
                 id = "shared-wf",
-                visibility = WorkflowSummaryVisibility.PUBLIC,
+                visibility = WorkflowVisibility.Public,
                 name = "release-shared",
                 displayName = "Shared release",
                 description = "Shared release notes",
-                ownerUserId = "user-b",
+                canManage = false,
+            )
+        val sharedSecond =
+            workflowSummary(
+                id = "shared-b",
+                visibility = WorkflowVisibility.Public,
+                name = "release-shared-b",
+                displayName = "Shared release B",
+                description = "Secondary release notes",
                 canManage = false,
             )
         val privateWorkflow =
             workflowSummary(
                 id = "private-wf",
-                visibility = WorkflowSummaryVisibility.PRIVATE,
+                visibility = WorkflowVisibility.Private,
                 name = "release-private",
                 displayName = "Private release",
                 description = "Personal checklist",
             )
-        val rows = listOf(shared, privateWorkflow)
+        val rows = listOf(shared, sharedSecond, privateWorkflow)
 
         assertEquals(SearchRead.Loading, WorkflowState().searchCatalog("release"))
         assertEquals(
@@ -508,7 +565,7 @@ class WorkspaceSearchModelTest {
             WorkflowState(catalog = rows, catalogStartedAt = started).searchCatalog("release")
                 as SearchRead.Ready
         assertEquals(SearchRefresh.Reading, refreshing.refresh)
-        assertEquals(listOf("private-wf", "shared-wf"), refreshing.rows.map { it.id })
+        assertEquals(listOf("private-wf", "shared-wf", "shared-b"), refreshing.rows.map { it.id })
 
         val failedRefresh =
             WorkflowState(catalog = rows, catalogFailure = WorkflowReadFailure.Failed(2))
@@ -604,34 +661,29 @@ class WorkspaceSearchModelTest {
             connected =
                 ConnectorRead(
                     mapOf(
-                        connected.first.slug to
+                        connected.first.target to
                             ConnectedService(connected.first, listOf(connected.second)),
                     ),
                 ),
+            customConnectors = ConnectorRead(emptyList()),
             matches = ConnectorMatches(filter, ConnectorRead(ConnectorBrowse(matches, emptySet()))),
         )
 
     private fun workflowSummary(
         id: String,
-        visibility: WorkflowSummaryVisibility,
+        visibility: WorkflowVisibility,
         name: String = id,
         displayName: String = "Daily $id",
         description: String = "Automate $id",
-        ownerUserId: String = "user-a",
         canManage: Boolean = true,
     ) =
-        WorkflowSummary(
+        WorkflowCatalogItem(
             id = id,
             name = name,
             displayName = displayName,
             description = description,
             visibility = visibility,
-            ownerUserId = ownerUserId,
-            createdAt = CHAT_DATE,
             canManage = canManage,
-            canPublish = canManage,
-            official = null,
-            importSource = null,
         )
 
     private suspend fun withStore(file: File, run: suspend (SearchRecentChatsStore) -> Unit) =

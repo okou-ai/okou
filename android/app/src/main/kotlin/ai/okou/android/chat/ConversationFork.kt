@@ -59,7 +59,7 @@ internal fun ConversationForkHost(
         ?.takeIf { active }
         ?.let { id ->
             val message = stringResource(R.string.conversation_fork_created)
-            val action = stringResource(R.string.conversation_fork_open)
+            val action = stringResource(UiR.string.okou_action_open)
             LaunchedEffect(id, snackbar) {
                 try {
                     if (
@@ -98,11 +98,13 @@ internal fun ConversationForkHost(
             )
         }
     val forkSnackbar = remember(target.key) { SnackbarHostState() }
+    val workflowOverlay = remember(target.key) { ComposerWorkflowOverlay() }
     var feedbackInOptions by remember(target.key) { mutableStateOf(false) }
     WorkspaceFeedbackTimeout(forkSnackbar)
     SettingsSheet(
         title = stringResource(R.string.conversation_fork_title),
         onDismiss = { model.closeFork(target) },
+        modifier = Modifier.observeComposerWorkflowOutsidePress(workflowOverlay),
         contentKey = target.key,
         feedback =
             forkSnackbar
@@ -161,6 +163,7 @@ internal fun ConversationForkHost(
                     ),
             attachmentPicker = picker,
             attachmentImages = images,
+            workflowOverlay = workflowOverlay,
             conversationSnackbar = forkSnackbar,
             onOptionsFeedbackInOverlay = { feedbackInOptions = it },
             defaultModel = defaultModel,

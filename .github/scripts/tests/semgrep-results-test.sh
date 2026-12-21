@@ -158,6 +158,25 @@ source = '''<manifest xmlns:android="http://schemas.android.com/apk/res/android"
             android:name=".widget.StatusChatsWidgetRemoteViewsService"
             android:exported="false"
             android:permission="android.permission.BIND_REMOTEVIEWS" />
+        <activity android:name=".ConnectorAuthorizationCallbackActivity" android:exported="true">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="app.okou.ai"
+                    android:path="/native/connector-authorization"
+                    android:scheme="https" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="connector-authorization"
+                    android:scheme="ai.okou.android" />
+            </intent-filter>
+        </activity>
         <activity android:name=".ShareEntryActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
@@ -209,11 +228,17 @@ status_chats_finding = {
     "start": {"line": 36},
     "end": {"line": 45},
 }
-share_finding = {
+connector_callback_finding = {
     "check_id": rule,
     "path": "android/app/src/main/AndroidManifest.xml",
     "start": {"line": 50},
-    "end": {"line": 61},
+    "end": {"line": 68},
+}
+share_finding = {
+    "check_id": rule,
+    "path": "android/app/src/main/AndroidManifest.xml",
+    "start": {"line": 69},
+    "end": {"line": 80},
 }
 sarif_finding = {
     "ruleId": rule,
@@ -236,11 +261,18 @@ widget_sarif_finding = {
         "region": {"startLine": 26, "endLine": 35},
     }}],
 }
+connector_callback_sarif_finding = {
+    "ruleId": rule,
+    "locations": [{"physicalLocation": {
+        "artifactLocation": {"uri": connector_callback_finding["path"]},
+        "region": {"startLine": 50, "endLine": 68},
+    }}],
+}
 share_sarif_finding = {
     "ruleId": rule,
     "locations": [{"physicalLocation": {
         "artifactLocation": {"uri": share_finding["path"]},
-        "region": {"startLine": 50, "endLine": 61},
+        "region": {"startLine": 69, "endLine": 80},
     }}],
 }
 
@@ -264,6 +296,7 @@ check([
     voice_tile_finding,
     quick_capture_finding,
     status_chats_finding,
+    connector_callback_finding,
     share_finding,
 ])
 manifest.write_text('<!-- <activity android:name=".MainActivity" android:exported="true" /> -->\n' + source)
@@ -273,7 +306,8 @@ check([
     dict(voice_tile_finding, start={"line": 19}, end={"line": 26}),
     dict(quick_capture_finding, start={"line": 27}, end={"line": 36}),
     dict(status_chats_finding, start={"line": 37}, end={"line": 46}),
-    dict(share_finding, start={"line": 51}, end={"line": 62}),
+    dict(connector_callback_finding, start={"line": 51}, end={"line": 69}),
+    dict(share_finding, start={"line": 70}, end={"line": 81}),
 ])
 manifest.write_text(source)
 for changed in (
@@ -282,19 +316,19 @@ for changed in (
     dict(new_chat_tile_finding, check_id=rule),
     dict(quick_capture_finding, check_id=rule),
     dict(finding, path="other/AndroidManifest.xml"),
-    dict(finding, start={"line": 62}, end={"line": 62}),
+    dict(finding, start={"line": 81}, end={"line": 81}),
     dict(finding, start={}),
-    dict(share_finding, start={"line": 49}, end={"line": 61}),
+    dict(share_finding, start={"line": 68}, end={"line": 80}),
 ):
     check([changed], success=False)
 
 # Both report formats must preserve unrelated findings, even in the same file.
 outside = copy.deepcopy(sarif_finding)
-outside["locations"][0]["physicalLocation"]["region"] = {"startLine": 62, "endLine": 62}
+outside["locations"][0]["physicalLocation"]["region"] = {"startLine": 81, "endLine": 81}
 unrelated = {"ruleId": "other.security.rule", "message": {"text": "unreviewed"}}
 for mode in ("diff", "full"):
     (root / "input.sarif").write_text(json.dumps({"runs": [{
-        "results": [sarif_finding, tile_sarif_finding, widget_sarif_finding, share_sarif_finding, outside, unrelated],
+        "results": [sarif_finding, tile_sarif_finding, widget_sarif_finding, connector_callback_sarif_finding, share_sarif_finding, outside, unrelated],
     }]}))
     run("filter", mode, "baseline.json", "input.sarif", "filtered.sarif")
     filtered = json.loads((root / "filtered.sarif").read_text())
@@ -307,6 +341,11 @@ mutations = (
     source.replace('android:exported="true"', '', 1),
     source.replace('.MainActivity', '.UnreviewedActivity'),
     source.replace('.ShareEntryActivity', '.OtherShareActivity'),
+    source.replace('.ConnectorAuthorizationCallbackActivity', '.OtherCallbackActivity'),
+    source.replace('android:path="/native/connector-authorization"', 'android:pathPrefix="/"'),
+    source.replace('android:host="app.okou.ai"', 'android:host="evil.example"'),
+    source.replace('android:autoVerify="true"', ''),
+    source.replace('android:scheme="ai.okou.android"', 'android:scheme="https"'),
     source.replace('@xml/shortcuts', '@xml/other_shortcuts'),
     source.replace('<meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />', ''),
     source.replace('android.permission.BIND_QUICK_SETTINGS_TILE', 'android.permission.DUMP', 1),

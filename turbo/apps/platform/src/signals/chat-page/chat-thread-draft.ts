@@ -13,7 +13,7 @@ export function createThreadDraftLoad(
   threadDraft$: Computed<Promise<ChatThreadDraft | null>>,
   draft: DraftSignals,
   save$: Command<Promise<void>, [AbortSignal]>,
-): Command<Promise<void>, [AbortSignal]> {
+): Command<Promise<void>, [ChatThreadDraft | undefined, AbortSignal]> {
   const hasLocalDraft$ = computed((get) => {
     return (
       get(draft.hasLocalInput$) ||
@@ -51,56 +51,62 @@ export function createThreadDraftLoad(
       }
     },
   );
-  const load$ = command(async ({ get, set }, signal: AbortSignal) => {
-    const handoff = get(draft.composerDraftHandoff$);
-    if (!handoff && get(persistencePending$)) {
-      await set(finishHandoff$, null, signal);
-      return;
-    }
-    if (get(hasLocalDraft$) && !handoff) {
-      return;
-    }
-    if (handoff && !handoff.needsRemoteMerge) {
-      await set(finishHandoff$, null, signal);
-      return;
-    }
-    const threadDraft = await get(threadDraft$);
-    signal.throwIfAborted();
-
-    if (get(draft.composerDraftHandoff$)) {
-      await set(
-        finishHandoff$,
-        threadDraft ? userMessageDraftState(threadDraft) : null,
-        signal,
-      );
-      return;
-    }
-
-    if (!threadDraft || get(hasLocalDraft$)) {
-      return;
-    }
-
-    const restoredDraft = userMessageDraftState(threadDraft);
-    if (restoredDraft) {
-      const restoredAttachments = restoredDraft.attachments.map(
-        createRestoredAttachment,
-      );
-      const removedUnavailableAttachments = await set(
-        draft.seed$,
-        {
-          suggestionDirection: threadDraft.suggestionPreset
-            ? { ...threadDraft.suggestionPreset, direction_type: "preset" }
-            : undefined,
-          content: restoredDraft.content,
-          userMessage: restoredDraft.userMessage,
-          attachments: restoredAttachments,
-        },
-        signal,
-      );
-      if (removedUnavailableAttachments) {
-        await set(save$, signal);
+  const load$ = command(
+    async (
+      { get, set },
+      initial: ChatThreadDraft | undefined,
+      signal: AbortSignal,
+    ) => {
+      const handoff = get(draft.composerDraftHandoff$);
+      if (!handoff && get(persistencePending$)) {
+        await set(finishHandoff$, null, signal);
+        return;
       }
-    }
-  });
+      if (get(hasLocalDraft$) && !handoff) {
+        return;
+      }
+      if (handoff && !handoff.needsRemoteMerge) {
+        await set(finishHandoff$, null, signal);
+        return;
+      }
+      const threadDraft = initial ?? (await get(threadDraft$));
+      signal.throwIfAborted();
+
+      if (get(draft.composerDraftHandoff$)) {
+        await set(
+          finishHandoff$,
+          threadDraft ? userMessageDraftState(threadDraft) : null,
+          signal,
+        );
+        return;
+      }
+
+      if (!threadDraft || get(hasLocalDraft$)) {
+        return;
+      }
+
+      const restoredDraft = userMessageDraftState(threadDraft);
+      if (restoredDraft) {
+        const restoredAttachments = restoredDraft.attachments.map(
+          createRestoredAttachment,
+        );
+        const removedUnavailableAttachments = await set(
+          draft.seed$,
+          {
+            suggestionDirection: threadDraft.suggestionPreset
+              ? { ...threadDraft.suggestionPreset, direction_type: "preset" }
+              : undefined,
+            content: restoredDraft.content,
+            userMessage: restoredDraft.userMessage,
+            attachments: restoredAttachments,
+          },
+          signal,
+        );
+        if (removedUnavailableAttachments) {
+          await set(save$, signal);
+        }
+      }
+    },
+  );
   return load$;
 }

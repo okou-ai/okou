@@ -542,6 +542,20 @@ test("browser-viewer-interaction-037 A held receipt rejects the second submit un
   await expectStreamingAt("http://second-choice.example/path");
   expect(remote.targets[0]?.url).toBe("http://second-choice.example/path");
 });
+test("browser-viewer-interaction-038 Editing the address clears a blocked-submission alert while navigation stays held", async () => {
+  const remote = await editingRemote("first-choice.example/path");
+  const receipt = remote.holdNext("Page.navigate");
+  await userEvent.keyboard("{Enter}");
+  await receipt.received;
+  await replaceDraft("second-choice.example/path");
+  await userEvent.keyboard("{Enter}");
+  const warning = "A page is still opening. Try again shortly.";
+  await screen.findByText(warning);
+  await userEvent.type(field(), "2");
+  expect(screen.queryByText(warning)).toBeNull();
+  expect(field()).toHaveValue("second-choice.example/path2");
+  await receipt.release();
+});
 test("browser-viewer-interaction-043 The first tab belongs to the empty assigned window", async () => {
   const remote = await openWindow(0, [sibling]);
   await userEvent.click(newTabButton());

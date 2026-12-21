@@ -3,9 +3,9 @@ import type { infer as Infer } from "zod";
 import { runActivitySchema } from "@okouai/api-contracts/validators/run-diagnostics";
 import {
   nodeTunnelContract,
-  type NodeTunnelPipeGrant,
+  threadNodeContract,
+  threadNodeConnectSchema,
   type NodeTunnelService,
-  type NodeTunnelTicket,
   type NodeTunnelV3ConnectResponse,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { initClient } from "@okouai/api-contracts/contracts/trpc-contract";
@@ -35,103 +35,34 @@ async function getNodeTunnelClient() {
   return initClient(nodeTunnelContract, await clientConfig());
 }
 
-export async function delegateNodePipe(body: {
-  readonly connectionId: string;
-  readonly services: NodeTunnelService[];
-}): Promise<string> {
-  const client = await getNodeTunnelClient();
-  const result = await client.delegate({ body });
-  if (result.status === 200) return result.body.ticket;
-  handleError(result, "Failed to delegate node access");
-}
-
-export async function createNodeTunnelTicket(
-  body: {
-    readonly connectionId: string;
-    readonly services: NodeTunnelService[];
-  },
-  service?: "control" | "network",
-): Promise<NodeTunnelTicket> {
-  const client = await getNodeTunnelClient();
-  const result = await client.createTicket({
-    body,
-    ...(service ? { query: { service } } : {}),
-  });
-  if (result.status === 200) return result.body;
-  handleError(result, "Failed to authorize the device tunnel");
-}
-
 export async function connectNodeTunnelV3(
   body: {
     readonly connectionId: string;
     readonly services: NodeTunnelService[];
   },
-  service?: "control" | "network",
+  service: "control" | "network",
+  renewEndpoint?: string,
 ): Promise<NodeTunnelV3ConnectResponse> {
   const client = await getNodeTunnelClient();
   const result = await client.connectV3({
     body,
-    ...(service ? { query: { service } } : {}),
+    query: { service, renewEndpoint },
   });
   if (result.status === 200) return result.body;
   handleError(result, "Failed to authorize the device v3 tunnel");
 }
 
-export type TryConnectNodeTunnelV3Result =
-  | { readonly supported: true; readonly response: NodeTunnelV3ConnectResponse }
-  | { readonly supported: false };
-
-/**
- * Probes Tunnel v3 authorization for a host.
- *
- * Returns `{ supported: false }` ONLY when the API explicitly reports
- * `409 HOST_UNSUPPORTED` (V2-only host or Tunnel v3 switch disabled).
- * Any other API error throws immediately so V3 errors never fall back to V2.
- */
-export async function tryConnectNodeTunnelV3(
-  body: {
-    readonly connectionId: string;
-    readonly services: NodeTunnelService[];
-  },
-  service?: "control" | "network",
-): Promise<TryConnectNodeTunnelV3Result> {
-  const client = await getNodeTunnelClient();
+export async function connectThreadNode(threadId: string, target: string) {
+  const client = initClient(threadNodeContract, await clientConfig());
   const result = await client.connectV3({
-    body,
-    ...(service ? { query: { service } } : {}),
+    query: { service: "sandbox" },
+    body: threadNodeConnectSchema.parse({ threadId, target }),
   });
-  if (result.status === 200) {
-    return { supported: true, response: result.body };
-  }
-  if (
-    result.status === 409 &&
-    typeof result.body === "object" &&
-    result.body !== null &&
-    "error" in result.body &&
-    typeof result.body.error === "object" &&
-    result.body.error !== null &&
-    "code" in result.body.error &&
-    result.body.error.code === "HOST_UNSUPPORTED"
-  ) {
-    return { supported: false };
-  }
-  handleError(result, "Failed to authorize the device v3 tunnel");
-}
-
-export async function createNodeTunnelPipe(
-  body: {
-    readonly services?: NodeTunnelService[];
-    readonly connectionId: string;
-  },
-  service?: "control" | "network",
-): Promise<NodeTunnelPipeGrant> {
-  const client = await getNodeTunnelClient();
-  const result = await client.createPipe({
-    body,
-    ...(service ? { query: { service } } : {}),
-  });
-  if (result.status === 200) return result.body;
-  handleError(result, "Failed to authorize the device tunnel relay");
+  if (result.status !== 200)
+    handleError(result, "Could not open the Thread service");
+  if (result.body.target.nodeId !== threadId)
+    throw new Error("Unexpected Thread node");
+  return result.body;
 }
 
 export async function claimSandboxTarget(

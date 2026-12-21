@@ -1,3 +1,4 @@
+import { setupAmbientClips$ } from "../okou-page/website-motion-preview.ts";
 import { detachedNavigateTo$ } from "../route.ts";
 import { ROUTES } from "../route-paths.ts";
 import { command } from "ccstate";
@@ -31,6 +32,7 @@ export const setupProjectPage$ = command(
       throw new Error("A Project page requires a Project");
     }
     const workspaceDraft = await set(ensureDraft$, signal);
+    set(setupAmbientClips$, signal);
     set(setWorkspaceComposerContext$, { workspaceDraft, projectId });
     set(get(workspaceChatComposerSignals$).setup$, signal);
     set(setTalkDraft$, workspaceDraft.draft);

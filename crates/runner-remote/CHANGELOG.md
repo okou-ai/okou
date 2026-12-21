@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.37.31](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.30...runner-remote-v0.37.31) (2026-12-20)
+
+## [0.37.30](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.29...runner-remote-v0.37.30) (2026-12-20)
+
+## [0.37.29](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.28...runner-remote-v0.37.29) (2026-12-20)
+
+## [0.37.28](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.27...runner-remote-v0.37.28) (2026-12-20)
+
+## [0.37.27](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.26...runner-remote-v0.37.27) (2026-12-20)
+
+
+### Refactoring
+
+* **runner:** remove obsolete telemetry webhook schemas and error handling ([#57874](https://github.com/okou-ai/okou/issues/57874)) ([a62e1de](https://github.com/okou-ai/okou/commit/a62e1def5ef5754f6c42a7f239b5974106057896))
+
+## [0.37.26](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.25...runner-remote-v0.37.26) (2026-12-19)
+
+
+### Refactoring
+
+* **runner:** send dispatch timings to axiom and remove the legacy telemetry webhook ([#57813](https://github.com/okou-ai/okou/issues/57813)) ([bea99cd](https://github.com/okou-ai/okou/commit/bea99cdc155f06db9cb9d10f79393942671d6343))
+
+
+### Performance Improvements
+
+* publish session output from the runner behind a beta switch ([#57816](https://github.com/okou-ai/okou/issues/57816)) ([33b4284](https://github.com/okou-ai/okou/commit/33b4284076d20b76c8f59562f237eef9b14cab17))
+
+## [0.37.25](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.24...runner-remote-v0.37.25) (2026-12-19)
+
+
+### Performance Improvements
+
+* **runner:** deliver guest and runner telemetry directly to axiom ([#57792](https://github.com/okou-ai/okou/issues/57792)) ([5716c0c](https://github.com/okou-ai/okou/commit/5716c0c47eeeb119f6572c2333a6e5fb75fc9409))
+
 ## [0.37.24](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.23...runner-remote-v0.37.24) (2026-12-18)
 
 ## [0.37.23](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.22...runner-remote-v0.37.23) (2026-12-18)

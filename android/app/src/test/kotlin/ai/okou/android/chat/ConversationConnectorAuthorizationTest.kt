@@ -5,12 +5,11 @@ import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
 import ai.okou.android.CONNECTOR_GMAIL_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.TestChatComposerService
-import ai.okou.android.api.generated.BrowserUserActionResponseState as ActionState
-import ai.okou.android.api.generated.MailDraftBatch
-import ai.okou.android.api.generated.MailDraftResponseMailDraftAccessStatus
 import ai.okou.android.auth.WorkspaceFeatureSwitches
+import ai.okou.android.chat.BrowserUserActionState as ActionState
 import ai.okou.android.connectors.ConnectorAuthorization
 import ai.okou.android.connectors.ConnectorModel
+import ai.okou.android.connectors.ConnectorTarget
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -69,7 +68,7 @@ class ConversationConnectorAuthorizationTest {
     private fun reconnectDraft(): MailDraft =
         mailDraft()
             .copy(
-                accessStatus = MailDraftResponseMailDraftAccessStatus.RECONNECT,
+                accessStatus = MailDraftAccessStatus.RECONNECT,
                 reconnectConnectionId = CONNECTOR_GMAIL_ACCOUNT,
             )
 
@@ -105,7 +104,7 @@ class ConversationConnectorAuthorizationTest {
             val mailModel = store.mailModel(draft, overlay)
 
             directory.setOpen(true)
-            directory.select(CONNECTOR_CALENDAR)
+            directory.select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
             directory.uiState.first { it.slug == CONNECTOR_CALENDAR }
 
             val cardId = "30000000-0000-4000-8000-000000000021"
@@ -261,11 +260,10 @@ class ConversationConnectorAuthorizationTest {
                                 bankingActions =
                                     BankingActionModel(
                                         api.service,
-                                        api.composer.service,
+                                        ChatActionContinuation(api.composer.service, history),
                                         {},
                                         { throw it },
                                         scope,
-                                        history = history,
                                     ),
                             )
                         }
@@ -345,11 +343,10 @@ class ConversationConnectorAuthorizationTest {
                                 browserUserActions =
                                     BrowserUserActionModel(
                                         api.service,
-                                        api.composer.service,
+                                        ChatActionContinuation(api.composer.service, history),
                                         {},
                                         { throw it },
                                         scope,
-                                        history = history,
                                     ),
                             )
                         }
@@ -487,6 +484,8 @@ class ConversationConnectorAuthorizationTest {
                     override suspend fun getBatch(id: String): MailDraftBatch =
                         error("Unexpected batch")
 
+                    override fun reviewBatch(id: String) = error("Unexpected batch review")
+
                     override suspend fun send(id: String): MailDraft = error("Unexpected send")
 
                     override suspend fun sendBatch(ids: List<String>) =
@@ -514,7 +513,7 @@ class ConversationConnectorAuthorizationTest {
                                     featureSwitches = switches,
                                     onSessionFailure = { throw AssertionError(it) },
                                     scope = scope,
-                                    overlayAuthorization = overlay,
+                                    reconnectHost = ConversationMailReconnectHost(overlay),
                                 ),
                         )
                     }

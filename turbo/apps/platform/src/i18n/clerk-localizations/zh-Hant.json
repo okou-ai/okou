@@ -1638,7 +1638,8 @@
       "subtitle__availableWallets": "選擇一個 web3 錢包以連結您的帳戶。",
       "subtitle__unavailableWallets": "目前沒有可用的 web3 錢包。",
       "successMessage": "錢包已新增至您的帳戶。",
-      "title": "新增 web3 錢包"
+      "title": "新增 web3 錢包",
+      "web3WalletButtonsBlockButton": "{{provider|titleize}}"
     }
   },
   "waitlist": {

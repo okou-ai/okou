@@ -282,7 +282,7 @@ internal fun ConnectorCardFooter(
     val status =
         followupStatusCopy(
             followup,
-            failedRes = R.string.chat_connector_followup_failed,
+            failedRes = UiR.string.chat_connector_followup_failed,
         )
             ?: when (phase) {
                 Phase.Reading ->
@@ -336,7 +336,7 @@ internal fun ConnectorCardFooter(
                             !sendingFollowup &&
                             enabled),
                 layoutLabels = layoutLabels,
-                retainDisabledFocus = applyingInline || sendingFollowup,
+                pending = applyingInline || sendingFollowup,
             )
         }
     }

@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.27.0](https://github.com/okou-ai/okou/compare/runner-types-v0.26.9...runner-types-v0.27.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** restore the previous session in a fresh guest after local reuse misses ([#57998](https://github.com/okou-ai/okou/issues/57998)) ([cfa43e5](https://github.com/okou-ai/okou/commit/cfa43e5f8e08c591248425673d04e647f5532181))
+
+## [0.26.9](https://github.com/okou-ai/okou/compare/runner-types-v0.26.8...runner-types-v0.26.9) (2026-12-20)
+
+## [0.26.8](https://github.com/okou-ai/okou/compare/runner-types-v0.26.7...runner-types-v0.26.8) (2026-12-20)
+
+## [0.26.7](https://github.com/okou-ai/okou/compare/runner-types-v0.26.6...runner-types-v0.26.7) (2026-12-20)
+
+## [0.26.6](https://github.com/okou-ai/okou/compare/runner-types-v0.26.5...runner-types-v0.26.6) (2026-12-20)
+
+
+### Refactoring
+
+* **runner:** retire startup template mounts ([#57875](https://github.com/okou-ai/okou/issues/57875)) ([af97cf4](https://github.com/okou-ai/okou/commit/af97cf49bb11b021e84d9dda68a16e32c9c92a76))
+
+## [0.26.5](https://github.com/okou-ai/okou/compare/runner-types-v0.26.4...runner-types-v0.26.5) (2026-12-19)
+
+
+### Performance Improvements
+
+* publish session output from the runner behind a beta switch ([#57816](https://github.com/okou-ai/okou/issues/57816)) ([33b4284](https://github.com/okou-ai/okou/commit/33b4284076d20b76c8f59562f237eef9b14cab17))
+
+## [0.26.4](https://github.com/okou-ai/okou/compare/runner-types-v0.26.3...runner-types-v0.26.4) (2026-12-19)
+
 ## [0.26.3](https://github.com/okou-ai/okou/compare/runner-types-v0.26.2...runner-types-v0.26.3) (2026-12-18)
 
 ## [0.26.2](https://github.com/okou-ai/okou/compare/runner-types-v0.26.1...runner-types-v0.26.2) (2026-12-18)

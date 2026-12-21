@@ -1,5 +1,6 @@
 //! One assignment-bound guest RPC owner; each consumer retains its business authority.
 
+mod session_output;
 #[cfg(test)]
 mod tests;
 
@@ -62,6 +63,7 @@ pub enum CleanupError {
 pub struct Runtime {
     browser: Option<Arc<browser::BrowserRuntime>>,
     pub usage: Option<run_usage::Runtime>,
+    pub telemetry: Option<crate::telemetry::Sink>,
     pub debug_events: Option<crate::debug_events::Sink>,
     connectors: Option<runner_provider::ConnectorRuntimeSyncHandle>,
 }
@@ -91,14 +93,18 @@ pub(crate) struct Request {
 struct Consumers {
     browser: Option<Arc<browser::Run>>,
     usage: Option<Arc<run_usage::Run>>,
+    telemetry: Option<crate::telemetry::RunSink>,
     debug_events: Option<crate::debug_events::RunSink>,
+    output: Option<Arc<session_output::Publisher>>,
     connectors: Option<runner_provider::ConnectorRuntimeSyncHandle>,
 }
 
 #[derive(Default)]
 struct RunServices {
     usage: Option<Arc<run_usage::Run>>,
+    telemetry: Option<crate::telemetry::RunSink>,
     debug_events: Option<crate::debug_events::RunSink>,
+    output: Option<Arc<session_output::Publisher>>,
     browser_endpoint: Option<Arc<dyn LazyGuestRpcEndpoint>>,
 }
 
@@ -109,6 +115,7 @@ impl Runtime {
             usage,
             connectors: None,
             debug_events: None,
+            telemetry: None,
         }
     }
 
@@ -141,6 +148,10 @@ impl Runtime {
             .usage
             .as_ref()
             .map(|runtime| runtime.for_context(context));
+        let telemetry = self
+            .telemetry
+            .as_ref()
+            .and_then(|sink| sink.for_run(context, sandbox.id()));
         let debug_events = if context.debug_run {
             self.debug_events
                 .as_ref()
@@ -155,7 +166,9 @@ impl Runtime {
             cancel,
             RunServices {
                 usage,
+                telemetry,
                 debug_events,
+                output: session_output::Publisher::for_run(context),
                 browser_endpoint,
             },
         ))
@@ -203,7 +216,9 @@ impl Runtime {
     ) -> Run {
         let RunServices {
             usage,
+            telemetry,
             debug_events,
+            output,
             browser_endpoint,
         } = services;
         let cancel = cancel.child_token();
@@ -212,6 +227,7 @@ impl Runtime {
             .as_ref()
             .zip(browser_endpoint)
             .map(|(runtime, endpoint)| runtime.for_run(run, sandbox.clone(), &cancel, endpoint));
+        let telemetry_enabled = telemetry.is_some();
         let task = tokio::spawn(serve(
             acceptor,
             sandbox,
@@ -220,13 +236,16 @@ impl Runtime {
             Consumers {
                 browser: browser.clone(),
                 usage,
+                telemetry,
                 debug_events,
+                output,
                 connectors: self.connectors.clone(),
             },
         ));
         Run {
             cancel,
             task: Some(task),
+            telemetry_enabled,
             browser,
         }
     }
@@ -299,6 +318,8 @@ async fn dispatch(
         browser,
         usage,
         debug_events,
+        output,
+        telemetry,
         connectors,
     } = consumers;
     let _cancel_on_drop = scope.cancelled.clone().drop_guard();
@@ -310,7 +331,25 @@ async fn dispatch(
             return;
         }
     };
-    if request.method == runner_rpc_proto::debug_events::METHOD {
+    if request.method == runner_rpc_proto::TELEMETRY_METHOD {
+        if let Some(sink) = telemetry {
+            sink.dispatch(input, request, started, scope).await;
+        } else {
+            scope.error(input, ErrorCode::Unavailable).await;
+        }
+    } else if request.method == runner_rpc_proto::SESSION_OUTPUT_METHOD {
+        if let Some(output) = output {
+            let scope = Scope {
+                deadline: scope
+                    .deadline
+                    .min(started + runner_rpc_proto::SESSION_OUTPUT_TIMEOUT),
+                ..scope
+            };
+            output.dispatch(input, &request.params, scope).await;
+        } else {
+            scope.error(input, ErrorCode::Unavailable).await;
+        }
+    } else if request.method == runner_rpc_proto::debug_events::METHOD {
         if let Some(sink) = debug_events {
             sink.receive(input, &request.params, started, scope).await;
         } else {
@@ -413,12 +452,17 @@ async fn reject(accepted: AcceptedGuestRpc, cancel: &CancellationToken) {
 }
 
 pub struct Run {
+    telemetry_enabled: bool,
     cancel: CancellationToken,
     task: Option<JoinHandle<()>>,
     browser: Option<Arc<browser::Run>>,
 }
 
 impl Run {
+    pub fn telemetry_enabled(&self) -> bool {
+        self.telemetry_enabled
+    }
+
     fn close(&self) {
         self.cancel.cancel();
         if let Some(browser) = &self.browser {

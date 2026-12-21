@@ -487,8 +487,13 @@ fn wide_decoded_input_finishes_other_mounts_after_a_write_failure() {
 
     // A different mount's source error cannot be treated as a recoverable
     // target conflict when Runner decides whether to continue on reused Home.
-    manifest["storageMounts"][1]["templateGuidance"] = json!({
-        "sha256": "0".repeat(64), "archiveBytes": 1
-    });
+    let missing = path.join("missing.tar.gz");
+    manifest["storageMounts"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({
+            "mountPath": path.join("other-skill"),
+            "archiveUrl": format!("file://{}", missing.display()),
+        }));
     assert_eq!(apply(&manifest), Err(super::ApplyFailure::Failed));
 }

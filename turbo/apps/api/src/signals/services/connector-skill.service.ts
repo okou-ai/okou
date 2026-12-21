@@ -12,7 +12,8 @@ import {
   pgTextDecoder,
 } from "../../lib/db-structured-result";
 import { db$ } from "../external/db";
-import { connectorSkillRollout } from "./connector-skill-rollout";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { memberFeatureRollout } from "./member-feature-rollout";
 import { currentCatalogSchema } from "./connector-catalog-columns";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
@@ -95,7 +96,7 @@ export function connectedSkillSlugs(owner$: Computed<ConnectorMember>) {
 
 // Discover MCP and published skills in one read, including MCP servers with
 // no skill. Chat access gates MCP guidance, not member-scoped skill downloads.
-export function secondaryConnectorContext(owner$: Computed<ConnectorMember>) {
+export function connectorWhisperCandidates(owner$: Computed<ConnectorMember>) {
   return computed(async (get) => {
     const db = get(db$);
     const owner = get(owner$);
@@ -173,7 +174,10 @@ export function connectedSkillBundle(
     const { slug } = get(query$);
     const owner = get(owner$);
     const scope = connectedSkills(owner);
-    const rollout = connectorSkillRollout(owner);
+    const rollout = memberFeatureRollout(
+      owner,
+      FeatureSwitchKey.OnDemandConnectorSkills,
+    );
     const [skill] = slug.startsWith("_")
       ? await db
           .select({ bundle: orgCustomConnectors.skillContentBundle })

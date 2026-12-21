@@ -18,7 +18,7 @@ import {
 
 export const setupGlobalKeyboardShortcuts$ = command(
   ({ get, set }, signal: AbortSignal) => {
-    return setupGlobalShortcut(
+    setupGlobalShortcut(
       {
         [GLOBAL_KEYBOARD_SHORTCUTS.toggleChatList.binding]: {
           allowInEditableTarget: true,

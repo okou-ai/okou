@@ -4,21 +4,40 @@ import {
   connectorNativeAppReturnUrl,
   connectorNativeHttpsReturnHostSchema,
   type ConnectorNativeAppReturn,
+  type ConnectorNativeCallback,
+  type ConnectorNativePlatform,
 } from "@okouai/api-contracts/validators/connectors";
 import { env } from "../../lib/env";
 
 // Keep provider context and registered redirect URIs unchanged. The random state
 // remains opaque to providers and can still be consumed by an older API.
 const IOS_HTTPS_STATE_PREFIX = "ios-https-v1:";
+const ANDROID_HTTPS_STATE_PREFIX = "android-https-v1:";
+
+function connectorNativePlatformFromState(
+  state: string,
+): ConnectorNativePlatform | undefined {
+  if (state.startsWith(IOS_HTTPS_STATE_PREFIX)) {
+    return "ios";
+  }
+  if (state.startsWith(ANDROID_HTTPS_STATE_PREFIX)) {
+    return "android";
+  }
+  return undefined;
+}
 
 export function connectorHttpsReturnState(args: {
   readonly state: string;
-  readonly nativeCallback: "ios-https" | undefined;
+  readonly nativeCallback: ConnectorNativeCallback | undefined;
 }): string {
-  return args.nativeCallback === "ios-https" &&
-    connectorHttpsReturnHost() !== undefined
-    ? `${IOS_HTTPS_STATE_PREFIX}${args.state}`
-    : args.state;
+  if (!args.nativeCallback || connectorHttpsReturnHost() === undefined) {
+    return args.state;
+  }
+  const prefix =
+    args.nativeCallback === "android-https"
+      ? ANDROID_HTTPS_STATE_PREFIX
+      : IOS_HTTPS_STATE_PREFIX;
+  return `${prefix}${args.state}`;
 }
 
 function connectorHttpsReturnHost(): ConnectorNativeAppReturn["httpsHost"] {
@@ -33,10 +52,11 @@ export function connectorHttpsCallbackUrl(
   state: string,
   attemptId: string,
 ): string | undefined {
+  const platform = connectorNativePlatformFromState(state);
   const httpsHost = connectorHttpsReturnHost();
-  return state.startsWith(IOS_HTTPS_STATE_PREFIX) && httpsHost
+  return platform && httpsHost
     ? connectorNativeAppReturnUrl({
-        platform: "ios",
+        platform,
         attemptId,
         httpsHost,
       })
@@ -47,10 +67,24 @@ export function connectorHttpsCallbackUrl(
 export function connectorHttpsReturn(
   state: Pick<StoredBuiltinOAuthState, "id" | "state">,
 ): ConnectorNativeAppReturn | undefined {
+  const platform = connectorNativePlatformFromState(state.state);
   const httpsHost = connectorHttpsReturnHost();
-  return state.state.startsWith(IOS_HTTPS_STATE_PREFIX) && httpsHost
-    ? { platform: "ios", attemptId: state.id, httpsHost }
+  return platform && httpsHost
+    ? { platform, attemptId: state.id, httpsHost }
     : undefined;
+}
+
+/** Direct Android callbacks redirect to the verified App Link host. */
+export function connectorNativeDirectCallbackUrl(
+  result: ConnectorOauthCallbackResult,
+): string | undefined {
+  if (
+    result.nativeAppReturn?.platform === "android" &&
+    result.nativeAppReturn.httpsHost
+  ) {
+    return connectorNativeAppReturnUrl(result.nativeAppReturn);
+  }
+  return undefined;
 }
 
 /** Browser callbacks keep their result visible if the OS cannot open the app. */
@@ -72,6 +106,12 @@ export function connectorCallbackResultUrl(
       "nativeAppAttemptId",
       result.nativeAppReturn.attemptId,
     );
+    if (result.nativeAppReturn.platform !== "ios") {
+      url.searchParams.set(
+        "nativeAppPlatform",
+        result.nativeAppReturn.platform,
+      );
+    }
     if (result.nativeAppReturn.httpsHost) {
       url.searchParams.set(
         "nativeAppHttpsHost",

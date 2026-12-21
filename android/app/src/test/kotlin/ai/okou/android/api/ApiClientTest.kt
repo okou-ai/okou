@@ -1,25 +1,14 @@
 package ai.okou.android.api
 
-import ai.okou.android.api.generated.InitializePreferencesRequest
-import ai.okou.android.api.generated.InitializePreferencesRequestLocale
 import ai.okou.android.api.generated.OrganizationRole
-import ai.okou.android.chat.CanonicalMailDraftService
-import ai.okou.android.chat.MailDraftProvider
 import ai.okou.android.requireRequest
-import java.io.File
-import java.nio.file.Files
-import java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.Dispatcher
@@ -84,136 +73,7 @@ class ApiClientTest {
         )
     }
 
-    private suspend fun ApiClient.initEnUs() =
-        initializePreferences(
-            InitializePreferencesRequest(locale = InitializePreferencesRequestLocale.EN_US),
-        )
-
-    @Test
-    fun mailBindingsUseAuthenticatedPathsAndBoundChunkedPartResponses() = runTest {
-        val id = "aa9b63e4-1b2c-41c3-8b45-3fc523c23111"
-        val part = "message/part 1"
-        val route = "/api/mail/drafts/$id"
-        val tokens =
-            object : WorkspaceTokenProvider {
-                var renewals = 0
-
-                override suspend fun token() = "workspace-token"
-
-                override suspend fun renew(rejectedToken: String): String {
-                    renewals++
-                    return "replacement"
-                }
-            }
-        client(tokens).use { api ->
-            val service = CanonicalMailDraftService(api)
-            val gmailDraft =
-                """{"mailDraftId":"$id","mailDraft":{"from":"sender@example.com","to":["rec@example.com"],"cc":[],"bcc":[],"subject":"Preview","body":"Contents","status":"draft","detailAvailable":true,"attachments":[{"filename":"notes.txt","contentType":"text/plain","size":12,"partId":"1"}],"provider":"gmail","gmailMessageId":"original-message"}}"""
-            enqueue(
-                response(
-                    """{"mailDraftId":"$id","mailDraft":{"from":"sender@example.com","to":["rec@example.com"],"cc":[],"bcc":[],"subject":"Preview","body":"Contents","status":"draft","detailAvailable":true,"attachments":[],"provider":"outlook"}}""",
-                ),
-                response(gmailDraft),
-                response(gmailDraft.replace("original-message", "replaced-message")),
-                MockResponse().setChunkedBody("part", 2),
-                MockResponse().setChunkedBody("over limit", 2),
-                status(401),
-                status(204),
-                status(401),
-                MockResponse().setChunkedBody("download", 2),
-            )
-            assertEquals(MailDraftProvider.OUTLOOK, service.get(id).provider)
-            val original = service.get(id)
-            val replacement = service.get(id)
-            assertEquals(original.attachments, replacement.attachments)
-            assertNotEquals(original, replacement)
-            assertArrayEquals("part".encodeToByteArray(), service.part(id, part, 4))
-            failure<ApiFailure.IncompatibleResponse> { service.part(id, part, 4) }
-            assertEquals(401, failure<ApiFailure.Http> { service.send(id) }.status)
-            assertEquals(0, tokens.renewals)
-            service.delete(id)
-            val file = File.createTempFile("okou-mail-test", ".part")
-            try {
-                service.downloadPart(id, part, file, 8)
-                assertEquals("download", file.readText())
-            } finally {
-                file.delete()
-            }
-            assertEquals(1, tokens.renewals)
-            val requests = List(9) { server.requireRequest() }
-            assertEquals(
-                listOf("GET", "GET", "GET", "GET", "GET", "POST", "DELETE", "GET", "GET"),
-                requests.map { it.method },
-            )
-            assertEquals(List(3) { route }, requests.take(3).map { it.path })
-            assertEquals(
-                listOf("api", "mail", "drafts", id, "attachments", part),
-                requests[3].requestUrl?.pathSegments,
-            )
-            assertEquals("$route/send", requests[5].path)
-            assertEquals(route, requests[6].path)
-            assertEquals(requests[3].path, requests.last().path)
-            assertTrue(
-                requests.dropLast(1).all {
-                    it.getHeader("Authorization") == "Bearer workspace-token"
-                },
-            )
-            assertEquals("Bearer replacement", requests.last().getHeader("Authorization"))
-        }
-    }
-
-    @Test
-    fun mailBatchReadsOrderedStatusesFromTheCanonicalRoute() = runTest {
-        val batchId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23113"
-        val first = "aa9b63e4-1b2c-41c3-8b45-3fc523c23111"
-        val second = "aa9b63e4-1b2c-41c3-8b45-3fc523c23112"
-        enqueue(
-            response(
-                """{"title":"Launch","drafts":[{"mailDraftId":"$second","provider":"gmail","status":"sent"},{"mailDraftId":"$first","provider":null,"status":null}]}""",
-            ),
-        )
-        client().use { api ->
-            val batch = CanonicalMailDraftService(api).getBatch(batchId)
-            assertEquals("Launch", batch.title)
-            assertEquals(listOf(second, first), batch.drafts.map { it.mailDraftId })
-            assertEquals(listOf("SENT", null), batch.drafts.map { it.status?.name })
-            assertRequest("GET", "/api/mail/batches/$batchId")
-        }
-    }
-
-    @Test
-    fun closingAMailPartReadWhileItsBodyIsIncompleteReleasesTheDownload() = runTest {
-        enqueue(response("partial").setHeader("Content-Length", "1024"))
-        val directory = Files.createTempDirectory("okou-mail-preview")
-        val target = Files.createFile(directory.resolve("draft.part"))
-        try {
-            target.fileSystem.newWatchService().use { writes ->
-                directory.register(writes, ENTRY_MODIFY)
-                client().use { api ->
-                    val download = async {
-                        api.copyMailDraftPart(
-                            "aa9b63e4-1b2c-41c3-8b45-3fc523c23111",
-                            "part",
-                            target.toFile(),
-                            1_024,
-                        )
-                    }
-                    withContext(Dispatchers.IO) {
-                        withTimeout(5.seconds) {
-                            while (Files.size(target) == 0L) {
-                                check(runInterruptible { writes.take() }.reset())
-                            }
-                        }
-                        withTimeout(4.seconds) { download.cancelAndJoin() }
-                    }
-                    assertTrue(download.isCancelled)
-                }
-            }
-        } finally {
-            Files.deleteIfExists(target)
-            Files.deleteIfExists(directory)
-        }
-    }
+    private suspend fun ApiClient.writePost() = markAllRead()
 
     @Test
     fun projectCommandsSendANullableMembershipAndADeleteBody() = runTest {
@@ -264,20 +124,22 @@ class ApiClientTest {
     }
 
     @Test
-    fun generatedInitializeRequestOmitsAbsentFieldsAndDecodesNullablePreferences() = runTest {
+    fun generatedRequestOmitsAbsentFieldsAndDecodesNullableFields() = runTest {
+        val projectId = "22222222-2222-4222-8222-222222222222"
+        val eventId = "0196ec2e-55b0-7000-8000-000000000002"
         client().use { api ->
-            enqueue(response(preferences))
-            val value =
-                api.initializePreferences(
-                    InitializePreferencesRequest(
-                        locale = InitializePreferencesRequestLocale.ZH_HANT,
-                    ),
-                )
-            assertNull(value.timezone)
-            assertTrue(value.memoryInitialized)
+            enqueue(
+                response(
+                    """{"id":"$projectId","name":"Renamed","createdAt":"2026-12-18T00:00:00Z","updatedAt":"2026-12-18T00:01:00Z","sortOrder":null,"archived":null}""",
+                ),
+            )
+            val value = api.renameProject(projectId, "Renamed", eventId)
+            assertEquals("Renamed", value.name)
+            assertNull(value.sortOrder)
+            assertNull(value.archived)
             assertJsonBody(
-                assertRequest("POST", "/api/user-preferences/initialize", auth = null),
-                """{"locale":"zh-Hant"}""",
+                assertRequest("PATCH", "/api/projects/$projectId", auth = null),
+                """{"eventId":"$eventId","name":"Renamed"}""",
             )
         }
     }
@@ -286,13 +148,16 @@ class ApiClientTest {
     fun missingRequiredNullableFieldsWrongTypesAndUnknownEnumsFailDecoding() = runTest {
         for (body in
             listOf(
-                preferences.replace("\"timezone\":null,", ""),
-                preferences.replace("\"system\"", "\"future-mode\""),
-                preferences.replace("\"memoryInitialized\":true", "\"memoryInitialized\":{}"),
+                shareVisibility.replace("\"revision\":null,", ""),
+                shareVisibility.replace("\"private\"", "\"future-audience\""),
+                shareVisibility.replace("\"id\":\"share-1\"", "\"id\":{}"),
             )) {
             client().use { api ->
                 enqueue(response(body))
-                val result = runCatching { api.preferences() }.exceptionOrNull()
+                val result = runCatching {
+                    api.conversationShareVisibility("share-1")
+                }
+                    .exceptionOrNull()
                 assertTrue(
                     "Expected incompatible response for $body; actual=$result",
                     result is ApiFailure.IncompatibleResponse,
@@ -351,7 +216,7 @@ class ApiClientTest {
             assertEquals(4, server.requestCount)
 
             enqueue(status(401))
-            assertEquals(401, failure<ApiFailure.Http> { api.initEnUs() }.status)
+            assertEquals(401, failure<ApiFailure.Http> { api.writePost() }.status)
             assertEquals(5, server.requestCount)
             assertEquals(listOf("initial", "initial"), renewals)
         }
@@ -361,7 +226,7 @@ class ApiClientTest {
     fun aRetryAfterZeroWriteIsNotReplayed() = runTest {
         dispatchWith { response(error, 503).setHeader("Retry-After", "0") }
         client().use { api ->
-            failure<ApiFailure.Http> { api.initEnUs() }
+            failure<ApiFailure.Http> { api.writePost() }
             assertEquals(1, server.requestCount)
         }
     }
@@ -383,7 +248,7 @@ class ApiClientTest {
                 val rejected = failure<ApiFailure.UpdateRequired> { api.organization() }
                 assertEquals(minimum, rejected.requirement.minimumSupportedVersion)
                 assertEquals(rejected.requirement, api.updateRequired.value)
-                failure<ApiFailure.UpdateRequired> { api.preferences() }
+                failure<ApiFailure.UpdateRequired> { api.indicators() }
                 assertEquals(before + 1, server.requestCount)
             }
         }
@@ -433,7 +298,7 @@ class ApiClientTest {
                     assertNull(update.await().requirement.minimumSupportedVersion)
                     assertEquals(RequiredUpdate(null), api.updateRequired.value)
                     assertEquals(503, transfer.await().status)
-                    failure<ApiFailure.UpdateRequired> { api.preferences() }
+                    failure<ApiFailure.UpdateRequired> { api.indicators() }
                     assertEquals(2, server.requestCount)
                 }
             }
@@ -544,7 +409,7 @@ class ApiClientTest {
     fun lostWriteResponseRemainsUncertainAndIsNotReplayed() = runTest {
         enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST))
         client().use { api ->
-            failure<ApiFailure.Network> { api.initEnUs() }
+            failure<ApiFailure.Network> { api.writePost() }
             assertEquals(1, server.requestCount)
             assertEquals("POST", server.requireRequest().method)
         }
@@ -567,7 +432,7 @@ class ApiClientTest {
             client().use { api ->
                 val first = async { runCatching { api.organization() } }
                 received.await()
-                failure<ApiFailure.UpdateRequired> { api.preferences() }
+                failure<ApiFailure.UpdateRequired> { api.indicators() }
                 release.countDown()
                 assertTrue(first.await().exceptionOrNull() is ApiFailure.UpdateRequired)
             }
@@ -590,8 +455,8 @@ class ApiClientTest {
         const val organization =
             """{"id":"org_one","name":"Workspace","role":"admin","futureField":true}"""
         const val error = """{"error":{"code":"FIXTURE_ERROR","message":"Try again"}}"""
-        const val preferences =
-            """{"timezone":null,"locale":null,"supportedLocales":["en-US","zh-Hant"],"sendMode":"enter","cloudBrowserEnabledByDefault":false,"chatResourcesEnabledByDefault":false,"theme":"system","colorTheme":null,"forYouCoverId":null,"captureNetworkBodiesRemaining":0,"memoryInitialized":true}"""
+        const val shareVisibility =
+            """{"id":"share-1","audience":"private","revision":null,"organization":{"id":"org_one","name":"Workspace"}}"""
     }
 }
 

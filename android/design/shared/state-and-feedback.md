@@ -9,7 +9,7 @@ only while that scope remains current and authorized.
 | Pattern                                        | Scope and examples                                                                                                                                                                                                                                                |
 | ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Persistent cache, sync, and optimistic changes | Chat list and history, conversation resources, composer workflow candidates, preferences, accounts, subscriptions, credits, and quotas. Confirmed content and confirmed empty states survive process restart.                                                     |
-| Ten-minute memory cache and confirmed updates  | [Catalog and settings memory cache](#catalog-memory-cache): [Personal Instructions](../features/settings.md#personal-instructions), [Model usage](../features/models-and-usage.md#model-usage), workspace artifacts, workflows, automations, connectors, connector firewall rules, Data tools categories, and debug Feature switches. |
+| Ten-minute memory cache and confirmed updates  | [Catalog and settings memory cache](#catalog-memory-cache): [Personal Instructions](../features/settings.md#personal-instructions), [Model usage](../features/models-and-usage.md#model-usage), [Credit usage](../features/models-and-usage.md#credit-usage), administrator workspace member directories and member balances, workspace artifacts, workflows, automations, connectors, connector firewall rules, [Computers](../features/computers.md) directory and cloud concurrency, Data tools categories, and debug Feature switches. |
 | Process-memory cache by event or run           | [Conversation follow-ups](../features/conversation.md#completion-and-follow-ups) (latest eligible result per chat) and settled [Credit usage](../features/conversation.md#credit-usage) (bounded per chat and run, refreshed on usage updates/resync and cleared on access loss). |
 | Bundled offline asset in process memory        | [Open source licenses](../features/settings.md#open-source-licenses) loaded from the installed app on first entry and kept in memory independent of workspace or network state.                                                                                   |
 | On-demand query                                | [Workspace search](../features/workspace-search.md) and [Find messages](../features/conversation.md#find-messages). Retain usable results for the same query and report partial source failures.                                                                  |
@@ -35,10 +35,11 @@ only while that scope remains current and authorized.
 
 ## Catalog memory cache
 
-Scope each ten-minute memory cache (Personal Instructions, Model usage,
+Scope each ten-minute memory cache (Personal Instructions, Model usage, Credit
+usage, administrator workspace member directories and member balances,
 workspace artifacts, workflows, workflow detail, automations, connectors,
-connector account detail, firewall permission catalogs and grants, Data tools
-categories, and debug Feature switches) by account, workspace, and read range.
+connector account detail, firewall permission catalogs and grants, Computers
+directory and cloud concurrency, Data tools categories, and debug Feature switches) by account, workspace, and read range.
 Measure its ten-minute lifetime from the last successful read or confirmed
 write:
 
@@ -73,7 +74,8 @@ Standard reads recover through automatic business triggers and show **no manual
 retry button**. Manual retry actions are explicitly limited to:
 1. Eligible [attachment uploads](../features/composer.md#attachments),
 2. [Rejected sends in an existing chat](../features/composer.md#send-and-queue),
-3. [App update checks and downloads](../features/app-updates.md#check-and-download-states).
+3. [App update checks and downloads](../features/app-updates.md#check-and-download-states),
+4. [Gmail draft read timeouts](../features/mail-review.md#gmail-read-timeouts).
 
 Forms reuse `Save` whenever edits are submittable. A bounded manual **status
 check** (`Check status` / `Check original reset`) is allowed only where a

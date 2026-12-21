@@ -3,6 +3,7 @@ package ai.okou.android.push
 import ai.okou.android.auth.Authentication
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeSession
+import ai.okou.android.chat.isStrictUuid
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -153,8 +154,8 @@ class AndroidNotificationReconciler(
             val candidates =
                 tray.snapshot(session).filter { item ->
                     item.notificationId.length in 1..MAX_NOTIFICATION_IDENTIFIER_LENGTH &&
-                        PushUuidPattern.matches(item.threadId) &&
-                        PushUuidPattern.matches(item.runId)
+                        isStrictUuid(item.threadId) &&
+                        isStrictUuid(item.runId)
                 }
             if (candidates.isEmpty()) return
 

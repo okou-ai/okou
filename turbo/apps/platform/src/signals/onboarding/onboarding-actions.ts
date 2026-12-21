@@ -42,7 +42,16 @@ import { detachedNavigateTo$, pathname$, searchParams$ } from "../route.ts";
 import {
   clearSourcesFirstDraft$,
   sourcesFirstDraft$,
+  updateSourcesFirstDraft$,
+  type SubscriptionProvider,
 } from "./onboarding-sources-first-state.ts";
+import type { OnboardingIndustry } from "@okouai/core/onboarding-industry";
+import {
+  captureSourceOnboardingExperienceAnswered$,
+  captureSourceOnboardingIndustrySelected$,
+  captureSourceOnboardingPromptEdited$,
+  captureSourceOnboardingStartClicked$,
+} from "../bootstrap/source-onboarding-telemetry.ts";
 import {
   hasUnresolvedOnboardingPastedFiles$,
   onboardingDraft$,
@@ -276,7 +285,7 @@ const validateOnboardingModel$ = command(
  * onboarding on the next load. When completion fails the rejected command
  * keeps the user on the step with their input intact.
  */
-export const runOnboardingRequest$ = command(
+const runOnboardingRequest$ = command(
   async (
     { get, set },
     request: string,
@@ -497,5 +506,65 @@ export const runPromptOnboarding$ = command(
       ? (get(legacyPrompt$)?.manifest.options.template ?? null)
       : get(searchParams$).get("template")?.trim() || null;
     await set(runOnboardingRequest$, prompt, template, output, signal);
+  },
+);
+
+export const selectSourcesFirstIndustry$ = command(
+  ({ set }, industry: OnboardingIndustry): void => {
+    set(updateSourcesFirstDraft$, {
+      industry,
+      startingPromptDraft: "",
+      startingPromptKey: "",
+      recommendationJobId: null,
+      recommendationStartedAt: null,
+    });
+    set(captureSourceOnboardingIndustrySelected$, industry);
+  },
+);
+
+export const answerSourcesFirstExperience$ = command(
+  (
+    { set },
+    answer:
+      | { readonly experienced: false; readonly provider: null }
+      | {
+          readonly experienced: true;
+          readonly provider: SubscriptionProvider;
+        },
+  ): void => {
+    set(updateSourcesFirstDraft$, answer);
+    set(
+      captureSourceOnboardingExperienceAnswered$,
+      answer.experienced,
+      answer.provider,
+    );
+  },
+);
+
+export const editSourcesFirstStartingPrompt$ = command(
+  ({ set }, next: string, promptKey: string): void => {
+    set(updateSourcesFirstDraft$, {
+      startingPromptKey: promptKey,
+      startingPromptDraft: next,
+    });
+    set(captureSourceOnboardingPromptEdited$, next.length);
+  },
+);
+
+export const startSourcesFirstOnboardingRequest$ = command(
+  async ({ get, set }, text: string, signal: AbortSignal): Promise<void> => {
+    const request = text.trim();
+    // The request's length, never the request itself.
+    set(captureSourceOnboardingStartClicked$, request.length);
+    const output = get(sourcesFirstDraft$).startingPromptOutput;
+    // Starting it completes onboarding first: an owner completes the
+    // workspace's onboarding; a member completes only their own.
+    await set(
+      runOnboardingRequest$,
+      request,
+      null,
+      output ? [output] : [],
+      signal,
+    );
   },
 );

@@ -228,6 +228,7 @@ function clearMockedAuth() {
   clerkStatusListeners.clear();
   mockedClerk.on = defaultClerkStatusOn;
   mockedClerk.off = defaultClerkStatusOff;
+  mockedClerk.openUserProfile.mockReset();
   mockedClerk.openSignIn.mockReset();
   mockedClerk.openSignIn.mockResolvedValue(undefined);
   mockedClerk.signOut.mockReset();
@@ -529,6 +530,7 @@ export const mockedClerk = {
       create: clientSignInCreate,
     },
   },
+  openUserProfile: vi.fn<BrowserClerk["openUserProfile"]>(),
   openSignIn: vi.fn<
     (...args: Parameters<BrowserClerk["openSignIn"]>) => Promise<void>
   >(() => Promise.resolve()),

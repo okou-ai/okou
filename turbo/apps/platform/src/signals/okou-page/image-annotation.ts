@@ -1222,12 +1222,11 @@ function isTyping(doc: Document): boolean {
 interface AnnotationShortcutActions {
   readonly annotationOpenMarkId$: Computed<string | null>;
   readonly closeAnnotationEditor$: Command<void, []>;
-  readonly focusAnnotationPanel$: Command<void, []>;
+  readonly dismissAnnotationMark$: Command<void, []>;
   readonly nudgeAnnotationMark$: Command<void, [number, number]>;
   readonly redoAnnotation$: Command<void, []>;
   readonly removeSelectedAnnotationMark$: Command<void, []>;
   readonly resetAnnotationZoom$: Command<void, []>;
-  readonly selectAnnotationMark$: Command<void, [string | null]>;
   readonly setAnnotationInk$: Command<void, [AnnotationInk]>;
   readonly setAnnotationTool$: Command<void, [AnnotationTool]>;
   readonly undoAnnotation$: Command<void, []>;
@@ -1323,8 +1322,7 @@ function createAnnotationShortcutSignal(actions: AnnotationShortcutActions) {
             // the keyboard back to the panel, so the next tool letter is read
             // as a tool letter rather than typed into the field just left.
             if (openMarkId) {
-              set(actions.selectAnnotationMark$, null);
-              set(actions.focusAnnotationPanel$);
+              set(actions.dismissAnnotationMark$);
             } else {
               set(actions.closeAnnotationEditor$);
             }
@@ -1367,12 +1365,38 @@ export function createImageAnnotationSignals(
     session,
     commitTarget$,
   );
+  const dismissAnnotationMark$ = command(({ set }) => {
+    set(session.signals.selectAnnotationMark$, null);
+    set(viewport.signals.focusAnnotationPanel$);
+  });
+  const removeAnnotationMarkAndFocusPanel$ = command(({ set }, id: string) => {
+    set(geometry.removeAnnotationMark$, id);
+    set(viewport.signals.focusAnnotationPanel$);
+  });
+  const startAnnotationStroke$ = command(
+    ({ set }, stroke: AnnotationStroke) => {
+      set(session.signals.selectAnnotationMark$, null);
+      set(viewport.signals.setAnnotationStroke$, stroke);
+    },
+  );
+  const finishAnnotationStroke$ = command(
+    ({ set }, mark: ImageAnnotationMark | null) => {
+      if (mark) {
+        set(geometry.addAnnotationMark$, mark);
+      }
+      set(viewport.signals.setAnnotationStroke$, null);
+    },
+  );
   return {
     ...viewport.signals,
     ...session.signals,
     ...history,
     ...content,
     ...geometry,
+    dismissAnnotationMark$,
+    removeAnnotationMarkAndFocusPanel$,
+    startAnnotationStroke$,
+    finishAnnotationStroke$,
     commitAnnotation$,
     bindAnnotationShortcuts$: createAnnotationShortcutSignal({
       ...viewport.signals,
@@ -1380,6 +1404,7 @@ export function createImageAnnotationSignals(
       ...history,
       ...content,
       ...geometry,
+      dismissAnnotationMark$,
     }),
   };
 }

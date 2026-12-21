@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mail_review_draft">Bozza di email</string>
+    <string name="mail_review_batch">Gruppo di email</string>
+    <string name="mail_review_no_subject">(Nessun oggetto)</string>
+    <string name="mail_review_loading">Caricamento della bozza…</string>
+    <string name="mail_review_draft_status">Bozza</string>
+    <string name="mail_review_queued">In coda</string>
+    <string name="mail_review_queued_detail">In coda per l’invio. Lo stato si aggiornerà automaticamente una volta inviata.</string>
+    <string name="mail_review_sent">Inviata</string>
+    <string name="mail_review_bounced">Respinto</string>
+    <string name="mail_review_bounce_address_not_found">Indirizzo non trovato</string>
+    <string name="mail_review_bounce_domain_not_found">Dominio non trovato</string>
+    <string name="mail_review_bounce_mailbox_full">Casella di posta piena</string>
+    <string name="mail_review_bounce_rejected">Rifiutato dal server del destinatario</string>
+    <string name="mail_review_bounce_sending_limit">Limite di invio raggiunto</string>
+    <string name="mail_review_bounce_undeliverable">Impossibile consegnare</string>
+    <string name="mail_review_bounce_show_addresses">Mostra indirizzi</string>
+    <string name="mail_review_bounce_show_less">Mostra meno</string>
+    <plurals name="mail_review_bounced_count">
+        <item quantity="one">%d respinta</item>
+        <item quantity="many">%d respinte</item>
+        <item quantity="other">%d respinte</item>
+    </plurals>
+    <plurals name="mail_review_bounce_all">
+        <item quantity="one">Respinta per %d destinatario</item>
+        <item quantity="many">Respinta per tutti i %d destinatari</item>
+        <item quantity="other">Respinta per tutti i %d destinatari</item>
+    </plurals>
+    <plurals name="mail_review_bounce_more">
+        <item quantity="one">%d altro indirizzo respinto</item>
+        <item quantity="many">%d altri indirizzi respinti</item>
+        <item quantity="other">%d altri indirizzi respinti</item>
+    </plurals>
+    <string name="mail_review_deleted">Eliminata</string>
+    <string name="mail_review_unavailable">Bozza non disponibile</string>
+    <string name="mail_review_read_failed">Impossibile caricare questa bozza.</string>
+    <string name="mail_review_load_failed">Impossibile caricare la bozza</string>
+    <string name="mail_review_gmail_timeout">Gmail ha impiegato troppo tempo a rispondere.</string>
+    <string name="mail_review_batch_read_failed">Impossibile caricare questo gruppo di email.</string>
+    <string name="mail_review_rate_limited">Il tuo provider di posta sta limitando le richieste. Riprova più tardi.</string>
+    <string name="mail_review_write_rejected">Impossibile completare l’azione. Controlla la bozza e riprova.</string>
+    <string name="mail_review_changed">La bozza è cambiata. Controlla la versione più recente prima di continuare.</string>
+    <string name="mail_review_send_unconfirmed">Non è stato possibile verificare se questa email è stata inviata. Controlla lo stato prima di continuare.</string>
+    <string name="mail_review_delete_unconfirmed">Non è stato possibile verificare se questa bozza è stata eliminata. Controlla lo stato prima di continuare.</string>
+    <string name="mail_review_no_recipients">Nessun destinatario</string>
+    <string name="mail_review_to_summary">A %1$s</string>
+    <string name="mail_review_to_more">A %1$s e altri %2$d</string>
+    <string name="mail_review_from">Da</string>
+    <string name="mail_review_to">A</string>
+    <string name="mail_review_cc">Cc</string>
+    <string name="mail_review_bcc">Ccn</string>
+    <string name="mail_review_subject">Oggetto</string>
+    <plurals name="mail_review_progress">
+        <item quantity="one">%1$d di %2$d inviata</item>
+        <item quantity="many">%1$d di %2$d inviate</item>
+        <item quantity="other">%1$d di %2$d inviate</item>
+    </plurals>
+    <string name="mail_review_delete_title">Eliminare la bozza?</string>
+    <string name="mail_review_delete_description">La bozza verrà rimossa dal tuo account di posta.</string>
+    <string name="mail_review_detail_unavailable">I dettagli della bozza non sono disponibili.</string>
+    <string name="mail_review_inline_image">Immagine dell’email</string>
+    <plurals name="mail_review_email_count">
+        <item quantity="one">%d email</item>
+        <item quantity="many">%d email</item>
+        <item quantity="other">%d email</item>
+    </plurals>
+    <string name="mail_review_sent_email">Email inviata</string>
+    <string name="mail_review_sent_detail_unavailable">I dettagli dell’email non sono disponibili.</string>
+    <string name="mail_review_open_provider">Apri in %1$s</string>
+    <string name="mail_review_previous_page">Precedente</string>
+    <string name="mail_review_next_page">Successiva</string>
+    <string name="mail_review_batch_page">Pagina %1$d di %2$d</string>
+    <string name="mail_review_recipient_summary">%1$s %2$s</string>
+    <string name="mail_review_recipient_more">%1$s %2$s +%3$d</string>
+    <string name="mail_review_send_temporarily_rejected">Il tuo provider di posta non ha potuto inviare questa email al momento. Riprova più tardi.</string>
+    <string name="mail_review_dialer_unavailable">Impossibile aprire un’app per le chiamate.</string>
+    <plurals name="mail_review_queued_count">
+        <item quantity="one">%d in coda</item>
+        <item quantity="many">%d in coda</item>
+        <item quantity="other">%d in coda</item>
+    </plurals>
+    <string name="mail_review_filter_all">Tutte</string>
+    <string name="mail_review_filter_drafts">Bozze</string>
+    <string name="mail_review_filter_sent">Inviate</string>
+    <string name="mail_review_filter_count">%1$s %2$d</string>
+    <string name="mail_review_filter_empty">Nessuna email corrispondente</string>
+    <string name="mail_review_filter_no_drafts">Nessuna bozza rimasta</string>
+    <string name="mail_review_select_all_ready">Seleziona tutte le bozze pronte</string>
+    <string name="mail_review_select_email">Seleziona %1$s</string>
+    <plurals name="mail_review_selected_count">
+        <item quantity="one">%d selezionata</item>
+        <item quantity="many">%d selezionate</item>
+        <item quantity="other">%d selezionate</item>
+    </plurals>
+    <string name="mail_review_discard">Scarta</string>
+    <string name="mail_review_discarding">Scarto in corso…</string>
+    <plurals name="mail_review_send_count">
+        <item quantity="one">Invia %d</item>
+        <item quantity="many">Invia %d</item>
+        <item quantity="other">Invia %d</item>
+    </plurals>
+    <plurals name="mail_review_batch_send_title">
+        <item quantity="one">Inviare %d email?</item>
+        <item quantity="many">Inviare %d email?</item>
+        <item quantity="other">Inviare %d email?</item>
+    </plurals>
+    <string name="mail_review_batch_send_separate">Ogni email verrà inviata separatamente.</string>
+    <plurals name="mail_review_batch_send_more">
+        <item quantity="one">+%d altra email</item>
+        <item quantity="many">+%d altre email</item>
+        <item quantity="other">+%d altre email</item>
+    </plurals>
+    <plurals name="mail_review_batch_discard_title">
+        <item quantity="one">Scartare %d bozza?</item>
+        <item quantity="many">Scartare %d bozze?</item>
+        <item quantity="other">Scartare %d bozze?</item>
+    </plurals>
+    <string name="mail_review_batch_discard_description">Le bozze selezionate verranno rimosse dal tuo account di posta. Le email inviate non verranno toccate.</string>
+    <string name="mail_review_batch_switch_check_failed">Impossibile verificare la disponibilità dell’invio in blocco. Riprova.</string>
+    <string name="mail_review_batch_discarding_progress">Scarto %1$d di %2$d…</string>
+    <string name="mail_review_batch_row_failed">Non riuscita</string>
+    <string name="mail_review_batch_row_unconfirmed">Esito sconosciuto</string>
+    <string name="mail_review_batch_row_rate_limited">Limite richieste</string>
+    <plurals name="mail_review_result_sent">
+        <item quantity="one">%d inviata</item>
+        <item quantity="many">%d inviate</item>
+        <item quantity="other">%d inviate</item>
+    </plurals>
+    <plurals name="mail_review_result_discarded">
+        <item quantity="one">%d scartata</item>
+        <item quantity="many">%d scartate</item>
+        <item quantity="other">%d scartate</item>
+    </plurals>
+    <plurals name="mail_review_result_deleted">
+        <item quantity="one">%d già eliminata</item>
+        <item quantity="many">%d già eliminate</item>
+        <item quantity="other">%d già eliminate</item>
+    </plurals>
+    <plurals name="mail_review_result_failed">
+        <item quantity="one">%d non riuscita</item>
+        <item quantity="many">%d non riuscite</item>
+        <item quantity="other">%d non riuscite</item>
+    </plurals>
+    <plurals name="mail_review_result_unconfirmed">
+        <item quantity="one">%d non confermata</item>
+        <item quantity="many">%d non confermate</item>
+        <item quantity="other">%d non confermate</item>
+    </plurals>
+    <plurals name="mail_review_result_not_sent">
+        <item quantity="one">%d non inviata</item>
+        <item quantity="many">%d non inviate</item>
+        <item quantity="other">%d non inviate</item>
+    </plurals>
+    <plurals name="mail_review_result_not_discarded">
+        <item quantity="one">%d non scartata</item>
+        <item quantity="many">%d non scartate</item>
+        <item quantity="other">%d non scartate</item>
+    </plurals>
+    <plurals name="mail_review_result_skipped">
+        <item quantity="one">%d ignorata</item>
+        <item quantity="many">%d ignorate</item>
+        <item quantity="other">%d ignorate</item>
+    </plurals>
+</resources>

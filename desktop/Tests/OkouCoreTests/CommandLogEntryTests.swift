@@ -3,12 +3,51 @@ import XCTest
 
 @testable import OkouCore
 
-final class CommandLogEntryTests: XCTestCase {
+final class CommandLogEntryTests: XCTestCase, @unchecked Sendable {
   private func makeTempDir() throws -> URL {
     let dir = FileManager.default.temporaryDirectory
       .appendingPathComponent("okou-command-log-test-\(UUID().uuidString)", isDirectory: true)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     return dir
+  }
+
+  @MainActor
+  func testActivityWatcherRecoversWhenDirectoryAppearsAndFollowsRotation() async throws {
+    let root = try makeTempDir()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let directory = root.appendingPathComponent("pipe", isDirectory: true)
+    let log = directory.appendingPathComponent("activity.jsonl")
+    let missing = expectation(description: "No activity yet")
+    let initial = expectation(description: "Existing entry on first successful open")
+    let rotated = expectation(description: "Replacement log")
+    let appended = expectation(description: "New entry after rotation")
+    let watcher = RemoteActivityWatcher(url: log) { entries in
+      switch entries.map(\.id) {
+      case []: missing.fulfill()
+      case ["first"]: initial.fulfill()
+      case ["second"]: rotated.fulfill()
+      case ["third", "second"]: appended.fulfill()
+      default: XCTFail("Unexpected activity")
+      }
+    }
+    defer { watcher.stop() }
+    watcher.refreshIfUnwatched()
+    await fulfillment(of: [missing], timeout: 3)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    func record(_ id: String, second: Int) -> Data {
+      Data(("{\"id\":\"\(id)\",\"kind\":\"exec\",\"command\":\"pwd\","
+        + "\"startedAt\":\"2026-12-10T07:00:0\(second)Z\"}\n").utf8)
+    }
+    try record("first", second: 1).write(to: log)
+    watcher.refreshIfUnwatched()
+    await fulfillment(of: [initial], timeout: 3)
+    try record("second", second: 2).write(to: log, options: .atomic)
+    await fulfillment(of: [rotated], timeout: 3)
+    let handle = try FileHandle(forWritingTo: log)
+    defer { try? handle.close() }
+    try handle.seekToEnd()
+    try handle.write(contentsOf: record("third", second: 3))
+    await fulfillment(of: [appended], timeout: 3)
   }
 
   func testRemoteActivityReaderMergesExecLifecycleAndFormatsRemoteOperations() throws {
@@ -120,7 +159,7 @@ final class CommandLogEntryTests: XCTestCase {
     XCTAssertEqual(entries.map(\.id), ["remote-new"])
   }
 
-  func testCompactTitleAndExpandableCommandHelpers() {
+  func testCompactTitleKeepsTheFullCommandForDetails() {
     let now = Date(timeIntervalSince1970: 1_765_351_000)
     let multiline = CommandLogEntry(
       id: "multi",
@@ -131,52 +170,7 @@ final class CommandLogEntryTests: XCTestCase {
       startedAt: now,
       content: .output(text: "done\n", errorText: nil, truncatedPath: nil))
     XCTAssertEqual(multiline.compactTitle, "Inspect test files")
-    XCTAssertEqual(multiline.commandLineCount, 3)
-    XCTAssertTrue(multiline.canExpandCommand)
-    XCTAssertTrue(multiline.shouldShowCommandSection)
-
-    let twoLine = CommandLogEntry(
-      id: "two-line",
-      title: "Check status",
-      command: "echo one\necho two",
-      isMonospaceTitle: false,
-      status: .succeeded,
-      startedAt: now,
-      content: .output(text: "one\ntwo\n", errorText: nil, truncatedPath: nil))
-    XCTAssertEqual(twoLine.commandLineCount, 2)
-    XCTAssertFalse(twoLine.canExpandCommand)
-    XCTAssertTrue(twoLine.shouldShowCommandSection)
-
-    let longSingle = CommandLogEntry(
-      id: "long",
-      title: String(repeating: "a", count: 160),
-      isMonospaceTitle: true,
-      status: .succeeded,
-      startedAt: now,
-      content: .output(text: "", errorText: nil, truncatedPath: nil))
-    XCTAssertEqual(longSingle.commandLineCount, 1)
-    XCTAssertTrue(longSingle.canExpandCommand)
-    XCTAssertTrue(longSingle.shouldShowCommandSection)
-
-    let shortOneLiner = CommandLogEntry(
-      id: "short",
-      title: "git status",
-      isMonospaceTitle: true,
-      status: .succeeded,
-      startedAt: now,
-      content: .output(text: "", errorText: nil, truncatedPath: nil))
-    XCTAssertFalse(shortOneLiner.canExpandCommand)
-    XCTAssertFalse(shortOneLiner.shouldShowCommandSection)
-
-    let uploadEntry = CommandLogEntry(
-      id: "upload",
-      title: "Upload " + String(repeating: "x", count: 160),
-      isMonospaceTitle: false,
-      status: .succeeded,
-      startedAt: now,
-      content: .details([]))
-    XCTAssertFalse(uploadEntry.canExpandCommand)
-    XCTAssertFalse(uploadEntry.shouldShowCommandSection)
+    XCTAssertEqual(multiline.displayCommand, multiline.command)
   }
 
   func testRemoteActivityReaderUsesReasonAsTitleAcrossAllKinds() throws {
@@ -209,7 +203,6 @@ final class CommandLogEntryTests: XCTestCase {
     XCTAssertEqual(entries[2].title, "Run transport tests")
     XCTAssertFalse(entries[2].isMonospaceTitle)
     XCTAssertEqual(entries[2].command, "pnpm test\necho ok\necho done")
-    XCTAssertTrue(entries[2].canExpandCommand)
   }
 
   func testLogsLayoutClampsAndPersistsDimensions() throws {

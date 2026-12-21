@@ -41,6 +41,7 @@ import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -105,10 +106,6 @@ private val toolbarSearchGap = 8.dp
 private val toolbarActionWidth = 100.dp
 
 @Composable fun workspaceSearchTextStyle() = MaterialTheme.typography.bodyLarge
-
-@Composable
-fun Modifier.workspaceSearchFocusOutline(shape: Shape): Modifier =
-    updateFocusOutline(shape, MaterialTheme.colorScheme.onBackground, keyboardOnly = true)
 
 @Composable
 fun workspaceSearchControlHeight(): Dp {
@@ -193,8 +190,14 @@ fun WorkspaceSearchField(
             .clip(shape)
             .background(colors.surfaceContainerHigh)
             .then(
-                if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick)
-                else Modifier,
+                if (onClick != null) {
+                    Modifier.clickable(
+                        interactionSource = null,
+                        indication = ripple(focusRingShape = shape),
+                        role = Role.Button,
+                        onClick = onClick,
+                    )
+                } else Modifier,
             )
             .padding(start = startPadding, end = endPadding),
         horizontalArrangement = if (iconOnly) Arrangement.Center else Arrangement.spacedBy(gap),
@@ -393,6 +396,7 @@ private data class WorkspaceMenuSnapshot(
     val items: List<WorkspaceMenuItem>,
     val filter: Boolean,
     val separatorBefore: Int?,
+    val separatorsBefore: Set<Int>,
     val showSelectedOnOpen: Boolean,
 )
 
@@ -409,6 +413,7 @@ fun WorkspaceMenu(
     close: () -> Unit,
     filter: Boolean = false,
     separatorBefore: Int? = null,
+    separatorsBefore: Set<Int> = emptySet(),
     showSelectedOnOpen: Boolean = false,
     back: () -> Unit = close,
 ) {
@@ -425,7 +430,14 @@ fun WorkspaceMenu(
         return
     }
     val currentSnapshot =
-        if (open) WorkspaceMenuSnapshot(items, filter, separatorBefore, showSelectedOnOpen)
+        if (open)
+            WorkspaceMenuSnapshot(
+                items,
+                filter,
+                separatorBefore,
+                separatorsBefore,
+                showSelectedOnOpen,
+            )
         else null
     val rendered = currentSnapshot ?: menuState.snapshot
     val visit = if (open && !menuState.wasOpen) menuState.visit + 1 else menuState.visit
@@ -490,6 +502,7 @@ fun WorkspaceMenu(
                     close,
                     back,
                     rendered.separatorBefore,
+                    rendered.separatorsBefore,
                     rendered.showSelectedOnOpen,
                     interactive = open,
                 )
@@ -505,6 +518,7 @@ private fun WorkspaceMenuItems(
     close: () -> Unit,
     back: () -> Unit,
     separatorBefore: Int?,
+    separatorsBefore: Set<Int>,
     showSelectedOnOpen: Boolean,
     interactive: Boolean,
 ) {
@@ -636,7 +650,7 @@ private fun WorkspaceMenuItems(
             key(itemKeys.last()) { row(items.lastIndex) }
         } else {
             for (index in items.indices) {
-                if (index == separatorBefore)
+                if (index == separatorBefore || index in separatorsBefore)
                     HorizontalDivider(Modifier.padding(horizontal = 6.dp, vertical = 5.dp))
                 key(itemKeys[index]) { row(index) }
             }
@@ -655,9 +669,23 @@ private fun WorkspaceMenuRow(
     val gesture =
         when {
             !interactive -> Modifier
-            selected == null -> Modifier.clickable(enabled, role = Role.Button, onClick = onClick)
+            selected == null ->
+                Modifier.clickable(
+                    interactionSource = null,
+                    indication = settingsRowRipple,
+                    enabled = enabled,
+                    role = Role.Button,
+                    onClick = onClick,
+                )
             else ->
-                Modifier.selectable(selected, enabled, role = Role.RadioButton, onClick = onClick)
+                Modifier.selectable(
+                    selected = selected,
+                    interactionSource = null,
+                    indication = settingsRowRipple,
+                    enabled = enabled,
+                    role = Role.RadioButton,
+                    onClick = onClick,
+                )
         }
     val colors = MaterialTheme.colorScheme
     val foreground = if (destructive) colors.error else colors.onSurface

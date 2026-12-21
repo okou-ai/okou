@@ -30,7 +30,6 @@ export class AppStoreConnect {
     }).toString("base64url");
     const response = await fetch(url, {
       method,
-      redirect: "error",
       headers: {
         Authorization: `Bearer ${payload}.${signature}`,
         "Content-Type": "application/json",

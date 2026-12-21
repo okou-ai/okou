@@ -7,6 +7,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -18,6 +19,25 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BoundedReadRetryTest {
+    private fun http(status: Int, retryAfter: Long? = null) =
+        ApiFailure.Http(status, null, null, retryAfter)
+
+    private fun TestScope.step(ms: Long) {
+        advanceTimeBy(ms)
+        runCurrent()
+    }
+
+    private suspend fun <T> retryForeground(
+        foreground: MutableStateFlow<Boolean>,
+        read: suspend () -> T,
+    ): T? =
+        retryContinuousForegroundRead(
+            canRead = { true },
+            foreground = foreground,
+            onFailure = { _, retryable -> retryable },
+            read = read,
+        )
+
     @Test
     fun retryBoundedReadWithRemainingCountsDownAndHonorsRetryAfter() = runTest {
         val observedRemaining = mutableListOf<Int>()
@@ -28,21 +48,18 @@ class BoundedReadRetryTest {
                 times += testScheduler.currentTime
                 when (observedRemaining.size) {
                     1 -> throw HttpRejection(429, "1", null)
-                    2 -> throw ApiFailure.Http(503, null, null, null)
+                    2 -> throw http(503)
                     else -> "ok"
                 }
             }
         }
         runCurrent()
         assertEquals(listOf(2), observedRemaining)
-        advanceTimeBy(999)
-        runCurrent()
+        step(999)
         assertEquals(listOf(2), observedRemaining)
-        advanceTimeBy(1)
-        runCurrent()
+        step(1)
         assertEquals(listOf(2, 1), observedRemaining)
-        advanceTimeBy(3_000)
-        runCurrent()
+        step(3_000)
         assertEquals("ok", result.await())
         assertEquals(listOf(2, 1, 0), observedRemaining)
         assertEquals(listOf(0L, 1_000L, 4_000L), times)
@@ -70,15 +87,11 @@ class BoundedReadRetryTest {
             val foreground = MutableStateFlow(true)
             val times = mutableListOf<Long>()
             val result = async {
-                retryContinuousForegroundRead(
-                    canRead = { true },
-                    foreground = foreground,
-                    onFailure = { _, retryable -> retryable },
-                ) {
+                retryForeground(foreground) {
                     times += testScheduler.currentTime
                     when (times.size) {
-                        1 -> throw ApiFailure.Http(429, null, null, 1)
-                        in 2..8 -> throw ApiFailure.Http(503, null, null, null)
+                        1 -> throw http(429, 1)
+                        in 2..8 -> throw http(503)
                         else -> "ready"
                     }
                 }
@@ -89,11 +102,9 @@ class BoundedReadRetryTest {
                 listOf(1_000L, 3_000L, 3_000L, 6_000L, 12_000L, 24_000L, 48_000L, 48_000L)
             var elapsed = 0L
             for ((index, wait) in expectedWaits.withIndex()) {
-                advanceTimeBy(wait - 1)
-                runCurrent()
+                step(wait - 1)
                 assertEquals(index + 1, times.size)
-                advanceTimeBy(1)
-                runCurrent()
+                step(1)
                 elapsed += wait
                 assertEquals(index + 2, times.size)
                 assertEquals(elapsed, times.last())
@@ -107,25 +118,20 @@ class BoundedReadRetryTest {
             val foreground = MutableStateFlow(true)
             val times = mutableListOf<Long>()
             val result = async {
-                retryContinuousForegroundRead(
-                    canRead = { true },
-                    foreground = foreground,
-                    onFailure = { _, retryable -> retryable },
-                ) {
+                retryForeground(foreground) {
                     times += testScheduler.currentTime
                     when (times.size) {
                         1,
-                        2 -> throw ApiFailure.Http(503, null, null, null)
-                        3 -> throw ApiFailure.Http(429, null, null, 5)
-                        4 -> throw ApiFailure.Http(503, null, null, null)
+                        2 -> throw http(503)
+                        3 -> throw http(429, 5)
+                        4 -> throw http(503)
                         else -> "done"
                     }
                 }
             }
             runCurrent()
             // Advance exponential backoff past 3s, 3s so the next normal wait would be 6s.
-            advanceTimeBy(6_000)
-            runCurrent()
+            step(6_000)
             assertEquals(listOf(0L, 3_000L, 6_000L), times)
 
             // Background during the 5s Retry-After, then return before 5s elapses:
@@ -138,16 +144,13 @@ class BoundedReadRetryTest {
             runCurrent()
             assertEquals(3, times.size)
 
-            advanceTimeBy(2_999)
-            runCurrent()
+            step(2_999)
             assertEquals(3, times.size)
-            advanceTimeBy(1)
-            runCurrent()
+            step(1)
             assertEquals(listOf(0L, 3_000L, 6_000L, 11_000L), times)
 
             // Backoff was reset to 3s (not 6s).
-            advanceTimeBy(3_000)
-            runCurrent()
+            step(3_000)
             assertEquals("done", result.await())
             assertEquals(listOf(0L, 3_000L, 6_000L, 11_000L, 14_000L), times)
         }
@@ -158,25 +161,17 @@ class BoundedReadRetryTest {
             val foreground = MutableStateFlow(true)
             var attempts = 0
             val stopped =
-                retryContinuousForegroundRead(
-                    canRead = { true },
-                    foreground = foreground,
-                    onFailure = { _, retryable -> retryable },
-                ) {
+                retryForeground(foreground) {
                     attempts++
-                    throw ApiFailure.Http(400, null, null, null)
+                    throw http(400)
                 }
             assertNull(stopped)
             assertEquals(1, attempts)
 
             var bgAttempts = 0
             val resumed = async {
-                retryContinuousForegroundRead(
-                    canRead = { true },
-                    foreground = foreground,
-                    onFailure = { _, retryable -> retryable },
-                ) {
-                    if (++bgAttempts == 1) throw ApiFailure.Http(429, null, null, 2)
+                retryForeground(foreground) {
+                    if (++bgAttempts == 1) throw http(429, 2)
                     "resumed"
                 }
             }
@@ -184,8 +179,7 @@ class BoundedReadRetryTest {
             assertEquals(1, bgAttempts)
             foreground.value = false
             runCurrent()
-            advanceTimeBy(10_000)
-            runCurrent()
+            step(10_000)
             assertEquals(1, bgAttempts)
             foreground.value = true
             runCurrent()
@@ -208,8 +202,7 @@ class BoundedReadRetryTest {
         runCurrent()
         assertEquals(1, attempts)
         allowRetry = false
-        advanceTimeBy(3_000)
-        runCurrent()
+        step(3_000)
         val failure = job.await().exceptionOrNull()
         assertTrue(failure is IOException)
         assertEquals("transient", failure?.message)
@@ -253,57 +246,49 @@ class BoundedReadRetryTest {
             runCatching {
                 readWithBoundedRetry({ canRead }) {
                     attempts += testScheduler.currentTime
-                    throw ApiFailure.Http(429, null, null, 1)
+                    throw http(429, 1)
                 }
             }
         }
         runCurrent()
         assertEquals(listOf(0L), attempts)
-        advanceTimeBy(999)
-        runCurrent()
+        step(999)
         assertEquals(listOf(0L), attempts)
-        advanceTimeBy(1)
-        runCurrent()
+        step(1)
         assertEquals(listOf(0L, 1_000L), attempts)
 
         canRead = false
-        advanceTimeBy(1_000)
-        runCurrent()
+        step(1_000)
         assertEquals(listOf(0L, 1_000L), attempts)
         assertTrue(job.await().exceptionOrNull() is CancellationException)
     }
 
     @Test
     fun authAndAccessDeniedPredicatesDistinguish401403AndSessionErrors() {
-        val unauthenticated = ApiFailure.Unauthenticated()
-        val http401 = ApiFailure.Http(401, null, null, null)
-        val http403 = ApiFailure.Http(403, null, null, null)
-        val updateRequired = ApiFailure.UpdateRequired(RequiredUpdate("2.0.0"))
-        val http404 = ApiFailure.Http(404, null, null, null)
-        val http503 = ApiFailure.Http(503, null, null, null)
-        val network = ApiFailure.Network(IOException("offline"))
-        val io = IOException("timeout")
-
-        assertTrue(unauthenticated.isUnauthenticatedFailure())
-        assertTrue(unauthenticated.isAccessDeniedFailure())
-        assertTrue(unauthenticated.isWorkspaceSessionFailure())
-
-        assertTrue(http401.isUnauthenticatedFailure())
-        assertTrue(http401.isAccessDeniedFailure())
-        assertTrue(http401.isWorkspaceSessionFailure())
-
-        assertFalse(http403.isUnauthenticatedFailure())
-        assertTrue(http403.isAccessDeniedFailure())
-        assertFalse(http403.isWorkspaceSessionFailure())
-
-        assertFalse(updateRequired.isUnauthenticatedFailure())
-        assertFalse(updateRequired.isAccessDeniedFailure())
-        assertTrue(updateRequired.isWorkspaceSessionFailure())
-
-        for (other in listOf(http404, http503, network, io)) {
-            assertFalse(other.isUnauthenticatedFailure())
-            assertFalse(other.isAccessDeniedFailure())
-            assertFalse(other.isWorkspaceSessionFailure())
+        val cases =
+            listOf(
+                Triple(ApiFailure.Unauthenticated(), Triple(true, true, true), "unauthenticated"),
+                Triple(http(401), Triple(true, true, true), "401"),
+                Triple(http(403), Triple(false, true, false), "403"),
+                Triple(
+                    ApiFailure.UpdateRequired(RequiredUpdate("2.0.0")),
+                    Triple(false, false, true),
+                    "426",
+                ),
+                Triple(http(404), Triple(false, false, false), "404"),
+                Triple(http(503), Triple(false, false, false), "503"),
+                Triple(
+                    ApiFailure.Network(IOException("offline")),
+                    Triple(false, false, false),
+                    "network",
+                ),
+                Triple(IOException("timeout"), Triple(false, false, false), "io"),
+            )
+        for ((error, expected, label) in cases) {
+            val (unauth, denied, session) = expected
+            assertEquals(label, unauth, error.isUnauthenticatedFailure())
+            assertEquals(label, denied, error.isAccessDeniedFailure())
+            assertEquals(label, session, error.isWorkspaceSessionFailure())
         }
     }
 }

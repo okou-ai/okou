@@ -1,7 +1,6 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.CopyFeedbackNotice
-import ai.okou.android.FeedbackReceipt
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
@@ -9,25 +8,21 @@ import ai.okou.android.feature.artifacts.R
 import ai.okou.android.state.ArtifactImageViewerState
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactImageViewerState
+import ai.okou.android.state.rememberArtifactMediaMuted
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
+import ai.okou.android.state.rememberArtifactMediaSpeed
 import ai.okou.android.state.rememberArtifactWebScroll
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -132,6 +127,8 @@ fun ArtifactPreviewViewportBody(
     mediaState: ArtifactPreviewMediaState? = null,
     webScrollPosition: MutableIntState? = null,
     onPdfLockPagingChanged: (Boolean) -> Unit = {},
+    find: PreviewFindController? = null,
+    pdfSelectionQuote: PdfSelectionQuoteAction? = null,
 ) {
     when (mode) {
         ArtifactPreviewMode.Image -> {
@@ -153,6 +150,8 @@ fun ArtifactPreviewViewportBody(
         ArtifactPreviewMode.Video -> {
             val opened = mediaState?.opened ?: rememberArtifactMediaOpened()
             val position = mediaState?.position ?: rememberArtifactMediaPosition()
+            val speed = mediaState?.speed ?: rememberArtifactMediaSpeed()
+            val muted = mediaState?.muted ?: rememberArtifactMediaMuted()
             VideoViewerPage(
                 source = source,
                 description = description,
@@ -165,6 +164,8 @@ fun ArtifactPreviewViewportBody(
                 chrome = chrome,
                 playerOpened = opened,
                 playbackPosition = position,
+                playbackSpeed = speed,
+                muted = muted,
             )
         }
         ArtifactPreviewMode.Pdf -> {
@@ -177,6 +178,8 @@ fun ArtifactPreviewViewportBody(
                 pagingFocus = pagingFocus,
                 chrome = chrome,
                 onLockPagingChanged = onPdfLockPagingChanged,
+                find = find,
+                selectionQuote = pdfSelectionQuote,
             )
         }
         ArtifactPreviewMode.Presentation -> {
@@ -217,36 +220,23 @@ fun rememberArtifactExportControls(
     id: String,
     saveLauncher: ActivityResultLauncher<Intent>,
     shareableOriginal: ArtifactSave?,
+    allowOpenWith: Boolean = true,
 ): ArtifactExportControls =
     key(id) {
         val context = LocalContext.current
-        val snackbar = remember { SnackbarHostState() }
-        val actionFailures = remember { mutableStateListOf<FeedbackReceipt<Int>>() }
-        var copyResult by remember { mutableStateOf<FeedbackReceipt<Int>?>(null) }
         val activeSaveResult by model.saveResult.collectAsStateWithLifecycle()
         val saveResult = activeSaveResult?.takeIf { it.first == id }
         val saving = activeSaveResult?.second == ArtifactSaveResult.Saving
-        LaunchedEffect(saveResult) {
-            if (saveResult?.second?.toSaveFailureMessageRes() != null) copyResult = null
-        }
-
-        ArtifactExportFeedback(
-            snackbar = snackbar,
-            failure = actionFailures.firstOrNull(),
-            dismissFailure = { actionFailures.remove(it) },
-            saveResult = saveResult,
-            dismissSaveResult = model.previewStore::dismissSaveResult,
-            copyResult = copyResult,
-            dismissCopied = { if (copyResult === it) copyResult = null },
-        )
-
-        fun reportFailure(@StringRes message: Int) {
-            copyResult = null
-            model.saveResult.value
-                ?.takeIf { it.first == id && it.second != ArtifactSaveResult.Saving }
-                ?.let(model.previewStore::dismissSaveResult)
-            actionFailures.add(FeedbackReceipt(message))
-        }
+        val feedback =
+            rememberPreviewExportFeedback(
+                saveResult = saveResult,
+                dismissSaveResult = model.previewStore::dismissSaveResult,
+                onBeforeFailure = {
+                    model.saveResult.value
+                        ?.takeIf { it.first == id && it.second != ArtifactSaveResult.Saving }
+                        ?.let(model.previewStore::dismissSaveResult)
+                },
+            )
 
         fun isSaveBusyNow(): Boolean =
             model.saveResult.value?.second == ArtifactSaveResult.Saving ||
@@ -258,59 +248,87 @@ fun rememberArtifactExportControls(
                 canStart = { !isSaveBusyNow() },
                 onStarted = {
                     model.previewStore.clearSaveResult()
-                    copyResult = null
-                    actionFailures.clear()
+                    feedback.clearTransient()
                 },
-                onFailure = { _, message -> reportFailure(message) },
+                onFailure = { _, message -> feedback.reportFailure(message) },
+            )
+
+        val canOpenWith = allowOpenWith && shareableOriginal != null
+        val packageConfirmationKey =
+            listOf(
+                    id,
+                    shareableOriginal?.filename.orEmpty(),
+                    shareableOriginal?.contentType.orEmpty(),
+                )
+                .joinToString(":")
+        val packageConfirmation =
+            rememberPackageOpenConfirmation(
+                activeKey = packageConfirmationKey,
+                enabled = canOpenWith && !isSaveBusyNow() && !handoff.active,
+                canConfirm = { !isSaveBusyNow() && !handoff.active },
             )
 
         val share: (() -> Unit)? = shareableOriginal?.let { file ->
             {
-                handoff.start(PreviewHandoffKind.Share, id) {
-                    executeExportShare { shareArtifactOriginal(context, model, id, file) }
-                        .toShareFailureMessageRes()
+                if (!packageConfirmation.active) {
+                    handoff.start(PreviewHandoffKind.Share, id) {
+                        executeExportShare { shareArtifactOriginal(context, model, id, file) }
+                            .toShareFailureMessageRes()
+                    }
                 }
             }
         }
         val openWith: (() -> Unit)? =
             shareableOriginal
-                ?.takeIf { canOpenOriginalExternally(it.contentType, it.filename) }
+                ?.takeIf { allowOpenWith }
                 ?.let { file ->
                     {
-                        handoff.start(PreviewHandoffKind.Open, id) {
-                            executeExportOpen { openArtifactOriginal(context, model, id, file) }
-                                .toOpenFailureMessageRes()
+                        packageConfirmation.request(file.filename, file.contentType) {
+                            allowPackageInstall ->
+                            handoff.start(PreviewHandoffKind.Open, id) {
+                                executeExportOpen {
+                                    openArtifactOriginal(
+                                        context = context,
+                                        model = model,
+                                        id = id,
+                                        original = file,
+                                        allowPackageInstall = allowPackageInstall,
+                                    )
+                                }
+                                    .toOpenFailureMessageRes()
+                            }
                         }
                     }
                 }
         ArtifactExportControls(
-            enabled = !saving && !handoff.active && page.pickerArtifactId == null,
+            enabled =
+                !saving &&
+                    !handoff.active &&
+                    !packageConfirmation.active &&
+                    page.pickerArtifactId == null,
             sharing = handoff.isActive(PreviewHandoffKind.Share),
             opening = handoff.isActive(PreviewHandoffKind.Open),
-            snackbar = snackbar,
+            snackbar = feedback.snackbar,
             result = saveResult?.second,
             save = { file ->
-                if (!isSaveBusyNow() && !handoff.active) {
+                if (!isSaveBusyNow() && !handoff.active && !packageConfirmation.active) {
                     model.previewStore.clearSaveResult()
                     page.pickerArtifactId = id
                     if (!launchDocumentPicker(saveLauncher, file.filename, file.contentType)) {
                         page.pickerArtifactId = null
-                        reportFailure(MediaR.string.artifact_save_failed)
+                        feedback.reportFailure(MediaR.string.artifact_save_failed)
                     }
                 }
             },
             share = share,
             openWith = openWith,
-            onLinkCopyFeedback = { notice ->
-                if (notice.isError) reportFailure(notice.message)
-                else copyResult = FeedbackReceipt(notice.message)
-            },
-            onBrowserLaunchFailure = { reportFailure(UiR.string.browser_unavailable) },
+            onLinkCopyFeedback = feedback::reportNotice,
+            onBrowserLaunchFailure = { feedback.reportFailure(UiR.string.browser_unavailable) },
             leavePreview = {
                 model.previewStore.clearSaveResult()
+                packageConfirmation.dismiss()
                 handoff.cancel()
-                actionFailures.clear()
-                copyResult = null
+                feedback.clearTransient()
             },
         )
     }

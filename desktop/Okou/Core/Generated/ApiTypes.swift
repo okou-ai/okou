@@ -8,25 +8,22 @@ import Foundation
 public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
   public let connectionGeneration: Int
   public let hostId: String
-  public let v3Channel: String?
+  public let v3Channel: String
   public let irohRelays: [String]?
   public let irohRelayToken: String?
-  public let rendezvous: Bool
 
   public init(
     connectionGeneration: Int,
     hostId: String,
-    v3Channel: String? = nil,
+    v3Channel: String,
     irohRelays: [String]? = nil,
-    irohRelayToken: String? = nil,
-    rendezvous: Bool
+    irohRelayToken: String? = nil
   ) {
     self.connectionGeneration = connectionGeneration
     self.hostId = hostId
     self.v3Channel = v3Channel
     self.irohRelays = irohRelays
     self.irohRelayToken = irohRelayToken
-    self.rendezvous = rendezvous
   }
 }
 
@@ -672,7 +669,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
     public let ownerAccess: Bool?
     public let supportsResources: Bool?
     public let supportsTunnelV3: Bool?
-    public let desktopUpdateRequired: Bool?
     public let unifiedAccess: Bool?
     public let batchAccess: Bool?
     public let serviceSessions: Bool?
@@ -693,7 +689,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       ownerAccess: Bool? = nil,
       supportsResources: Bool? = nil,
       supportsTunnelV3: Bool? = nil,
-      desktopUpdateRequired: Bool? = nil,
       unifiedAccess: Bool? = nil,
       batchAccess: Bool? = nil,
       serviceSessions: Bool? = nil,
@@ -713,7 +708,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       self.ownerAccess = ownerAccess
       self.supportsResources = supportsResources
       self.supportsTunnelV3 = supportsTunnelV3
-      self.desktopUpdateRequired = desktopUpdateRequired
       self.unifiedAccess = unifiedAccess
       self.batchAccess = batchAccess
       self.serviceSessions = serviceSessions
@@ -735,7 +729,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       case ownerAccess = "ownerAccess"
       case supportsResources = "supportsResources"
       case supportsTunnelV3 = "supportsTunnelV3"
-      case desktopUpdateRequired = "desktopUpdateRequired"
       case unifiedAccess = "unifiedAccess"
       case batchAccess = "batchAccess"
       case serviceSessions = "serviceSessions"
@@ -765,8 +758,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       ownerAccess = try container.decodeIfPresent(Bool.self, forKey: .ownerAccess)
       supportsResources = try container.decodeIfPresent(Bool.self, forKey: .supportsResources)
       supportsTunnelV3 = try container.decodeIfPresent(Bool.self, forKey: .supportsTunnelV3)
-      desktopUpdateRequired = try container.decodeIfPresent(
-        Bool.self, forKey: .desktopUpdateRequired)
       unifiedAccess = try container.decodeIfPresent(Bool.self, forKey: .unifiedAccess)
       batchAccess = try container.decodeIfPresent(Bool.self, forKey: .batchAccess)
       serviceSessions = try container.decodeIfPresent(Bool.self, forKey: .serviceSessions)
@@ -789,7 +780,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       try container.encodeIfPresent(ownerAccess, forKey: .ownerAccess)
       try container.encodeIfPresent(supportsResources, forKey: .supportsResources)
       try container.encodeIfPresent(supportsTunnelV3, forKey: .supportsTunnelV3)
-      try container.encodeIfPresent(desktopUpdateRequired, forKey: .desktopUpdateRequired)
       try container.encodeIfPresent(unifiedAccess, forKey: .unifiedAccess)
       try container.encodeIfPresent(batchAccess, forKey: .batchAccess)
       try container.encodeIfPresent(serviceSessions, forKey: .serviceSessions)
@@ -803,53 +793,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
 
   public init(devices: [DevicesElement]) {
     self.devices = devices
-  }
-}
-
-/// `PUT /api/remote-devices/:deviceId/access` success body.
-public struct RemoteDevice: Codable, Equatable, Sendable {
-  public let id: String
-  public let displayName: String
-  public let accessAllowed: Bool
-  public let accessExpiresAt: String?
-
-  public init(
-    id: String, displayName: String, accessAllowed: Bool, accessExpiresAt: String?
-  ) {
-    self.id = id
-    self.displayName = displayName
-    self.accessAllowed = accessAllowed
-    self.accessExpiresAt = accessExpiresAt
-  }
-
-  private enum CodingKeys: String, CodingKey {
-    case id = "id"
-    case displayName = "displayName"
-    case accessAllowed = "accessAllowed"
-    case accessExpiresAt = "accessExpiresAt"
-  }
-
-  public init(from decoder: any Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    id = try container.decode(String.self, forKey: .id)
-    displayName = try container.decode(String.self, forKey: .displayName)
-    accessAllowed = try container.decode(Bool.self, forKey: .accessAllowed)
-    guard container.contains(.accessExpiresAt) else {
-      throw DecodingError.keyNotFound(
-        CodingKeys.accessExpiresAt,
-        DecodingError.Context(
-          codingPath: container.codingPath,
-          debugDescription: "accessExpiresAt is required"))
-    }
-    accessExpiresAt = try container.decodeIfPresent(String.self, forKey: .accessExpiresAt)
-  }
-
-  public func encode(to encoder: any Encoder) throws {
-    var container = encoder.container(keyedBy: CodingKeys.self)
-    try container.encode(id, forKey: .id)
-    try container.encode(displayName, forKey: .displayName)
-    try container.encode(accessAllowed, forKey: .accessAllowed)
-    try container.encode(accessExpiresAt, forKey: .accessExpiresAt)
   }
 }
 

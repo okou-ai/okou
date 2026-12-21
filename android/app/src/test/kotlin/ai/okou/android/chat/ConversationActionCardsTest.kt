@@ -3,12 +3,17 @@ package ai.okou.android.chat
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.TestChatComposerService
 import ai.okou.android.api.generated.*
-import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemControlInputType as InputType
-import ai.okou.android.api.generated.BrowserUserActionResponseFieldsItemFieldKind as FieldKind
-import ai.okou.android.api.generated.BrowserUserActionResponseState as ActionState
 import ai.okou.android.auth.WorkspaceFeatureSwitches
+import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
+import ai.okou.android.chat.BrowserUserActionInputType as InputType
+import ai.okou.android.chat.BrowserUserActionState as ActionState
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.PermissionDuration
+import ai.okou.android.remotedevices.RemoteDeviceDuration
+import ai.okou.android.settings.ModelAccountFramework
+import ai.okou.android.settings.ModelAccountSubscription
+import ai.okou.android.settings.ModelAccountType
+import ai.okou.android.settings.SubscriptionResetResult
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -68,14 +73,16 @@ class ConversationActionCardsTest {
                     deviceId: String,
                     target: RemoteDeviceAccessTarget,
                     threadId: String,
+                    duration: RemoteDeviceDuration,
+                    batch: ai.okou.android.chat.RemoteDeviceRequest?,
                 ) = error("Unexpected service grant")
             }
         val codexService = codexResetService { codexReads++ }
         val browserAuthService =
             object : BrowserAuthorizationService {
-                override suspend fun browserRequest(token: String): BrowserAuthorizationRequest {
+                override suspend fun browserRequest(token: String): BrowserAuthorizationSnapshot {
                     browserAuthReads++
-                    return BrowserAuthorizationRequest(
+                    return BrowserAuthorizationSnapshot(
                         id = browserId,
                         chatThreadId = threadId,
                         expiresAt = "2026-12-08T01:00:00Z",
@@ -103,12 +110,13 @@ class ConversationActionCardsTest {
                             scope,
                             onContinuationAccepted = {},
                             onSessionFailure = { throw it },
+                            batchEnabled = { true },
                         ),
                     codexResets = CodexResetModel(codexService, { throw it }, scope = scope),
                     browserAuthorizations =
                         BrowserAuthorizationModel(
                             browserAuthService,
-                            TestChatComposerService(),
+                            ChatActionContinuation(TestChatComposerService()),
                             {},
                             { throw it },
                             scope = scope,
@@ -133,7 +141,7 @@ class ConversationActionCardsTest {
         checkNotNull(cards.codexResets)
             .activate(ConversationWorkspaceRequest.Reset("account-1", "op-1"))
         checkNotNull(cards.browserAuthorizations)
-            .activate(ConversationWorkspaceRequest.Browser("browser-token", threadId, null))
+            .activate(BrowserAuthorizationTarget("browser-token", threadId, null))
         checkNotNull(cards.conversationHandoffs)
             .activate(
                 ConversationHandoff.Spend(
@@ -209,6 +217,112 @@ class ConversationActionCardsTest {
                 assertNull(browserModel.observe(browserInputRequest).first()?.editor)
                 assertNull(elicitationModel.observe(form).first().editor)
             }
+        }
+
+    @Test
+    fun remoteBatchOverlayEnforcesExclusivityAndClearsChosenDurationOnClose() =
+        runCardsTest(timeout = 5.seconds) { harness ->
+            val deviceId = "22222222-2222-4222-8222-222222222222"
+            val item =
+                RemoteBatchItem(
+                    deviceId = deviceId,
+                    service = RemoteDeviceService.CONTROL,
+                    reason = "Build project",
+                    operations = listOf(RemoteDeviceService.EXEC),
+                )
+            val batchRequest =
+                RemoteDeviceRequest(
+                    threadId = threadId,
+                    deviceId = deviceId,
+                    actionId = "batch-1",
+                    reason = item.reason,
+                    callbackPrompt = "Continue",
+                    service = item.service,
+                    batch = RemoteBatch("[]", listOf(item)),
+                )
+            val service =
+                object : RemoteDeviceActionService {
+                    override suspend fun remoteDeviceDirectory() =
+                        RemoteDeviceDirectorySnapshot(
+                            listOf(
+                                RemoteDeviceDirectoryEntry(
+                                    id = deviceId,
+                                    displayName = "Build Mac",
+                                    accessAllowed = false,
+                                    batchAccess = true,
+                                    services =
+                                        listOf(
+                                            RemoteDeviceServicePolicy(
+                                                RemoteDevicePolicyService.EXEC,
+                                                RemoteDevicePolicyAction.ASK,
+                                                null,
+                                            ),
+                                        ),
+                                ),
+                            ),
+                        )
+
+                    override suspend fun approveRemoteConnection(
+                        threadId: String,
+                        deviceId: String,
+                    ) = error("Unexpected connection approval")
+
+                    override suspend fun approveRemoteDeviceService(
+                        deviceId: String,
+                        target: RemoteDeviceAccessTarget,
+                        threadId: String,
+                        duration: RemoteDeviceDuration,
+                        batch: RemoteDeviceRequest?,
+                    ) = error("Unexpected service approval")
+                }
+            val overlays = ConversationCardOverlaySlot()
+            val cards =
+                harness.cards(overlays = overlays) { scope ->
+                    ConversationActionCardStores(
+                        remoteDeviceActions =
+                            RemoteDeviceActionModel(
+                                service,
+                                ChatActionContinuation(TestChatComposerService()),
+                                scope,
+                                {},
+                                { throw it },
+                                batchEnabled = { true },
+                            ),
+                    )
+                }
+            val remote = checkNotNull(cards.remoteDeviceActions)
+            remote.activate(batchRequest)
+            runCurrent()
+
+            val target = ConversationCardOverlay.RemoteBatch(batchRequest)
+            assertTrue(cards.showOverlay(target))
+            assertFalse(cards.showOverlay(ConversationCardOverlay.RemoteBatch(batchRequest)))
+            assertFalse(
+                cards.showMailReview(
+                    ConversationCardOverlay.MailReview(MailReviewLink.Single(firstMailId)),
+                ),
+            )
+
+            remote.selectDuration(batchRequest, RemoteDeviceDuration.HOURS_24)
+            assertEquals(
+                RemoteDeviceDuration.HOURS_24,
+                remote.currentState(batchRequest).selectedDuration,
+            )
+
+            assertTrue(cards.closeOverlay(target))
+            assertEquals(
+                RemoteDeviceDuration.HOUR_1,
+                remote.currentState(batchRequest).selectedDuration,
+            )
+
+            assertTrue(cards.showOverlay(target))
+            remote.selectDuration(batchRequest, RemoteDeviceDuration.DAYS_7)
+            cards.dismissOverlays()
+            assertNull(cards.activeOverlay)
+            assertEquals(
+                RemoteDeviceDuration.HOUR_1,
+                remote.currentState(batchRequest).selectedDuration,
+            )
         }
 
     @Test
@@ -313,6 +427,7 @@ class ConversationActionCardsTest {
 
                 val request = elicitationFixtureRequest()
                 elicitationModel.activate(request)
+                runCurrent()
                 elicitationModel.submit(request)
                 runCurrent()
                 assertEquals(FollowupState.Sending, elicitationModel.observe(request).first().entry)
@@ -399,7 +514,17 @@ class ConversationActionCardsTest {
             val drafts =
                 mapOf(firstMailId to mailDraft("First"), secondMailId to mailDraft("Second"))
             val mailService =
-                mailDraftService(get = drafts::getValue, getBatch = { mailBatch(drafts) })
+                mailDraftService(
+                    get = drafts::getValue,
+                    getBatch = { mailBatch(drafts) },
+                    reviewBatch = {
+                        flow {
+                            for ((id, draft) in drafts) {
+                                emit(MailReviewItem(id, draft.toReviewDraft()))
+                            }
+                        }
+                    },
+                )
             val cards =
                 harness.cards(overlays = overlays) { scope ->
                     ConversationActionCardStores(
@@ -460,7 +585,7 @@ class ConversationActionCardsTest {
                     browserUserActions =
                         BrowserUserActionModel(
                             browserApi.service,
-                            browserApi.composer.service,
+                            ChatActionContinuation(browserApi.composer.service),
                             {},
                             { throw it },
                             scope = scope,
@@ -482,7 +607,14 @@ class ConversationActionCardsTest {
         switches: WorkspaceFeatureSwitches,
         scope: CoroutineScope,
         overlay: ConversationConnectorAuthorization? = null,
-    ) = MailDraftModel(service, switches, { throw it }, scope, overlay)
+    ) =
+        MailDraftModel(
+            service,
+            switches,
+            { throw it },
+            scope,
+            reconnectHost = overlay?.let(::ConversationMailReconnectHost),
+        )
 
     private fun runCardsTest(
         timeout: Duration? = null,
@@ -542,15 +674,18 @@ class ConversationActionCardsTest {
     private fun mailDraftService(
         get: suspend (String) -> MailDraft,
         getBatch: suspend (String) -> MailDraftBatch = { error("Unexpected batch") },
+        reviewBatch: (String) -> Flow<MailReviewItem> = { error("Unexpected batch review") },
     ): MailDraftService =
         object : MailDraftService {
             override suspend fun get(id: String) = get(id)
 
             override suspend fun getBatch(id: String) = getBatch(id)
 
+            override fun reviewBatch(id: String) = reviewBatch(id)
+
             override suspend fun send(id: String): MailDraft = error("Unexpected send")
 
-            override suspend fun sendBatch(ids: List<String>): SendMailDraftsResponse =
+            override suspend fun sendBatch(ids: List<String>): MailDraftBatchSendResponse =
                 error("Unexpected sendBatch")
 
             override suspend fun delete(id: String) = error("Unexpected delete")
@@ -569,10 +704,10 @@ class ConversationActionCardsTest {
     private fun codexResetService(onRead: () -> Unit): CodexResetService =
         object : CodexResetService {
             override suspend fun subscription(accountId: String) =
-                RecoverySubscriptionsSubscriptionsItem(
+                ModelAccountSubscription(
                         id = accountId,
-                        type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
-                        framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                        type = ModelAccountType.CODEX_OAUTH_TOKEN,
+                        framework = ModelAccountFramework.CODEX,
                         accountEmail = "$accountId@example.test",
                         createdAt = "2026-12-07T00:00:00Z",
                         updatedAt = "2026-12-07T00:00:00Z",
@@ -586,6 +721,6 @@ class ConversationActionCardsTest {
             override suspend fun resetSubscription(
                 accountId: String,
                 idempotencyKey: String,
-            ): ResetSubscriptionResult = error("Unexpected reset")
+            ): SubscriptionResetResult = error("Unexpected reset")
         }
 }

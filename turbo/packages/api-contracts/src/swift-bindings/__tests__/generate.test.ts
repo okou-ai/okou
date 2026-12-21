@@ -384,7 +384,6 @@ describe("desktop bindings", () => {
         new RegExp(`^public (struct|enum) ${name}: `, "mu"),
       );
     }
-    expect(types).toContain("public let rendezvous: Bool\n");
     expect(types).toContain("public let minimumSupportedVersion: String?");
     expect(generatedSwiftDirectory).toMatch(
       /desktop\/Okou\/Core\/Generated\/$/u,

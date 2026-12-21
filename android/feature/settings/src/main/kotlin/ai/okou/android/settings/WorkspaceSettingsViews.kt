@@ -17,24 +17,24 @@ import ai.okou.android.SettingsDetailRow
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsRow
 import ai.okou.android.SettingsSection
-import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.RecoveryBillingCreditBreakdownItemCategory
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R
+import ai.okou.android.formatClockTime
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.openWebLink
 import ai.okou.android.preferences.MemberPreferencesModel
 import ai.okou.android.preferences.memberPreferenceSaveError
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberSystemTimeFormatRevision
 import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.settingsRowRipple
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.updateFocusOutline
 import android.icu.util.Calendar
+import android.icu.util.TimeZone as IcuTimeZone
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -60,7 +60,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -103,6 +102,7 @@ import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.time.Instant
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
@@ -131,43 +131,119 @@ fun WorkspaceSettingsProgress(
         )
         return
     }
-    val label =
-        when (destination) {
-            SettingsDestination.ModelAccounts -> R.string.settings_refreshing_model_accounts
-            SettingsDestination.CreditBalance -> R.string.settings_refreshing_credit_balance
-            else -> return
-        }
-    val state by model.uiState.collectAsStateWithLifecycle()
-    val refreshing =
-        when (destination) {
-            SettingsDestination.ModelAccounts -> state.accounts.refreshing
-            else -> state.usagePack.refreshing || state.workspaceCredits.refreshing
-        }
-    key(model, destination) {
-        ContentReadProgress(label, visible = refreshing)
+    if (destination == SettingsDestination.CreditUsage) {
+        val state by model.creditUsage.state.collectAsStateWithLifecycle()
+        ContentReadProgress(
+            R.string.settings_refreshing_credit_usage,
+            visible = state.activeRefreshing,
+        )
+        return
     }
+    if (
+        destination == SettingsDestination.CreditBalance ||
+            destination == SettingsDestination.MemberCreditBalances
+    ) {
+        val state by model.creditBalance.state.collectAsStateWithLifecycle()
+        val refreshing =
+            if (destination == SettingsDestination.MemberCreditBalances) {
+                state.orgMembers.value != null &&
+                    state.memberCredits.value != null &&
+                    (state.memberCredits.refreshing || state.orgMembers.refreshing)
+            } else {
+                state.usagePack.refreshing || state.workspaceCredits.refreshing
+            }
+        key(model, destination) {
+            ContentReadProgress(
+                R.string.settings_refreshing_credit_balance,
+                visible = refreshing,
+            )
+        }
+        return
+    }
+    if (destination != SettingsDestination.ModelAccounts) return
+    val state by model.uiState.collectAsStateWithLifecycle()
+    key(model, destination) {
+        ContentReadProgress(
+            R.string.settings_refreshing_model_accounts,
+            visible = state.accounts.refreshing,
+        )
+    }
+}
+
+private fun stopActiveSettingsReads(model: WorkspaceSettingsModel) {
+    model.visible(null)
+    model.builtInTools?.hidePage()
+    model.proactive?.hidePage()
+    model.modelUsage.hide()
+    model.creditUsage.hide()
+}
+
+private fun resetExitedSettings(model: WorkspaceSettingsModel) {
+    model.leaveSettings()
+    model.builtInTools?.leaveSettings()
+    model.proactive?.leaveSettings()
+    model.modelUsage.leaveSettings()
+    model.creditUsage.leaveSettings()
 }
 
 @Composable
 fun WorkspaceSettingsVisibility(
     model: WorkspaceSettingsModel?,
     destination: SettingsDestination?,
+    settingsMounted: () -> Boolean = { false },
 ) {
-    if (model == null || destination == null) return
+    if (model == null) return
     val activity = LocalActivity.current
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    SideEffect {
-        model.visible(destination.takeIf { lifecycle.isAtLeast(Lifecycle.State.RESUMED) })
-    }
+    val inSettings = destination != null
+    val pendingExitReset = remember(model) { mutableStateOf(false) }
+
+    // Finalize any still-deferred exit reset if the model/activity changes or this host unmounts
+    // before the Settings exit animation finishes (for example workspace switch, sign-out, or
+    // configuration change after Settings already closed).
     DisposableEffect(model, activity) {
         onDispose {
-            model.visible(null)
-            model.builtInTools?.leaveSettings()
-            model.proactive?.leaveSettings()
-            if (activity?.isChangingConfigurations == true) {
-                model.modelUsage.hide()
-            } else {
-                model.modelUsage.leaveSettings()
+            if (pendingExitReset.value) {
+                pendingExitReset.value = false
+                resetExitedSettings(model)
+            }
+        }
+    }
+
+    // Track active Settings visit entry/exit in composition order before OkouNavDisplay child
+    // pages, so rapid re-entry flushes a deferred reset before the reopened page calls show().
+    if (inSettings) {
+        val visibleDestination = destination.takeIf { lifecycle.isAtLeast(Lifecycle.State.RESUMED) }
+        DisposableEffect(model, activity) {
+            if (pendingExitReset.value) {
+                pendingExitReset.value = false
+                resetExitedSettings(model)
+            }
+            onDispose {
+                if (activity?.isChangingConfigurations == true) {
+                    pendingExitReset.value = false
+                    stopActiveSettingsReads(model)
+                } else if (settingsMounted()) {
+                    pendingExitReset.value = true
+                    stopActiveSettingsReads(model)
+                } else {
+                    pendingExitReset.value = false
+                    resetExitedSettings(model)
+                }
+            }
+        }
+        SideEffect { model.visible(visibleDestination) }
+    } else if (pendingExitReset.value) {
+        // Observe mounted Settings scenes only while a deferred exit reset is pending so normal
+        // Settings navigation and outside-Settings rendering incur zero extra recompositions.
+        val mounted = settingsMounted()
+        if (!mounted) {
+            DisposableEffect(model, activity) {
+                if (pendingExitReset.value) {
+                    pendingExitReset.value = false
+                    resetExitedSettings(model)
+                }
+                onDispose {}
             }
         }
     }
@@ -216,13 +292,25 @@ fun WorkspaceSettingsFeedback(
                     model.modelUsage::dismissRefreshFailure,
                 )
             }
-            SettingsDestination.CreditBalance ->
+            SettingsDestination.CreditBalance,
+            SettingsDestination.MemberCreditBalances -> {
+                val creditState by model.creditBalance.state.collectAsStateWithLifecycle()
                 settingsRefreshError(
                     snackbar,
-                    state.creditRefreshFailure,
+                    creditState.refreshFailure,
                     R.string.settings_credit_unavailable,
-                    model::dismissRefreshFailure,
+                    model.creditBalance::dismissRefreshFailure,
                 )
+            }
+            SettingsDestination.CreditUsage -> {
+                val usageState by model.creditUsage.state.collectAsStateWithLifecycle()
+                settingsRefreshError(
+                    snackbar,
+                    usageState.activeRefreshFailure,
+                    R.string.settings_credit_usage_refresh_failed,
+                    model.creditUsage::dismissRefreshFailure,
+                )
+            }
             SettingsDestination.Overview ->
                 settingsRefreshError(
                     snackbar,
@@ -316,19 +404,17 @@ fun WorkspaceSettingsDataPage(
     webOrigin: String,
     actionsEnabled: Boolean = true,
     startupReadFailed: Boolean = false,
+    onOpenMemberBalances: () -> Unit = {},
+    rowFocusModifier: (SettingsDestination) -> Modifier = { Modifier },
 ) {
-    val modelState = model?.uiState?.collectAsStateWithLifecycle()
-    val current = modelState?.value ?: remember { WorkspaceSettingsState() }
-    val state =
-        if (startupReadFailed) {
-            current.copy(
-                accounts = current.accounts.copy(unavailable = true),
-                usagePack = current.usagePack.copy(unavailable = true),
-                workspaceCredits = current.workspaceCredits.copy(unavailable = true),
-            )
-        } else current
     when (destination) {
-        SettingsDestination.ModelAccounts ->
+        SettingsDestination.ModelAccounts -> {
+            val modelState = model?.uiState?.collectAsStateWithLifecycle()
+            val current = modelState?.value ?: remember { WorkspaceSettingsState() }
+            val state =
+                if (startupReadFailed) {
+                    current.copy(accounts = current.accounts.copy(unavailable = true))
+                } else current
             ModelAccounts(
                 workspace,
                 state,
@@ -339,13 +425,36 @@ fun WorkspaceSettingsDataPage(
                 waitingForWorkspace = model == null,
                 resetAccount = { model?.reset(it) },
             )
-        SettingsDestination.CreditBalance ->
-            CreditBalance(
-                workspace,
-                state,
-                openOnWeb = settingsWebClick(webOrigin, "usage", snackbar),
-                waitingForWorkspace = model == null,
-            )
+        }
+        SettingsDestination.CreditBalance,
+        SettingsDestination.MemberCreditBalances -> {
+            val creditModelState = model?.creditBalance?.state?.collectAsStateWithLifecycle()
+            val current = creditModelState?.value ?: remember { CreditBalanceState() }
+            val state =
+                if (startupReadFailed) {
+                    current.copy(
+                        usagePack = current.usagePack.copy(unavailable = true),
+                        workspaceCredits = current.workspaceCredits.copy(unavailable = true),
+                        memberCredits = current.memberCredits.copy(unavailable = true),
+                        orgMembers = current.orgMembers.copy(unavailable = true),
+                    )
+                } else current
+            if (destination == SettingsDestination.CreditBalance) {
+                CreditBalance(
+                    workspace = workspace,
+                    state = state,
+                    waitingForWorkspace = model == null,
+                    onOpenMemberBalances = onOpenMemberBalances,
+                    rowFocusModifier = rowFocusModifier,
+                )
+            } else {
+                MemberCreditBalancesPage(
+                    workspace = workspace,
+                    state = state,
+                    waitingForWorkspace = model == null,
+                )
+            }
+        }
         else -> Unit
     }
 }
@@ -356,9 +465,12 @@ private fun SettingsWebAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    TextButton(onClick = onClick, modifier = modifier) {
-        Text(label)
-    }
+    OkouActionButton(
+        label = label,
+        onClick = onClick,
+        modifier = modifier,
+        treatment = OkouActionTreatment.Text,
+    )
 }
 
 private const val GITHUB_COMMIT_BASE_URL = "https://github.com/okou-ai/okou/commit"
@@ -626,25 +738,28 @@ fun ModelAccounts(
                     }
                 }
             }
-            SettingsWebAction(stringResource(R.string.settings_accounts_web_manage), openOnWeb)
+            SettingsWebAction(
+                stringResource(R.string.settings_accounts_web_manage),
+                openOnWeb,
+            )
         }
     }
 }
 
-private fun accountVisibleName(account: RecoverySubscriptionsSubscriptionsItem): String? =
+private fun accountVisibleName(account: ModelAccountSubscription): String? =
     account.accountEmail?.takeIf(String::isNotBlank)
         ?: account.workspaceName?.takeIf(String::isNotBlank)
 
 @Composable
 private fun accountDisplayName(
-    account: RecoverySubscriptionsSubscriptionsItem,
+    account: ModelAccountSubscription,
     index: Int,
 ): String =
     accountVisibleName(account) ?: stringResource(R.string.settings_model_account_fallback, index)
 
 @Composable
 private fun ModelAccountRow(
-    account: RecoverySubscriptionsSubscriptionsItem,
+    account: ModelAccountSubscription,
     providerName: String,
     index: Int,
     switching: Boolean,
@@ -665,7 +780,7 @@ private fun ModelAccountRow(
     val plan =
         account.planType?.trim()?.takeIf(String::isNotEmpty)?.replaceFirstChar { it.titlecase() }
     val statusText =
-        if (account.needsReconnect) stringResource(R.string.settings_account_reconnect) else null
+        if (account.needsReconnect) stringResource(UiR.string.settings_account_reconnect) else null
     val colors = MaterialTheme.colorScheme
     val selectionEnabled = actionsEnabled && !account.needsReconnect
     val foreground = colors.onSurface
@@ -712,7 +827,7 @@ private fun ModelAccountRow(
                         contentDescription = accessibleName
                     }
                 }
-                .updateFocusOutline(RoundedCornerShape(12.dp), foreground, keyboardOnly = true)
+                .updateFocusOutline(RoundedCornerShape(12.dp), foreground)
                 .selectable(
                     selected = isActive,
                     interactionSource = null,
@@ -787,7 +902,8 @@ private fun ModelAccountRow(
             )
         } else {
             val quotas = account.quotas()
-            val currentTime = nowMillis()
+            val revision = rememberSystemTimeFormatRevision()
+            val currentTime = remember(account, nowMillis, revision) { nowMillis() }
             when {
                 quotas.isEmpty() ->
                     SettingsDetailStatus(stringResource(R.string.settings_quota_unavailable))
@@ -872,20 +988,18 @@ private fun ModelAccountResetSection(
     val action: @Composable () -> Unit = {
         val resetLabelText = stringResource(R.string.settings_account_reset_action)
         val resettingLabelText = stringResource(R.string.settings_account_resetting)
-        WithButtonFocusOutline(colors.onSurface) {
-            OkouActionButton(
-                label = if (resetting) resettingLabelText else resetLabelText,
-                onClick = onRequestReset,
-                enabled = enabled,
-                treatment = OkouActionTreatment.Text,
-                layoutLabels = listOf(resetLabelText, resettingLabelText),
-                modifier =
-                    Modifier.focusRequester(resetButtonFocus)
-                        .onFocusChanged { onResetFocusChanged(it.isFocused) }
-                        .heightIn(min = 48.dp)
-                        .semantics { if (resetting) liveRegion = LiveRegionMode.Polite },
-            )
-        }
+        OkouActionButton(
+            label = if (resetting) resettingLabelText else resetLabelText,
+            onClick = onRequestReset,
+            enabled = enabled,
+            treatment = OkouActionTreatment.Text,
+            layoutLabels = listOf(resetLabelText, resettingLabelText),
+            pending = resetting,
+            modifier =
+                Modifier.focusRequester(resetButtonFocus)
+                    .onFocusChanged { onResetFocusChanged(it.isFocused) }
+                    .heightIn(min = 48.dp),
+        )
     }
     SettingsDetailRow(stringResource(R.string.settings_account_reset_available), countText)
     if (stacked) {
@@ -1000,125 +1114,47 @@ private fun formatRelativeDateTime(
     @StringRes todayRes: Int,
     @StringRes otherRes: Int,
 ): String {
-    val target = Date(value.toEpochMilliseconds())
-    val calendar = Calendar.getInstance(locale)
-    calendar.timeInMillis = nowMillis
-    val today = calendar.get(Calendar.JULIAN_DAY)
-    calendar.time = target
-    val days = calendar.get(Calendar.JULIAN_DAY) - today
-    val time = DateFormat.getTimeInstance(DateFormat.SHORT, locale).format(target)
+    val context = LocalContext.current
+    val revision = rememberSystemTimeFormatRevision()
+    val (days, time, weekday, shortDate) =
+        remember(context, value, locale, nowMillis, revision) {
+            val zone = TimeZone.getDefault()
+            val targetMillis = value.toEpochMilliseconds()
+            val target = Date(targetMillis)
+            val calendar = Calendar.getInstance(IcuTimeZone.getTimeZone(zone.id), locale)
+            calendar.timeInMillis = nowMillis
+            val today = calendar.get(Calendar.JULIAN_DAY)
+            calendar.time = target
+            val dayOffset = calendar.get(Calendar.JULIAN_DAY) - today
+            val formattedTime = formatClockTime(context, locale, targetMillis, zone)
+            val formattedWeekday =
+                if (dayOffset in 1..6) {
+                    SimpleDateFormat("EEE", locale).apply { timeZone = zone }.format(target)
+                } else ""
+            val formattedDate =
+                if (dayOffset !in 0..6) {
+                    DateFormat.getDateInstance(DateFormat.SHORT, locale)
+                        .apply { timeZone = zone }
+                        .format(target)
+                } else ""
+            RelativeDateTimeParts(dayOffset, formattedTime, formattedWeekday, formattedDate)
+        }
     return when {
         days == 0 -> stringResource(todayRes, time)
-        days in 1..6 ->
-            stringResource(
-                otherRes,
-                SimpleDateFormat("EEE", locale).format(target),
-                time,
-            )
-        else ->
-            stringResource(
-                otherRes,
-                DateFormat.getDateInstance(DateFormat.SHORT, locale).format(target),
-                time,
-            )
+        days in 1..6 -> stringResource(otherRes, weekday, time)
+        else -> stringResource(otherRes, shortDate, time)
     }
 }
 
-@Composable
-private fun CreditBalance(
-    workspace: String,
-    state: WorkspaceSettingsState,
-    openOnWeb: () -> Unit,
-    waitingForWorkspace: Boolean,
-) {
-    val member = state.usagePack.value
-    val shared = state.workspaceCredits.value
-    SettingsDetailStatus(stringResource(R.string.settings_credit_scope, workspace))
-    SettingsSection(stringResource(R.string.settings_credit_member)) {
-        if (member != null) {
-            CreditCard(
-                member.totalCredits,
-                listOf(
-                    stringResource(R.string.settings_credit_purchased) to member.purchasedCredits,
-                    stringResource(R.string.settings_credit_bonus) to member.bonusCredits,
-                ),
-            )
-        } else CreditReadState(state.usagePack, waitingForWorkspace)
-    }
-    if (state.showWorkspaceCredits) {
-        SettingsSection(stringResource(R.string.settings_credit_workspace)) {
-            if (shared != null) {
-                val byCategory =
-                    shared.creditBreakdown
-                        .groupingBy { it.category }
-                        .fold(0.0) { credits, item -> credits + item.credits }
-                CreditCard(
-                    shared.credits,
-                    byCategory.map { (category, credits) ->
-                        val label =
-                            when (category) {
-                                RecoveryBillingCreditBreakdownItemCategory.PLAN ->
-                                    R.string.settings_credit_plan
-                                RecoveryBillingCreditBreakdownItemCategory.FREE ->
-                                    R.string.settings_credit_free
-                                RecoveryBillingCreditBreakdownItemCategory.PROMOTIONAL ->
-                                    R.string.settings_credit_bonus
-                                RecoveryBillingCreditBreakdownItemCategory.PAYASYOUGO ->
-                                    R.string.settings_credit_top_up
-                            }
-                        stringResource(label) to credits
-                    },
-                )
-            } else CreditReadState(state.workspaceCredits, waitingForWorkspace)
-        }
-    }
-    SettingsWebAction(stringResource(R.string.settings_credit_web), openOnWeb)
-}
+private data class RelativeDateTimeParts(
+    val days: Int,
+    val time: String,
+    val weekday: String,
+    val shortDate: String,
+)
 
 @Composable
-private fun CreditReadState(state: SettingsRead<*>, waitingForWorkspace: Boolean) {
-    if (state.initialFailure) {
-        SettingsReadError()
-    } else
-        SettingsPlaceholder(
-            visible =
-                rememberContentPresentationSkeleton(
-                    state.initialReadStartedAt,
-                    preparing = waitingForWorkspace,
-                ),
-        )
-}
-
-@Composable
-private fun CreditCard(balance: Number, breakdown: List<Pair<String, Number>>) {
-    val typography = MaterialTheme.typography
-    SettingsGroup {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            FlowRow(
-                itemVerticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    formatBalance(balance),
-                    style = typography.headlineSmall.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.Medium,
-                )
-                Text(
-                    stringResource(R.string.settings_credit_unit),
-                    Modifier.padding(bottom = 2.dp),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = typography.bodyMedium,
-                )
-            }
-            breakdown.forEach { (label, value) ->
-                SettingsDetailRow(label, formatBalance(value))
-            }
-        }
-    }
-}
-
-@Composable
-private fun formatBalance(value: Number): String =
+internal fun formatBalance(value: Number): String =
     NumberFormat.getNumberInstance(LocalLocale.current.platformLocale)
         .apply { maximumFractionDigits = 2 }
         .format(value)

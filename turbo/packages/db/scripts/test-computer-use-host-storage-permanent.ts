@@ -93,8 +93,15 @@ export async function validatePermanentComputerUseHostStorage(
         .select()
         .from(physicalHosts)
         .where(eq(physicalHosts.id, created.id)),
-      [reconnected],
-      "Both exported mappings must generate legal current SQL",
+      [
+        {
+          ...reconnected,
+          livenessMode: "heartbeat",
+          localPort: null,
+          localToken: null,
+        },
+      ],
+      "Physical storage must preserve the runtime row and defaults for the outgoing API",
     );
 
     const otherUserId = "another-owner";

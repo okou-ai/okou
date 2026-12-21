@@ -11,6 +11,8 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.ConversationUiState
 import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.releaseLatches
+import ai.okou.android.runWithManualClock
 import ai.okou.android.state.ArtifactPageState
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
@@ -64,278 +66,242 @@ class ArtifactCatalogSkeletonTest {
         }
         val skeleton = compose.onNodeWithText("Loading artifacts")
 
-        compose.mainClock.autoAdvance = false
-        try {
+        compose.runWithManualClock {
             skeleton.assertDoesNotExist()
             compose.mainClock.advanceTimeBy(48)
             skeleton.assertDoesNotExist()
             compose.mainClock.advanceTimeBy(100)
             skeleton.assertIsDisplayed()
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 
     @OptIn(ExperimentalTestApi::class)
     @Test
-    fun keyAddressedSelectionPreviewRetainsItsItemOnSwitchAndReflectsModelRevocation() {
-        val owners = ViewModelStore()
-        try {
-            ChatListApiFixture().use { api ->
-                val fixture = ArtifactApiFixture(api).apply { install() }
-                val unavailable = MutableStateFlow<Set<String>>(emptySet())
-                val model =
-                    ArtifactCatalogModel(
-                        api.service.artifacts,
-                        unavailableThreads = unavailable,
-                    ) {
-                        throw AssertionError("Unexpected session failure", it)
-                    }
-                owners.put("artifactCatalog", model)
-                model.setActive(true, showCatalog = false)
-                model.select(fixture.summary.id, sourceChatId = CHAT_PERSONAL)
-                var interactive by mutableStateOf(true)
-                val page = ArtifactPageState()
-                compose.setContent {
-                    OkouTheme(dark = false) {
-                        val saveLauncher = rememberArtifactSaveLauncher(model, page)
-                        CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
-                            ArtifactSelectionPreview(
-                                model = model,
-                                page = page,
-                                selectedId = fixture.summary.id,
-                                wide = false,
-                                saveLauncher = saveLauncher,
-                                onBack = {},
-                                backLabel = UiR.string.back,
-                            )
-                        }
-                    }
-                }
-                compose.waitUntilExactlyOneExists(
-                    hasText("Positioning: help teams", substring = true),
-                    10_000,
-                )
-
-                // Switch active model selection to another artifact while keeping this preview
-                // mounted as an inactive route: it keeps displaying its own key-addressed preview.
-                compose.runOnIdle {
-                    interactive = false
-                    model.select(fixture.checklist.id, sourceChatId = CHAT_IN_PROJECT)
-                }
-                compose.waitUntil(10_000) {
-                    compose.runOnIdle {
-                        model.observePreview(fixture.checklist.id).value?.content is
-                            ArtifactContent.Text
-                    }
-                }
-                compose
-                    .onNodeWithText(
-                        "Positioning: help teams",
-                        substring = true,
-                        useUnmergedTree = true,
-                    )
-                    .assertExists()
-                compose
-                    .onNodeWithText(
-                        "Check the release notes",
-                        substring = true,
-                        useUnmergedTree = true,
-                    )
-                    .assertDoesNotExist()
-
-                // Revoking CHAT_PERSONAL through unavailableThreads immediately evicts the
-                // inactive summary preview while leaving checklist intact.
-                compose.runOnIdle { unavailable.value = setOf(CHAT_PERSONAL) }
-                compose.waitUntil(10_000) {
-                    compose.runOnIdle { model.observePreview(fixture.summary.id).value == null }
-                }
-                compose
-                    .onNodeWithText(
-                        "Positioning: help teams",
-                        substring = true,
-                        useUnmergedTree = true,
-                    )
-                    .assertDoesNotExist()
-                assertNull(model.observePreview(fixture.checklist.id).value?.problem)
-                assertNotNull(model.observePreview(fixture.checklist.id).value?.content)
-
-                // Workspace-wide catalog denial also revokes the remaining preview cleanly.
-                compose.runOnIdle { model.evictDeniedCatalogs() }
-                compose.waitUntil(10_000) {
-                    compose.runOnIdle {
-                        model.observePreview(fixture.checklist.id).value?.problem ==
-                            ArtifactProblem.Denied &&
-                            model.observePreview(fixture.summary.id).value?.problem ==
-                                ArtifactProblem.Denied
-                    }
-                }
-            }
-        } finally {
-            owners.clear()
-        }
-    }
-
-    @OptIn(ExperimentalTestApi::class)
-    @Test
-    fun loadingChatResourceVideoKeepsVideoViewerWhileExiting() {
-        val owners = ViewModelStore()
-        val videoGate = CountDownLatch(1)
-        try {
-            ChatListApiFixture().use { api ->
-                try {
-                    val fixture = ArtifactApiFixture(api, includeVideo = true)
-                    fixture.install()
-                    val gateDetail = AtomicBoolean(false)
-                    val respond = api.commandResponse
-                    api.commandResponse = { request ->
-                        if (
-                            gateDetail.get() &&
-                                request.requestUrl?.encodedPath ==
-                                    "/api/artifacts/catalog/${fixture.video.id}"
-                        ) {
-                            videoGate.await(10, TimeUnit.SECONDS)
-                        }
-                        respond(request)
-                    }
-                    fun newModel(key: String) =
-                        ArtifactCatalogModel(api.service.artifacts) {
-                                throw AssertionError("Unexpected session failure", it)
-                            }
-                            .also { owners.put(key, it) }
-                    val firstModel = newModel("first")
-                    val restoredModel = newModel("restored")
-                    var activeModel = firstModel
-                    var mounts = 0
-                    val restoration = StateRestorationTester(compose)
-                    restoration.setContent {
-                        val model = remember {
-                            (if (mounts++ == 0) firstModel else restoredModel).also {
-                                activeModel = it
-                            }
-                        }
-                        OkouTheme(dark = false) {
-                            ChatArtifactResources(
-                                model = model,
-                                threadId = CHAT_PERSONAL,
-                                wide = false,
-                                onClose = {},
-                                history = ConversationUiState(phase = HistoryPhase.Ready),
-                                resourceFocusKey = null,
-                                availableRelatedChats = emptyMap(),
-                                threads = emptyList(),
-                                onSource = {},
-                                onResourceFocusTaken = {},
-                                onOpenLink = { _, _ -> },
-                                onOpenWorkflow = null,
-                            )
-                        }
-                    }
-                    compose.waitUntilExactlyOneExists(hasText(fixture.video.title), 10_000)
-                    compose.onNodeWithText(fixture.video.title).performClick()
-                    compose.waitUntilExactlyOneExists(hasContentDescription("Play"), 10_000)
-
-                    gateDetail.set(true)
-                    restoration.emulateSavedInstanceStateRestore()
-                    compose.waitUntil(10_000) {
-                        activeModel.observePreview(fixture.video.id).value?.let {
-                            it.item == null && it.readStartedAt != null
-                        } == true
-                    }
-                    compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
-                    compose.onNodeWithTag("artifact_video_loading_skeleton").assertIsDisplayed()
-                    compose.onNodeWithTag("artifact_preview_loading").assertDoesNotExist()
-
-                    compose.mainClock.autoAdvance = false
-                    try {
-                        compose
-                            .onNodeWithContentDescription("Back to chat resources")
-                            .performClick()
-                        compose.mainClock.advanceTimeBy(80)
-                        compose
-                            .onNodeWithTag(
-                                "artifact_video_loading_skeleton",
-                                useUnmergedTree = true,
-                            )
-                            .assertExists()
-                        compose
-                            .onNodeWithTag("artifact_preview_loading", useUnmergedTree = true)
-                            .assertDoesNotExist()
-                        compose.mainClock.advanceTimeBy(250)
-                    } finally {
-                        compose.mainClock.autoAdvance = true
-                    }
-                    compose.onNodeWithTag("chat_resources_list").assertIsDisplayed()
-                } finally {
-                    videoGate.countDown()
-                }
-            }
-        } finally {
-            videoGate.countDown()
-            owners.clear()
-        }
-    }
-
-    @Test
-    fun loadingPdfViewerKeepsSkeletonAcrossExitWhenPreviewClears() {
-        val owners = ViewModelStore()
-        try {
-            ChatListApiFixture().use { api ->
-                val model =
-                    ArtifactCatalogModel(api.service.artifacts) {
-                        throw AssertionError("Unexpected session failure", it)
-                    }
-                owners.put("catalog", model)
-                val clock = TestTimeSource()
-                var interactive by mutableStateOf(true)
-                var preview by
-                    mutableStateOf<ArtifactPreviewState?>(
-                        ArtifactPreviewState("pdf-1", item = null, readStartedAt = clock.markNow()),
-                    )
-                compose.setContent {
-                    OkouTheme(dark = false) {
-                        CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
-                            PdfViewerPage(
-                                source = ViewerMediaSource.Artifact(preview, model),
-                                description = "Spec PDF",
-                                modifier = Modifier.fillMaxSize(),
-                                active = true,
-                            )
-                        }
-                    }
-                }
-                compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
-                compose.onNodeWithTag("artifact_pdf_loading_skeleton").assertIsDisplayed()
-
-                compose.runOnIdle {
-                    interactive = false
-                    preview = null
-                }
-                compose
-                    .onNodeWithTag("artifact_pdf_loading_skeleton", useUnmergedTree = true)
-                    .assertExists()
-
-                compose.runOnIdle {
-                    preview =
-                        ArtifactPreviewState(
-                            "pdf-1",
-                            item = ArtifactItem("pdf-1", "Spec PDF", ArtifactKind.Pdf, null),
+    fun keyAddressedSelectionPreviewRetainsItsItemOnSwitchAndReflectsModelRevocation() =
+        withCatalogApi { api, owners ->
+            val fixture = ArtifactApiFixture(api).apply { install() }
+            val unavailable = MutableStateFlow<Set<String>>(emptySet())
+            val model = newCatalogModel(api, owners, unavailableThreads = unavailable)
+            model.setActive(true, showCatalog = false)
+            model.select(fixture.summary.id, sourceChatId = CHAT_PERSONAL)
+            var interactive by mutableStateOf(true)
+            val page = ArtifactPageState()
+            compose.setContent {
+                OkouTheme(dark = false) {
+                    val saveLauncher = rememberArtifactSaveLauncher(model, page)
+                    CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+                        ArtifactSelectionPreview(
+                            model = model,
+                            page = page,
+                            selectedId = fixture.summary.id,
+                            wide = false,
+                            saveLauncher = saveLauncher,
+                            onBack = {},
+                            backLabel = UiR.string.okou_back,
                         )
+                    }
                 }
-                compose
-                    .onNodeWithTag("artifact_pdf_loading_skeleton", useUnmergedTree = true)
-                    .assertExists()
-
-                compose.runOnIdle {
-                    preview =
-                        ArtifactPreviewState("pdf-1", item = null, problem = ArtifactProblem.Denied)
-                }
-                compose
-                    .onNodeWithTag("artifact_pdf_loading_skeleton", useUnmergedTree = true)
-                    .assertDoesNotExist()
             }
+            compose.waitUntilExactlyOneExists(
+                hasText("Positioning: help teams", substring = true),
+                10_000,
+            )
+
+            // Switch active model selection to another artifact while keeping this preview
+            // mounted as an inactive route: it keeps displaying its own key-addressed preview.
+            compose.runOnIdle {
+                interactive = false
+                model.select(fixture.checklist.id, sourceChatId = CHAT_IN_PROJECT)
+            }
+            waitUntilOnIdle {
+                model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text
+            }
+            compose
+                .onNodeWithText(
+                    "Positioning: help teams",
+                    substring = true,
+                    useUnmergedTree = true,
+                )
+                .assertExists()
+            compose
+                .onNodeWithText(
+                    "Check the release notes",
+                    substring = true,
+                    useUnmergedTree = true,
+                )
+                .assertDoesNotExist()
+
+            // Revoking CHAT_PERSONAL through unavailableThreads immediately evicts the
+            // inactive summary preview while leaving checklist intact.
+            compose.runOnIdle { unavailable.value = setOf(CHAT_PERSONAL) }
+            waitUntilOnIdle { model.observePreview(fixture.summary.id).value == null }
+            compose
+                .onNodeWithText(
+                    "Positioning: help teams",
+                    substring = true,
+                    useUnmergedTree = true,
+                )
+                .assertDoesNotExist()
+            assertNull(model.observePreview(fixture.checklist.id).value?.problem)
+            assertNotNull(model.observePreview(fixture.checklist.id).value?.content)
+
+            // Workspace-wide catalog denial also revokes the remaining preview cleanly.
+            compose.runOnIdle { model.evictDeniedCatalogs() }
+            waitUntilOnIdle {
+                model.observePreview(fixture.checklist.id).value?.problem ==
+                    ArtifactProblem.Denied &&
+                    model.observePreview(fixture.summary.id).value?.problem ==
+                        ArtifactProblem.Denied
+            }
+        }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun loadingChatResourceVideoKeepsVideoViewerWhileExiting() = withCatalogApi { api, owners ->
+        val videoGate = CountDownLatch(1)
+        releaseLatches(videoGate) {
+            val fixture = ArtifactApiFixture(api, includeVideo = true).apply { install() }
+            val gateDetail = AtomicBoolean(false)
+            val respond = api.commandResponse
+            api.commandResponse = { request ->
+                if (
+                    gateDetail.get() &&
+                        request.requestUrl?.encodedPath ==
+                            "/api/artifacts/catalog/${fixture.video.id}"
+                ) {
+                    videoGate.await(10, TimeUnit.SECONDS)
+                }
+                respond(request)
+            }
+            val firstModel = newCatalogModel(api, owners, key = "first")
+            val restoredModel = newCatalogModel(api, owners, key = "restored")
+            var activeModel = firstModel
+            var mounts = 0
+            val restoration = StateRestorationTester(compose)
+            restoration.setContent {
+                val model = remember {
+                    (if (mounts++ == 0) firstModel else restoredModel).also {
+                        activeModel = it
+                    }
+                }
+                OkouTheme(dark = false) {
+                    ChatArtifactResources(
+                        model = model,
+                        threadId = CHAT_PERSONAL,
+                        wide = false,
+                        onClose = {},
+                        history = ConversationUiState(phase = HistoryPhase.Ready),
+                        resourceFocusKey = null,
+                        availableRelatedChats = emptyMap(),
+                        threads = emptyList(),
+                        onSource = {},
+                        onResourceFocusTaken = {},
+                        onOpenLink = { _, _ -> },
+                        onOpenWorkflow = null,
+                    )
+                }
+            }
+            compose.waitUntilExactlyOneExists(hasText(fixture.video.title), 10_000)
+            compose.onNodeWithText(fixture.video.title).performClick()
+            compose.waitUntilExactlyOneExists(hasContentDescription("Play"), 10_000)
+
+            gateDetail.set(true)
+            restoration.emulateSavedInstanceStateRestore()
+            compose.waitUntil(10_000) {
+                activeModel.observePreview(fixture.video.id).value?.let {
+                    it.item == null && it.readStartedAt != null
+                } == true
+            }
+            compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+            compose.onNodeWithTag("artifact_video_loading_skeleton").assertIsDisplayed()
+            compose.onNodeWithTag("artifact_preview_loading").assertDoesNotExist()
+
+            compose.runWithManualClock {
+                compose.onNodeWithContentDescription("Back to chat resources").performClick()
+                compose.mainClock.advanceTimeBy(80)
+                compose
+                    .onNodeWithTag("artifact_video_loading_skeleton", useUnmergedTree = true)
+                    .assertExists()
+                compose
+                    .onNodeWithTag("artifact_preview_loading", useUnmergedTree = true)
+                    .assertDoesNotExist()
+                compose.mainClock.advanceTimeBy(250)
+            }
+            compose.onNodeWithTag("chat_resources_list").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun loadingPdfViewerKeepsSkeletonAcrossExitWhenPreviewClears() = withCatalogApi { api, owners ->
+        val model = newCatalogModel(api, owners, key = "catalog")
+        val clock = TestTimeSource()
+        var interactive by mutableStateOf(true)
+        var preview by
+            mutableStateOf<ArtifactPreviewState?>(
+                ArtifactPreviewState("pdf-1", item = null, readStartedAt = clock.markNow()),
+            )
+        compose.setContent {
+            OkouTheme(dark = false) {
+                CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+                    PdfViewerPage(
+                        source = ViewerMediaSource.Artifact(preview, model),
+                        description = "Spec PDF",
+                        modifier = Modifier.fillMaxSize(),
+                        active = true,
+                    )
+                }
+            }
+        }
+        compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+        compose.onNodeWithTag("artifact_pdf_loading_skeleton").assertIsDisplayed()
+
+        compose.runOnIdle {
+            interactive = false
+            preview = null
+        }
+        compose
+            .onNodeWithTag("artifact_pdf_loading_skeleton", useUnmergedTree = true)
+            .assertExists()
+
+        compose.runOnIdle {
+            preview =
+                ArtifactPreviewState(
+                    "pdf-1",
+                    item = ArtifactItem("pdf-1", "Spec PDF", ArtifactKind.Pdf, null),
+                )
+        }
+        compose
+            .onNodeWithTag("artifact_pdf_loading_skeleton", useUnmergedTree = true)
+            .assertExists()
+
+        compose.runOnIdle {
+            preview = ArtifactPreviewState("pdf-1", item = null, problem = ArtifactProblem.Denied)
+        }
+        compose
+            .onNodeWithTag("artifact_pdf_loading_skeleton", useUnmergedTree = true)
+            .assertDoesNotExist()
+    }
+
+    private fun withCatalogApi(block: (ChatListApiFixture, ViewModelStore) -> Unit) {
+        val owners = ViewModelStore()
+        try {
+            ChatListApiFixture().use { api -> block(api, owners) }
         } finally {
             owners.clear()
         }
     }
+
+    private fun newCatalogModel(
+        api: ChatListApiFixture,
+        owners: ViewModelStore,
+        key: String = "artifactCatalog",
+        unavailableThreads: MutableStateFlow<Set<String>> = MutableStateFlow(emptySet()),
+    ): ArtifactCatalogModel =
+        ArtifactCatalogModel(api.service.artifacts, unavailableThreads = unavailableThreads) {
+                throw AssertionError("Unexpected session failure", it)
+            }
+            .also { owners.put(key, it) }
+
+    private fun waitUntilOnIdle(condition: () -> Boolean) =
+        compose.waitUntil(10_000) { compose.runOnIdle(condition) }
 }

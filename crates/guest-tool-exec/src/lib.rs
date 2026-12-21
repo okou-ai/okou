@@ -1,5 +1,7 @@
 //! Explicit shell-tool launcher and runtime hook adapter for Okou guests.
 
+mod inner_voice;
+
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::io::{self, Read, Write};
@@ -50,7 +52,13 @@ pub fn run() -> ExitCode {
         return run_bash_shim(arg0.as_deref(), args.collect());
     }
 
-    if args.next().as_deref() == Some(OsStr::new(HOOK_MODE)) {
+    let mode = args.next();
+    if mode.as_deref() == Some(OsStr::new("inner-voice")) {
+        let output = inner_voice::sample().unwrap_or_else(|| json!({}));
+        let _ = serde_json::to_writer(io::stdout().lock(), &output);
+        return ExitCode::SUCCESS;
+    }
+    if mode.as_deref() == Some(OsStr::new(HOOK_MODE)) {
         return run_pre_tool_use_hook();
     }
 

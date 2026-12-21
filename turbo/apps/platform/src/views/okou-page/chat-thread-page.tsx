@@ -354,7 +354,10 @@ import {
   chatThreadEmojiPendingJump$,
   chatThreadEmojiPreview$,
   chatThreadEmojiQuery$,
+  chatThreadEmojiScrollTarget,
+  chatThreadEmojiSectionId,
   filterChatThreadEmojiGroups,
+  jumpToChatThreadEmojiCategory$,
   setChatThreadEmojiActiveCategory$,
   setChatThreadEmojiPendingJump$,
   setChatThreadEmojiPreview$,
@@ -477,7 +480,6 @@ export function AutomationMenuButton({
   ariaLabel?: string;
 }) {
   const { t } = useTranslation();
-  const reloadAutomations = useSet(thread.headerAutomations.reloadAutomations$);
   const openAutomationSidebar = useSet(openThreadAutomations$);
   const sidebarTarget = useGet(thread.sidebar.target$);
 
@@ -498,7 +500,6 @@ export function AutomationMenuButton({
         kind: "sidebar",
         pressed: sidebarTarget?.type === "automations",
         onClick: () => {
-          reloadAutomations();
           openAutomationSidebar(thread);
         },
       }}
@@ -693,10 +694,6 @@ function ChatThreadEmojiMenuButton({
   const { t } = useTranslation();
   const { open, openChatThreadEmojiMenu, closeMenu, selectEmoji, clearEmoji } =
     useChatThreadEmojiMenuActions({ threadId, title });
-  const setEmojiQuery = useSet(setChatThreadEmojiQuery$);
-  const setEmojiActiveCategory = useSet(setChatThreadEmojiActiveCategory$);
-  const setEmojiPendingJump = useSet(setChatThreadEmojiPendingJump$);
-  const setEmojiPreview = useSet(setChatThreadEmojiPreview$);
 
   return (
     <TooltipProvider delay={200}>
@@ -704,10 +701,6 @@ function ChatThreadEmojiMenuButton({
         open={open}
         onOpenChange={(nextOpen) => {
           if (nextOpen) {
-            setEmojiQuery("");
-            setEmojiActiveCategory(null);
-            setEmojiPendingJump(null);
-            setEmojiPreview(null);
             openChatThreadEmojiMenu({ threadId, title });
           } else {
             closeMenu();
@@ -863,10 +856,6 @@ function chatThreadEmojiDisplayName(
   return shortcodeNames ? `:${name.replace(/\s+/g, "_")}:` : name;
 }
 
-function chatThreadEmojiSectionId(key: string): string {
-  return `chat-thread-emoji-section-${encodeURIComponent(key)}`;
-}
-
 // The category whose title is pinned right now: the last section that has
 // already reached the top of the feed.
 function pinnedChatThreadEmojiCategory(feed: HTMLElement): string | null {
@@ -881,32 +870,6 @@ function pinnedChatThreadEmojiCategory(feed: HTMLElement): string | null {
     pinned = section.dataset.chatThreadEmojiSection ?? null;
   }
   return pinned;
-}
-
-// Where the feed lands when it jumps to a section. A short final category
-// cannot scroll all the way to its own offset, so clamp to the last reachable
-// position: the jump and the arrival check have to agree on the same number.
-function chatThreadEmojiScrollTarget(
-  feed: HTMLElement,
-  section: HTMLElement,
-): number {
-  return Math.min(section.offsetTop, feed.scrollHeight - feed.clientHeight);
-}
-
-// Returns whether the feed will actually move. A jump that scrolls nowhere
-// emits no scroll event, so the caller must not wait for one.
-function scrollChatThreadEmojiCategoryIntoView(key: string): boolean {
-  const section = document.getElementById(chatThreadEmojiSectionId(key));
-  const feed = section?.closest<HTMLElement>("[data-chat-thread-emoji-feed]");
-  if (!section || !feed || typeof feed.scrollTo !== "function") {
-    return false;
-  }
-  const top = chatThreadEmojiScrollTarget(feed, section);
-  if (Math.abs(top - feed.scrollTop) <= 1) {
-    return false;
-  }
-  feed.scrollTo({ top, behavior: "smooth" });
-  return true;
 }
 
 function chatThreadEmojiCategories(
@@ -1005,12 +968,12 @@ function ChatThreadEmojiPicker({
   onRemove: () => void;
 }) {
   const { t } = useTranslation();
+  const pageSignal = useGet(pageSignal$);
   const query = useGet(chatThreadEmojiQuery$);
   const setQuery = useSet(setChatThreadEmojiQuery$);
   const groups = useLastResolved(chatThreadEmojiGroups$) ?? null;
   const frequentlyUsedEmoji = useFrequentlyUsedEmoji();
-  const setActiveCategory = useSet(setChatThreadEmojiActiveCategory$);
-  const setPendingJump = useSet(setChatThreadEmojiPendingJump$);
+  const jumpToCategory = useSet(jumpToChatThreadEmojiCategory$);
 
   const isSearching = query.trim().length > 0;
   const searchResults =
@@ -1023,25 +986,14 @@ function ChatThreadEmojiPicker({
     frequentlyUsedEmoji,
     groups,
   );
-  function jumpToCategory(key: string): void {
-    if (isSearching) {
-      setQuery("");
-    }
-    setActiveCategory(key);
-    // The sections may only mount once the query clears, so scroll on the next
-    // frame rather than against the pre-clear layout. Only hold the highlight
-    // when the feed really moves — otherwise no scroll event would arrive to
-    // release the hold and the rail would stop following the feed for good.
-    window.requestAnimationFrame(() => {
-      setPendingJump(scrollChatThreadEmojiCategoryIntoView(key) ? key : null);
-    });
-  }
 
   return (
     <div className="flex flex-col">
       <ChatThreadEmojiCategoryRail
         categories={categories}
-        onSelect={jumpToCategory}
+        onSelect={(key) => {
+          jumpToCategory(key, pageSignal);
+        }}
       />
       <div
         // The gap below the field belongs to this row, because a search hides
@@ -3700,7 +3652,7 @@ function InlineThinkingRow({
   return isQueued ? (
     <div className={className}>{content}</div>
   ) : (
-    <ThinkingUsageRow className={className} diagnostics={thread.diagnostics}>
+    <ThinkingUsageRow className={className} activity={thread.agentActivity}>
       {content}
     </ThinkingUsageRow>
   );
@@ -3727,7 +3679,8 @@ function ThinkingIndicatorRow({ thread }: { thread: ChatPanelSignals }) {
   // Before the first result, or when the summary request fails, show the
   // default thinking label.
   const indicators =
-    useLastResolved(thread.thinkingIndicators$) ?? DEFAULT_THINKING_INDICATORS;
+    useLastResolved(thread.agentActivity.summary$) ??
+    DEFAULT_THINKING_INDICATORS;
   const isQueued = indicators.kind === "queued";
   const serverThinkingLabel =
     indicators.kind === "thinking" && indicators.messages.length > 0

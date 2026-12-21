@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -151,33 +152,55 @@ class ImageViewerAnimatedTest {
         )
     }
 
+    private fun setViewerContent(
+        sourceFile: PinnedDiskFile,
+        description: String,
+        active: () -> Boolean = { true },
+        animationScale: () -> Float = { 1f },
+        maxLifecycle: (() -> Lifecycle.State)? = null,
+    ): () -> ZoomState {
+        lateinit var capturedZoom: ZoomState
+        compose.setContent {
+            MaterialTheme {
+                CompositionLocalProvider(LocalPlatformAnimationScale provides motionScale) {
+                    val page: @Composable () -> Unit = {
+                        Surface(Modifier.size(320.dp, 240.dp)) {
+                            val zoom = rememberZoomState().also { capturedZoom = it }
+                            val viewer = remember { ArtifactImageViewerState() }
+                            val isActive = active()
+                            ImageViewerPage(
+                                source = MediaImageSource(sourceFile = sourceFile),
+                                description = description,
+                                zoom = if (isActive) zoom else null,
+                                viewer = if (isActive) viewer else null,
+                                modifier = Modifier,
+                                animationScale = animationScale(),
+                            )
+                        }
+                    }
+                    if (maxLifecycle != null) {
+                        ScopedEntryLifecycleOwner(maxLifecycle(), content = page)
+                    } else {
+                        page()
+                    }
+                }
+            }
+        }
+        return { capturedZoom }
+    }
+
     @Test
     fun activeAnimatedImagePlaysDisablesSubsamplingAndPausesBelowResumed() =
         withRecordedDecodes { recorder ->
             val maxLifecycle = mutableStateOf(Lifecycle.State.RESUMED)
             val sourceFile =
                 pinnedFile("active.gif", AnimatedImageTestFixtures.animatedGif, "active-gif")
-            lateinit var zoom: ZoomState
-
-            compose.setContent {
-                MaterialTheme {
-                    CompositionLocalProvider(LocalPlatformAnimationScale provides motionScale) {
-                        ScopedEntryLifecycleOwner(maxLifecycle.value) {
-                            Surface(Modifier.size(320.dp, 240.dp)) {
-                                zoom = rememberZoomState()
-                                ImageViewerPage(
-                                    source = MediaImageSource(sourceFile = sourceFile),
-                                    description = "Animated clip",
-                                    zoom = zoom,
-                                    viewer = remember { ArtifactImageViewerState() },
-                                    modifier = Modifier,
-                                    animationScale = 1f,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            val zoom =
+                setViewerContent(
+                    sourceFile = sourceFile,
+                    description = "Animated clip",
+                    maxLifecycle = { maxLifecycle.value },
+                )
 
             awaitCondition(recorder, "Expected active animated image to start playing") {
                 recorder.animatables.lastOrNull()?.isRunning == true
@@ -186,7 +209,7 @@ class ImageViewerAnimatedTest {
             val animatable = recorder.animatables.last()
             assertTrue(recorder.requests.contains(true))
             assertTrue(animatable.isRunning)
-            assertNull(zoom.subsampling.subsamplingImage)
+            assertNull(zoom().subsampling.subsamplingImage)
 
             compose.runOnIdle { maxLifecycle.value = Lifecycle.State.STARTED }
             compose.waitForIdle()
@@ -202,25 +225,12 @@ class ImageViewerAnimatedTest {
         val viewerScale = mutableFloatStateOf(0f)
         val sourceFile =
             pinnedFile("reduced.webp", AnimatedImageTestFixtures.animatedWebP, "reduced-webp")
-        lateinit var zoom: ZoomState
-
-        compose.setContent {
-            MaterialTheme {
-                CompositionLocalProvider(LocalPlatformAnimationScale provides motionScale) {
-                    Surface(Modifier.size(320.dp, 240.dp)) {
-                        zoom = rememberZoomState()
-                        ImageViewerPage(
-                            source = MediaImageSource(sourceFile = sourceFile),
-                            description = "Animated WebP",
-                            zoom = zoom,
-                            viewer = remember { ArtifactImageViewerState() },
-                            modifier = Modifier,
-                            animationScale = viewerScale.floatValue,
-                        )
-                    }
-                }
-            }
-        }
+        val zoom =
+            setViewerContent(
+                sourceFile = sourceFile,
+                description = "Animated WebP",
+                animationScale = { viewerScale.floatValue },
+            )
 
         val memoryCache = checkNotNull(mediaTestContext().imageLoader.memoryCache)
         val frameZeroKey =
@@ -232,7 +242,7 @@ class ImageViewerAnimatedTest {
         assertTrue(recorder.requests.isNotEmpty())
         assertTrue(recorder.requests.all { !it })
         assertTrue(recorder.animatables.isEmpty())
-        assertNull(zoom.subsampling.subsamplingImage)
+        assertNull(zoom().subsampling.subsamplingImage)
 
         // Enabling viewer scale while normal motion is active starts playback.
         compose.runOnIdle { viewerScale.floatValue = 1f }
@@ -262,25 +272,11 @@ class ImageViewerAnimatedTest {
             val cacheKey = "adjacent-animated-gif"
             val sourceFile =
                 pinnedFile("adjacent.gif", AnimatedImageTestFixtures.animatedGif, cacheKey)
-
-            compose.setContent {
-                MaterialTheme {
-                    CompositionLocalProvider(LocalPlatformAnimationScale provides motionScale) {
-                        Surface(Modifier.size(320.dp, 240.dp)) {
-                            val zoom = rememberZoomState()
-                            val viewer = remember { ArtifactImageViewerState() }
-                            ImageViewerPage(
-                                source = MediaImageSource(sourceFile = sourceFile),
-                                description = "Gallery GIF",
-                                zoom = if (active.value) zoom else null,
-                                viewer = if (active.value) viewer else null,
-                                modifier = Modifier,
-                                animationScale = 1f,
-                            )
-                        }
-                    }
-                }
-            }
+            setViewerContent(
+                sourceFile = sourceFile,
+                description = "Gallery GIF",
+                active = { active.value },
+            )
 
             val memoryCache = checkNotNull(mediaTestContext().imageLoader.memoryCache)
             val frameZeroKey =
@@ -308,63 +304,38 @@ class ImageViewerAnimatedTest {
     @Test
     fun staticPngDecodesStaticallyAndEnablesZoomSubsampling() = withRecordedDecodes { recorder ->
         val sourceFile = pinnedFile("static.png", AnimatedImageTestFixtures.staticPng, "static-png")
-        lateinit var zoom: ZoomState
-
-        compose.setContent {
-            MaterialTheme {
-                CompositionLocalProvider(LocalPlatformAnimationScale provides motionScale) {
-                    Surface(Modifier.size(320.dp, 240.dp)) {
-                        zoom = rememberZoomState()
-                        ImageViewerPage(
-                            source = MediaImageSource(sourceFile = sourceFile),
-                            description = "Static photo",
-                            zoom = zoom,
-                            viewer = remember { ArtifactImageViewerState() },
-                            modifier = Modifier,
-                            animationScale = 1f,
-                        )
-                    }
-                }
-            }
-        }
+        val zoom = setViewerContent(sourceFile = sourceFile, description = "Static photo")
 
         awaitCondition(recorder, "Expected static PNG to configure zoom subsampling") {
-            zoom.subsampling.subsamplingImage != null
+            zoom().subsampling.subsamplingImage != null
         }
         compose.waitForIdle()
         assertTrue(recorder.requests.isNotEmpty())
         assertTrue(recorder.requests.all { !it })
         assertTrue(recorder.animatables.isEmpty())
-        assertNotNull(zoom.subsampling.subsamplingImage)
+        assertNotNull(zoom().subsampling.subsamplingImage)
     }
 
     @Test
     fun animatedImageBadgeFitsLargeTextWithoutClippingOrMergedSemantics() {
-        val kind = mutableStateOf(AnimatedImageBadgeKind.Gif)
         compose.setContent {
             MaterialTheme {
                 CompositionLocalProvider(LocalDensity provides Density(1f, fontScale = 2f)) {
-                    Box(Modifier.width(320.dp)) { AnimatedImageBadge(kind = kind.value) }
+                    Box(Modifier.width(320.dp)) { AnimatedImageBadge() }
                 }
             }
         }
 
-        fun assertUnclippedBadge(label: String) {
-            compose.onNodeWithText(label).assertDoesNotExist()
-            val text = compose.onNodeWithText(label, useUnmergedTree = true)
-            val layouts = mutableListOf<TextLayoutResult>()
-            text.assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-                assertTrue(it(layouts))
-            }
-            val layout = layouts.single()
-            val bounds = text.fetchSemanticsNode().boundsInRoot
-            assertFalse("$label overflowed vertically", layout.didOverflowHeight)
-            assertEquals("$label was clipped", layout.size.height.toFloat(), bounds.height, 1f)
-            assertFalse("$label was ellipsized", layout.isLineEllipsized(0))
+        compose.onNodeWithText("GIF").assertDoesNotExist()
+        val text = compose.onNodeWithText("GIF", useUnmergedTree = true)
+        val layouts = mutableListOf<TextLayoutResult>()
+        text.assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
         }
-
-        assertUnclippedBadge("GIF")
-        compose.runOnIdle { kind.value = AnimatedImageBadgeKind.Animated }
-        assertUnclippedBadge("Animated")
+        val layout = layouts.single()
+        val bounds = text.fetchSemanticsNode().boundsInRoot
+        assertFalse("GIF overflowed vertically", layout.didOverflowHeight)
+        assertEquals("GIF was clipped", layout.size.height.toFloat(), bounds.height, 1f)
+        assertFalse("GIF was ellipsized", layout.isLineEllipsized(0))
     }
 }

@@ -1,7 +1,5 @@
 package ai.okou.android.settings
 
-import ai.okou.android.WithButtonFocusOutline
-import ai.okou.android.api.generated.UsageSubscriptionTokensBucketsItem
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R
 import ai.okou.android.okouAnimateContentSize
@@ -78,7 +76,7 @@ private data class ChartBarSegment(
 internal fun ModelUsageChart(
     rangeLabel: String,
     totalTokens: Double,
-    buckets: List<UsageSubscriptionTokensBucketsItem>,
+    buckets: List<ModelUsageBucket>,
     series: List<ModelUsageSeries>,
     locale: Locale,
     selectedBucketIndex: Int?,
@@ -184,7 +182,7 @@ internal fun ModelUsageChart(
             Modifier.fillMaxWidth()
                 .clip(chartShape)
                 .focusRequester(chartFocus)
-                .updateFocusOutline(chartShape, colors.onSurface, keyboardOnly = true)
+                .updateFocusOutline(chartShape, colors.onSurface)
                 .focusable()
                 .semantics { contentDescription = chartDescription }
                 .onPreviewKeyEvent { event ->
@@ -457,7 +455,7 @@ internal fun ModelUsageChart(
 
 @Composable
 private fun BucketDetailStrip(
-    bucket: UsageSubscriptionTokensBucketsItem,
+    bucket: ModelUsageBucket,
     series: List<ModelUsageSeries>,
     locale: Locale,
     onClose: (restoreFocus: Boolean) -> Unit,
@@ -512,17 +510,15 @@ private fun BucketDetailStrip(
                         color = colors.onSurfaceVariant,
                     )
                 }
-                WithButtonFocusOutline(colors.onSurface) {
-                    IconButton(
-                        onClick = { onClose(closeFocused) },
-                        modifier = Modifier.onFocusChanged { closeFocused = it.isFocused },
-                    ) {
-                        Icon(
-                            painterResource(UiR.drawable.okou_ic_close),
-                            contentDescription = stringResource(UiR.string.updates_close),
-                            tint = colors.onSurfaceVariant,
-                        )
-                    }
+                IconButton(
+                    onClick = { onClose(closeFocused) },
+                    modifier = Modifier.onFocusChanged { closeFocused = it.isFocused },
+                ) {
+                    Icon(
+                        painterResource(UiR.drawable.okou_ic_close),
+                        contentDescription = stringResource(UiR.string.updates_close),
+                        tint = colors.onSurfaceVariant,
+                    )
                 }
             }
 

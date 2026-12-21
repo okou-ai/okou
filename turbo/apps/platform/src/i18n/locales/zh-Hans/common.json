@@ -32,8 +32,9 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "正在访问的电脑",
-      "connectors": "已用连接器",
+      "computers": "设备",
+      "connectors": "连接器",
+      "subagents": "子 Agent",
       "tasks": "任务",
       "title": "任务动态"
     },
@@ -775,8 +776,8 @@
       "durationOptions": {
         "always": "永久",
         "oneHour": "1 小时",
-        "sevenDays": "7 天",
-        "twentyFourHours": "24 小时"
+        "twentyFourHours": "24 小时",
+        "twoHours": "2 小时"
       },
       "errors": {
         "loadGrants": "加载权限授予失败",
@@ -1508,8 +1509,6 @@
       "institutionFallback": "银行机构",
       "loadFailed": "无法加载银行访问权限",
       "noAccounts": "暂时没有状态正常的账户。请先重新连接或修复该银行机构。",
-      "oneDay": "24 小时",
-      "oneHour": "1 小时",
       "popupBlocked": "请允许 {{assistantName}} 打开弹出窗口，然后重试。",
       "readOnly": "账户、余额和交易记录 · 只读",
       "repair": "修复",
@@ -1517,8 +1516,6 @@
       "revoke": "撤销",
       "revokeConfirm": "撤销此工作区的银行访问权限？",
       "selectAccounts": "选择账户",
-      "sevenDays": "7 天",
-      "thirtyDays": "30 天",
       "title": "银行访问请求",
       "waiting": "正在等待 Mastercard Data Connect。在那边完成后，回到聊天继续。"
     },
@@ -1795,7 +1792,6 @@
       "accountFallback": "连接器账户",
       "actionFailed": "无法确认账号权限。",
       "allowed": "已允许使用 {{account}}",
-      "allowForHour": "允许 1 小时",
       "continuationSent": "已发送继续请求",
       "continue": "继续",
       "continuing": "正在继续…",
@@ -2651,7 +2647,38 @@
       }
     },
     "templates": {
+      "brandGuides": {
+        "alder-fell": "酒店 · 山间旅舍",
+        "axiom": "建筑 · 建筑坐标",
+        "bytebloom": "花艺 · 栅格花园",
+        "cairn": "出版 · 棉纸书局",
+        "coda": "演艺 · 墨戏剧场",
+        "deka": "工业 · 悬浮模块",
+        "fallow": "酒饮 · 山野酒铺",
+        "folio": "软件 · AI 写作",
+        "iriel": "珠宝 · 铝银首饰",
+        "kiln": "陶艺 · 冷釉香器",
+        "kumo": "零售 · 柿子杂货",
+        "limone": "餐饮 · 海边手札",
+        "mingle": "软件 · 协作白板",
+        "noctelle": "演艺 · 夜莺剧院",
+        "onda": "玻璃 · 琥珀光学",
+        "orika": "花艺 · 折纸花房",
+        "pace": "软件 · 户外跑步",
+        "parall": "光学 · 折光光学",
+        "phase": "软件 · 音频剪辑",
+        "pomp": "文创 · 纸上游乐园",
+        "puffin": "家居 · 气囊家居",
+        "relai": "运动 · 长曝光赛车",
+        "revia": "演艺 · 环形舞团",
+        "selo": "家纺 · 梭织工坊",
+        "sovra": "音乐 · 声场唱片",
+        "tally": "软件 · 个人财务",
+        "twice": "会展 · 反转迷宫",
+        "velin": "香氛 · 雾面实验室"
+      },
       "categories": {
+        "brandGuides": "品牌指南",
         "illustration": "插画",
         "poster": "海报",
         "presentation": "演示文稿",
@@ -2662,10 +2689,13 @@
         "website": "网站",
         "workflow": "工作流"
       },
+      "noMatches": "没有匹配的模板",
       "previewTemplate": "预览模板 {{title}}",
       "removeTemplate": "移除模板 {{title}}",
       "removeWebsite": "移除网站模板 {{title}}",
       "removeWorkflow": "移除工作流模板 {{title}}",
+      "search": "搜索模板",
+      "searchCharts": "搜索图表",
       "socialFormats": {
         "articleCover": "文章封面",
         "cover": "主页封面",
@@ -2907,7 +2937,6 @@
     "workspace": {
       "back": "返回",
       "browseFailed": "无法加载文件夹。",
-      "browseTimeout": "读取文件夹超时。",
       "chooseComputer": "选择电脑",
       "computerOffline": "电脑当前离线。",
       "enterPath": "输入路径",
@@ -2958,7 +2987,7 @@
     "scopeHint": "这里只显示最近的活跃对话，其他任务可能仍在占用 Okou 云电脑。",
     "team": "分享给我的设备",
     "teamHint": "在所有者授权的范围内使用分享给你的设备。",
-    "title": "Okou 云电脑",
+    "title": "电脑",
     "usage": "工作区已用 {{active}} / {{limit}} 台",
     "view": "查看 Okou 云电脑",
     "waitHint": "所有 Okou 云电脑都在忙。空闲后，新任务会自动开始。",
@@ -3389,10 +3418,7 @@
         "mixed": "部分允许"
       },
       "allowDuration": {
-        "always": "始终允许",
-        "oneHour": "允许 1 小时",
-        "sevenDays": "允许 7 天",
-        "twentyFourHours": "允许 24 小时"
+        "always": "始终允许"
       },
       "allowOptions": "{{permission}}的允许选项",
       "always": "始终",
@@ -5079,7 +5105,6 @@
     "description": "将相关聊天归入同一项目。",
     "empty": "暂无聊天",
     "expand": "展开",
-    "folderAlreadyLinked": "该文件夹已绑定到项目「{{name}}」。",
     "fromChat": "从此聊天创建 Project",
     "hidePath": "隐藏路径",
     "localFolder": "本地文件夹（可选）",
@@ -5094,7 +5119,6 @@
     "new": "新建项目",
     "noMatches": "未找到匹配的项目",
     "noProject": "不关联项目",
-    "openExistingProject": "打开项目",
     "openHome": "在 {{name}} 中新建聊天",
     "options": "Options for {{name}}",
     "project": "Project",
@@ -5176,7 +5200,6 @@
   "remoteDesktop": {
     "automatic": "自动",
     "browserRelay": "浏览器主中继",
-    "buffer": "抖动缓冲",
     "clipCopy": "从远端复制",
     "clipDisconnected": "剪贴板连接已断开",
     "clipFailed": "剪贴板传输失败",
@@ -5190,7 +5213,6 @@
     "connectionFailed": "无法连接到远程桌面，请重试。",
     "control": "接管",
     "controlling": "控制中",
-    "decode": "解码",
     "denied": "请在远程设备中允许访问后重试。",
     "disconnect": "断开连接",
     "disconnected": "连接已断开。请检查设备授权后重新连接。",
@@ -5207,7 +5229,6 @@
     "pathRelay": "当前路径中继",
     "popout": "在新标签页打开",
     "received": "已接收",
-    "relay": "中继",
     "release": "停止控制",
     "resolution": "采集分辨率",
     "resolutionFailed": "无法以所选分辨率连接桌面。",
@@ -5225,15 +5246,14 @@
     "watching": "只读"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
+    "accessImmediateHelp": "撤权后，所有聊天都无法新建连接。已有连接可能仍会保持。",
     "accessOff": "访问已关闭",
-    "accessScope": "撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
+    "accessScope": "撤权后，所有聊天都无法新建连接。已有连接可能仍会保持。",
     "accessStillActive": "仍有访问权限",
     "accessUntil": "至 {{time}}",
     "addNode": "添加节点",
     "agentAccess": "Agent 访问权限",
     "allowDuration": "允许 {{duration}}",
-    "allowOneHour": "允许 1 小时",
     "alwaysAllowed": "始终允许",
     "approval": "远程设备访问",
     "approvalReason": "访问原因",
@@ -5241,6 +5261,8 @@
     "approved": "已授权",
     "ask": "每次先问我",
     "authorizedCount": "{{value}} 台已授权",
+    "batchDevices_other": "{{count}} 台设备",
+    "batchScope": "授权对所有对话生效，已有授权的到期时间不变。",
     "blockAccess": "禁止访问，不再询问",
     "blocked": "禁止访问",
     "cancel": "取消",
@@ -5262,7 +5284,6 @@
     "linux": "Linux",
     "loadFailed": "无法加载远程设备。",
     "mac": "Mac",
-    "macAccessScope": "授权对你的所有聊天生效。Agent 可以执行命令、访问文件和网络、控制这台 Mac 并查看资源用量。",
     "manage": "管理设备",
     "minutesLeft": "剩余 {{minutes}} 分钟",
     "moreOptions": "{{name}} 的更多选项",
@@ -5295,7 +5316,7 @@
     "shared": "已分享",
     "shareDevice": "分享设备",
     "sharedWithMe": "分享给我的",
-    "sharingHelp": "成员可查看并控制桌面。成员可自行授权自己的 Agent 在这台设备上执行命令、访问文件和转发这台设备能访问的任意 TCP 端口。只有你能管理分享。 成员可以打开本地 Shell，查看、接管或结束现有终端。 撤权后，所有聊天都无法新建连接。已有 WebRTC 直连可能继续保持。",
+    "sharingHelp": "成员可查看并控制桌面。成员可自行授权自己的 Agent 在这台设备上执行命令、访问文件和转发这台设备能访问的任意 TCP 端口。只有你能管理分享。 成员可以打开本地 Shell，查看、接管或结束现有终端。 撤权后，所有聊天都无法新建连接。已有连接可能仍会保持。",
     "sharingScope": "分享范围",
     "specificMembers": "指定成员",
     "stopAndAsk": "停止访问，以后每次先问我",
@@ -5313,7 +5334,6 @@
     "usage": {
       "browser": "浏览器",
       "computer": "Computer",
-      "computerEgress": "Computer 公网出口",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
       "direct": "直连",
@@ -5324,10 +5344,10 @@
       "memoryUsed": "已用内存",
       "network": "网络",
       "relay": "中继",
-      "relayNode": "中继节点",
       "relayRegions": {
         "ap-cn2": "亚太 CN2",
         "apac": "亚太",
+        "cn-beijing": "北京",
         "eeur": "东欧",
         "enam": "北美东部",
         "sam": "南美",
@@ -5336,7 +5356,6 @@
         "wnam": "北美西部"
       },
       "unavailable": "暂时无法获取资源信息",
-      "unknownLocation": "未知",
       "upload": "↑ 上行"
     },
     "wholeOrganization": "整个组织"
@@ -5382,6 +5401,7 @@
   },
   "settings": {
     "accountMenu": {
+      "accountSettings": "账号设置",
       "addAccount": "添加账号",
       "creditBalance_one": "{{value}} 积分",
       "creditBalance_other": "{{value}} 积分",
@@ -5706,7 +5726,6 @@
       "description": "这些工具会消耗内置积分，Okou 在执行任务时会按需自动使用。关闭后，Okou 在执行过程中就不会再使用该工具。",
       "disabledForCreation": "{{tool}}已在你的内置工具设置中关闭。",
       "imageModel": {
-        "description": "内置图片生成会在你的任务中使用这个模型。",
         "label": "模型",
         "saveError": "图片模型没有保存成功。"
       },
@@ -5715,8 +5734,6 @@
       "openSettings": "打开内置工具设置",
       "saveError": "修改没有保存成功。",
       "saving": "正在保存…",
-      "scope": "这些设置只对你在{{workspace}}中的使用生效。",
-      "timing": "修改对之后的运行生效。正在运行和已准备好的任务可能仍沿用原来的设置。",
       "title": "内置工具",
       "tools": {
         "image-generation": {
@@ -5731,8 +5748,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "管理",
-        "sectionTitle": "账号与安全"
+        "manage": "管理"
       },
       "appearance": {
         "colorTheme": {
@@ -5820,7 +5836,7 @@
         "sectionTitle": "邮件订阅",
         "title": "邮件更新",
         "unavailable": "邮件不可用",
-        "unavailableDescription": "请在「账号与安全」中检查你的邮箱；如果邮件被拦截，请联系客服。"
+        "unavailableDescription": "请在「账号设置」中检查邮箱地址。如果邮件被拦截，请联系客服。"
       },
       "language": {
         "description": "选择 {{brandName}} 界面的显示语言",

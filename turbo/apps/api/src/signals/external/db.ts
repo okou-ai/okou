@@ -1,7 +1,5 @@
 import { command, computed } from "ccstate";
-import { availableIdleDbConnections, db } from "../../lib/db";
-
-export { availableIdleDbConnections };
+import { db } from "../../lib/db";
 
 export type Db = ReturnType<typeof db>;
 

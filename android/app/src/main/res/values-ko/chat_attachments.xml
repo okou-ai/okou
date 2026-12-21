@@ -13,14 +13,7 @@
     <string name="chat_attachment_failed">업로드 실패</string>
     <string name="chat_attachment_reselect">파일 다시 선택</string>
     <string name="chat_attachment_too_large">파일이 512 MiB를 초과합니다</string>
-    <string name="chat_attachment_type_file">파일</string>
     <string name="chat_attachment_type_image">이미지</string>
-    <string name="chat_attachment_type_video">동영상</string>
     <string name="chat_attachment_type_text">텍스트</string>
-    <string name="chat_attachment_type_size">%1$s · %2$s</string>
     <string name="chat_attachment_preview_unavailable">미리보기를 사용할 수 없습니다</string>
-    <string name="chat_attachment_save">저장</string>
-    <string name="chat_attachment_open">다른 앱에서 열기</string>
-    <string name="chat_attachment_open_failed">이 파일을 열 수 없습니다.</string>
-    <string name="chat_attachment_type_pdf">PDF</string>
 </resources>

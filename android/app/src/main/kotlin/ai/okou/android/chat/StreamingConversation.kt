@@ -38,7 +38,7 @@ private class StreamingConversation(private val base: ConversationContent, hasOu
                 .mapIndexedNotNull { index, row ->
                     if (
                         row.message.streaming ||
-                            row.earlier.any { it.streaming } ||
+                            row.work.any { it.streaming } ||
                             row.turnActions?.reply?.message?.streaming == true
                     )
                         index
@@ -57,13 +57,17 @@ private class StreamingConversation(private val base: ConversationContent, hasOu
             // A failure or stop can host the actions for a different row's reply.
             val actions = row.turnActions
             val reply = actions?.reply
+            val results = if (row.message.streaming) row.results.map(::refresh) else row.results
             row.copy(
-                message = refresh(row.message),
-                earlier = row.earlier.map(::refresh),
+                results = results,
+                work = row.work.map(::refresh),
                 turnActions =
-                    if (reply?.message?.streaming == true)
-                        actions.copy(reply = reply.copy(message = refresh(reply.message)))
-                    else actions,
+                    if (reply?.message?.streaming == true) {
+                        val updated =
+                            if (reply.results === row.results) results
+                            else reply.results.map(::refresh)
+                        actions.copy(reply = reply.copy(results = updated))
+                    } else actions,
             )
         }
         return base.copy(messages = StreamingRows(base.messages, indices, updates))

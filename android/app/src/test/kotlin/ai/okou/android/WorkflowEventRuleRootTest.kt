@@ -1,14 +1,24 @@
 package ai.okou.android
 
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -156,6 +166,156 @@ internal class WorkflowEventRuleRootTest : WorkflowRootTestFixture() {
         }
     }
 
+    @Test
+    fun githubRulesShowSavedConditionsAcrossAllEventTypes() {
+        val rules = WorkflowGithubRuleFixtures
+        openRules(
+            rules.closedPr,
+            rules.deployment,
+            rules.comment,
+            rules.review,
+            rules.job,
+            rules.run,
+        )
+
+        reveal(
+            "closed-pr",
+            "Repository · example/release",
+            "Action · Closed without merging",
+            "Base branches · main, release/2026",
+            "Authors · octocat",
+            "Pull request numbers · 42",
+            "Labels · ready-to-merge",
+        )
+        reveal(
+            "deployment",
+            "Repositories · example/release",
+            "Environments · Preview",
+            "Deployment states · Pending, Success",
+            "Refs · refs/heads/main",
+            "Production environment · Non-production only",
+            "Creators · octocat",
+            "GitHub Apps · vercel",
+        )
+        reveal(
+            "comment",
+            "Repositories · example/release",
+            "Subject · Pull requests only",
+            "Trusted authors · octocat",
+            "Comment prefixes · “/verify, full”, /review",
+        )
+        reveal(
+            "review",
+            "Repositories · example/release",
+            "Review states · Changes requested, Approved",
+            "Base branches · main",
+            "Head branches · feature/example",
+            "Trusted authors · octocat",
+        )
+        reveal(
+            "job",
+            "Repositories · example/release",
+            "GitHub workflows · Android",
+            "Jobs · build",
+            "Conclusions · Failure, Timed out",
+            "Branches · main",
+            "Runner labels · linux",
+            "Runner groups · Default",
+        )
+        reveal(
+            "run",
+            "Repositories · example/release",
+            "GitHub workflows · Android",
+            "Conclusions · Failure, Canceled",
+            "Branches · main",
+            "Triggering events · push, workflow_dispatch",
+            "Actors · octocat",
+        )
+    }
+
+    @Test
+    fun gmailSubjectDisclosesItsRequiredErrorOnlyAfterEditedBlur() = withHardwareKeyboard {
+        app.connectorFixture.authorizeGmail()
+        app.fixture.gmailConnected.set(true)
+        openAddAutomation()
+        selectGmailTrigger()
+        val subject = compose.onNodeWithContentDescription("Subject contains")
+        val error = "Enter text to match in the subject."
+        val help = compose.onNodeWithText(error, useUnmergedTree = true)
+        val cancel = compose.onNodeWithText("Cancel")
+        val save = compose.onNodeWithTag("workflow_save")
+        save.assertIsNotEnabled()
+        subject.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        cancel.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        help.assertDoesNotExist()
+
+        subject.performSemanticsAction(SemanticsActions.RequestFocus)
+        subject.performTextReplacement(" ")
+        help.assertDoesNotExist()
+        save.assertIsNotEnabled()
+        cancel.performSemanticsAction(SemanticsActions.RequestFocus)
+        help
+            .assertIsDisplayed()
+            .assert(
+                SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite),
+            )
+
+        subject.performTextReplacement("Shipping status")
+        help.assertDoesNotExist()
+        save.assertIsEnabled()
+    }
+
+    @Test
+    fun gmailRuleShowsAllSavedConditionsWhenConnectionNeedsAttention() {
+        app.fixture.gmailEnabled.set(true)
+        app.fixture.gmailConfig =
+            app.fixture.gmailConfig.copy(
+                threadId = "release-thread-64",
+                match =
+                    WorkflowGmailFixtureMatch(
+                        from =
+                            WorkflowGmailFixtureTextMatch(
+                                contains = "release@example.test",
+                            ),
+                        subject =
+                            WorkflowGmailFixtureTextMatch(
+                                contains = "Release",
+                                doesNotContain = "newsletter",
+                            ),
+                        body =
+                            WorkflowGmailFixtureTextMatch(
+                                doesNotContainAny = listOf("draft, only", "internal"),
+                            ),
+                        to =
+                            WorkflowGmailFixtureTextMatch(
+                                contains = "team@example.test",
+                                containsAny = listOf("release@example.test", "ops@example.test"),
+                            ),
+                        cc =
+                            WorkflowGmailFixtureTextMatch(
+                                doesNotContain = "archive@example.test",
+                            ),
+                    ),
+            )
+        openAutomations()
+        waitFor("Enabled · Needs connection")
+        reveal(
+            "gmail",
+            "Gmail message received",
+            "Thread ID is “release-thread-64”",
+            "Sender contains release@example.test",
+            "Recipient contains “team@example.test”",
+            "Recipient contains any of “release@example.test”, “ops@example.test”",
+            "Cc doesn’t contain “archive@example.test”",
+            "Subject contains “Release”",
+            "Subject doesn’t contain “newsletter”",
+            "Body doesn’t contain any of “draft, only”, “internal”",
+            "Connect Gmail to resume this rule.",
+        )
+        inRule("gmail", "View connections").assertIsEnabled()
+        inRule("gmail", "Pause").assertIsEnabled()
+    }
+
     private fun event(
         id: String,
         type: String,
@@ -172,8 +332,7 @@ internal class WorkflowEventRuleRootTest : WorkflowRootTestFixture() {
 
     private fun openRules(vararg rules: String) {
         app.fixture.additionalRules = rules.toList()
-        openWorkflowDetail()
-        compose.onNodeWithTag("workflow_tab_automations").performClick()
+        openAutomations()
     }
 
     private fun inRule(id: String, text: String) =

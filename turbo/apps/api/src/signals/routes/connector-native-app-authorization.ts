@@ -3,6 +3,7 @@ import {
   connectorNativeAppReturnSchema,
   type ConnectorNativeAppReturn,
 } from "@okouai/api-contracts/validators/connectors";
+import { isGoogleOAuthConnectorSlug } from "@okouai/connectors/auth-providers/oauth/google";
 import { connectorHttpsReturn } from "../services/connector-native-return";
 import type {
   StoredBuiltinOAuthState,
@@ -15,32 +16,63 @@ import type { AuthUrlResult } from "@okouai/connectors/auth-providers/provider-f
 const STRAVA_IOS_AUTHORIZATION_CONTEXT = JSON.stringify({
   iosConnectorAppAuthorization: "strava-v1",
 });
+const STRAVA_ANDROID_AUTHORIZATION_CONTEXT = JSON.stringify({
+  androidConnectorAppAuthorization: "strava-v1",
+});
+const ANDROID_GOOGLE_AUTHORIZATION_CONTEXT = JSON.stringify({
+  androidGoogleAuthorization: "v1",
+});
+const GOOGLE_AUTHORIZATION_ENDPOINT =
+  "https://accounts.google.com/o/oauth2/v2/auth";
 const NATIVE_ATTEMPT_HEADER = "X-Okou-Native-Connector-Attempt";
+const NATIVE_PLATFORM_HEADER = "X-Okou-Native-Connector-Platform";
 const NATIVE_HTTPS_HOST_HEADER = "X-Okou-Native-Connector-Https-Host";
+
+type NativeAppAuthorization =
+  | {
+      readonly provider: "strava" | "tiktok" | "dropbox" | "spotify";
+      readonly callbackUrl?: string;
+      readonly exchangeUrl?: string;
+    }
+  | {
+      readonly provider: "google";
+      readonly serverClientId: string;
+      readonly scopes: readonly string[];
+      readonly state: string;
+    };
 
 type NativeAuthorizationResult = AuthUrlResult & {
   readonly redirectUri?: string;
   readonly state?: string;
-  readonly nativeAppAuthorization?: {
-    readonly provider: "strava" | "tiktok" | "dropbox" | "spotify";
-    readonly callbackUrl?: string;
-    readonly exchangeUrl?: string;
-  };
+  readonly nativeAppAuthorization?: NativeAppAuthorization;
 };
 
 export function connectorNativeAppAuthorization(args: {
   readonly authorization: AuthUrlResult;
-  readonly platform: "ios" | undefined;
+  readonly platform: "ios" | "android" | undefined;
   readonly callbackTarget: "app" | undefined;
   readonly connectorSlug: string;
   readonly authMethodId: string;
   readonly nativeAppClientId?: string;
 }): NativeAuthorizationResult {
-  if (
-    args.platform !== "ios" ||
-    args.callbackTarget !== "app" ||
-    args.authMethodId !== "oauth"
-  ) {
+  if (args.authMethodId !== "oauth") {
+    return args.authorization;
+  }
+  if (args.platform === "android") {
+    if (isGoogleOAuthConnectorSlug(args.connectorSlug)) {
+      return androidGoogleAuthorization(args.authorization);
+    }
+    if (args.connectorSlug === "strava") {
+      return {
+        ...args.authorization,
+        url: stravaMobileAuthorizationUrl(args.authorization.url),
+        oauthContext: STRAVA_ANDROID_AUTHORIZATION_CONTEXT,
+        nativeAppAuthorization: { provider: "strava" },
+      };
+    }
+    return args.authorization;
+  }
+  if (args.platform !== "ios" || args.callbackTarget !== "app") {
     return args.authorization;
   }
   if (args.connectorSlug === "strava") {
@@ -64,6 +96,42 @@ export function connectorNativeAppAuthorization(args: {
     provider,
     args.nativeAppClientId,
   );
+}
+
+function androidGoogleAuthorization(
+  authorization: AuthUrlResult,
+): NativeAuthorizationResult {
+  const url = new URL(authorization.url);
+  if (url.origin + url.pathname !== GOOGLE_AUTHORIZATION_ENDPOINT) {
+    throw new Error("Unexpected Google authorization endpoint");
+  }
+  const serverClientId = url.searchParams.get("client_id");
+  const scopes = (url.searchParams.get("scope") ?? "")
+    .trim()
+    .split(/\s+/u)
+    .filter(Boolean);
+  const state = url.searchParams.get("state");
+  if (!serverClientId || !state) {
+    throw new Error("Missing Google OAuth authorization parameters");
+  }
+  // Google Play Services AuthorizationClient requires at least one requested
+  // scope. Fall back to browser OAuth when a catalog entry declares none.
+  if (scopes.length === 0) {
+    return authorization;
+  }
+  return {
+    ...authorization,
+    // Google Play Services AuthorizationClient issues offline server auth codes
+    // that must be exchanged on the server with an empty redirect_uri.
+    redirectUri: "",
+    oauthContext: ANDROID_GOOGLE_AUTHORIZATION_CONTEXT,
+    nativeAppAuthorization: {
+      provider: "google",
+      serverClientId,
+      scopes,
+      state,
+    },
+  };
 }
 
 function providerAuthorization(
@@ -154,13 +222,24 @@ function stravaMobileAuthorizationUrl(authorizationUrl: string): string {
   return url.toString();
 }
 
-export function isStravaIosAuthorization(
+export function isStravaMobileAuthorization(
   state: StoredBuiltinOAuthState,
 ): boolean {
   return (
     state.connectorSlug === "strava" &&
     state.authMethod === "oauth" &&
-    state.oauthContext === STRAVA_IOS_AUTHORIZATION_CONTEXT
+    (state.oauthContext === STRAVA_IOS_AUTHORIZATION_CONTEXT ||
+      state.oauthContext === STRAVA_ANDROID_AUTHORIZATION_CONTEXT)
+  );
+}
+
+export function isAndroidGoogleAuthorization(
+  state: StoredBuiltinOAuthState,
+): boolean {
+  return (
+    state.authMethod === "oauth" &&
+    state.oauthContext === ANDROID_GOOGLE_AUTHORIZATION_CONTEXT &&
+    isGoogleOAuthConnectorSlug(state.connectorSlug)
   );
 }
 
@@ -171,9 +250,17 @@ export function nativeConnectorCallbackResponse(
   const httpsReturn = connectorHttpsReturn(state);
   if (
     httpsReturn ||
-    (state.connectorSlug !== null && isStravaIosAuthorization(state))
+    (state.connectorSlug !== null && isStravaMobileAuthorization(state))
   ) {
     response.headers.set(NATIVE_ATTEMPT_HEADER, state.id);
+    response.headers.set(
+      NATIVE_PLATFORM_HEADER,
+      httpsReturn
+        ? httpsReturn.platform
+        : state.oauthContext === STRAVA_ANDROID_AUTHORIZATION_CONTEXT
+          ? "android"
+          : "ios",
+    );
     response.headers.set("Cache-Control", "no-store");
     response.headers.set("Referrer-Policy", "no-referrer");
   }
@@ -189,7 +276,7 @@ export function nativeConnectorReturn(
   const attemptId = response.headers.get(NATIVE_ATTEMPT_HEADER);
   return attemptId
     ? connectorNativeAppReturnSchema.parse({
-        platform: "ios",
+        platform: response.headers.get(NATIVE_PLATFORM_HEADER),
         attemptId,
         httpsHost: response.headers.get(NATIVE_HTTPS_HOST_HEADER) ?? undefined,
       })

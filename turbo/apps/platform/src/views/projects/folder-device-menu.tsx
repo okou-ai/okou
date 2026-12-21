@@ -1,3 +1,4 @@
+import { allowDurationMenuLabel } from "../computer-access-duration.ts";
 import { computersEnabled$ } from "../../signals/computers.ts";
 import { NodeActions } from "../okou-page/remote-node-actions.tsx";
 import type {
@@ -25,7 +26,6 @@ import {
   deviceAccessAllowed,
   mountRemoteHostStatus$,
   remoteDeviceAccessPending$,
-  updateRemoteDeviceAccess$,
 } from "../../signals/remote-devices.ts";
 import { detach, Reason } from "../../signals/utils.ts";
 import { ServiceChoices } from "../okou-page/remote-service-permissions.tsx";
@@ -268,24 +268,20 @@ function AccessChoices({
   const show = useSet(signals.show$);
   const page = useGet(pageSignal$);
   const pending = useGet(remoteDeviceAccessPending$).has(device.id);
-  const [result, save] = useLoadableSet(updateRemoteDeviceAccess$);
+  const [result, save] = useLoadableSet(signals.updateAccess$);
   if (device.services) {
     return <ServiceChoices device={device} inline />;
   }
   const allowed = deviceAccessAllowed(device, time);
   const expiresAt = device.accessExpiresAt;
-  async function change(
-    duration: (typeof durations)[number] | "always" | "revoke",
-  ) {
+  function change(duration: (typeof durations)[number] | "always" | "revoke") {
     const body: RemoteDeviceAccess =
       duration === "revoke"
         ? { mode: "denied" }
         : duration === "always"
           ? { mode: "always" }
           : { mode: "for", hours: duration[1] };
-    await save(device.id, body, page);
-    page.throwIfAborted();
-    show("actions");
+    return save(device.id, body, page);
   }
   return (
     <>
@@ -381,12 +377,7 @@ function DurationOptions({
               detach(change(duration), Reason.DomCallback);
             }}
           >
-            {t(
-              ($) => {
-                return $.remoteDevices.allowDuration;
-              },
-              { duration: value },
-            )}
+            {allowDurationMenuLabel(value)}
             <span className="ml-auto text-xs tabular-nums text-muted-foreground">
               {until.slice(5)}
             </span>
@@ -400,9 +391,7 @@ function DurationOptions({
           detach(change("always"), Reason.DomCallback);
         }}
       >
-        {t(($) => {
-          return $.connectors.permissions.allowDuration.always;
-        })}
+        {allowDurationMenuLabel("always")}
       </PopoverItem>
       {allowed && (
         <PopoverItem

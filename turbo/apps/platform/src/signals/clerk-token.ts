@@ -1,4 +1,4 @@
-import { createDeferredPromise, waitForToken } from "./utils.ts";
+import { createDeferredPromise } from "./utils.ts";
 
 interface ClerkTokenSession {
   getToken(options?: { readonly skipCache?: boolean }): Promise<string | null>;
@@ -71,8 +71,9 @@ export async function readClerkToken(
   if (session === null) {
     return null;
   }
-  return await waitForToken(
-    session.getToken(options.skipCache ? { skipCache: true } : undefined),
-    signal,
+  const token = await session.getToken(
+    options.skipCache ? { skipCache: true } : undefined,
   );
+  signal.throwIfAborted();
+  return token;
 }

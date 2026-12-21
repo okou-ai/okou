@@ -115,7 +115,7 @@ function createMyOkouSignals(
     set(
       setAblyInvalidationLoop$,
       {
-        scope: "user",
+        scope: "member",
         topic: "personalInstructionsChanged",
         invalidations: [retry$],
         options: { onSubscribed: refresh },

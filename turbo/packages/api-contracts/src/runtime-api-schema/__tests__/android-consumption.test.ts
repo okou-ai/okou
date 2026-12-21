@@ -3,19 +3,26 @@ import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import {
   generatedKotlinArtifactsRelativeDirectory,
+  generatedKotlinBankingRelativeDirectory,
+  generatedKotlinBrowserRelativeDirectory,
   generatedKotlinCommonRelativeDirectory,
   generatedKotlinConnectorsRelativeDirectory,
+  generatedKotlinMailRelativeDirectory,
   generatedKotlinPushRelativeDirectory,
   generatedKotlinRelativeDirectory,
   generatedKotlinRemoteDevicesRelativeDirectory,
+  generatedKotlinSettingsRelativeDirectory,
+  generatedKotlinWorkflowsRelativeDirectory,
   renderKotlinProductionFiles,
 } from "../../kotlin-bindings/generate";
 import { runRuntimeApiSchemaCli } from "../command";
 
+const productionFiles = renderKotlinProductionFiles();
+
 let root: string;
 beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "android-consumption-"));
-  for (const [file, source] of renderKotlinProductionFiles()) {
+  for (const [file, source] of productionFiles) {
     await put(file, source);
   }
 });
@@ -36,7 +43,7 @@ describe("Android generated consumption CLI", () => {
   it("accepts formatting/comments but rejects stale generated response types", async () => {
     expect(await lint()).toBe(0);
     const modelsPath = `${generatedKotlinRelativeDirectory}/ApiModels.kt`;
-    const source = renderKotlinProductionFiles().get(modelsPath)!;
+    const source = productionFiles.get(modelsPath)!;
     const type = "List<String>";
     const formattedType = "List<\n    String,\n  >";
     expect(source).toContain(type);
@@ -68,7 +75,7 @@ describe("Android generated consumption CLI", () => {
 
   it("rejects route drift even when the path already belongs to another method", async () => {
     const apiPath = `${generatedKotlinRelativeDirectory}/CanonicalApi.kt`;
-    const source = renderKotlinProductionFiles().get(apiPath)!;
+    const source = productionFiles.get(apiPath)!;
     await put(
       apiPath,
       source.replace('@GET("/api/org")', '@DELETE("/api/org")'),
@@ -76,47 +83,73 @@ describe("Android generated consumption CLI", () => {
     expect(await lint()).toBe(1);
   });
 
-  it("rejects drift across generated common, artifacts, connectors, push, and remote-devices domain files", async () => {
-    const production = renderKotlinProductionFiles();
-    const cases: [string, string, string][] = [
-      [
-        `${generatedKotlinCommonRelativeDirectory}/CommonModels.kt`,
-        'SerialName("ANDROID_UPDATE_REQUIRED")',
-        'SerialName("DRIFTED")',
-      ],
-      [
-        `${generatedKotlinArtifactsRelativeDirectory}/ArtifactsApi.kt`,
-        '@GET("/api/artifacts/catalog")',
-        '@POST("/api/artifacts/catalog")',
-      ],
-      [
-        `${generatedKotlinConnectorsRelativeDirectory}/ConnectorsApi.kt`,
-        '@GET("/api/connector-catalog/discovery")',
-        '@POST("/api/connector-catalog/discovery")',
-      ],
-      [
-        `${generatedKotlinPushRelativeDirectory}/PushApi.kt`,
-        '@POST("/api/android-push-registrations")',
-        '@PUT("/api/android-push-registrations")',
-      ],
-      [
-        `${generatedKotlinRemoteDevicesRelativeDirectory}/RemoteDevicesApi.kt`,
-        '@GET("/api/remote-devices/directory")',
-        '@DELETE("/api/remote-devices/directory")',
-      ],
-    ];
-    for (const [file, target, replacement] of cases) {
-      const original = production.get(file)!;
+  it.each<[string, string, string]>([
+    [
+      `${generatedKotlinCommonRelativeDirectory}/CommonModels.kt`,
+      'SerialName("ANDROID_UPDATE_REQUIRED")',
+      'SerialName("DRIFTED")',
+    ],
+    [
+      `${generatedKotlinArtifactsRelativeDirectory}/ArtifactsApi.kt`,
+      '@GET("/api/artifacts/catalog")',
+      '@POST("/api/artifacts/catalog")',
+    ],
+    [
+      `${generatedKotlinBankingRelativeDirectory}/BankingApi.kt`,
+      '@GET("/api/banking/access-requests/current")',
+      '@POST("/api/banking/access-requests/current")',
+    ],
+    [
+      `${generatedKotlinBrowserRelativeDirectory}/BrowserApi.kt`,
+      '@GET("/api/browser/user-actions/{requestToken}")',
+      '@POST("/api/browser/user-actions/{requestToken}")',
+    ],
+    [
+      `${generatedKotlinConnectorsRelativeDirectory}/ConnectorsApi.kt`,
+      '@GET("/api/connector-catalog/discovery")',
+      '@POST("/api/connector-catalog/discovery")',
+    ],
+    [
+      `${generatedKotlinMailRelativeDirectory}/MailApi.kt`,
+      '@GET("/api/mail/drafts/{mailDraftId}")',
+      '@POST("/api/mail/drafts/{mailDraftId}")',
+    ],
+    [
+      `${generatedKotlinPushRelativeDirectory}/PushApi.kt`,
+      '@POST("/api/android-push-registrations")',
+      '@PUT("/api/android-push-registrations")',
+    ],
+    [
+      `${generatedKotlinRemoteDevicesRelativeDirectory}/RemoteDevicesApi.kt`,
+      '@GET("/api/remote-devices/directory")',
+      '@DELETE("/api/remote-devices/directory")',
+    ],
+    [
+      `${generatedKotlinSettingsRelativeDirectory}/SettingsApi.kt`,
+      '@GET("/api/user-preferences")',
+      '@POST("/api/user-preferences")',
+    ],
+    [
+      `${generatedKotlinSettingsRelativeDirectory}/BuiltInToolCatalog.kt`,
+      "enum class ImageToolVendor",
+      "enum class DriftedImageToolVendor",
+    ],
+    [
+      `${generatedKotlinWorkflowsRelativeDirectory}/WorkflowsApi.kt`,
+      '@GET("/api/workflow-automations")',
+      '@POST("/api/workflow-automations")',
+    ],
+  ])(
+    "rejects drift in generated domain file %s",
+    async (file, target, replacement) => {
+      const original = productionFiles.get(file)!;
       expect(original).toContain(target);
       const errors = vi.spyOn(console, "error").mockImplementation(() => {});
       await put(file, original.replace(target, replacement));
       expect(await lint()).toBe(1);
       expect(errors.mock.calls.flat().join("\n")).toContain(file);
-      await put(file, original);
-      errors.mockRestore();
-    }
-    expect(await lint()).toBe(0);
-  });
+    },
+  );
 
   it.each([
     "android/core/api/src/main/kotlin/Extra.kt",

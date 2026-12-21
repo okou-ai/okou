@@ -105,7 +105,6 @@ jobs:
       okou_node_version: ${{ steps.release.outputs['crates/okou-node--version'] }}
       okou_node_tag: ${{ steps.release.outputs['crates/okou-node--tag_name'] }}
       host_worker_release_created: ${{ steps.release.outputs['turbo/apps/host-worker--release_created'] }}
-      pipe_worker_release_created: ${{ steps.release.outputs['turbo/apps/pipe-worker--release_created'] }}
       runner_rs_release_created: ${{ steps.release.outputs['crates/runner--release_created'] }}
       api_runtime_dependency_release_created: ${{ steps.release.outputs['turbo/packages/core--release_created'] == 'true' || steps.release.outputs['turbo/packages/api-contracts--release_created'] == 'true' || steps.release.outputs['turbo/packages/connectors--release_created'] == 'true' }}
       api_deploy_required: ${{ steps.release.outputs['turbo/apps/api--release_created'] == 'true' || steps.release.outputs['turbo/packages/core--release_created'] == 'true' || steps.release.outputs['turbo/packages/api-contracts--release_created'] == 'true' || steps.release.outputs['turbo/packages/connectors--release_created'] == 'true' || steps.release.outputs['turbo/apps/browser-extension--release_created'] == 'true' }}
@@ -216,7 +215,6 @@ jobs:
               ${{ toJSON(steps.release.outputs['turbo/apps/cli--sha']) }},
               ${{ toJSON(steps.release.outputs['desktop--sha']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/host-worker--sha']) }},
-              ${{ toJSON(steps.release.outputs['turbo/apps/pipe-worker--sha']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/platform--sha']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/app-worker--sha']) }},
               ${{ toJSON(steps.release.outputs['turbo/packages/api-contracts--sha']) }},
@@ -314,7 +312,6 @@ jobs:
               ${{ toJSON(steps.release.outputs['turbo/apps/cli--tag_name']) }},
               ${{ toJSON(steps.release.outputs['desktop--tag_name']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/host-worker--tag_name']) }},
-              ${{ toJSON(steps.release.outputs['turbo/apps/pipe-worker--tag_name']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/platform--tag_name']) }},
               ${{ toJSON(steps.release.outputs['turbo/apps/app-worker--tag_name']) }},
               ${{ toJSON(steps.release.outputs['turbo/packages/api-contracts--tag_name']) }},
@@ -559,7 +556,7 @@ jobs:
         with:
           distribution: temurin
           java-version: "21"
-      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-provider: external
       - name: Restore trusted Android dependency checksum
@@ -1670,114 +1667,6 @@ jobs:
                   type: mrkdwn
                   text: "*Host Worker* ❌ Deploy failed\n⏱️ `${{ steps.duration.outputs.text }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
 
-  deploy-pipe-worker-production:
-    needs: [release-please, promote-api-production, promote-runner-production]
-    if: >-
-      always() && !cancelled() &&
-      needs.release-please.result == 'success' &&
-      needs.release-please.outputs.pipe_worker_release_created == 'true' &&
-      needs.promote-api-production.result == 'success' &&
-      (needs.promote-runner-production.result == 'success' ||
-       (needs.release-please.outputs.runner_rs_release_created != 'true' &&
-        needs.promote-runner-production.result == 'skipped'))
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    concurrency:
-      group: deploy-pipe-worker-production
-      cancel-in-progress: false
-    container:
-      image: ghcr.io/${{ github.repository_owner }}/vm0-toolchain:20261215
-    permissions:
-      contents: read
-    environment: production
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.release-please.outputs.release_target }}
-          persist-credentials: false
-      - uses: ./.github/actions/toolchain-init
-
-      - name: Notify Slack - Starting
-        id: slack-start
-        if: ${{ vars.SLACK_RELEASE_CHANNEL_ID != '' }}
-        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
-        with:
-          method: chat.postMessage
-          token: ${{ secrets.CI_SLACK_BOT_TOKEN }}
-          payload: |
-            channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}
-            text: "*Pipe Worker* deploying to Cloudflare..."
-            blocks:
-              - type: section
-                text:
-                  type: mrkdwn
-                  text: "*Pipe Worker* deploying to Cloudflare...\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
-
-      - name: Record start time
-        id: timer
-        run: echo "start=$(date +%s)" >> "$GITHUB_OUTPUT"
-
-      - name: Deploy Pipe Worker to Cloudflare
-        shell: bash
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_WORKER_DEPLOY_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
-          SECRETS_ENCRYPTION_KEY: ${{ secrets.SECRETS_ENCRYPTION_KEY }}
-          CF_PIPE_LOGS_DESTINATION: ${{ vars.CF_PIPE_LOGS_DESTINATION }}
-        run: bash .github/scripts/deploy-pipe-worker.sh production
-
-      - name: Verify Pipe Worker health
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl -fsS --retry 5 --retry-delay 2 --retry-all-errors \
-            https://pipe.okou.site/healthz >/dev/null
-
-      - name: Calculate duration
-        id: duration
-        if: ${{ always() && steps.timer.outputs.start }}
-        env:
-          START_TIME: ${{ steps.timer.outputs.start }}
-        run: |
-          elapsed=$(( $(date +%s) - START_TIME ))
-          h=$((elapsed / 3600)) m=$(( (elapsed % 3600) / 60 )) s=$((elapsed % 60))
-          if [ "$h" -gt 0 ]; then text="${h}h ${m}m ${s}s"
-          elif [ "$m" -gt 0 ]; then text="${m}m ${s}s"
-          else text="${s}s"; fi
-          echo "text=$text" >> "$GITHUB_OUTPUT"
-
-      - name: Notify Slack - Success
-        if: ${{ success() && steps.slack-start.outputs.ts }}
-        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
-        with:
-          method: chat.update
-          token: ${{ secrets.CI_SLACK_BOT_TOKEN }}
-          payload: |
-            channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}
-            ts: "${{ steps.slack-start.outputs.ts }}"
-            text: "*Pipe Worker* ✅ Deployed to Cloudflare"
-            blocks:
-              - type: section
-                text:
-                  type: mrkdwn
-                  text: "*Pipe Worker* ✅ Deployed to Cloudflare\n⏱️ `${{ steps.duration.outputs.text }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
-
-      - name: Notify Slack - Failure
-        if: ${{ failure() && steps.slack-start.outputs.ts }}
-        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
-        with:
-          method: chat.update
-          token: ${{ secrets.CI_SLACK_BOT_TOKEN }}
-          payload: |
-            channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}
-            ts: "${{ steps.slack-start.outputs.ts }}"
-            text: "*Pipe Worker* ❌ Deploy failed"
-            blocks:
-              - type: section
-                text:
-                  type: mrkdwn
-                  text: "*Pipe Worker* ❌ Deploy failed\n⏱️ `${{ steps.duration.outputs.text }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
-
   # Build only for a Runner release; both architectures consume these exact bytes.
   prepare-runner-cli:
     needs: release-please
@@ -2155,6 +2044,70 @@ jobs:
           vercel-token: ${{ secrets.VERCEL_TOKEN }}
           deployment-url: ${{ steps.deploy.outputs.url }}
 
+      # Require both API deployments before reporting release success.
+      - name: Check API Worker production deployment contracts
+        id: api-worker-checks
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --test .github/scripts/api-worker-workflow.test.cjs .github/scripts/api-worker-preview.test.cjs
+          pnpm --dir turbo/apps/api test:worker-build
+
+      - name: Build and deploy API Worker production
+        id: api-worker-deploy
+        env:
+          API_ENV_FILE: ${{ steps.api-production-env.outputs.file }}
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_WORKER_DEPLOY_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          # Production must never inherit a preview or staging Google identity.
+          GCP_MTLS_CERTIFICATE_ID: ${{ vars.CF_API_GCP_MTLS_CERTIFICATE_ID_PRODUCTION }}
+          GCP_MTLS_CERTIFICATE_CHAIN: ${{ vars.CF_API_GCP_MTLS_CERTIFICATE_CHAIN_PRODUCTION }}
+          GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.CF_API_GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER_PRODUCTION }}
+          CF_API_LOGS_DESTINATION: ${{ vars.CF_API_LOGS_DESTINATION_PRODUCTION }}
+          CF_API_TRACES_DESTINATION: ${{ vars.CF_API_TRACES_DESTINATION_PRODUCTION }}
+        run: node .github/scripts/api-worker-preview.cjs deploy-production
+
+      - name: Verify API Worker production release
+        id: api-worker-verify
+        shell: bash
+        env:
+          WORKER_URL: ${{ steps.api-worker-deploy.outputs.worker-url }}
+          EXPECTED_SOURCE_SHA: ${{ steps.api-worker-deploy.outputs.source-sha }}
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --max-time 20 \
+            --retry 3 --retry-delay 2 --retry-max-time 90 \
+            "$WORKER_URL/health" | jq -e '.status == "ok"' > /dev/null
+          curl --fail --silent --show-error --max-time 20 \
+            --retry 3 --retry-delay 2 --retry-max-time 90 \
+            "$WORKER_URL/api/build-info" | jq -e --arg sha "$EXPECTED_SOURCE_SHA" \
+            '.commitSha == $sha' > /dev/null
+          echo "Verified API Worker production at $WORKER_URL ($EXPECTED_SOURCE_SHA)"
+          echo "API Worker production health and release SHA verified: $EXPECTED_SOURCE_SHA" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Report API Worker production failure
+        if: >-
+          always() && (
+            steps.api-worker-checks.outcome == 'failure' ||
+            steps.api-worker-deploy.outcome == 'failure' ||
+            steps.api-worker-verify.outcome == 'failure'
+          )
+        shell: bash
+        env:
+          WORKER_CHECKS_OUTCOME: ${{ steps.api-worker-checks.outcome }}
+          WORKER_DEPLOY_OUTCOME: ${{ steps.api-worker-deploy.outcome }}
+          WORKER_VERIFY_OUTCOME: ${{ steps.api-worker-verify.outcome }}
+        run: |
+          set -euo pipefail
+          echo "::error::API Worker production failed (checks=$WORKER_CHECKS_OUTCOME, deploy=$WORKER_DEPLOY_OUTCOME, verify=$WORKER_VERIFY_OUTCOME)."
+          {
+            echo "### API Worker production failed"
+            echo "Checks: $WORKER_CHECKS_OUTCOME; deployment: $WORKER_DEPLOY_OUTCOME; verification: $WORKER_VERIFY_OUTCOME."
+            echo "See the Worker steps above. Production traffic remains on the canonical API."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Finish GitHub Deployment
         if: ${{ always() && steps.deployment.outputs.deployment_id }}
         # Status reporting must not block the remaining production release.
@@ -2210,78 +2163,6 @@ jobs:
                 text:
                   type: mrkdwn
                   text: "*API* ❌ Deploy failed\n📦 Version: `${{ needs.release-please.outputs.api_version }}`\n⏱️ `${{ steps.duration.outputs.text }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/releases/tag/api-v${{ needs.release-please.outputs.api_version }}|View Release>\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
-
-      # Publish the same release to an auxiliary production Worker only after
-      # the canonical API is live. Worker failures must not block the release.
-      - name: Check API Worker production deployment contracts
-        id: api-worker-checks
-        continue-on-error: true
-        if: success() && steps.deploy.outcome == 'success'
-        shell: bash
-        run: |
-          set -euo pipefail
-          node --test .github/scripts/api-worker-workflow.test.cjs .github/scripts/api-worker-preview.test.cjs
-          pnpm --dir turbo/apps/api test:worker-build
-
-      - name: Build and deploy API Worker production
-        id: api-worker-deploy
-        continue-on-error: true
-        if: steps.api-worker-checks.outcome == 'success'
-        env:
-          API_ENV_FILE: ${{ steps.api-production-env.outputs.file }}
-          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
-          NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_WORKER_DEPLOY_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
-          # Production must never inherit a preview or staging Google identity.
-          GCP_MTLS_CERTIFICATE_ID: ${{ vars.CF_API_GCP_MTLS_CERTIFICATE_ID_PRODUCTION }}
-          GCP_MTLS_CERTIFICATE_CHAIN: ${{ vars.CF_API_GCP_MTLS_CERTIFICATE_CHAIN_PRODUCTION }}
-          GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER: ${{ vars.CF_API_GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER_PRODUCTION }}
-          CF_API_LOGS_DESTINATION: ${{ vars.CF_API_LOGS_DESTINATION_PRODUCTION }}
-          CF_API_TRACES_DESTINATION: ${{ vars.CF_API_TRACES_DESTINATION_PRODUCTION }}
-          CF_API_NATIVE_TELEMETRY: "false"
-        run: node .github/scripts/api-worker-preview.cjs deploy-production
-
-      - name: Verify API Worker production release
-        id: api-worker-verify
-        continue-on-error: true
-        if: steps.api-worker-deploy.outcome == 'success'
-        shell: bash
-        env:
-          WORKER_URL: ${{ steps.api-worker-deploy.outputs.worker-url }}
-          EXPECTED_SOURCE_SHA: ${{ steps.api-worker-deploy.outputs.source-sha }}
-        run: |
-          set -euo pipefail
-          curl --fail --silent --show-error --max-time 20 \
-            --retry 3 --retry-delay 2 --retry-max-time 90 \
-            "$WORKER_URL/health" | jq -e '.status == "ok"' > /dev/null
-          curl --fail --silent --show-error --max-time 20 \
-            --retry 3 --retry-delay 2 --retry-max-time 90 \
-            "$WORKER_URL/api/build-info" | jq -e --arg sha "$EXPECTED_SOURCE_SHA" \
-            '.commitSha == $sha' > /dev/null
-          echo "Verified API Worker production at $WORKER_URL ($EXPECTED_SOURCE_SHA)"
-          echo "API Worker production health and release SHA verified: $EXPECTED_SOURCE_SHA" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Report API Worker production failure
-        if: >-
-          always() && (
-            steps.api-worker-checks.outcome == 'failure' ||
-            steps.api-worker-deploy.outcome == 'failure' ||
-            steps.api-worker-verify.outcome == 'failure'
-          )
-        shell: bash
-        env:
-          WORKER_CHECKS_OUTCOME: ${{ steps.api-worker-checks.outcome }}
-          WORKER_DEPLOY_OUTCOME: ${{ steps.api-worker-deploy.outcome }}
-          WORKER_VERIFY_OUTCOME: ${{ steps.api-worker-verify.outcome }}
-        run: |
-          set -euo pipefail
-          echo "::warning::API Worker production failed (checks=$WORKER_CHECKS_OUTCOME, deploy=$WORKER_DEPLOY_OUTCOME, verify=$WORKER_VERIFY_OUTCOME). The canonical Vercel API release remains required."
-          {
-            echo "### API Worker production failed (non-blocking)"
-            echo "Checks: $WORKER_CHECKS_OUTCOME; deployment: $WORKER_DEPLOY_OUTCOME; verification: $WORKER_VERIFY_OUTCOME."
-            echo "See the Worker steps above. Production traffic remains on the canonical API."
-          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove temporary API production environment
         if: always()

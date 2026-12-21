@@ -204,7 +204,6 @@ data class RemoteDeviceDirectoryDevicesItem(
     val `ownerAccess`: Boolean? = null,
     val `supportsResources`: Boolean? = null,
     val `supportsTunnelV3`: Boolean? = null,
-    val `desktopUpdateRequired`: CanonicalTrue? = null,
     val `unifiedAccess`: Boolean? = null,
     val `batchAccess`: Boolean? = null,
     val `serviceSessions`: Boolean? = null,
@@ -219,8 +218,149 @@ data class RemoteDeviceDirectory(
 )
 
 @Serializable
+data class RemoteDeviceReleases(
+    val `desktop`: String?,
+    val `node`: String?,
+)
+
+@Serializable
+data class UpdateRemoteDeviceRequest(
+    val `currentVersion`: String,
+)
+
+@Serializable
+data class RenameRemoteDeviceRequest(
+    val `displayName`: String,
+)
+
+@Serializable(with = SetRemoteDeviceSharingRequestSerializer::class)
+sealed interface SetRemoteDeviceSharingRequest
+
+@Serializable
+enum class SetRemoteDeviceSharingRequestVariant1Scope {
+    @SerialName("private") PRIVATE,
+}
+
+@Serializable
+data class SetRemoteDeviceSharingRequestVariant1(
+    val `scope`: SetRemoteDeviceSharingRequestVariant1Scope,
+) : SetRemoteDeviceSharingRequest
+
+@Serializable
+enum class SetRemoteDeviceSharingRequestVariant2Scope {
+    @SerialName("organization") ORGANIZATION,
+}
+
+@Serializable
+data class SetRemoteDeviceSharingRequestVariant2(
+    val `scope`: SetRemoteDeviceSharingRequestVariant2Scope,
+) : SetRemoteDeviceSharingRequest
+
+@Serializable
+enum class SetRemoteDeviceSharingRequestVariant3Scope {
+    @SerialName("members") MEMBERS,
+}
+
+@Serializable
+data class SetRemoteDeviceSharingRequestVariant3(
+    val `scope`: SetRemoteDeviceSharingRequestVariant3Scope,
+    val `userIds`: List<String>,
+) : SetRemoteDeviceSharingRequest
+
+object SetRemoteDeviceSharingRequestSerializer : KSerializer<SetRemoteDeviceSharingRequest> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.remotedevices.SetRemoteDeviceSharingRequest",
+        )
+
+    override fun deserialize(decoder: Decoder): SetRemoteDeviceSharingRequest {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException(
+                    "Expected JSON object for SetRemoteDeviceSharingRequest",
+                )
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException("Expected object for SetRemoteDeviceSharingRequest")
+        val matches =
+            listOf(
+                (value["scope"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("private")
+                } == true,
+                (value["scope"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("organization")
+                } == true,
+                (value["scope"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("members")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException(
+                "Unknown or ambiguous SetRemoteDeviceSharingRequest variant",
+            )
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    SetRemoteDeviceSharingRequestVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    SetRemoteDeviceSharingRequestVariant2.serializer(),
+                    value,
+                )
+            2 ->
+                input.json.decodeFromJsonElement(
+                    SetRemoteDeviceSharingRequestVariant3.serializer(),
+                    value,
+                )
+            else -> throw SerializationException("Unknown SetRemoteDeviceSharingRequest variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: SetRemoteDeviceSharingRequest) {
+        when (value) {
+            is SetRemoteDeviceSharingRequestVariant1 ->
+                encoder.encodeSerializableValue(
+                    SetRemoteDeviceSharingRequestVariant1.serializer(),
+                    value,
+                )
+            is SetRemoteDeviceSharingRequestVariant2 ->
+                encoder.encodeSerializableValue(
+                    SetRemoteDeviceSharingRequestVariant2.serializer(),
+                    value,
+                )
+            is SetRemoteDeviceSharingRequestVariant3 ->
+                encoder.encodeSerializableValue(
+                    SetRemoteDeviceSharingRequestVariant3.serializer(),
+                    value,
+                )
+        }
+    }
+}
+
+@Serializable
 data class ApproveRemoteConnectionRequest(
     val `deviceId`: String,
+)
+
+@Serializable
+enum class ApproveRemoteBatchRequestExpiresIn {
+    @SerialName("1h") VALUE_1H,
+    @SerialName("24h") VALUE_24H,
+    @SerialName("7d") VALUE_7D,
+    @SerialName("14d") VALUE_14D,
+    @SerialName("30d") VALUE_30D,
+    @SerialName("always") ALWAYS,
+}
+
+@Serializable
+data class ApproveRemoteBatchRequest(
+    val `actionId`: String,
+    val `threadId`: String,
+    val `items`: String,
+    val `callbackPrompt`: String,
+    val `expiresIn`: ApproveRemoteBatchRequestExpiresIn,
 )
 
 @Serializable(with = SetRemoteDeviceServiceAccessRequestSerializer::class)
@@ -325,9 +465,20 @@ enum class SetRemoteDeviceServiceAccessRequestVariant4Action {
 }
 
 @Serializable
+enum class SetRemoteDeviceServiceAccessRequestVariant4ExpiresIn {
+    @SerialName("1h") VALUE_1H,
+    @SerialName("24h") VALUE_24H,
+    @SerialName("7d") VALUE_7D,
+    @SerialName("14d") VALUE_14D,
+    @SerialName("30d") VALUE_30D,
+    @SerialName("always") ALWAYS,
+}
+
+@Serializable
 data class SetRemoteDeviceServiceAccessRequestVariant4(
     val `service`: SetRemoteDeviceServiceAccessRequestVariant4Service,
     val `action`: SetRemoteDeviceServiceAccessRequestVariant4Action,
+    val `expiresIn`: SetRemoteDeviceServiceAccessRequestVariant4ExpiresIn? = null,
     val `threadId`: String,
 ) : SetRemoteDeviceServiceAccessRequest
 
@@ -426,4 +577,20 @@ data class RemoteDevice(
     val `displayName`: String,
     val `accessAllowed`: Boolean,
     val `accessExpiresAt`: String?,
+)
+
+@Serializable
+enum class ComputerUseHostStatusStatus {
+    @SerialName("online") ONLINE,
+    @SerialName("offline") OFFLINE,
+}
+
+@Serializable
+data class ComputerUseHostStatus(
+    val `id`: String,
+    val `displayName`: String,
+    val `appVersion`: String,
+    val `osVersion`: String,
+    val `status`: ComputerUseHostStatusStatus,
+    val `lastSeenAt`: String,
 )

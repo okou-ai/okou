@@ -84,6 +84,8 @@ pub(crate) struct EventLoopState {
     pub heartbeat_interval: Option<Duration>,
     pub enter_presence: bool,
     pub report_presence_latency: bool,
+    /// Replace this member's data on change and after every reattach.
+    pub presence_data: Option<tokio::sync::watch::Receiver<serde_json::Value>>,
     pub next_msg_serial: i64,
     pub http: reqwest::Client,
     pub get_token: Box<dyn Fn() -> TokenFuture + Send + Sync>,
@@ -320,6 +322,9 @@ pub(crate) async fn run_event_loop(mut p: EventLoopState, mut close_rx: CloseRec
         let mut close_before_reconnect = false;
         let mut interruption_cause = "transport-unavailable";
         // A reply on a new transport must never complete an old measurement.
+        if let Some(data) = &mut p.presence_data {
+            data.mark_changed();
+        }
         let mut next_ping = p.report_presence_latency.then(Instant::now);
         let mut pending_ping: Option<(String, Instant)> = None;
         let mut ping_id = 0_u64;
@@ -386,6 +391,10 @@ pub(crate) async fn run_event_loop(mut p: EventLoopState, mut close_rx: CloseRec
 
                     _ = sleep_until_optional(next_ping), if next_ping.is_some() && p.session.channel_state() == ChannelLifecycleState::Attached => {
                         ReceiveLoopEvent::ProbeLatency
+                    }
+
+                    data = presence_change(&mut p.presence_data), if p.enter_presence && p.session.channel_state() == ChannelLifecycleState::Attached => {
+                        ReceiveLoopEvent::PresenceData(data)
                     }
 
                     frame = transport.ws_read.next() => {
@@ -476,6 +485,10 @@ pub(crate) async fn run_event_loop(mut p: EventLoopState, mut close_rx: CloseRec
                     } else {
                         LoopAction::Continue
                     }
+                }
+                ReceiveLoopEvent::PresenceData(data) => {
+                    let update = presence_update(&p, data);
+                    send_control(&mut p, update, &mut close_rx).await
                 }
                 ReceiveLoopEvent::ProbeLatency => {
                     let started = Instant::now();
@@ -767,6 +780,7 @@ enum ReceiveLoopEvent {
         result: Result<Result<TokenDetails, Error>, tokio::time::error::Elapsed>,
         deadline: Instant,
     },
+    PresenceData(serde_json::Value),
     ProbeLatency,
     BacklogWarningDeadline,
     ChannelOperationDeadline,
@@ -889,6 +903,9 @@ async fn send_presence_enter(
     client_id: Option<&str>,
     close_rx: &mut CloseReceiver,
 ) -> LoopAction {
+    if let Some(data) = &mut p.presence_data {
+        data.mark_changed();
+    }
     let msg = build_presence_enter_msg(&p.channel, client_id, p.next_msg_serial);
     send_control(p, msg, close_rx).await
 }
@@ -994,17 +1011,35 @@ fn latency_update(
     {
         return None;
     }
-    Some(ProtocolMessage {
+    Some(presence_update(
+        p,
+        serde_json::json!({"ablyLatencyMs": elapsed.as_millis()}),
+    ))
+}
+
+async fn presence_change(
+    data: &mut Option<tokio::sync::watch::Receiver<serde_json::Value>>,
+) -> serde_json::Value {
+    if let Some(data) = data
+        && data.changed().await.is_ok()
+    {
+        return data.borrow_and_update().clone();
+    }
+    std::future::pending().await
+}
+
+fn presence_update(p: &EventLoopState, data: serde_json::Value) -> ProtocolMessage {
+    ProtocolMessage {
         action: action::PRESENCE,
         channel: Some(p.channel.clone()),
         msg_serial: Some(p.next_msg_serial),
         presence: Some(vec![PresenceMessage {
             action: presence_action::UPDATE,
             client_id: p.session.client_id().map(str::to_owned),
-            data: Some(serde_json::json!({"ablyLatencyMs": elapsed.as_millis()})),
+            data: Some(data),
         }]),
         ..Default::default()
-    })
+    }
 }
 
 async fn handle_message(

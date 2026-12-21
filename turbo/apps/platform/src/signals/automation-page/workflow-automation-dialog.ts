@@ -1,4 +1,7 @@
 import { command, computed, state } from "ccstate";
+import { CREATE_WORKFLOW_WITH_CHAT_PROMPT } from "../chat-page/workflow-prompt-action.ts";
+import { ROUTES } from "../route-paths.ts";
+import { detachedNavigateTo$ } from "../route.ts";
 
 const internalCreateWorkflowDialogOpen$ = state(false);
 
@@ -11,3 +14,12 @@ export const setCreateWorkflowDialogOpen$ = command(
     set(internalCreateWorkflowDialogOpen$, open);
   },
 );
+
+export const startCreateWorkflowWithChat$ = command(({ set }) => {
+  set(internalCreateWorkflowDialogOpen$, false);
+  set(detachedNavigateTo$, ROUTES.home, {
+    searchParams: new URLSearchParams({
+      prompt: CREATE_WORKFLOW_WITH_CHAT_PROMPT,
+    }),
+  });
+});

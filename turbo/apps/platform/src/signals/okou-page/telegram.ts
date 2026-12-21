@@ -41,6 +41,7 @@ export const watchTelegramConnection$ = command(
     set(
       setAblyLoop$,
       {
+        scope: "member",
         topic: "telegram:changed",
         loopCommand$: onTelegramChanged$,
         options: {

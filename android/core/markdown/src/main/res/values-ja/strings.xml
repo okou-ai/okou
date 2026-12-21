@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="conversation_code_generic">コード</string>
+    <string name="conversation_mermaid_show_source">ソースを表示</string>
+    <string name="conversation_mermaid_hide_source">ソースを非表示</string>
+    <string name="conversation_mermaid_unavailable">この図を表示できませんでした</string>
+    <string name="conversation_mermaid_diagram">Mermaid 図</string>
+    <string name="conversation_mermaid_open">Mermaid 図を開く</string>
+    <plurals name="conversation_code_lines">
+        <item quantity="other">%2$d 行中 %1$d 行を表示</item>
+    </plurals>
+    <string name="conversation_code_view">コード全体を表示</string>
+    <string name="conversation_code_full">コード全体</string>
+    <string name="conversation_code_loading">コードを読み込み中…</string>
+    <string name="conversation_code_expand">コードビューアを拡大</string>
+    <string name="conversation_code_collapse">コードビューアを縮小</string>
+    <string name="conversation_table">表</string>
+    <string name="conversation_task_completed">完了</string>
+    <string name="conversation_task_incomplete">未完了</string>
+</resources>

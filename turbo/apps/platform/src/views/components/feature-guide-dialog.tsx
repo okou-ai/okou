@@ -354,10 +354,12 @@ export function FeatureGuideDialog() {
         }
       }}
       onOpenChangeComplete={(next) => {
-        if (next && snapshot) {
-          detach(persistSeen(snapshot, signal), Reason.DomCallback);
+        if (!snapshot) {
+          return;
         }
-        if (!next && snapshot) {
+        if (next) {
+          detach(persistSeen(snapshot, signal), Reason.DomCallback);
+        } else {
           closeGuide(snapshot);
         }
       }}

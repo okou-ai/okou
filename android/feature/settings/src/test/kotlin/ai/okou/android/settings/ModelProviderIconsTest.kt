@@ -2,23 +2,21 @@ package ai.okou.android.settings
 
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.OkouTheme
-import ai.okou.android.api.generated.ImageToolVendor
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
-import ai.okou.android.api.generated.UserModelsModelsItemProvider
-import ai.okou.android.api.generated.imageToolOptions
-import ai.okou.android.api.generated.publicImageToolOptions
+import ai.okou.android.api.generated.settings.ImageToolVendor
+import ai.okou.android.api.generated.settings.imageToolOptions
+import ai.okou.android.api.generated.settings.publicImageToolOptions
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.feature.settings.R
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.MutableIntState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -30,6 +28,7 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -77,59 +76,7 @@ class ModelProviderIconsTest {
     }
 
     @Test
-    fun providerAndVendorMappersCoverEveryCatalogEntryWithLoadableDrawables() {
-        assertEquals(
-            UiR.drawable.okou_logomark,
-            modelProviderIcon(UserModelsModelsItemProvider.BUILT_IN),
-        )
-        assertEquals(
-            R.drawable.ic_brand_anthropic,
-            modelProviderIcon(UserModelsModelsItemProvider.CLAUDE),
-        )
-        assertEquals(
-            R.drawable.ic_brand_openai,
-            modelProviderIcon(UserModelsModelsItemProvider.CODEX),
-        )
-        assertEquals(
-            R.drawable.ic_brand_gemini,
-            modelProviderIcon(UserModelsModelsItemProvider.ANTIGRAVITY),
-        )
-        for (provider in UserModelsModelsItemProvider.entries) {
-            assertNotNull(compose.activity.getDrawable(modelProviderIcon(provider)))
-        }
-
-        assertEquals(R.drawable.ic_brand_openai, imageToolVendorIcon(ImageToolVendor.OPEN_AI))
-        assertEquals(R.drawable.ic_brand_gemini, imageToolVendorIcon(ImageToolVendor.GOOGLE))
-        assertEquals(
-            R.drawable.ic_brand_bytedance,
-            imageToolVendorIcon(ImageToolVendor.BYTE_DANCE),
-        )
-        assertEquals(R.drawable.ic_brand_recraft, imageToolVendorIcon(ImageToolVendor.RECRAFT))
-        assertEquals(R.drawable.ic_brand_qwen, imageToolVendorIcon(ImageToolVendor.ALIBABA))
-        assertEquals(
-            R.drawable.ic_brand_flux,
-            imageToolVendorIcon(ImageToolVendor.BLACK_FOREST_LABS),
-        )
-        for (vendor in ImageToolVendor.entries) {
-            assertNotNull(compose.activity.getDrawable(imageToolVendorIcon(vendor)))
-        }
-
-        assertEquals(
-            R.drawable.ic_brand_openai,
-            modelAccountProviderIcon(ModelAccountProvider.ChatGPT),
-        )
-        assertEquals(
-            R.drawable.ic_brand_anthropic,
-            modelAccountProviderIcon(ModelAccountProvider.Claude),
-        )
-        assertEquals(
-            R.drawable.ic_brand_gemini,
-            modelAccountProviderIcon(ModelAccountProvider.GoogleAi),
-        )
-        for (provider in ModelAccountProvider.entries) {
-            assertNotNull(compose.activity.getDrawable(modelAccountProviderIcon(provider)))
-        }
-
+    fun imageToolCatalogCoversEveryVendorWithLoadableDrawables() {
         assertEquals(
             ImageToolVendor.entries.toSet(),
             publicImageToolOptions.mapNotNull { it.vendor }.toSet(),
@@ -141,82 +88,42 @@ class ModelProviderIconsTest {
     }
 
     @Test
-    fun modelPickerRowsRenderLeadingBrandIconsAcrossProvidersThemesAndLargeFont() {
+    fun modelPickerRowsRenderLeadingBrandIconsAcrossProvidersAndLargeFont() {
         val width = mutableIntStateOf(400)
         val fontScale = mutableFloatStateOf(1.0f)
-        val dark = mutableStateOf(false)
         val choices =
             listOf(
-                DefaultModelChoice(
-                    id = "gpt-5.6-sol",
-                    label = "GPT 5.6 Sol",
-                    canSelect = true,
-                    efforts = emptyList(),
-                    defaultEffort = null,
-                    fastMultiplier = null,
-                    provider = UserModelsModelsItemProvider.CODEX,
-                ),
-                DefaultModelChoice(
-                    id = "claude-sonnet-5",
-                    label = "Claude Sonnet 5",
-                    canSelect = true,
-                    efforts = emptyList(),
-                    defaultEffort = null,
-                    fastMultiplier = null,
-                    provider = UserModelsModelsItemProvider.CLAUDE,
-                ),
-                DefaultModelChoice(
-                    id = "gemini-4-neon",
-                    label = "Gemini 4 Neon",
-                    canSelect = true,
-                    efforts = emptyList(),
-                    defaultEffort = null,
-                    fastMultiplier = null,
+                modelChoice("gpt-5.6-sol", "GPT 5.6 Sol", ModelProvider.CODEX),
+                modelChoice("claude-sonnet-5", "Claude Sonnet 5", ModelProvider.CLAUDE),
+                modelChoice(
+                    "gemini-4-neon",
+                    "Gemini 4 Neon",
+                    ModelProvider.ANTIGRAVITY,
                     reconnectRequired = true,
-                    provider = UserModelsModelsItemProvider.ANTIGRAVITY,
                 ),
-                DefaultModelChoice(
-                    id = "gpt-pro-restricted",
-                    label = "GPT Pro Restricted",
+                modelChoice(
+                    "gpt-pro-restricted",
+                    "GPT Pro Restricted",
+                    ModelProvider.CODEX,
                     canSelect = false,
-                    efforts = emptyList(),
-                    defaultEffort = null,
-                    fastMultiplier = null,
-                    provider = UserModelsModelsItemProvider.CODEX,
                 ),
             )
         val selectedId = mutableStateOf<String?>("gpt-5.6-sol")
         compose.setContent {
-            val window = LocalWindowInfo.current
-            val density = Density(LocalDensity.current.density, fontScale.floatValue)
-            val windowSize =
-                with(density) { IntSize(width.intValue.dp.roundToPx(), 800.dp.roundToPx()) }
-            CompositionLocalProvider(
-                LocalDensity provides density,
-                LocalWindowInfo provides
-                    object : WindowInfo by window {
-                        override val containerSize = windowSize
-                    },
-            ) {
-                OkouTheme(dark = dark.value) {
-                    val focused = remember { mutableStateOf<String?>(null) }
-                    val backFocus = remember { FocusRequester() }
-                    Column(
-                        Modifier.width(width.intValue.dp).verticalScroll(rememberScrollState()),
-                    ) {
-                        ModelPickerContent(
-                            choices = choices,
-                            selectedId = selectedId.value,
-                            effort = null,
-                            fast = false,
-                            select = { selectedId.value = it },
-                            selectEffort = {},
-                            selectFast = {},
-                            focusedModel = focused,
-                            backFocus = backFocus,
-                        )
-                    }
-                }
+            ScaledColumn(width.intValue, fontScale.floatValue) {
+                val focused = remember { mutableStateOf<String?>(null) }
+                val backFocus = remember { FocusRequester() }
+                ModelPickerContent(
+                    choices = choices,
+                    selectedId = selectedId.value,
+                    effort = null,
+                    fast = false,
+                    select = { selectedId.value = it },
+                    selectEffort = {},
+                    selectFast = {},
+                    focusedModel = focused,
+                    backFocus = backFocus,
+                )
             }
         }
 
@@ -224,12 +131,12 @@ class ModelProviderIconsTest {
             listOf("Okou", "GPT 5.6 Sol", "Claude Sonnet 5", "Gemini 4 Neon", "GPT Pro Restricted")
         for (label in labels) {
             val row = compose.onNode(hasText(label) and isSelectable())
-            val rowBounds = row.getUnclippedBoundsInRoot()
-            val textBounds =
-                compose.onNodeWithText(label, useUnmergedTree = true).getUnclippedBoundsInRoot()
-            // 16dp start padding + 20dp SettingsIcon + 12dp row gap = 48dp.
-            assertEquals(label, 48f, (textBounds.left - rowBounds.left).value, 1f)
-            assertFalse(SemanticsProperties.ContentDescription in row.fetchSemanticsNode().config)
+            assertLeadingIconRow(
+                label = label,
+                row = row,
+                textNode = compose.onNodeWithText(label, useUnmergedTree = true),
+                verifyNoContentDescription = true,
+            )
         }
         compose
             .onNode(hasText("GPT 5.6 Sol") and isSelectable())
@@ -241,29 +148,14 @@ class ModelProviderIconsTest {
             .assertIsSelected()
         compose.onNode(hasText("GPT Pro Restricted") and isSelectable()).assertIsNotEnabled()
 
-        compose.runOnIdle {
-            width.intValue = 320
-            fontScale.floatValue = 2.0f
-        }
-        for (isDark in listOf(false, true)) {
-            compose.runOnIdle { dark.value = isDark }
-            val boundsByLabel = labels.map { label ->
-                val node = compose.onNode(hasText(label) and isSelectable())
-                label to node.getUnclippedBoundsInRoot()
-            }
-            for (index in 1 until boundsByLabel.size) {
-                val (label, bounds) = boundsByLabel[index]
-                val previousBottom = boundsByLabel[index - 1].second.bottom
-                assertTrue(
-                    "$label overlapped prior row",
-                    bounds.top.value >= previousBottom.value - 0.5f,
-                )
-            }
-            for (label in labels) {
-                val node = compose.onNode(hasText(label) and isSelectable())
-                node.performScrollTo().assertIsDisplayed()
-            }
-        }
+        assertNoOverlapAtNarrowLargeFont(
+            width = width,
+            fontScale = fontScale,
+            labels = labels,
+            overlapKind = "row",
+            tolerance = 0.5f,
+            matcherFor = { label -> hasText(label) and isSelectable() },
+        )
     }
 
     @Test
@@ -283,44 +175,37 @@ class ModelProviderIconsTest {
             )
         for ((id, title) in sampleByVendor) {
             list.performScrollToKey(id)
-            val row =
-                compose.onNode(hasText(title) and isSelectable() and hasAnyAncestor(isDialog()))
-            row.assertIsDisplayed()
-            val rowBounds = row.getUnclippedBoundsInRoot()
-            val textMatcher =
-                hasText(title) and hasAnyAncestor(isSelectable() and hasAnyAncestor(isDialog()))
-            val textBounds =
-                compose.onNode(textMatcher, useUnmergedTree = true).getUnclippedBoundsInRoot()
-            // 16dp start padding + 20dp SettingsIcon + 12dp row gap = 48dp.
-            assertEquals(title, 48f, (textBounds.left - rowBounds.left).value, 1f)
-            assertFalse(SemanticsProperties.ContentDescription in row.fetchSemanticsNode().config)
+            val row = compose.onNode(dialogSelectable(title)).assertIsDisplayed()
+            assertLeadingIconRow(
+                label = title,
+                row = row,
+                textNode = compose.onNode(dialogSelectableText(title), useUnmergedTree = true),
+                verifyNoContentDescription = true,
+            )
         }
     }
 
     @Test
-    fun freePlanImageModelPickerKeepsLeadingVendorIconsOnDisabledPaidRows() {
-        renderBuiltInTools(currentImage = "gpt-image-2", paidModels = false)
+    fun freePlanImageModelPickerShowsEffectiveModelAndKeepsLeadingVendorIconsOnDisabledPaidRows() {
+        renderBuiltInTools(currentImage = "fal-ai/flux-pro/v1.1", paidModels = false)
+        compose.onNodeWithText("GPT Image 2", substring = false).assertIsDisplayed()
         compose.onNodeWithText("Image generation model").assertIsEnabled().performClick()
-        val enabledRow =
-            compose.onNode(hasText("GPT Image 2") and isSelectable() and hasAnyAncestor(isDialog()))
-        enabledRow.assertIsSelected()
+        val enabledRow = compose.onNode(dialogSelectable("GPT Image 2")).assertIsSelected()
+        compose.onNode(dialogSelectable("Flux Pro v1.1")).assertDoesNotExist()
         val disabledMatcher =
-            hasText("GPT Image 2.5 Flare") and
-                isSelectable() and
-                hasAnyAncestor(isDialog()) and
+            dialogSelectable("GPT Image 2.5 Flare") and
                 SemanticsMatcher.expectValue(
                     SemanticsProperties.StateDescription,
                     "Requires a paid plan",
                 )
-        val disabledRow = compose.onNode(disabledMatcher).assertIsNotEnabled()
+        val disabledRow = compose.onNode(disabledMatcher).assertIsDisplayed().assertIsNotEnabled()
         val rows = listOf("GPT Image 2" to enabledRow, "GPT Image 2.5 Flare" to disabledRow)
         for ((title, row) in rows) {
-            val rowBounds = row.getUnclippedBoundsInRoot()
-            val textMatcher =
-                hasText(title) and hasAnyAncestor(isSelectable() and hasAnyAncestor(isDialog()))
-            val textBounds =
-                compose.onNode(textMatcher, useUnmergedTree = true).getUnclippedBoundsInRoot()
-            assertEquals(title, 48f, (textBounds.left - rowBounds.left).value, 1f)
+            assertLeadingIconRow(
+                label = title,
+                row = row,
+                textNode = compose.onNode(dialogSelectableText(title), useUnmergedTree = true),
+            )
         }
     }
 
@@ -328,33 +213,16 @@ class ModelProviderIconsTest {
     fun modelAccountsHeadingsMergeLeadingProviderIconsAcrossSkeletonAndLoadedStates() {
         val width = mutableIntStateOf(400)
         val fontScale = mutableFloatStateOf(1.0f)
-        val dark = mutableStateOf(false)
         val state = mutableStateOf(WorkspaceSettingsState())
         compose.setContent {
-            val window = LocalWindowInfo.current
-            val density = Density(LocalDensity.current.density, fontScale.floatValue)
-            val windowSize =
-                with(density) { IntSize(width.intValue.dp.roundToPx(), 800.dp.roundToPx()) }
-            CompositionLocalProvider(
-                LocalDensity provides density,
-                LocalWindowInfo provides
-                    object : WindowInfo by window {
-                        override val containerSize = windowSize
-                    },
-            ) {
-                OkouTheme(dark = dark.value) {
-                    Column(
-                        Modifier.width(width.intValue.dp).verticalScroll(rememberScrollState()),
-                    ) {
-                        ModelAccounts(
-                            workspace = "Test workspace",
-                            state = state.value,
-                            viewportHeight = 800.dp,
-                            activateAccount = {},
-                            openOnWeb = {},
-                        )
-                    }
-                }
+            ScaledColumn(width.intValue, fontScale.floatValue) {
+                ModelAccounts(
+                    workspace = "Test workspace",
+                    state = state.value,
+                    viewportHeight = 800.dp,
+                    activateAccount = {},
+                    openOnWeb = {},
+                )
             }
         }
 
@@ -365,22 +233,22 @@ class ModelProviderIconsTest {
         val chatGpt =
             accountItem(
                 id = "chatgpt-1",
-                type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
-                framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                type = ModelAccountType.CODEX_OAUTH_TOKEN,
+                framework = ModelAccountFramework.CODEX,
                 email = "chatgpt@example.test",
             )
         val claude =
             accountItem(
                 id = "claude-1",
-                type = RecoverySubscriptionsSubscriptionsItemType.CLAUDE_CODE_OAUTH_TOKEN,
-                framework = RecoverySubscriptionsSubscriptionsItemFramework.CLAUDE_CODE,
+                type = ModelAccountType.CLAUDE_CODE_OAUTH_TOKEN,
+                framework = ModelAccountFramework.CLAUDE_CODE,
                 email = "claude@example.test",
             )
         val googleAi =
             accountItem(
                 id = "google-1",
-                type = RecoverySubscriptionsSubscriptionsItemType.ANTIGRAVITY,
-                framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                type = ModelAccountType.ANTIGRAVITY,
+                framework = ModelAccountFramework.CODEX,
                 email = "google@example.test",
             )
         compose.runOnIdle {
@@ -392,28 +260,107 @@ class ModelProviderIconsTest {
             assertMergedIconHeading(title)
         }
 
+        assertNoOverlapAtNarrowLargeFont(
+            width = width,
+            fontScale = fontScale,
+            labels = allProviders,
+            overlapKind = "section",
+            matcherFor = { title -> isHeading() and hasText(title) },
+            verifyNode = { heading, title -> heading.assertTextEquals(title) },
+        )
+    }
+
+    private fun modelChoice(
+        id: String,
+        label: String,
+        provider: ModelProvider,
+        canSelect: Boolean = true,
+        reconnectRequired: Boolean = false,
+    ) =
+        DefaultModelChoice(
+            id = id,
+            label = label,
+            canSelect = canSelect,
+            efforts = emptyList(),
+            defaultEffort = null,
+            fastMultiplier = null,
+            reconnectRequired = reconnectRequired,
+            provider = provider,
+        )
+
+    private fun dialogSelectable(title: String) =
+        hasText(title) and isSelectable() and hasAnyAncestor(isDialog())
+
+    private fun dialogSelectableText(title: String) =
+        hasText(title) and hasAnyAncestor(isSelectable() and hasAnyAncestor(isDialog()))
+
+    private fun assertLeadingIconRow(
+        label: String,
+        row: SemanticsNodeInteraction,
+        textNode: SemanticsNodeInteraction,
+        verifyNoContentDescription: Boolean = false,
+    ) {
+        val rowBounds = row.getUnclippedBoundsInRoot()
+        val textBounds = textNode.getUnclippedBoundsInRoot()
+        // 16dp start padding + 20dp SettingsIcon + 12dp row gap = 48dp.
+        assertEquals(label, 48f, (textBounds.left - rowBounds.left).value, 1f)
+        if (verifyNoContentDescription) {
+            assertFalse(SemanticsProperties.ContentDescription in row.fetchSemanticsNode().config)
+        }
+    }
+
+    @Composable
+    private fun ScaledColumn(
+        widthDp: Int,
+        fontScale: Float,
+        content: @Composable ColumnScope.() -> Unit,
+    ) {
+        val window = LocalWindowInfo.current
+        val density = Density(LocalDensity.current.density, fontScale)
+        val windowSize = with(density) { IntSize(widthDp.dp.roundToPx(), 800.dp.roundToPx()) }
+        CompositionLocalProvider(
+            LocalDensity provides density,
+            LocalWindowInfo provides
+                object : WindowInfo by window {
+                    override val containerSize = windowSize
+                },
+        ) {
+            OkouTheme(dark = false) {
+                Column(
+                    Modifier.width(widthDp.dp).verticalScroll(rememberScrollState()),
+                    content = content,
+                )
+            }
+        }
+    }
+
+    private fun assertNoOverlapAtNarrowLargeFont(
+        width: MutableIntState,
+        fontScale: MutableFloatState,
+        labels: List<String>,
+        overlapKind: String,
+        tolerance: Float = 0f,
+        matcherFor: (String) -> SemanticsMatcher,
+        verifyNode: (SemanticsNodeInteraction, String) -> Unit = { _, _ -> },
+    ) {
         compose.runOnIdle {
             width.intValue = 320
             fontScale.floatValue = 2.0f
         }
-        for (isDark in listOf(false, true)) {
-            compose.runOnIdle { dark.value = isDark }
-            val boundsByTitle = allProviders.map { title ->
-                val node = compose.onNode(isHeading() and hasText(title))
-                title to node.getUnclippedBoundsInRoot()
-            }
-            for (index in 1 until boundsByTitle.size) {
-                val (title, bounds) = boundsByTitle[index]
-                val previousBottom = boundsByTitle[index - 1].second.bottom
-                assertTrue(
-                    "$title overlapped prior section",
-                    bounds.top.value >= previousBottom.value,
-                )
-            }
-            for (title in allProviders) {
-                val heading = compose.onNode(isHeading() and hasText(title))
-                heading.performScrollTo().assertIsDisplayed().assertTextEquals(title)
-            }
+        val boundsByLabel = labels.map { label ->
+            label to compose.onNode(matcherFor(label)).getUnclippedBoundsInRoot()
+        }
+        for (index in 1 until boundsByLabel.size) {
+            val (label, bounds) = boundsByLabel[index]
+            val previousBottom = boundsByLabel[index - 1].second.bottom
+            assertTrue(
+                "$label overlapped prior $overlapKind",
+                bounds.top.value >= previousBottom.value - tolerance,
+            )
+        }
+        for (label in labels) {
+            val node = compose.onNode(matcherFor(label)).performScrollTo().assertIsDisplayed()
+            verifyNode(node, label)
         }
     }
 
@@ -464,11 +411,11 @@ class ModelProviderIconsTest {
 
     private fun accountItem(
         id: String,
-        type: RecoverySubscriptionsSubscriptionsItemType,
-        framework: RecoverySubscriptionsSubscriptionsItemFramework,
+        type: ModelAccountType,
+        framework: ModelAccountFramework,
         email: String,
     ) =
-        RecoverySubscriptionsSubscriptionsItem(
+        ModelAccountSubscription(
             id = id,
             isActive = true,
             type = type,

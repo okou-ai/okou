@@ -14,6 +14,7 @@ import type { ImageLoadSignals } from "../../signals/image-load.ts";
 import {
   activeSidebarBrowserThreadId$,
   openThreadBrowserSession$,
+  openThreadBrowserSessionCard$,
 } from "../../signals/chat-page/thread-sidebar-coordinator.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
@@ -205,8 +206,7 @@ function BrowserSessionCardState({ signals }: BrowserSessionCardProps) {
   const sessionLoadable = useLastLoadable(signals.session$);
   const selectedBrowserThreadId = useGet(activeSidebarBrowserThreadId$);
   const pageSignal = useGet(pageSignal$);
-  const openSidebar = useSet(openThreadBrowserSession$);
-  const start = useSet(signals.start$);
+  const openCard = useSet(openThreadBrowserSessionCard$);
 
   if (sessionLoadable.state === "loading") {
     return <BrowserSessionCardSkeleton />;
@@ -240,11 +240,7 @@ function BrowserSessionCardState({ signals }: BrowserSessionCardProps) {
             { name: session.name },
           )}
           onClick={() => {
-            // Select viewer acquisition before Start captures its async owner.
-            openSidebar(signals.threadId);
-            if (live && !selected) {
-              detach(start(pageSignal), Reason.DomCallback);
-            }
+            detach(openCard(signals, live, pageSignal), Reason.DomCallback);
           }}
         />
       }

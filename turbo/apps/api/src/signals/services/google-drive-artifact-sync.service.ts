@@ -38,6 +38,7 @@ import { logger } from "../../lib/log";
 import { inferMimetype } from "../../lib/mimetype";
 import {
   badRequestMessage,
+  httpError,
   isBadRequestResponse,
   notFound,
 } from "../../lib/error";
@@ -1498,6 +1499,20 @@ function driveScopeRequired(connectionId: string) {
 
 type DriveScopeRequiredResponse = ReturnType<typeof driveScopeRequired>;
 
+function driveStorageFull() {
+  return httpError(
+    400,
+    "GOOGLE_DRIVE_STORAGE_FULL",
+    "Your Google Drive storage is full. Free up space or switch to another account, then try again.",
+  );
+}
+
+type DriveSyncResponse =
+  | BadRequestResponse
+  | DriveScopeRequiredResponse
+  | ReturnType<typeof driveStorageFull>
+  | { readonly status: 200; readonly body: DriveSyncResult };
+
 /**
  * Upload an owned artifact to the caller's authorized Google Drive account.
  *
@@ -1509,6 +1524,7 @@ type DriveScopeRequiredResponse = ReturnType<typeof driveScopeRequired>;
  *    needs reconnection or has no usable credentials.
  *  - 400 "This artifact file cannot be synced to Google Drive" — file
  *    location is missing or doesn't match a caller-owned artifact prefix.
+ *  - 400 `GOOGLE_DRIVE_STORAGE_FULL` — the destination is out of space.
  *  - 400 "Google Drive upload failed with HTTP <status>" — upload error
  *    after refresh-token retry exhausted.
  *  - 403 `GOOGLE_DRIVE_SCOPE_REQUIRED` — exact-account consent is needed.
@@ -1519,12 +1535,7 @@ export const syncArtifactToGoogleDrive$ = command(
     { set },
     args: SyncArtifactArgs,
     signal: AbortSignal,
-  ): Promise<
-    | NotFoundResponse
-    | BadRequestResponse
-    | DriveScopeRequiredResponse
-    | { readonly status: 200; readonly body: DriveSyncResult }
-  > => {
+  ): Promise<NotFoundResponse | DriveSyncResponse> => {
     const featureSwitchContext = await set(
       loadUserFeatureSwitchContext$,
       args.orgId,
@@ -1733,11 +1744,7 @@ async function finishDriveUpload(
     readonly conversionTarget: GoogleWorkspaceConversionTarget | undefined;
   },
   signal: AbortSignal,
-): Promise<
-  | BadRequestResponse
-  | DriveScopeRequiredResponse
-  | { readonly status: 200; readonly body: DriveSyncResult }
-> {
+): Promise<DriveSyncResponse> {
   const { upload, accessToken, connectionId, conversionTarget } = args;
   const { response } = upload;
   if (!response.ok) {
@@ -1759,6 +1766,12 @@ async function finishDriveUpload(
         attempt: upload.attempt,
       });
       return driveScopeRequired(connectionId);
+    }
+    if (
+      response.status === 403 &&
+      providerReasons.includes("storageQuotaExceeded")
+    ) {
+      return driveStorageFull();
     }
     log.warn("Google Drive artifact upload failed", {
       operation: "artifact_upload",
@@ -1890,11 +1903,7 @@ const uploadResolvedArtifact$ = command(
       readonly featureSwitchContext: FeatureSwitchContext;
     },
     signal: AbortSignal,
-  ): Promise<
-    | BadRequestResponse
-    | DriveScopeRequiredResponse
-    | { readonly status: 200; readonly body: DriveSyncResult }
-  > => {
+  ): Promise<DriveSyncResponse> => {
     const { args, artifact, tokens, featureSwitchContext } = params;
     const content = await set(loadArtifactContent$, artifact, args, signal);
     if (!content) {

@@ -24,10 +24,7 @@ import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chatEventWire
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -160,24 +157,38 @@ class ForYouSingleShotReadRetryTest {
         assertEquals(listOf("first", "second"), feedback)
     }
 
+    private fun TestScope.step(ms: Long) {
+        advanceTimeBy(ms)
+        runCurrent()
+    }
+
     private fun cards(vararg items: String): ForYouCards =
         json.decodeFromString("""{"items":[${items.joinToString()}]}""")
 
-    private fun suggestion(id: String, sourcePrefix: String = ""): String {
-        fun draft(source: String) =
-            """{"draftUserMessage":{"version":1,"parts":[{"type":"chat_thread","threadId":"$sourcePrefix$source"}]},"draftAttachments":null}"""
-        return """
-            {"id":"$id","type":"suggestion","content":{
-              "title":"Follow-up","rationale":"Review the source chats.",
-              "options":[
-                {"id":"a","label":"A","description":"Continue","threadId":"${sourcePrefix}option-a","draft":${draft("draft-a")}},
-                {"id":"b","label":"B","description":"Continue","threadId":"${sourcePrefix}option-b","draft":${draft("draft-b")}}
-              ],
-              "customOption":{"threadId":"${sourcePrefix}custom","draft":${draft("custom-draft")}}
-            }}
+    private fun suggestion(
+        id: String,
+        sourcePrefix: String = "",
+        optionsJson: String =
+            """
+            {"id":"a","label":"A","description":"Continue","threadId":"${sourcePrefix}option-a","draft":${draftJson("${sourcePrefix}draft-a")}},
+            {"id":"b","label":"B","description":"Continue","threadId":"${sourcePrefix}option-b","draft":${draftJson("${sourcePrefix}draft-b")}}
+            """
+                .trimIndent(),
+        customOptionJson: String =
+            """{"threadId":"${sourcePrefix}custom","draft":${draftJson("${sourcePrefix}custom-draft")}}""",
+        extraFields: String = "",
+    ): String =
+        """
+        {"id":"$id","type":"suggestion",$extraFields"content":{
+          "title":"Follow-up","rationale":"Review the source chats.",
+          "options":[$optionsJson],
+          "customOption":$customOptionJson
+        }}
         """
             .trimIndent()
-    }
+
+    private fun draftJson(sourceThreadId: String) =
+        """{"draftUserMessage":{"version":1,"parts":[{"type":"chat_thread","threadId":"$sourceThreadId"}]},"draftAttachments":null}"""
 
     private fun check(block: suspend TestScope.(Service, ForYouModel) -> Unit) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -212,87 +223,59 @@ class ForYouSingleShotReadRetryTest {
             }
         try {
             val chats =
-                ViewModelProvider(
-                    store,
-                    viewModelFactory {
-                        initializer {
-                            ChatListModel(
-                                chatService,
-                                cache,
-                                identity,
-                                { true },
-                                {},
-                                dispatcher,
-                            )
-                        }
-                    },
-                )[ChatListModel::class.java]
+                ChatListModel(chatService, cache, identity, { true }, {}, dispatcher).also {
+                    store.put("chats", it)
+                }
             val composer =
-                ViewModelProvider(
-                    store,
-                    viewModelFactory {
-                        initializer {
-                            ChatComposerModel(
-                                composerService,
-                                journal,
-                                identity,
-                                { true },
-                                {},
-                                {},
-                                chatList = chats,
-                            )
-                        }
-                    },
-                )[ChatComposerModel::class.java]
+                ChatComposerModel(
+                        composerService,
+                        journal,
+                        identity,
+                        { true },
+                        {},
+                        {},
+                        chatList = chats,
+                    )
+                    .also { store.put("composer", it) }
             val model =
-                ViewModelProvider(
-                    store,
-                    viewModelFactory {
-                        initializer {
-                            ForYouModel(
-                                service,
-                                chats,
-                                CompletableDeferred(composer),
-                                { true },
-                                {},
-                            )
-                        }
-                    },
-                )[ForYouModel::class.java]
+                ForYouModel(service, chats, CompletableDeferred(composer), { true }, {}).also {
+                    store.put("for-you", it)
+                }
             block(service, model)
         } finally {
-            store.clear()
-            runCurrent()
-            journal.close()
-            cache.close()
-            Dispatchers.resetMain()
+            try {
+                store.clear()
+                runCurrent()
+            } finally {
+                try {
+                    journal.close()
+                } finally {
+                    try {
+                        cache.close()
+                    } finally {
+                        Dispatchers.resetMain()
+                    }
+                }
+            }
         }
     }
 
     @Test
     fun passiveSourceCheckRetiresOnHideWhileActiveActionCompletesSourceRetry() =
         check { service, model ->
-            val cardsJson =
-                """
-                {"items":[{
-                  "id":"$FIRST_SUGGESTION","type":"suggestion","priority":1,
-                  "createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","expiresAt":"2027-12-01T00:00:00.000Z",
-                  "state":{"status":"active","selectedOptionId":null,"feedbacks":[]},
-                  "customContextVersion":"${"a".repeat(64)}","consumeToken":"${"b".repeat(64)}",
-                  "content":{
-                    "title":"Follow up on interview notes",
-                    "rationale":"Sort recurring setup issues.",
-                    "options":[{
-                      "id":"continue","label":"Continue","description":"Add to existing draft",
-                      "threadId":"$CHAT_PERSONAL",
-                      "draft":{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"Sort the interview notes."}]},"draftAttachments":null}
-                    }],
-                    "customOption":{"id":"custom","threadId":"$CHAT_PERSONAL","draft":{"draftUserMessage":{"version":1,"parts":[{"type":"feedback","quote":"Setup","note":[]}]},"draftAttachments":null}}
-                  }
-                }]}
-                """
-                    .trimIndent()
-            service.cardsRead = { json.decodeFromString(cardsJson) }
+            service.cardsRead = {
+                cards(
+                    suggestion(
+                        id = FIRST_SUGGESTION,
+                        optionsJson =
+                            """{"id":"continue","label":"Continue","description":"Add to existing draft","threadId":"$CHAT_PERSONAL","draft":{"draftUserMessage":{"version":1,"parts":[{"type":"text","text":"Sort the interview notes."}]},"draftAttachments":null}}""",
+                        customOptionJson =
+                            """{"id":"custom","threadId":"$CHAT_PERSONAL","draft":{"draftUserMessage":{"version":1,"parts":[{"type":"feedback","quote":"Setup","note":[]}]},"draftAttachments":null}}""",
+                        extraFields =
+                            """"priority":1,"createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","expiresAt":"2027-12-01T00:00:00.000Z","state":{"status":"active","selectedOptionId":null,"feedbacks":[]},"customContextVersion":"${"a".repeat(64)}","consumeToken":"${"b".repeat(64)}",""",
+                    ),
+                )
+            }
             service.sourceRead = { id ->
                 when (id) {
                     CHAT_IN_PROJECT -> throw ApiFailure.Http(503, null, null, null)
@@ -313,8 +296,7 @@ class ForYouSingleShotReadRetryTest {
             runCurrent()
             assertEquals(1, service.sourceAttempts[CHAT_IN_PROJECT])
             model.visible(false)
-            advanceTimeBy(5_000)
-            runCurrent()
+            step(5_000)
             assertEquals(1, service.sourceAttempts[CHAT_IN_PROJECT])
 
             // Active Choose action keeps retrying source(id) even if For You hides mid-retry.
@@ -325,8 +307,7 @@ class ForYouSingleShotReadRetryTest {
             runCurrent()
             assertEquals(1, service.sourceAttempts[CHAT_PERSONAL])
             model.visible(false)
-            advanceTimeBy(3_000)
-            runCurrent()
+            step(3_000)
             assertEquals(2, service.sourceAttempts[CHAT_PERSONAL])
             assertEquals(listOf(FIRST_SUGGESTION to "continue"), service.consumedOptions)
             assertTrue(model.state.value.cards.orEmpty().isEmpty())

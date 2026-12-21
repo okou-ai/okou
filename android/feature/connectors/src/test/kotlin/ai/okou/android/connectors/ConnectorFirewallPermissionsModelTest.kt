@@ -7,6 +7,7 @@ import ai.okou.android.connectors.ConnectorPermissionAccess as Access
 import ai.okou.android.connectors.ConnectorPermissionInvalidation as Invalidation
 import ai.okou.android.connectors.ConnectorPermissionSave as SaveState
 import ai.okou.android.connectors.ConnectorReadFailure as ReadFailure
+import ai.okou.android.state.ConnectorDirectoryScope
 import java.util.concurrent.CountDownLatch
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
@@ -44,7 +45,7 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
         }
 
     private suspend fun ConnectorModel.openPermissions(slug: String? = null) {
-        if (slug != null) select(slug)
+        if (slug != null) select(ConnectorTarget.Builtin(slug))
         showPermissions()
         val _ = await {
             (slug == null || it.slug == slug) &&
@@ -275,7 +276,7 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
                 model.openPermissions("slack")
                 assertEquals(Policy.Allow, model.ui.policy(CAL_READ))
             }
-            model.select(CONNECTOR_CALENDAR)
+            model.select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
             model.showPermissions()
             val cal = model.await {
                 it.slug == CONNECTOR_CALENDAR && it.policy(CAL_WRITE) == Policy.Deny
@@ -303,7 +304,7 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
             model.pauseAndResume()
             val _ = model.await { it.connected.failure == ReadFailure.Unavailable }
             withLatch({ fixture.accountsReplyGate = it }) {
-                model.select(CONNECTOR_CALENDAR)
+                model.select(ConnectorTarget.Builtin(CONNECTOR_CALENDAR))
                 model.showPermissions()
                 val pending = model.await {
                     it.slug == CONNECTOR_CALENDAR &&
@@ -344,7 +345,7 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
                 model.openPermissions(CONNECTOR_CALENDAR)
                 model.edit(CAL_WRITE, Choice.Deny)
                 fixture.rejectOverviewStatus = 403
-                model.enterDirectoryTab(connected = true)
+                model.enterDirectoryTab(ConnectorDirectoryScope.Connected)
                 val pending = model.await {
                     it.connected.failure == ReadFailure.Unavailable &&
                         it.permissionGrants.data == null
@@ -368,7 +369,7 @@ internal class ConnectorFirewallPermissionsModelTest : ConnectorModelTestFixture
             }
             model.editAndSave(CAL_WRITE, Choice.Deny)
             rejected.awaitReady()
-            model.select("slack")
+            model.select(ConnectorTarget.Builtin("slack"))
             fixture.firewallWriteRetryAfterSeconds = null
             fixture.firewallWriteStatusForSlug = null
             model.openPermissions(CONNECTOR_CALENDAR)

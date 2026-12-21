@@ -84,6 +84,10 @@ private constructor(
     val runId: String?
         get() = facts.runId
 
+    internal val workflowRecap =
+        if (facts.eventType == HistoryEventType.OutputMessage) content?.let(::readWorkflowRecap)
+        else null
+
     val revokesId: String?
         get() = facts.revokesEventId
 

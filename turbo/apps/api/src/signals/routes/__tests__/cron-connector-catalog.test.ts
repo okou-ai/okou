@@ -15,6 +15,7 @@ import {
   webhookClerkContract,
   webhookCompleteContract,
 } from "@okouai/api-contracts/contracts/webhooks";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { getCustomConnectorSkillName } from "@okouai/core/storage-names";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it, onTestFinished, test } from "vitest";
@@ -604,6 +605,9 @@ describe("connector catalog valid lifecycle Run flows", () => {
       const updatedMarkdown = "# Queued Skill v2\nUpdated connector guidance.";
 
       await envSetup.awaitBootstrap();
+      await connectors.updateFeatureSwitches(actor, {
+        [FeatureSwitchKey.OnDemandConnectorSkills]: false,
+      });
       const [connector] = await Promise.all([
         connectors.createCustomConnector(actor, {
           displayName: "Queued Skill Connector",

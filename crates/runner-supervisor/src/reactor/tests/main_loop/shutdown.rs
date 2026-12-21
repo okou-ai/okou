@@ -104,7 +104,6 @@ async fn shutdown_joins_accepted_fresh_archive_before_stopped() {
     });
     let manifest = runner_types::storage_manifest::StorageManifest {
         storages: vec![runner_types::storage_manifest::StorageEntry {
-            template_guidance: None,
             name: "shutdown-archive".into(),
             mount_path: "/mnt/archive".into(),
             vas_storage_name: "shutdown-archive".into(),
@@ -115,12 +114,7 @@ async fn shutdown_joins_accepted_fresh_archive_before_stopped() {
         artifacts: Vec::new(),
     };
     let mut plan = runner_storage::storage_plan::build_storage_plan(&manifest, None).unwrap();
-    let mut telemetry = crate::telemetry::JobTelemetry::new(
-        config.exec_config.http.clone(),
-        RunId::new_v4(),
-        "test".into(),
-        None,
-    );
+    let mut telemetry = crate::telemetry::JobTelemetry::new(RunId::new_v4(), None);
     let delivery = crate::storage_cache::prepare_fresh_archive_delivery(
         &mut plan,
         &config.exec_config.home,

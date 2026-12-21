@@ -11,7 +11,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow, now } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatThreadUsageRoutes } from "../chat-threads-usage";
-import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
+import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { publicChatActor } from "./helpers/public-chat-actor";
@@ -61,7 +61,7 @@ function observation(observedAt: number): UsageEvent {
 }
 
 function report(scene: Scene, observedAt: number) {
-  return setupApp({ context, routes: webhooksAgentHealthUsageTelemetryRoutes })(
+  return setupApp({ context, routes: webhooksAgentHealthUsageRoutes })(
     runWebhookContract,
   ).usageEvent({
     headers: scene.headers,

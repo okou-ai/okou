@@ -1,18 +1,19 @@
 package ai.okou.android.workflows
 
-import ai.okou.android.api.generated.WorkflowAutomation
-import ai.okou.android.api.generated.WorkflowAutomationVariant10
-import ai.okou.android.api.generated.WorkflowAutomationVariant10EventConfigFiltersConclusionsItem as RunConclusion
-import ai.okou.android.api.generated.WorkflowAutomationVariant5
-import ai.okou.android.api.generated.WorkflowAutomationVariant5EventConfigFiltersStatesItem as DeploymentState
-import ai.okou.android.api.generated.WorkflowAutomationVariant6
-import ai.okou.android.api.generated.WorkflowAutomationVariant6EventConfigFiltersSubject as CommentSubject
-import ai.okou.android.api.generated.WorkflowAutomationVariant7
-import ai.okou.android.api.generated.WorkflowAutomationVariant7EventConfigAction as PullRequestAction
-import ai.okou.android.api.generated.WorkflowAutomationVariant8
-import ai.okou.android.api.generated.WorkflowAutomationVariant8EventConfigFiltersReviewStatesItem as ReviewState
-import ai.okou.android.api.generated.WorkflowAutomationVariant9
-import ai.okou.android.api.generated.WorkflowAutomationVariant9EventConfigFiltersConclusionsItem as JobConclusion
+import ai.okou.android.api.generated.workflows.WorkflowAutomation
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant10
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant10EventConfigFiltersConclusionsItem as RunConclusion
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant5
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant5EventConfigFiltersStatesItem as DeploymentState
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant6
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant6EventConfigFiltersSubject as CommentSubject
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant7
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant7EventConfigAction as PullRequestAction
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant8
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant8EventConfigFiltersReviewStatesItem as ReviewState
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant9
+import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant9EventConfigFiltersConclusionsItem as JobConclusion
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.workflows.R
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
@@ -130,7 +131,7 @@ private fun GithubCondition(@StringRes label: Int, values: List<String>?) {
 @Composable
 private fun GithubCondition(@StringRes label: Int, value: String) {
     WorkflowSecondary(
-        stringResource(R.string.workflow_github_filter_summary, stringResource(label), value),
+        stringResource(UiR.string.artifact_metadata, stringResource(label), value),
         small = true,
     )
 }

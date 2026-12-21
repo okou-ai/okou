@@ -67,7 +67,10 @@ export async function serveTunnelForward(
   reason: string,
   lifetime?: AbortSignal,
 ): Promise<Server> {
-  const target = address === "svc:agent" ? address : `tcp://${address}`;
+  const target =
+    address === "svc:agent" || address === "svc:agent:context"
+      ? address
+      : `tcp://${address}`;
   // Half-close is forwarded as FIN, so keep each direction open until its
   // own side ends.
   const server = createServer({ allowHalfOpen: true }, (socket) => {
@@ -88,25 +91,28 @@ export async function serveTunnelForward(
       stream?.reset("cancelled", "The local connection failed");
       socket.destroy();
     });
-    tunnel.session
-      .openStream(target, {
+    async function open() {
+      await tunnel.beforeOpen?.();
+      if (socket.destroyed) throw new Error("Local connection closed");
+      return tunnel.session.openStream(target, {
         signal: lifetime,
         ...(tunnel.managed ? {} : { reason, ...tunnel.thread }),
-      })
-      .then(
-        (opened) => {
-          if (socket.destroyed) {
-            opened.reset("cancelled", "The local connection closed");
-            return;
-          }
-          stream = opened;
-          bridge(socket, opened, log);
-        },
-        (error: unknown) => {
-          log(`could not open ${target}: ${messageOf(error)}`);
-          socket.destroy();
-        },
-      );
+      });
+    }
+    open().then(
+      (opened) => {
+        if (socket.destroyed) {
+          opened.reset("cancelled", "The local connection closed");
+          return;
+        }
+        stream = opened;
+        bridge(socket, opened, log);
+      },
+      (error: unknown) => {
+        log(`could not open ${target}: ${messageOf(error)}`);
+        socket.destroy();
+      },
+    );
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

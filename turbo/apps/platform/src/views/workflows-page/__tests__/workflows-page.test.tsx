@@ -1,5 +1,10 @@
+import { billingStatusContract } from "@okouai/api-contracts/contracts/billing";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
+import {
+  billingPlanCapabilities,
+  defaultBillingStatus,
+} from "../../../mocks/handlers/api-billing.ts";
 import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
 import {
   mockPublicConnectorStatus,
@@ -1328,4 +1333,92 @@ test("workflows-page-068 the Sales Research title reveals the initials of its ow
   expect(
     within(tooltip).getByText("Test User", { exact: true }),
   ).toBeInTheDocument();
+});
+
+test("creating a webhook automation reloads on close and clears credentials before reopen", async () => {
+  context.mocks.data.org({ tier: "team", role: "admin" });
+  context.mocks.api(billingStatusContract.get, ({ respond }) => {
+    return respond(200, {
+      ...defaultBillingStatus(),
+      tier: "team",
+      ...billingPlanCapabilities("team"),
+    });
+  });
+  const { base, sales } = directory();
+  const webhookUrl = "https://hooks.example.org/inbound/sales";
+  const webhookSecret = "whsec-one-time-secret";
+  context.mocks.api(workflowAutomationsContract.create, ({ body, respond }) => {
+    if (
+      !("eventType" in body) ||
+      body.eventType !== "webhook-received" ||
+      !body.eventConfig
+    ) {
+      throw new Error("Expected webhook trigger");
+    }
+    const created: Extract<
+      WorkflowAutomationSummary,
+      { eventType: "webhook-received" }
+    > = {
+      ...weekday(),
+      kind: "event",
+      eventType: "webhook-received",
+      eventConfig: body.eventConfig,
+      schedule: null,
+      scheduleSummary: null,
+      webhookUrl,
+      webhookSecret,
+      secretLastFour: "cret",
+      lastReceivedAt: null,
+    };
+    sales.automations = [created];
+    return respond(201, created);
+  });
+  await setupPage({ context, path: base + "/automations" });
+  await chooseAutomation("Integrations", "Webhook");
+  const dialog = await screen.findByRole("dialog", {
+    name: "Add webhook automation",
+  });
+  click(await findAction("button", "Create webhook", dialog));
+  await expect(
+    within(dialog).findByDisplayValue(webhookUrl),
+  ).resolves.toBeInTheDocument();
+  expect(within(dialog).getByDisplayValue(webhookSecret)).toBeInTheDocument();
+  click(await findAction("button", "Done", dialog));
+  await waitFor(() => {
+    expect(
+      screen.queryByRole("dialog", { name: "Add webhook automation" }),
+    ).toBeNull();
+  });
+  await expect(
+    screen.findByRole("group", { name: "Webhook" }),
+  ).resolves.toBeInTheDocument();
+  await chooseAutomation("Integrations", "Webhook");
+  const reopened = await screen.findByRole("dialog", {
+    name: "Add webhook automation",
+  });
+  await expect(
+    findAction("button", "Create webhook", reopened),
+  ).resolves.toBeInTheDocument();
+  expect(within(reopened).queryByDisplayValue(webhookSecret)).toBeNull();
+});
+
+test("upgrading from the webhook upgrade dialog closes it and opens the plan chooser", async () => {
+  context.mocks.data.org({ tier: "pro", role: "admin" });
+  const { base } = directory();
+  await setupPage({ context, path: base + "/automations" });
+  click(await findAction("button", "Add automation"));
+  const picker = await screen.findByRole("dialog");
+  click(await findAction("button", "Integrations", picker));
+  await within(picker).findByText("Team", { exact: true });
+  click(await within(picker).findByText("Webhook", { exact: true }));
+  const upgradeDialog = await screen.findByRole("dialog", {
+    name: "Upgrade for webhook automations",
+  });
+  click(await findAction("button", "Upgrade to Team", upgradeDialog));
+  await expect(
+    screen.findByRole("dialog", { name: "Choose a plan" }),
+  ).resolves.toBeInTheDocument();
+  expect(
+    screen.queryByRole("dialog", { name: "Upgrade for webhook automations" }),
+  ).toBeNull();
 });

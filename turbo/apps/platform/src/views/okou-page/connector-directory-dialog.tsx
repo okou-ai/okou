@@ -21,8 +21,7 @@ import {
 import { Button, cn, LoadErrorRow } from "@okouai/ui";
 import type { PlatformConnectorCatalogStatusItem } from "../../signals/connector-domain.ts";
 import { connectedConnectorTargetKeys$ } from "../../signals/okou-page/connector-accounts.ts";
-import { cancelCustomConnectorDirectoryConnection$ } from "../../signals/okou-page/settings/custom-connectors.ts";
-import { cancelBuiltinConnectorConnection$ } from "../../signals/okou-page/settings/connectors.ts";
+import { cancelConnectorDirectoryConnection$ } from "../../signals/okou-page/settings/connector-connect-continuation.ts";
 import { RailPager } from "./rail-pager.tsx";
 import { CATEGORY_RAIL_FADE, RAIL_ROOT_CLASS } from "./rail-boundary.ts";
 import { RailViewport } from "./rail-viewport.tsx";
@@ -735,10 +734,7 @@ function useDirectoryDialogOpenChange(
   connecting: boolean,
   onClose: () => void,
 ): NonNullable<React.ComponentProps<typeof Dialog>["onOpenChange"]> {
-  const cancelConnection = useSet(cancelBuiltinConnectorConnection$);
-  const cancelCustomConnection = useSet(
-    cancelCustomConnectorDirectoryConnection$,
-  );
+  const cancelConnection = useSet(cancelConnectorDirectoryConnection$);
   return (open, details) => {
     if (!open && connecting && details.reason === "outside-press") {
       details.cancel();
@@ -747,7 +743,6 @@ function useDirectoryDialogOpenChange(
     if (!open) {
       if (connecting) {
         cancelConnection();
-        cancelCustomConnection();
       }
       onClose();
     }

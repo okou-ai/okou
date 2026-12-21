@@ -32,8 +32,9 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "접속 중인 컴퓨터",
-      "connectors": "사용한 커넥터",
+      "computers": "기기",
+      "connectors": "커넥터",
+      "subagents": "하위 에이전트",
       "tasks": "작업",
       "title": "실행 현황"
     },
@@ -775,8 +776,8 @@
       "durationOptions": {
         "always": "항상",
         "oneHour": "1시간",
-        "sevenDays": "7일",
-        "twentyFourHours": "24시간"
+        "twentyFourHours": "24시간",
+        "twoHours": "2시간"
       },
       "errors": {
         "loadGrants": "권한 부여 로드 실패",
@@ -1508,8 +1509,6 @@
       "institutionFallback": "금융 기관",
       "loadFailed": "뱅킹 접근을 불러오지 못했습니다",
       "noAccounts": "사용 가능한 정상 계좌가 없습니다. 먼저 금융 기관을 다시 연결하거나 복구하세요.",
-      "oneDay": "24시간",
-      "oneHour": "1시간",
       "popupBlocked": "{{assistantName}}의 팝업을 허용한 후 다시 시도해 주세요.",
       "readOnly": "계좌, 잔액 및 거래 · 읽기 전용",
       "repair": "복구",
@@ -1517,8 +1516,6 @@
       "revoke": "철회",
       "revokeConfirm": "이 워크스페이스의 뱅킹 접근 권한을 철회하시겠습니까?",
       "selectAccounts": "계좌 선택",
-      "sevenDays": "7일",
-      "thirtyDays": "30일",
       "title": "뱅킹 접근 요청",
       "waiting": "Mastercard Data Connect에서 완료하기를 기다리고 있습니다. 완료한 후 채팅으로 돌아오세요."
     },
@@ -1795,7 +1792,6 @@
       "accountFallback": "커넥터 계정",
       "actionFailed": "계정 접근을 확인하지 못했습니다.",
       "allowed": "{{account}} 접근 허용됨",
-      "allowForHour": "1시간 동안 허용",
       "continuationSent": "계속 진행 요청을 보냈습니다",
       "continue": "계속",
       "continuing": "계속하는 중…",
@@ -2651,7 +2647,38 @@
       }
     },
     "templates": {
+      "brandGuides": {
+        "alder-fell": "숙박 · Alder Fell",
+        "axiom": "건축 · AXIOM",
+        "bytebloom": "꽃집 · bytebloom",
+        "cairn": "출판 · cairn",
+        "coda": "연극 · Coda",
+        "deka": "산업 디자인 · Deka",
+        "fallow": "와인 · Fallow",
+        "folio": "소프트웨어 · Folio",
+        "iriel": "주얼리 · IRIEL",
+        "kiln": "도예 · Kiln",
+        "kumo": "소매 · kumo",
+        "limone": "외식 · limone",
+        "mingle": "소프트웨어 · mingle",
+        "noctelle": "오페라 · NOCTELLE",
+        "onda": "유리 · Onda",
+        "orika": "꽃집 · Orika",
+        "pace": "소프트웨어 · PACE",
+        "parall": "광학 · Parall",
+        "phase": "소프트웨어 · Phase",
+        "pomp": "디자인 · POMP",
+        "puffin": "리빙 · Puffin",
+        "relai": "사이클 · Relai",
+        "revia": "무용 · Revia",
+        "selo": "섬유 · Selo",
+        "sovra": "음악 · SOVRA",
+        "tally": "소프트웨어 · Tally",
+        "twice": "전시 · TWICE",
+        "velin": "향수 · Velin"
+      },
       "categories": {
+        "brandGuides": "브랜드 가이드",
         "illustration": "일러스트",
         "poster": "포스터",
         "presentation": "프레젠테이션",
@@ -2662,10 +2689,13 @@
         "website": "웹사이트",
         "workflow": "워크플로"
       },
+      "noMatches": "일치하는 템플릿이 없습니다",
       "previewTemplate": "템플릿 미리보기 {{title}}",
       "removeTemplate": "템플릿 삭제 {{title}}",
       "removeWebsite": "웹사이트 템플릿 삭제 {{title}}",
       "removeWorkflow": "워크플로 템플릿 삭제 {{title}}",
+      "search": "템플릿 검색",
+      "searchCharts": "차트 검색",
       "socialFormats": {
         "articleCover": "게시글 커버",
         "cover": "페이지 커버",
@@ -2907,7 +2937,6 @@
     "workspace": {
       "back": "뒤로",
       "browseFailed": "폴더를 불러오지 못했습니다.",
-      "browseTimeout": "폴더를 읽는 시간이 초과되었습니다.",
       "chooseComputer": "컴퓨터 선택",
       "computerOffline": "컴퓨터가 오프라인입니다.",
       "enterPath": "경로 입력",
@@ -2958,7 +2987,7 @@
     "scopeHint": "최근 활성 채팅만 표시됩니다. 다른 작업이 컴퓨터를 사용하고 있을 수 있습니다.",
     "team": "나에게 공유된 기기",
     "teamHint": "소유자가 허용한 범위에서 공유받은 기기를 사용하세요.",
-    "title": "클라우드 컴퓨터 및 기기",
+    "title": "컴퓨터",
     "usage": "워크스페이스에서 {{active}} / {{limit}}대 사용 중",
     "view": "클라우드 컴퓨터 및 기기 보기",
     "waitHint": "모든 클라우드 컴퓨터가 사용 중입니다. 여유가 생기면 새 작업이 자동으로 시작됩니다.",
@@ -3389,10 +3418,7 @@
         "mixed": "혼합"
       },
       "allowDuration": {
-        "always": "항상 허용",
-        "oneHour": "1시간 동안 허용",
-        "sevenDays": "7일 동안 허용",
-        "twentyFourHours": "24시간 동안 허용"
+        "always": "항상 허용"
       },
       "allowOptions": "{{permission}} 허용 옵션",
       "always": "항상",
@@ -5079,7 +5105,6 @@
     "description": "관련 채팅을 한곳에 모으세요.",
     "empty": "No chats here yet",
     "expand": "펼치기",
-    "folderAlreadyLinked": "이 폴더는 이미 \"{{name}}\" 프로젝트에 연결되어 있습니다.",
     "fromChat": "Create a Project from this chat",
     "hidePath": "경로 숨기기",
     "localFolder": "로컬 폴더(선택 사항)",
@@ -5094,7 +5119,6 @@
     "new": "새 프로젝트",
     "noMatches": "검색된 프로젝트가 없습니다",
     "noProject": "프로젝트 없음",
-    "openExistingProject": "프로젝트 열기",
     "openHome": "{{name}}에서 새 채팅",
     "options": "Options for {{name}}",
     "project": "Project",
@@ -5176,7 +5200,6 @@
   "remoteDesktop": {
     "automatic": "자동",
     "browserRelay": "브라우저 기본 릴레이",
-    "buffer": "지터 버퍼",
     "clipCopy": "원격 기기에서 복사",
     "clipDisconnected": "클립보드 연결이 끊어졌습니다",
     "clipFailed": "클립보드 전송 실패",
@@ -5190,7 +5213,6 @@
     "connectionFailed": "데스크톱에 연결할 수 없습니다. 다시 시도해 주세요.",
     "control": "제어 시작",
     "controlling": "제어 중",
-    "decode": "디코딩",
     "denied": "원격 기기에서 접근을 허용한 후 다시 시도하세요.",
     "disconnect": "연결 끊기",
     "disconnected": "연결이 끊어졌습니다. 기기 접근 권한을 확인하고 다시 연결하세요.",
@@ -5207,7 +5229,6 @@
     "pathRelay": "현재 경로 릴레이",
     "popout": "새 탭에서 열기",
     "received": "수신량",
-    "relay": "릴레이",
     "release": "제어 중지",
     "resolution": "캡처 해상도",
     "resolutionFailed": "선택한 해상도로 연결할 수 없습니다.",
@@ -5225,15 +5246,14 @@
     "watching": "보기 전용"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "취소하면 모든 채팅에서 새 접근이 차단됩니다. 기존 WebRTC 연결은 유지될 수 있습니다.",
+    "accessImmediateHelp": "취소하면 모든 채팅에서 새 접근이 차단됩니다. 기존 연결은 유지될 수 있습니다.",
     "accessOff": "접근 꺼짐",
-    "accessScope": "취소하면 모든 채팅에서 새 접근이 차단됩니다. 기존 WebRTC 연결은 유지될 수 있습니다.",
+    "accessScope": "취소하면 모든 채팅에서 새 접근이 차단됩니다. 기존 연결은 유지될 수 있습니다.",
     "accessStillActive": "아직 접근 가능",
     "accessUntil": "{{time}}까지",
     "addNode": "노드 추가",
     "agentAccess": "에이전트 권한",
     "allowDuration": "{{duration}} 허용",
-    "allowOneHour": "1시간 동안 허용",
     "alwaysAllowed": "항상 허용",
     "approval": "원격 기기 액세스",
     "approvalReason": "접근 사유",
@@ -5241,6 +5261,8 @@
     "approved": "기기 액세스가 허용되었습니다",
     "ask": "매번 묻기",
     "authorizedCount": "{{value}}대 허용됨",
+    "batchDevices_other": "기기 {{count}}대",
+    "batchScope": "모든 채팅에 적용됩니다. 기존 권한의 만료일은 변경되지 않습니다.",
     "blockAccess": "접근 차단",
     "blocked": "차단됨",
     "cancel": "취소",
@@ -5262,7 +5284,6 @@
     "linux": "Linux",
     "loadFailed": "원격 기기를 불러올 수 없습니다.",
     "mac": "Mac",
-    "macAccessScope": "모든 채팅에서 에이전트가 명령을 실행하고, 파일과 네트워크에 접근하고, 이 Mac을 제어하고, 리소스 사용량을 확인할 수 있습니다.",
     "manage": "기기 관리",
     "minutesLeft": "{{minutes}}분 남음",
     "moreOptions": "{{name}} 추가 옵션",
@@ -5295,7 +5316,7 @@
     "shared": "공유 중",
     "shareDevice": "기기 공유",
     "sharedWithMe": "나와 공유됨",
-    "sharingHelp": "멤버는 데스크톱을 보고 제어할 수 있습니다. 멤버는 자신의 에이전트에 명령 실행, 파일 접근 및 이 기기에서 연결할 수 있는 모든 TCP 포트의 전달을 허용할 수 있습니다. 공유는 나만 관리할 수 있습니다. 멤버는 로컬 셸을 열고 기존 터미널을 보거나 제어하거나 종료할 수 있습니다. 취소하면 모든 채팅에서 새 접근이 차단됩니다. 기존 WebRTC 연결은 유지될 수 있습니다.",
+    "sharingHelp": "멤버는 데스크톱을 보고 제어할 수 있습니다. 멤버는 자신의 에이전트에 명령 실행, 파일 접근 및 이 기기에서 연결할 수 있는 모든 TCP 포트의 전달을 허용할 수 있습니다. 공유는 나만 관리할 수 있습니다. 멤버는 로컬 셸을 열고 기존 터미널을 보거나 제어하거나 종료할 수 있습니다. 취소하면 모든 채팅에서 새 접근이 차단됩니다. 기존 연결은 유지될 수 있습니다.",
     "sharingScope": "공유 범위",
     "specificMembers": "특정 멤버",
     "stopAndAsk": "중지하고 다음에 묻기",
@@ -5313,7 +5334,6 @@
     "usage": {
       "browser": "브라우저",
       "computer": "Computer",
-      "computerEgress": "컴퓨터 인터넷 출구",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 사용률",
       "direct": "직접 연결",
@@ -5323,11 +5343,11 @@
       "memoryUsage": "메모리 사용률",
       "memoryUsed": "메모리 사용량",
       "network": "네트워크",
-      "relay": "중계",
-      "relayNode": "중계 노드",
+      "relay": "릴레이",
       "relayRegions": {
         "ap-cn2": "아시아 태평양 CN2",
         "apac": "아시아 태평양",
+        "cn-beijing": "베이징",
         "eeur": "동유럽",
         "enam": "북미 동부",
         "sam": "남미",
@@ -5336,7 +5356,6 @@
         "wnam": "북미 서부"
       },
       "unavailable": "리소스 정보를 가져올 수 없습니다",
-      "unknownLocation": "알 수 없음",
       "upload": "↑ 업로드"
     },
     "wholeOrganization": "조직 전체"
@@ -5382,6 +5401,7 @@
   },
   "settings": {
     "accountMenu": {
+      "accountSettings": "계정 설정",
       "addAccount": "계정 추가",
       "creditBalance_one": "{{value}} 크레딧",
       "creditBalance_other": "{{value}} 크레딧",
@@ -5706,7 +5726,6 @@
       "description": "이 도구들은 기본 제공 크레딧을 사용하며, Okou가 작업 중 필요에 따라 자동으로 사용합니다. 도구를 끄면 Okou가 해당 도구를 사용하지 않습니다.",
       "disabledForCreation": "{{tool}} 기능이 내 설정에서 꺼져 있습니다",
       "imageModel": {
-        "description": "내장 이미지 생성은 내 작업에 이 모델을 사용합니다.",
         "label": "모델",
         "saveError": "이미지 모델이 저장되지 않았습니다."
       },
@@ -5715,8 +5734,6 @@
       "openSettings": "설정 열기",
       "saveError": "변경 사항이 저장되지 않았습니다.",
       "saving": "저장 중…",
-      "scope": "이 설정은 {{workspace}}의 본인에게만 적용됩니다.",
-      "timing": "변경 사항은 이후 실행에 적용됩니다. 실행 중이거나 이미 준비된 작업은 이전 설정을 유지할 수 있습니다.",
       "title": "기본 제공 도구",
       "tools": {
         "image-generation": {
@@ -5731,8 +5748,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "관리",
-        "sectionTitle": "계정 및 보안"
+        "manage": "관리"
       },
       "appearance": {
         "colorTheme": {
@@ -5820,7 +5836,7 @@
         "sectionTitle": "이메일 구독",
         "title": "이메일 업데이트",
         "unavailable": "이메일 사용 불가",
-        "unavailableDescription": "계정 및 보안에서 이메일을 확인하거나, 전송이 차단된 경우 지원팀에 문의하세요."
+        "unavailableDescription": "계정 설정에서 이메일을 확인하거나, 전송이 차단된 경우 지원팀에 문의하세요."
       },
       "language": {
         "description": "{{brandName}} 인터페이스에 사용할 기본 언어를 선택하세요",

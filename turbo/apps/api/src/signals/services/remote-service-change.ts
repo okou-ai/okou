@@ -1,25 +1,24 @@
 import { sharedConnection, recipientAccess } from "./remote-audience";
 import {
   remoteMemberGrants as memberGrants,
+  remoteMemberVersions as versions,
   remoteShares as shares,
 } from "@okouai/db/schema/remote-sharing";
 import { mayUseSharedHost$ } from "./remote-sharing";
-import {
-  REMOTE_SHARE_CAPABILITY,
-  type RemoteServiceChange,
-} from "@okouai/api-contracts/contracts/remote-devices";
+import type { RemoteServiceChange } from "@okouai/api-contracts/contracts/remote-devices";
 import { isNodeHostSessionId } from "./computer-use-host-auth.service";
 import {
   NODE_SCREEN_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
-  NODE_TUNNEL_CAPABILITY,
+  NODE_TUNNEL_V3_CAPABILITY,
+  NODE_V3_PRESENCE,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
 import { computerUseHosts as hosts } from "@okouai/db/runtime/computer-use-host";
 import { remoteServiceGrants as grants } from "@okouai/db/schema/remote-service-grant";
 import { command } from "ccstate";
 import { and, eq, gt, sql, or } from "drizzle-orm";
-import { boolean, object, string, uuid } from "zod";
+import { object, string, uuid } from "zod";
 import {
   parseRawRows,
   pgTimestampWithoutTimezoneToDateSchema,
@@ -83,6 +82,17 @@ function serviceTargets(
   return { batch, legacyNode, control, targets, selected };
 }
 
+function serviceGrantHours(change: ServiceChange) {
+  if (change.action === "approve") {
+    return "expiresIn" in change && change.expiresIn
+      ? computerAccessHours[change.expiresIn]
+      : 1;
+  }
+  return change.action === "allow"
+    ? computerAccessHours[change.expiresIn]
+    : null;
+}
+
 function servicePolicyChange(
   owner: RemoteDeviceOwner,
   deviceId: string,
@@ -94,11 +104,7 @@ function servicePolicyChange(
 ) {
   const approval = change.action === "approve";
   const action = approval ? "allow" : change.action;
-  const duration = approval
-    ? 1
-    : change.action === "allow"
-      ? computerAccessHours[change.expiresIn]
-      : null;
+  const duration = serviceGrantHours(change);
   const timestamp = remoteDeviceStatementTime();
   const expiry =
     duration === null
@@ -170,8 +176,11 @@ function servicePolicyChange(
     targets,
     mayApprove,
     legacyNode,
-    // A group confirmation gives an hour without shortening longer grants.
-    replaceThrough: legacyNode || control ? expiry : timestamp,
+    // Existing clients grant one hour. Never shorten a longer grant.
+    replaceThrough:
+      legacyNode || (control && approval && !("expiresIn" in change))
+        ? expiry
+        : timestamp,
     memberMayApprove:
       control && approval
         ? sql`NOT EXISTS (
@@ -214,16 +223,11 @@ function supportsTarget(
 
 // Advance revocations atomically with the grant change. A regrant between
 // notification and fetch must never resurrect a session closed by this write.
-function saveHostAccess(
-  policy: ReturnType<typeof servicePolicyChange>,
-  managed: boolean,
-) {
-  const control =
-    !managed &&
-    policy.targets.some((target) => {
-      return target !== "forward";
-    });
-  const network = !managed && policy.targets.includes("forward");
+function saveHostAccess(policy: ReturnType<typeof servicePolicyChange>) {
+  const control = policy.targets.some((target) => {
+    return target !== "forward";
+  });
+  const network = policy.targets.includes("forward");
   return sql`previous AS (
       SELECT owned.*, ${policy.revoked} AS revoked FROM owned
     ), saved AS (
@@ -233,6 +237,30 @@ function saveHostAccess(
       FROM previous WHERE ${hosts.id}=previous.id
       RETURNING previous.*
     )`;
+}
+
+// The sibling CTE reads the previous grant snapshot. Only a lost or
+// shortened operation advances its group, once even for a batch decision.
+function advanceMemberVersions(owner: RemoteDeviceOwner) {
+  return sql`revoked AS (
+         SELECT changed.connection_id,
+           bool_or(changed.service <> 'forward')::int AS control,
+           bool_or(changed.service = 'forward')::int AS network
+         FROM changed
+         JOIN ${memberGrants} previous ON previous.connection_id=changed.connection_id
+           AND previous.user_id=${owner.userId} AND previous.service=changed.service
+         WHERE previous.action='allow' AND (
+           changed.action <> 'allow' OR (changed.expires_at IS NOT NULL AND
+             (previous.expires_at IS NULL OR previous.expires_at > changed.expires_at))
+         )
+         GROUP BY changed.connection_id
+       ), advanced AS (
+         INSERT INTO ${versions} (connection_id,user_id,control,network)
+         SELECT connection_id,${owner.userId},control,network FROM revoked
+         ON CONFLICT(connection_id,user_id) DO UPDATE SET
+           control=${versions.control}+excluded.control,
+           network=${versions.network}+excluded.network
+       )`;
 }
 
 export const changeRemoteService$ = command(
@@ -306,32 +334,29 @@ export const changeRemoteService$ = command(
           CROSS JOIN (VALUES ${policy.selected}) AS target(service)
           ON CONFLICT(connection_id,user_id,service) DO UPDATE SET action=excluded.action,expires_at=excluded.expires_at
           WHERE NOT ${approval} OR ${memberGrants.action}='ask' OR ${memberGrants.expiresAt}<=${policy.replaceThrough}
-          RETURNING connection_id,service,expires_at
-       ) SELECT ${policy.result} FROM saved WHERE EXISTS (SELECT 1 FROM changed)
+          RETURNING connection_id,service,action,expires_at
+       ), ${advanceMemberVersions(owner)} SELECT ${policy.result} FROM saved WHERE EXISTS (SELECT 1 FROM changed)
       `),
       );
       return rows[0]
         ? {
             ...rows[0],
-            services: policy.targets,
-            revoked: false,
-            managed: true,
+            hostOwnerId: host.userId,
           }
         : undefined;
     }
-    const managed = node && host.capabilities.includes(REMOTE_SHARE_CAPABILITY);
     const rows = parseRawRows(
-      savedChange.extend({ revoked: boolean() }),
+      savedChange,
       await set(writeDb$).execute(sql`
     WITH owned AS MATERIALIZED (
       SELECT id, display_name, access_allowed, access_expires_at, ${desktop}::boolean AS desktop
       FROM ${hosts} WHERE ${ownedConnection(owner, deviceId)}
         AND (NOT ${approval} OR ((${batch} OR NOT access_allowed OR access_expires_at <= ${timestamp}) AND ${policy.mayApprove}))
-        AND ${hosts.supportedCapabilities} @> jsonb_build_array(${NODE_TUNNEL_CAPABILITY}::text)
+AND ${hosts.supportedCapabilities} @> jsonb_build_array(${NODE_TUNNEL_V3_CAPABILITY}::text, ${NODE_V3_PRESENCE}::text)
         AND ${eq(hosts.connectionGeneration, host.generation)}
         AND ${policy.ownedThread} AND ${policy.withinLimit}
       FOR UPDATE
-    ), ${saveHostAccess(policy, managed)}, changed AS (
+    ), ${saveHostAccess(policy)}, changed AS (
       INSERT INTO ${grants} (connection_id,service,action,expires_at)
       SELECT id,target.service,${action}::text,${expiry} FROM saved
       CROSS JOIN (VALUES ${policy.selected}) AS target(service)
@@ -349,13 +374,16 @@ export const changeRemoteService$ = command(
               SELECT count(*) FROM ${grants} previous WHERE previous.connection_id=excluded.connection_id AND previous.action='deny'
             )=${remoteServiceSchema.options.length}))
       RETURNING connection_id,service,expires_at
-    ) SELECT ${policy.result}, saved.revoked FROM saved
+    ) SELECT ${policy.result} FROM saved
       WHERE ${policy.changed}
   `),
     );
     signal.throwIfAborted();
     return rows[0]
-      ? { ...rows[0], services: policy.targets, managed }
+      ? {
+          ...rows[0],
+          hostOwnerId: host.userId,
+        }
       : undefined;
   },
 );

@@ -258,6 +258,38 @@ test("Refresh Composer eligibility when a member policy save finishes after clos
   await expect(accounts.findByText("Deny")).resolves.toBeInTheDocument();
 });
 
+test("Opening connector permissions from the Composer popover closes the popover and opens the permissions dialog", async () => {
+  const user = userEvent.setup({ delay: null });
+  const policies = installAccounts(true);
+  context.mocks.api(
+    chatConnectorAccessContract.memberOverview,
+    ({ respond }) => {
+      return respond(200, [
+        chatConnectorOverviewFixture({
+          target,
+          label: "GitHub",
+          accounts: [work, personal],
+          policies,
+          hasPermissions: true,
+        }),
+      ]);
+    },
+  );
+  await setupPage({
+    context,
+    path: `/chats/${SCOUT_THREAD_ID}`,
+    locale: "en-US",
+  });
+  await user.click(await openMenu());
+  await user.click(await findFastControl("button", "Permissions"));
+  await expect(
+    screen.findByRole("dialog", { name: "GitHub permissions" }),
+  ).resolves.toBeVisible();
+  await waitFor(() => {
+    expect(screen.queryByRole("dialog", { name: "Connectors" })).toBeNull();
+  });
+});
+
 test("chat-composer-connector-focus-011 Filtering after inspecting an account closes its panel and restores the launcher on Escape", async () => {
   namedMenuAccounts(context, "Focus app", 21);
   const trigger = await openChatMenu(context);
@@ -446,7 +478,7 @@ test("Find a computer in a chat and inspect the scope of device access without l
   );
   expect(
     sidebar.getByText(
-      "Revocation blocks new access across chats. Existing WebRTC connections may stay open.",
+      "Revocation blocks new access across chats. Existing connections may stay open.",
     ),
   ).toBeInTheDocument();
   click(await findFastControl("button", "Close remote devices", panel));
@@ -467,7 +499,7 @@ test("Manage device permissions from a collapsed sidebar row without losing the 
     panel,
   );
   await userEvent.click(permissions);
-  await findFastControl("menuitem", "Allow for 1h");
+  await findFastControl("menuitem", "Allow for 1 hour");
   await userEvent.keyboard("{Escape}");
   await waitFor(() => {
     expect(permissions).toHaveFocus();

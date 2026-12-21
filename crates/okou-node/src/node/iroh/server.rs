@@ -133,8 +133,11 @@ fn spawn_server_inner(
                     Some(publication) => {
                         session::run_iroh_sandbox(conn, ctx_conn, publication).await
                     }
-                    None => session::run_iroh(conn, ctx_conn, endpoint).await,
+                    // Keep this endpoint alive for existing direct sessions even
+                    // after a relay credential refresh retires its accept loop.
+                    None => session::run_iroh(conn, ctx_conn, endpoint.clone()).await,
                 };
+                drop(endpoint);
                 path_monitor.abort();
                 tracing::info!(
                     local_endpoint_id = %local_id,

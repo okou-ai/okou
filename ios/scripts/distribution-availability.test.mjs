@@ -18,6 +18,7 @@ const testable = {
   expirationDate: "2099-01-01T00:00:00Z",
 };
 function apple(options = {}) {
+  const territoryIds = options.territoryIds ?? ["USA", "JPN"];
   const resources = {
     "/v1/apps": [{ id: appId }],
     [`/v1/apps/${appId}/appStoreVersions`]: [
@@ -35,19 +36,17 @@ function apple(options = {}) {
       },
     },
     [`/v1/apps/${appId}/appAvailabilityV2`]: { data: { id: "availability" } },
-    "/v2/appAvailabilities/availability/territoryAvailabilities": [
-      "USA",
-      "JPN",
-    ].map((id) => ({
-      attributes: {
-        available: true,
-        contentStatuses:
-          id === "JPN"
-            ? (options.japanStatuses ?? ["AVAILABLE"])
-            : ["AVAILABLE"],
-      },
-      relationships: { territory: { data: { id } } },
-    })),
+    "/v2/appAvailabilities/availability/territoryAvailabilities":
+      territoryIds.map((id) => ({
+        attributes: {
+          available: true,
+          contentStatuses:
+            id === "JPN"
+              ? (options.japanStatuses ?? ["AVAILABLE"])
+              : ["AVAILABLE"],
+        },
+        relationships: { territory: { data: { id } } },
+      })),
     "/v1/builds": [
       { id: "b", attributes: { ...testable, ...options.buildAttrs } },
     ],
@@ -128,6 +127,23 @@ test("public release requires the selected build and matching public listings in
         country === "JP" ? [{ ...product, version: "1.1.0" }] : [product],
     })),
     /Storefront JP/,
+  );
+});
+
+test("verifies Kosovo using XKS in App Store Connect and XK in the public catalog", async () => {
+  const kosovo = { ...store, countries: "XK" };
+  const listing = async (country) => ({
+    results: country === "XK" ? [product] : [],
+  });
+  const result = await verifyDistribution(
+    apple({ territoryIds: ["XKS"] }),
+    kosovo,
+    listing,
+  );
+  assert.deepEqual(result.storefronts, ["XK"]);
+  await assert.rejects(
+    verifyDistribution(apple(), kosovo, listing),
+    /XK is not available for download/,
   );
 });
 

@@ -106,7 +106,10 @@ export async function runDesktopRemoteExec(
     options.maxTransferBytes ?? previewBytes ?? DEFAULT_TRANSFER_MAX_BYTES;
   const sockPath =
     options.socketPath ??
-    (await ensureRemoteDaemon(options.connectionId, options.service));
+    (await ensureRemoteDaemon(
+      options.connectionId,
+      options.service ?? "control",
+    ));
 
   const stdoutPreview: Buffer[] = [];
   const stderrPreview: Buffer[] = [];

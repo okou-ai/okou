@@ -1,12 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_browser_title">Akses browser cloud</string>
-    <string name="conversation_browser_description">Izinkan percakapan ini menggunakan browser cloud.</string>
-    <string name="conversation_browser_allow">Izinkan browser cloud</string>
-    <string name="conversation_browser_read_failed">Permintaan akses browser cloud ini tidak dapat diperiksa.</string>
-    <string name="conversation_browser_approving">Memeriksa akses browser cloud…</string>
-    <string name="conversation_browser_allow_failed">Tidak dapat mengizinkan akses browser cloud.</string>
-    <string name="conversation_browser_allowed">Akses browser cloud diizinkan</string>
     <string name="conversation_reset_title">Reset penggunaan Codex</string>
     <string name="conversation_reset_reconnect">Hubungkan kembali akun Codex ini untuk mereset penggunaan.</string>
     <string name="conversation_reset_unsupported">Penggunaan untuk akun ini tidak dapat direset.</string>
@@ -16,4 +9,11 @@
     <string name="conversation_reset_done">Penggunaan Codex direset</string>
     <string name="conversation_reset_nothing">Tidak ada penggunaan yang perlu direset.</string>
     <string name="conversation_reset_already_redeemed">Permintaan reset ini sudah digunakan.</string>
+    <string name="options_action_select_option">Opsi</string>
+    <string name="options_action_confirmed">Pilihan terkirim</string>
+    <string name="options_action_read_failed">Tidak dapat memeriksa permintaan ini. Anda tetap dapat mengirim.</string>
+    <string name="options_action_write_failed">Tidak dapat mengirim pilihan Anda. Silakan coba lagi.</string>
+    <string name="gmail_attachment_title">Tambahkan lampiran Gmail</string>
+    <string name="gmail_attachment_hint">Pilih file tersimpan dan periksa di chat sebelum mengirim.</string>
+    <string name="gmail_attachment_choose_file">Pilih file</string>
 </resources>

@@ -97,7 +97,7 @@ internal class WorkspaceSearchPredictiveBackTest {
         val expanded = queryBounds()
         assertEquals(Color.Blue, bodyPixel())
 
-        withManualClock {
+        compose.runWithManualClock {
             drag(0.26f)
             val mid = queryBounds()
             assertTrue(
@@ -122,7 +122,7 @@ internal class WorkspaceSearchPredictiveBackTest {
     fun cancellingBackKeepsTheSearchFieldTouchableDuringRewind() {
         render()
         query.assertIsNotFocused()
-        withManualClock {
+        compose.runWithManualClock {
             drag(0.26f)
             back { backCancelled() }
             step()
@@ -135,7 +135,7 @@ internal class WorkspaceSearchPredictiveBackTest {
     @Test
     fun releaseCompletesTheInFlightSearchTransitionWithoutResettingItsWidth() {
         render()
-        withManualClock {
+        compose.runWithManualClock {
             drag(0.55f)
             val release = queryBounds()
             back { backCompleted() }
@@ -186,7 +186,7 @@ internal class WorkspaceSearchPredictiveBackTest {
     fun programmaticOpenAndCloseKeepThePriorFrameUntilTheFadeBegins() {
         render(open = false)
         assertEquals(Color.Red, bodyPixel())
-        withManualClock {
+        compose.runWithManualClock {
             compose.runOnIdle { searching = true }
             step()
             assertEquals(Color.Red, bodyPixel())
@@ -246,7 +246,7 @@ internal class WorkspaceSearchPredictiveBackTest {
     fun coveringSearchDiscardsItsInProgressRewind() {
         render()
         val expanded = queryBounds()
-        withManualClock {
+        compose.runWithManualClock {
             drag(0.82f)
             assertTrue(queryBounds().width < expanded.width)
             back { backCancelled() }
@@ -284,7 +284,7 @@ internal class WorkspaceSearchPredictiveBackTest {
     @Test
     fun imeVisibilityChangeDuringSearchEntryCompletesOnScheduleAndRewindsActiveBackDrag() {
         render(open = false)
-        withManualClock {
+        compose.runWithManualClock {
             compose.runOnIdle { searching = true }
             step()
             step(80)
@@ -312,15 +312,6 @@ internal class WorkspaceSearchPredictiveBackTest {
             assertEquals(0, closes)
             back { backCancelled() }
             step()
-        }
-    }
-
-    private fun withManualClock(block: () -> Unit) {
-        compose.mainClock.autoAdvance = false
-        try {
-            block()
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 

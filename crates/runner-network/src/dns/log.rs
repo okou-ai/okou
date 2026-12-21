@@ -414,7 +414,7 @@ async fn append_dns_entry(
 }
 
 fn network_log_row(entry: &DnsLogEntry<'_>, timestamp: DateTime<Utc>) -> serde_json::Value {
-    // [NETWORK_LOG_FIELDS] — shared schema consumed by api-contracts.
+    // [NETWORK_LOG_FIELDS] — keep fields aligned with the Runner ingest allowlist.
     let mut json = serde_json::json!({
         "timestamp": timestamp.to_rfc3339_opts(chrono::SecondsFormat::Millis, true),
         "type": "dns",

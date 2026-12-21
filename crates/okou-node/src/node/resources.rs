@@ -44,7 +44,7 @@ fn byte_rate(bytes: u64, seconds: f64) -> f64 {
     if per_sec.is_finite() { per_sec } else { 0.0 }
 }
 
-fn sample(previous: Option<Sample>, probe: bool) -> Sample {
+fn sample(previous: Option<Sample>, probe: bool) -> Result<Sample, sysinfo::Error> {
     let pid = Pid::from_u32(std::process::id());
     let (mut system, mut network, start, mut value, probed_at) = match previous {
         Some(last) => (
@@ -56,13 +56,13 @@ fn sample(previous: Option<Sample>, probe: bool) -> Sample {
         ),
         _ => {
             // CPU and byte rates need two readings even for the first viewer.
-            let mut system = System::new();
-            let mut network = Networks::new();
+            let mut system = System::new()?;
+            let mut network = Networks::new()?;
             refresh(&mut system, &mut network, pid);
             let start = Instant::now();
             std::thread::sleep(sysinfo::MINIMUM_CPU_UPDATE_INTERVAL);
             let mut value = Map::new();
-            value.insert("host".into(), json!(System::host_name()));
+            value.insert("host".into(), json!(System::host_name().ok()));
             value.insert("os".into(), json!(crate::config::os_version_string()));
             (system, network, start, value, start)
         }
@@ -81,10 +81,10 @@ fn sample(previous: Option<Sample>, probe: bool) -> Sample {
     }
     let seconds = at.duration_since(start).as_secs_f64();
     if probe {
-        let disks = Disks::new_with_refreshed_list();
+        let disks = Disks::new_with_refreshed_list().ok();
         let disk = crate::config::home_dir().ok().and_then(|home| {
             disks
-                .list()
+                .as_ref()?
                 .iter()
                 .filter(|disk| home.starts_with(disk.mount_point()))
                 .max_by_key(|disk| disk.mount_point().as_os_str().len())
@@ -104,7 +104,7 @@ fn sample(previous: Option<Sample>, probe: bool) -> Sample {
                 .round()
         ),
     );
-    value.insert("load".into(), json!(System::load_average().one));
+    value.insert("load".into(), json!(System::load_average()?.one));
     value.insert("memoryTotal".into(), json!(system.total_memory()));
     value.insert("memoryAvailable".into(), json!(system.available_memory()));
     value.insert("rx".into(), json!(byte_rate(rx, seconds)));
@@ -114,13 +114,13 @@ fn sample(previous: Option<Sample>, probe: bool) -> Sample {
         json!(process.map(|p| (p.cpu_usage() * 10.0).round() / 10.0)),
     );
     value.insert("nodeMemory".into(), json!(process.map(|p| p.memory())));
-    Sample {
+    Ok(Sample {
         system,
         network,
         at,
         probed_at: if probe { at } else { probed_at },
         value,
-    }
+    })
 }
 
 #[cfg(target_os = "linux")]
@@ -169,11 +169,6 @@ async fn gpu() -> Option<Value> {
 }
 
 impl Resources {
-    #[cfg(test)]
-    pub(super) async fn is_warm(&self) -> bool {
-        self.0.lock().await.is_some()
-    }
-
     async fn snapshot(&self) -> io::Result<(Value, Duration)> {
         let mut cache = self.0.lock().await;
         if let Some(last) = cache.as_ref()
@@ -187,17 +182,18 @@ impl Resources {
         let probe = previous
             .as_ref()
             .is_none_or(|last| last.probed_at.elapsed() >= PROBE_INTERVAL);
-        let reading = tokio::task::spawn_blocking(move || sample(previous, probe));
+        let reading =
+            tokio::task::spawn_blocking(move || sample(previous, probe).map_err(io::Error::other));
         let reading = if probe {
             let (reading, gpu) =
                 tokio::join!(reading, tokio::time::timeout(Duration::from_secs(1), gpu()));
-            let mut reading = reading?;
+            let mut reading = reading??;
             reading
                 .value
                 .insert("gpu".into(), gpu.ok().flatten().unwrap_or(Value::Null));
             reading
         } else {
-            reading.await?
+            reading.await??
         };
         let wait = SAMPLE_INTERVAL.saturating_sub(reading.at.elapsed());
         let value = Value::Object(reading.value.clone());

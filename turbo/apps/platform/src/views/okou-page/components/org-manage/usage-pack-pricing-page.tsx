@@ -1,9 +1,7 @@
 import { pricingManagement$ } from "../../../../signals/okou-page/settings/billing-pricing.ts";
 import { PromotionControl } from "./subscription-purchase-confirm-dialog.tsx";
 import { AppliedDiscountRows } from "./billing-discount-rows.tsx";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { billingEntryAttribution$ } from "../../../../signals/billing-attribution.ts";
-import { featureSwitches$ } from "../../../../signals/external/feature-switch.ts";
 import { computersEnabled$ } from "../../../../signals/computers.ts";
 import { ArrowLeft, ArrowUpRight, CalendarDays, Check, X } from "lucide-react";
 import {
@@ -83,6 +81,7 @@ import {
   memberUsageSelections$,
   MINIMUM_USAGE_PACK_USD,
   selectedUsagePackPlan$,
+  selectUsagePackPlan$,
   setMemberUsageSelection$,
   setMemberUsageSelections$,
   setSelectedUsagePackPlan$,
@@ -1398,9 +1397,6 @@ export function BillingPricingDialog({
   readonly onOpenChangeComplete?: (open: boolean) => void;
   readonly open: boolean;
 }) {
-  const features = useLastResolved(featureSwitches$);
-  const enterpriseEnabled =
-    features?.[FeatureSwitchKey.EnterprisePlanCard] === true;
   return (
     <Dialog
       open={open}
@@ -1414,7 +1410,7 @@ export function BillingPricingDialog({
       <DialogContent
         aria-describedby={undefined}
         showCloseButton={false}
-        maxWidth={enterpriseEnabled ? 1120 : 860}
+        maxWidth={1120}
         contentClassName="flex flex-col gap-0 overflow-hidden p-0"
       >
         {children}
@@ -1765,9 +1761,6 @@ function PlanSelectionStep({
     (entryPoint === "computer_limit" && currentTier === "pro");
   const [pro, team] = useUsagePackPlans();
   const plans = [pro, team];
-  const features = useLastResolved(featureSwitches$);
-  const enterpriseVisible =
-    showEnterprise && features?.[FeatureSwitchKey.EnterprisePlanCard] === true;
   return (
     /* No panel border inside the dialog frame -- the only rule between the
        plans is the hairline each following column carries, and it runs the full
@@ -1777,7 +1770,7 @@ function PlanSelectionStep({
       <div
         className={cn(
           "grid grid-cols-1",
-          enterpriseVisible ? "lg:grid-cols-3" : "sm:grid-cols-2",
+          showEnterprise ? "lg:grid-cols-3" : "sm:grid-cols-2",
         )}
       >
         {plans.map((plan, index) => {
@@ -1793,7 +1786,7 @@ function PlanSelectionStep({
               key={plan.tier}
               action={action}
               catalog={catalog}
-              enterpriseLayout={enterpriseVisible}
+              enterpriseLayout={showEnterprise}
               hasDivider={index > 0}
               primary={
                 highlightTeam ? plan.tier === "team" : plan.tier === "pro"
@@ -1808,7 +1801,7 @@ function PlanSelectionStep({
             />
           );
         })}
-        {enterpriseVisible && <EnterprisePlanCard />}
+        {showEnterprise && <EnterprisePlanCard />}
       </div>
       <p className="shrink-0 border-t border-[hsl(var(--gray-200))] bg-[hsl(var(--gray-0))] px-6 py-5 text-sm leading-snug text-muted-foreground">
         {i18n.t(($) => {
@@ -2878,28 +2871,16 @@ function PackageConfigurationStep({
   const dataReady = useUsagePackDataReady();
   const numberFormat = useGet(numberFormat$);
   const usdWholeFormat = useGet(usdWholeFormat$);
-  const activeMembers = allMembers?.filter((member) => {
-    return !member.isPending;
-  });
+  const members = management
+    ? allMembers?.filter((member) => {
+        return !member.isPending;
+      })
+    : allMembers;
   const paidPendingMembers = management
     ? allMembers?.filter((member) => {
         return member.isPending && member.usagePackUsd !== undefined;
       })
     : undefined;
-  const members = management
-    ? management.supportsMemberAdditions
-      ? activeMembers
-      : allMembers
-        ? management.allocations.flatMap(
-            (allocation): readonly MemberDisplay[] => {
-              const member = allMembers.find((candidate) => {
-                return candidate.id === allocation.memberId;
-              });
-              return member ? [member] : [];
-            },
-          )
-        : undefined
-    : allMembers;
   const defaultUsage = defaultMemberUsagePack(management === null);
   const totals = memberUsageTotals(
     members ?? [],
@@ -3495,7 +3476,7 @@ export function UsagePackPricingContent({
 }) {
   const selectedPlanTier = useGet(selectedUsagePackPlan$);
   const setSelectedPlan = useSet(setSelectedUsagePackPlan$);
-  const setMemberUsageSelections = useSet(setMemberUsageSelections$);
+  const selectPlan = useSet(selectUsagePackPlan$);
   const changePreview = useGet(usagePackSubscriptionChangePreview$);
   const closePreview = useSet(closeUsagePackSubscriptionChangePreview$);
   const { catalog, management, managementLoaded } = usePricingData(
@@ -3548,19 +3529,7 @@ export function UsagePackPricingContent({
           onReplaceCancellationWithPro();
           return;
         }
-        setMemberUsageSelections(
-          management
-            ? Object.fromEntries(
-                management.allocations.map((allocation) => {
-                  return [
-                    allocation.memberId,
-                    managedUsagePackSelection(allocation),
-                  ] as const;
-                }),
-              )
-            : {},
-        );
-        setSelectedPlan(plan);
+        selectPlan(plan, management);
       }}
       resolveAction={
         !managementLoaded

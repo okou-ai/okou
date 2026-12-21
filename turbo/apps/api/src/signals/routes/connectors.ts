@@ -1,4 +1,5 @@
-import { connectorSkillsEnabled } from "../services/connector-skill-rollout";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import {
   connectedSkillBundle,
@@ -10,6 +11,10 @@ import { signPresignedGetUrl$ } from "../external/s3";
 import type { infer as zInfer } from "zod";
 import { command, computed } from "ccstate";
 import { and, eq } from "drizzle-orm";
+import {
+  connectorOauthStartIosTransforms,
+  connectorOpenIdStartIosTransforms,
+} from "@okouai/api-contracts/client-transforms/connector-oauth-start";
 import {
   builtinConnectorManualGrantContract,
   builtinConnectorNoAuthGrantContract,
@@ -222,7 +227,10 @@ const searchBuiltinConnectorsInner$ = command(async ({ get, set }) => {
   set(setResHeader$, "Cache-Control", "no-store");
   const query = get(queryOf(builtinConnectorsSearchContract.search));
   const features = await get(searchFeatures$);
-  const onDemand = connectorSkillsEnabled(features);
+  const onDemand = isFeatureEnabled(
+    FeatureSwitchKey.OnDemandConnectorSkills,
+    features,
+  );
   const [custom, skillSlugs] = await Promise.all([
     onDemand && query.includeCustom ? get(customCandidates$) : [],
     onDemand ? get(skillSlugs$) : null,
@@ -609,9 +617,11 @@ export const builtinConnectorsRoutes: readonly RouteEntry[] = [
   {
     route: builtinConnectorOauthStartContract.start,
     handler: authRoute(connectorWriteAuth, startBuiltinConnectorOauthInner$),
+    responseTransforms: connectorOauthStartIosTransforms,
   },
   {
     route: builtinConnectorOpenIdStartContract.start,
     handler: authRoute(connectorWriteAuth, startBuiltinConnectorOpenIdInner$),
+    responseTransforms: connectorOpenIdStartIosTransforms,
   },
 ];

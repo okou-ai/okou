@@ -1,5 +1,6 @@
 package ai.okou.android.push
 
+import ai.okou.android.chat.isStrictUuid
 import android.content.Intent
 import java.util.UUID
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -8,16 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 
 const val MAX_EXTERNAL_IDENTIFIER_LENGTH = 512
 
-private const val UUID_HEX = "[0-9a-fA-F]"
-internal val PushUuidPattern =
-    Regex(
-        "$UUID_HEX{8}-$UUID_HEX{4}-[1-8]$UUID_HEX{3}-[89abAB]$UUID_HEX{3}-$UUID_HEX{12}|" +
-            "00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff",
-    )
-
 internal const val MAX_NOTIFICATION_IDENTIFIER_LENGTH = MAX_EXTERNAL_IDENTIFIER_LENGTH
-
-fun isValidExternalUuid(value: String): Boolean = PushUuidPattern.matches(value)
 
 fun safeIntentStringExtra(intent: Intent, name: String): String? =
     try {
@@ -102,7 +94,7 @@ fun extractNotificationDestination(intent: Intent?): NotificationDestination? {
     ) {
         return null
     }
-    if (!isValidExternalUuid(threadId) || !isValidExternalUuid(runId)) return null
+    if (!isStrictUuid(threadId) || !isStrictUuid(runId)) return null
     return NotificationDestination(
         userId = userId,
         workspaceId = workspaceId,

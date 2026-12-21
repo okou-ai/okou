@@ -1,12 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_browser_title">云浏览器权限</string>
-    <string name="conversation_browser_description">允许此对话使用云浏览器。</string>
-    <string name="conversation_browser_allow">允许使用云浏览器</string>
-    <string name="conversation_browser_read_failed">无法检查此云浏览器请求。</string>
-    <string name="conversation_browser_approving">正在检查云浏览器权限…</string>
-    <string name="conversation_browser_allow_failed">无法允许云浏览器访问。</string>
-    <string name="conversation_browser_allowed">已允许使用云浏览器</string>
     <string name="conversation_reset_title">重置 Codex 用量</string>
     <string name="conversation_reset_reconnect">请重新连接此 Codex 账户以重置用量。</string>
     <string name="conversation_reset_unsupported">此账户无法重置用量。</string>
@@ -16,4 +9,11 @@
     <string name="conversation_reset_done">已重置 Codex 用量</string>
     <string name="conversation_reset_nothing">没有需要重置的用量。</string>
     <string name="conversation_reset_already_redeemed">此重置请求已经兑换。</string>
+    <string name="options_action_select_option">选项</string>
+    <string name="options_action_confirmed">已提交选择</string>
+    <string name="options_action_read_failed">无法检查此请求，但仍可直接提交。</string>
+    <string name="options_action_write_failed">无法提交你的选择，请重试。</string>
+    <string name="gmail_attachment_title">添加 Gmail 附件</string>
+    <string name="gmail_attachment_hint">选择已保存的文件，在聊天框确认后发送。</string>
+    <string name="gmail_attachment_choose_file">选择文件</string>
 </resources>

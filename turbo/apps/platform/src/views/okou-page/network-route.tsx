@@ -1,43 +1,7 @@
 import type { IrohSessionStats } from "@okouai/core/node-tunnel/session";
 import { Globe, Monitor } from "lucide-react";
-import type { ReactNode } from "react";
+
 import { useTranslation } from "react-i18next";
-
-const regions = [
-  "wnam",
-  "enam",
-  "weur",
-  "eeur",
-  "apac",
-  "sam",
-  "us-cn2",
-  "ap-cn2",
-] as const;
-
-function RelayName({
-  host,
-  role,
-}: {
-  readonly host: string;
-  readonly role: string;
-}) {
-  const { t } = useTranslation();
-  const code = regions.find((region) => {
-    return host === `${region}.relay.okou.site`;
-  });
-  return (
-    <span
-      title={role}
-      className="min-w-0 text-center text-balance wrap-anywhere"
-    >
-      {code
-        ? t(($) => {
-            return $.remoteDevices.usage.relayRegions[code];
-          })
-        : host}
-    </span>
-  );
-}
 
 function Segment() {
   return (
@@ -50,13 +14,12 @@ function Segment() {
 
 export function NetworkRoute({
   network,
-  children,
 }: {
   readonly network: IrohSessionStats | undefined;
-  readonly children?: ReactNode;
 }) {
   const { t } = useTranslation();
-  const { homeRelay, computerRelay, pathRelay, direct } = network ?? {};
+  const { homeRelay, computerRelay, pathRelay, direct, relayRegions } =
+    network ?? {};
   // Keep the endpoint order and include a distinct selected relay once.
   const relays = new Map<string, string>();
   function addRelay(host: string | undefined, role: string) {
@@ -93,13 +56,31 @@ export function NetworkRoute({
       });
     }
     if (!network || !relays.size) {
-      return network ? "—" : (children ?? "—");
+      return "—";
     }
+    const names: Readonly<Record<string, string>> = t(
+      ($) => {
+        return $.remoteDevices.usage.relayRegions;
+      },
+      { returnObjects: true },
+    );
     return Array.from(relays, ([host, role], index) => {
+      const region = relayRegions?.get(host);
+      const label =
+        region && Object.hasOwn(names, region)
+          ? names[region]
+          : t(($) => {
+              return $.remoteDevices.usage.relay;
+            });
       return (
         <span className="contents" key={host}>
           {index > 0 && <Segment />}
-          <RelayName host={host} role={role} />
+          <span
+            title={role}
+            className="min-w-0 text-center text-balance wrap-anywhere"
+          >
+            {label}
+          </span>
         </span>
       );
     });
@@ -116,7 +97,7 @@ export function NetworkRoute({
           })}
         </span>
         <Segment />
-        {route()}
+        {direct ? <span>{route()}</span> : route()}
         <Segment />
         {compact && (
           <Monitor size={16} aria-hidden className="shrink-0 @[19rem]:hidden" />

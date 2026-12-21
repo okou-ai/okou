@@ -38,9 +38,6 @@ public struct DesktopCompatibility: Sendable {
     if let minimum, DesktopVersion(minimum) != nil { minimumSupportedVersion = minimum }
   }
   public mutating func apply(_ response: APIResponse) throws {
-    // Additive rollout: an older API has no policy route. It cannot erase a
-    // confirmed rejection/floor. #38098 owns removal after API rollback drains.
-    if response.status == 404 { return }
     guard response.status == 200,
       let policy = try? response.decode(DesktopCompatibilityPolicy.self),
       policy.minimumSupportedVersion.map({ DesktopVersion($0) != nil }) ?? true

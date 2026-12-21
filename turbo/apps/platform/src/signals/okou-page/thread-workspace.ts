@@ -16,12 +16,7 @@ import { resetSignal } from "../utils.ts";
 export type DesktopFolderPickerStep = "closed" | "devices" | "folders" | "path";
 
 export type WorkspaceDirectoryBrowseErrorCode =
-  | "offline"
-  | "unsupported"
-  | "permission-denied"
-  | "not-found"
-  | "timeout"
-  | "failed";
+  "offline" | "unsupported" | "permission-denied" | "not-found" | "failed";
 
 export type WorkspaceDirectoryBrowseState =
   | { readonly status: "idle" }
@@ -101,9 +96,6 @@ function mapNodeTunnelBrowseErrorCode(
         outcome.code === "not_found"
         ? "not-found"
         : "failed";
-    }
-    case "timeout": {
-      return "timeout";
     }
     case "transport-error": {
       return "failed";

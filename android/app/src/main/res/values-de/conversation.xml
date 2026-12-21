@@ -23,7 +23,6 @@
     <string name="conversation_work_hours">%1$d h</string>
     <string name="conversation_work_minutes_seconds">%1$d min %2$d s</string>
     <string name="conversation_work_hours_minutes">%1$d h %2$d min</string>
-    <string name="conversation_feedback_pair">%1$s · %2$s</string>
     <plurals name="conversation_reply_steps">
         <item quantity="one">%d Schritt</item>
         <item quantity="other">%d Schritte</item>
@@ -44,6 +43,7 @@
     <string name="conversation_queue_automation">Workflow-Automatisierung</string>
     <string name="conversation_skip_automation">Diese Automatisierung überspringen</string>
     <string name="conversation_skip_failed">Die Automatisierung konnte nicht übersprungen werden.</string>
+    <string name="conversation_open_browser">Browser öffnen</string>
     <string name="conversation_find">Nachrichten suchen</string>
     <string name="conversation_find_date_unavailable">Datum unbekannt</string>
     <string name="conversation_find_empty">Keine Nachrichten zum Durchsuchen</string>
@@ -57,22 +57,6 @@
     </plurals>
     <string name="conversation_link_unavailable">Dieser Unterhaltungslink ist nicht verfügbar</string>
     <string name="chat_model_save_failed">Die Modelländerung für diesen Chat konnte nicht bestätigt werden.</string>
-    <string name="conversation_code_generic">Code</string>
-    <string name="conversation_table">Tabelle</string>
-    <string name="conversation_mermaid_show_source">Quellcode anzeigen</string>
-    <string name="conversation_mermaid_hide_source">Quellcode ausblenden</string>
-    <string name="conversation_mermaid_unavailable">Dieses Diagramm konnte nicht dargestellt werden</string>
-    <string name="conversation_mermaid_diagram">Mermaid-Diagramm</string>
-    <string name="conversation_mermaid_open">Mermaid-Diagramm öffnen</string>
-    <plurals name="conversation_code_lines">
-        <item quantity="one">%1$d / %2$d Zeile sichtbar</item>
-        <item quantity="other">%1$d / %2$d Zeilen sichtbar</item>
-    </plurals>
-    <string name="conversation_code_view">Vollständigen Code ansehen</string>
-    <string name="conversation_code_full">Vollständiger Code</string>
-    <string name="conversation_code_loading">Code wird geladen…</string>
-    <string name="conversation_code_expand">Codeansicht erweitern</string>
-    <string name="conversation_code_collapse">Codeansicht verkleinern</string>
     <string name="conversation_feedback_suggestion">Vorschlag</string>
     <string name="conversation_feedback_email_draft">einem E-Mail-Entwurf</string>
     <string name="conversation_feedback_sent_email">einer gesendeten E-Mail</string>
@@ -91,8 +75,6 @@
         <item quantity="one">%1$d Teil aus „%2$s“ weitergeleitet</item>
         <item quantity="other">%1$d Teile aus „%2$s“ weitergeleitet</item>
     </plurals>
-    <string name="conversation_task_completed">Abgeschlossen</string>
-    <string name="conversation_task_incomplete">Nicht abgeschlossen</string>
     <string name="conversation_selection_quote">Zitieren</string>
     <string name="conversation_selection_fork">Verzweigen</string>
     <string name="composer_quote_note_hint">Frage oder Kommentar zu diesem Zitat</string>

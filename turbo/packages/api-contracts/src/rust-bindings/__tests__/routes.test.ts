@@ -3,6 +3,12 @@ import { type RustRouteBinding, rustRouteBindings } from "../routes";
 
 const expectedBindings = [
   {
+    method: "POST",
+    path: "/api/runners/session-backups",
+    rustModulePath: ["runners", "session_backups"],
+    rustConstName: "ACCESS",
+  },
+  {
     method: "PUT",
     path: "/api/runners/runs/:runId/startup",
     rustModulePath: ["runners", "runs", "by_run_id", "startup"],
@@ -34,9 +40,15 @@ const expectedBindings = [
   },
   {
     method: "POST",
-    path: "/api/runs/current/secondary-context",
-    rustModulePath: ["runs", "current", "secondary_context"],
-    rustConstName: "GENERATE",
+    path: "/api/runs/current/inner-voice/connectors",
+    rustModulePath: ["runs", "current", "inner_voice"],
+    rustConstName: "CONNECTORS",
+  },
+  {
+    method: "POST",
+    path: "/api/runs/current/inner-voice/suggestions",
+    rustModulePath: ["runs", "current", "inner_voice"],
+    rustConstName: "SUGGESTIONS",
   },
   {
     method: "GET",
@@ -121,12 +133,6 @@ const expectedBindings = [
     method: "POST",
     path: "/api/webhooks/run/heartbeat",
     rustModulePath: ["webhooks", "run", "heartbeat"],
-    rustConstName: "SEND",
-  },
-  {
-    method: "POST",
-    path: "/api/webhooks/run/telemetry",
-    rustModulePath: ["webhooks", "run", "telemetry"],
     rustConstName: "SEND",
   },
   {

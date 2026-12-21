@@ -1,3 +1,8 @@
+import com.android.build.api.dsl.CommonExtension
+import org.gradle.api.plugins.JavaPluginExtension
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.dsl.KotlinAndroidExtension
+import org.jetbrains.kotlin.gradle.dsl.KotlinJvmExtension
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask
 
 plugins {
@@ -12,6 +17,48 @@ plugins {
 }
 
 subprojects {
+    fun configureAndroidDefaults(disableResValues: Boolean) {
+        extensions.configure<CommonExtension> {
+            compileSdk = 37
+            compileSdkMinor = 2
+            buildToolsVersion = "37.0.0"
+            defaultConfig.minSdk = 28
+            buildFeatures.buildConfig = false
+            if (disableResValues) {
+                buildFeatures.resValues = false
+            }
+            compileOptions.sourceCompatibility = JavaVersion.VERSION_17
+            compileOptions.targetCompatibility = JavaVersion.VERSION_17
+            lint.warningsAsErrors = true
+            // Upstream releases can change version suggestions without a source change.
+            lint.informational += "NewerVersionAvailable"
+            lint.informational += "GradleDependency"
+            lint.informational += "AndroidGradlePluginVersion"
+        }
+        plugins.withId("org.jetbrains.kotlin.plugin.compose") {
+            extensions.configure<CommonExtension> { buildFeatures.compose = true }
+        }
+        extensions.configure<KotlinAndroidExtension> {
+            compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
+        }
+    }
+
+    plugins.withId("com.android.application") {
+        configureAndroidDefaults(disableResValues = false)
+    }
+    plugins.withId("com.android.library") {
+        configureAndroidDefaults(disableResValues = true)
+    }
+    plugins.withId("org.jetbrains.kotlin.jvm") {
+        extensions.configure<JavaPluginExtension> {
+            sourceCompatibility = JavaVersion.VERSION_17
+            targetCompatibility = JavaVersion.VERSION_17
+        }
+        extensions.configure<KotlinJvmExtension> {
+            compilerOptions.jvmTarget.set(JvmTarget.JVM_17)
+        }
+    }
+
     tasks.withType<KotlinCompilationTask<*>>().configureEach {
         compilerOptions.allWarningsAsErrors.set(true)
     }

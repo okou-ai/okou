@@ -11,28 +11,15 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.SessionOutputDelta
 import ai.okou.android.chatEventWire
 import ai.okou.android.historyEventWire
+import ai.okou.android.httpStatusResponse
 import ai.okou.android.jsonResponse
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.test.core.app.ApplicationProvider
 import java.util.concurrent.ConcurrentLinkedQueue
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
-import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -45,43 +32,19 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 class RealtimeRoutingTest {
+    @Test
+    fun draftNotificationsRetainBothTargetsWithoutInvalidatingHistory() {
+        val fresh = checkNotNull(chatChanges("draftChanged:new"))
+        val thread = checkNotNull(chatChanges("draftChanged:$CHAT_PERSONAL"))
+        assertEquals(ChatChanges(draftTargets = setOf("new", CHAT_PERSONAL)), fresh + thread)
+        assertNull(chatChanges("draftChanged:invalid"))
+    }
+
     @get:Rule val temporary = TemporaryFolder()
 
     private val threadPath = "/api/chat-threads/$CHAT_PERSONAL"
     private val indicatorsChange = ChatChanges(indicators = true)
     private val readCursorChange = ChatChanges(readCursor = true)
-
-    private class Gate {
-        private val entered = CountDownLatch(1)
-        private val signal = CompletableDeferred<Unit>()
-        private val release = CountDownLatch(1)
-        private val answered = CountDownLatch(1)
-
-        fun <T> hold(reply: () -> T): T {
-            signal.complete(Unit)
-            entered.countDown()
-            release.await()
-            answered.countDown()
-            return reply()
-        }
-
-        fun awaitEnteredBlocking() = assertTrue(entered.await(10, TimeUnit.SECONDS))
-
-        suspend fun awaitEntered() = signal.await()
-
-        fun open() = release.countDown()
-
-        fun awaitAnswered() = assertTrue(answered.await(10, TimeUnit.SECONDS))
-    }
-
-    private suspend fun withGate(block: suspend (Gate) -> Unit) {
-        val gate = Gate()
-        try {
-            block(gate)
-        } finally {
-            gate.open()
-        }
-    }
 
     private fun TestScope.deliver(realtime: TestRealtimeService, changes: ChatChanges) {
         realtime.invalidate(changes)
@@ -146,60 +109,14 @@ class RealtimeRoutingTest {
 
     private fun withReadyModel(
         block: suspend TestScope.(ChatListApiFixture, ChatListModel, TestRealtimeService) -> Unit,
-    ) = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(dispatcher)
-        val store = ViewModelStore()
-        val cache =
-            ChatCacheStore(
-                ApplicationProvider.getApplicationContext(),
-                temporary.newFolder(),
-                dispatcher,
-            )
-        try {
-            ChatListApiFixture().use { api ->
-                val realtime = TestRealtimeService()
-                val model =
-                    ViewModelProvider(
-                        store,
-                        viewModelFactory {
-                            initializer {
-                                ChatListModel(
-                                    api.service,
-                                    cache,
-                                    api.identity,
-                                    { true },
-                                    { throw it },
-                                    dispatcher,
-                                    realtime,
-                                    { testScheduler.currentTime },
-                                )
-                            }
-                        },
-                    )[ChatListModel::class.java]
-                model.updates.foreground(true)
-                runCurrent()
-                model.uiState.first {
-                    it.listPhase == ChatReadPhase.Ready && it.indicatorsPhase == ChatReadPhase.Ready
-                }
-                model.refreshMetadata()
-                model.uiState.first {
-                    it.listPhase == ChatReadPhase.Ready &&
-                        it.projectsPhase == ChatReadPhase.Ready &&
-                        it.indicatorsPhase == ChatReadPhase.Ready
-                }
-                model.openThread(CHAT_PERSONAL)
-                model.awaitHistoryReady()
-                model.warming.state.first { it.phase == ChatReadPhase.Ready }
-                runCurrent()
-                block(api, model, realtime)
-            }
-        } finally {
-            store.clear()
-            cache.close()
-            Dispatchers.resetMain()
+    ) =
+        withReadyChatListModel(
+            temporary.newFolder(),
+            onError = { throw it },
+            refreshMetadata = true,
+        ) {
+            scope.block(api, model, realtime)
         }
-    }
 
     @Test
     fun streamedOutputStaysTransientWhilePersistenceRefreshesHistoryAndWarming() =
@@ -269,7 +186,7 @@ class RealtimeRoutingTest {
             assertEquals(HistoryPhase.Ready, history.uiState.value.phase)
             assertTrue(paths.isEmpty())
 
-            api.historyDetail = { MockResponse().setResponseCode(503) }
+            api.historyDetail = { httpStatusResponse(503) }
             realtime.invalidate(detailChanges())
             history.uiState.first { it.detailPhase == ChatReadPhase.Failed }
             assertEquals(confirmation, history.uiState.value.confirmation)
@@ -347,7 +264,7 @@ class RealtimeRoutingTest {
             val paths = record(api)
             val previous = model.history.uiState.value.confirmation
             withGate { gate ->
-                api.historyDetail = { gate.hold { MockResponse().setResponseCode(503) } }
+                api.historyDetail = { gate.hold { httpStatusResponse(503) } }
                 deliver(realtime, detailChanges())
                 gate.awaitEnteredBlocking()
                 realtime.invalidate(messageChanges())
@@ -559,7 +476,7 @@ class RealtimeRoutingTest {
             withGate { gate ->
                 api.historyRows = { request ->
                     val seq = sequence.get()
-                    if (seq == 41L) gate.hold {}
+                    if (seq == 41L) gate.hold()
                     val id = "aaaaaaaa-aaaa-4aaa-8aaa-${seq.toString().padStart(12, '0')}"
                     val fresh =
                         (request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull() ?: 0) <
@@ -602,4 +519,74 @@ class RealtimeRoutingTest {
         assertEquals(1, paths.count { it == "/api/chat-threads/$CHAT_IN_PROJECT" })
         assertEquals(CHAT_IN_PROJECT, model.history.uiState.value.thread?.id)
     }
+
+    @Test
+    fun heldHistoryAndFailedIndicatorsDoNotBlockListOrDropTrailingCanonicalChange() =
+        withReadyModel { api, model, realtime ->
+            model.updates.foreground(false)
+            runCurrent()
+            withGate { gate ->
+                api.beforeHistoryResponse = { request ->
+                    if (request.requestUrl?.pathSegments?.last() == "event-rows") gate.hold()
+                }
+                api.indicators = { httpStatusResponse(503) }
+                api.events = { request ->
+                    val fresh =
+                        (request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull() ?: 0) < 30
+                    jsonResponse(
+                        """{"events":[${if (fresh) chatEventWire(seq = 30, id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", kind = "renamed", title = "External title") else ""}],"hasMore":false}""",
+                    )
+                }
+                model.updates.foreground(true)
+                model.uiState.first {
+                    it.threads.any { row -> row.title == "External title" } &&
+                        it.indicatorsRetryProgressVisible
+                }
+                assertEquals(HistoryPhase.Loading, model.history.uiState.value.phase)
+                api.events = { request ->
+                    val fresh =
+                        request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull()?.let {
+                            it < 41
+                        } != false
+                    jsonResponse(
+                        """{"events":[${if (fresh) chatEventWire(seq = 41, id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", kind = "renamed", title = "Trailing title") else ""}],"hasMore":false}""",
+                    )
+                }
+                val added = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+                api.historyRows = { request ->
+                    val fresh =
+                        request.requestUrl?.queryParameter("sinceSeqId")?.toLongOrNull()?.let {
+                            it < 41
+                        } != false
+                    val input =
+                        historyEventWire(
+                            added,
+                            41,
+                            CHAT_PERSONAL,
+                            "input.prompt",
+                            """{"userMessage":{"version":1,"parts":[{"type":"text","text":"External input"}]}}""",
+                            run = null,
+                        )
+                    jsonResponse(
+                        """{"rows":[${if (fresh) input else ""}],"cursor":{"lastEventId":"$added","lastSeqId":41},"hasMore":false}""",
+                    )
+                }
+                repeat(50) { realtime.invalidate() }
+                model.uiState.first { it.threads.any { row -> row.title == "Trailing title" } }
+                assertEquals(HistoryPhase.Loading, model.history.uiState.value.phase)
+                gate.open()
+                val history =
+                    model.history.uiState.first {
+                        it.phase == HistoryPhase.Ready &&
+                            it.transcript?.messages?.any { row ->
+                                row.blocks.any { block -> block.text == "External input" }
+                            } == true
+                    }
+                assertEquals(1, history.transcript!!.messages.count { it.id == added })
+                assertTrue(model.uiState.value.indicatorsRetryProgressVisible)
+                api.indicators = { jsonResponse("""{"threads":{},"unreadAt":{}}""") }
+                model.uiState.first { it.indicatorsPhase == ChatReadPhase.Ready }
+                assertFalse(model.uiState.value.indicatorsRetryProgressVisible)
+            }
+        }
 }

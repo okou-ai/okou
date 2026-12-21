@@ -1,9 +1,10 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { click, fill, setupPage } from "../../../__tests__/page-helper.ts";
+import { mockSmallTemplateCatalog } from "./template-catalog-fixtures.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import userEvent from "@testing-library/user-event";
 import { screen, waitFor, within } from "@testing-library/react";
-import { test, expect } from "vitest";
+import { beforeEach, test, expect } from "vitest";
 import {
   findAction,
   queryAction,
@@ -20,6 +21,10 @@ import { ILLUSTRATION_TEMPLATE_ITEMS } from "@okouai/core/illustration-template-
 import { clickComposerAddMenuItem } from "./chat-composer-add-menu-test-helpers.ts";
 
 const context = testContext();
+
+beforeEach(() => {
+  mockSmallTemplateCatalog(context);
+});
 
 function catalog() {
   const kinds = ["presentation", "illustration", "document"] as const;
@@ -68,6 +73,8 @@ test("Image keeps shared templates in All and limits Custom to the member's own 
   expect(queryAction("button", "Team illustration", custom)).toBeNull();
   expect(within(custom).queryByLabelText("Import your own")).toBeNull();
   click(await findAction("button", "My illustration", custom));
+  const dialog = await screen.findByRole("dialog");
+  click(await findAction("button", "Use this template", dialog));
   await waitFor(() => {
     expect(screen.getByLabelText("Message")).toHaveTextContent(
       "My illustration",

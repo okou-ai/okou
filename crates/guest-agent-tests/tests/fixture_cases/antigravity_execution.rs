@@ -905,7 +905,7 @@ async fn antigravity_startup_recall_uses_only_selected_memory()
 }
 
 #[tokio::test]
-async fn antigravity_secondary_context_steers_without_a_chat_event()
+async fn antigravity_connector_hint_is_available_to_the_invocation_hook()
 -> Result<(), Box<dyn std::error::Error>> {
     use httpmock::prelude::*;
     let root = tempfile::tempdir()?;
@@ -915,9 +915,9 @@ async fn antigravity_secondary_context_steers_without_a_chat_event()
     let server = MockServer::start();
     let selector = server.mock(|when, then| {
         when.method(POST)
-            .path("/api/runs/current/secondary-context");
+            .path("/api/runs/current/inner-voice/connectors");
         then.status(200)
-            .json_body(serde_json::json!({"prompt": "Steer to the new answer."}));
+            .json_body(serde_json::json!({"prompt": "Use GitHub."}));
     });
     let declarations = server.mock(|when, then| {
         when.method(POST).path_includes("steerable-inputs");
@@ -927,7 +927,7 @@ async fn antigravity_secondary_context_steers_without_a_chat_event()
         when.method(POST).path_prefix("/api/webhooks/");
         then.status(200);
     });
-    let mut runtime = runtime(root.path(), &server.base_url(), "steer", None)?;
+    let mut runtime = runtime(root.path(), &server.base_url(), "passive", None)?;
     runtime
         .config
         .feature_flags

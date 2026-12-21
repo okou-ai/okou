@@ -140,17 +140,10 @@ class ConversationRunUsageTest {
         val visible = (1..CHAT_THREAD_USAGE_RUN_LIMIT + 2).map { "run-$it" }
         val terminated = visible.toSet()
         val requests = mutableListOf<Pair<String, List<String>>>()
-        val store =
-            ConversationRunUsageStore(
-                service = { thread, ids ->
-                    requests += thread to ids
-                    ids.associateWith { usage(0) }
-                },
-                scope = this,
-                authorized = { true },
-                onFailure = { throw it },
-                onDenied = { _, error -> throw error },
-            )
+        val store = usageStore { thread, ids ->
+            requests += thread to ids
+            ids.associateWith { usage(0) }
+        }
         val viewport = Any()
         store.historyChanged("thread", terminated + "out-of-view")
         store.show("thread", viewport, visible + "active")
@@ -177,18 +170,11 @@ class ConversationRunUsageTest {
         val reads = mutableListOf<String>()
         var firstChat = CompletableDeferred(mapOf("paid" to usage(10)))
         var otherCredits = 5L
-        val store =
-            ConversationRunUsageStore(
-                service = { thread, ids ->
-                    reads += thread
-                    if (thread == "A") firstChat.await().filterKeys { it in ids }
-                    else ids.associateWith { usage(otherCredits) }
-                },
-                scope = this,
-                authorized = { true },
-                onFailure = { throw it },
-                onDenied = { _, error -> throw error },
-            )
+        val store = usageStore { thread, ids ->
+            reads += thread
+            if (thread == "A") firstChat.await().filterKeys { it in ids }
+            else ids.associateWith { usage(otherCredits) }
+        }
         fun show(thread: String, vararg runs: String) {
             store.historyChanged(thread, runs.toSet())
             store.show(thread, Any(), runs.toList())
@@ -227,21 +213,14 @@ class ConversationRunUsageTest {
             val blocked = CompletableDeferred<Unit>()
             val finalRead = CompletableDeferred<Unit>()
             var calls = 0
-            val store =
-                ConversationRunUsageStore(
-                    service = { _, _ ->
-                        val attempt = ++calls
-                        when (attempt) {
-                            2 -> blocked.await()
-                            3 -> finalRead.await()
-                        }
-                        mapOf("run" to usage(attempt.toLong()))
-                    },
-                    scope = this,
-                    authorized = { true },
-                    onFailure = { throw it },
-                    onDenied = { _, error -> throw error },
-                )
+            val store = usageStore { _, _ ->
+                val attempt = ++calls
+                when (attempt) {
+                    2 -> blocked.await()
+                    3 -> finalRead.await()
+                }
+                mapOf("run" to usage(attempt.toLong()))
+            }
             store.historyChanged("thread", setOf("run"))
             store.show("thread", Any(), listOf("run"))
             runCurrent()
@@ -266,16 +245,10 @@ class ConversationRunUsageTest {
     fun unavailableUsageEndsAfterThreeAttemptsAndAnInvalidationCanRecover() = runTest {
         var calls = 0
         val store =
-            ConversationRunUsageStore(
-                service = { _, _ ->
-                    if (++calls <= 3) throw http(503)
-                    mapOf("run" to usage(4))
-                },
-                scope = this,
-                authorized = { true },
-                onFailure = {},
-                onDenied = { _, error -> throw error },
-            )
+            usageStore(onFailure = {}) { _, _ ->
+                if (++calls <= 3) throw http(503)
+                mapOf("run" to usage(4))
+            }
         store.historyChanged("thread", setOf("run"))
         store.show("thread", Any(), listOf("run"))
         advanceUntilIdle()
@@ -294,19 +267,13 @@ class ConversationRunUsageTest {
         val denied = mutableListOf<String>()
         var calls = 0
         val store =
-            ConversationRunUsageStore(
-                service = { _, _ ->
-                    when (++calls) {
-                        2 -> throw http(404)
-                        3 -> withContext(NonCancellable) { release.await() }
-                    }
-                    mapOf("run" to usage(15))
-                },
-                scope = this,
-                authorized = { true },
-                onFailure = { throw it },
-                onDenied = { thread, _ -> denied += thread },
-            )
+            usageStore(onDenied = { thread, _ -> denied += thread }) { _, _ ->
+                when (++calls) {
+                    2 -> throw http(404)
+                    3 -> withContext(NonCancellable) { release.await() }
+                }
+                mapOf("run" to usage(15))
+            }
         store.historyChanged("thread", setOf("run"))
         store.show("thread", Any(), listOf("run"))
         runCurrent()
@@ -338,13 +305,17 @@ class ConversationRunUsageTest {
         return store.state.value.results.getValue("run")
     }
 
-    private fun TestScope.usageStore(service: ConversationRunUsageService) =
+    private fun TestScope.usageStore(
+        onFailure: (Exception) -> Unit = { throw it },
+        onDenied: (String, Exception) -> Unit = { _, error -> throw error },
+        service: ConversationRunUsageService,
+    ) =
         ConversationRunUsageStore(
             service = service,
             scope = this,
             authorized = { true },
-            onFailure = { throw it },
-            onDenied = { _, error -> throw error },
+            onFailure = onFailure,
+            onDenied = onDenied,
         )
 
     private fun usage(amount: Long) =

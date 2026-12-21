@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.15.8](https://github.com/okou-ai/okou/compare/runner-network-v0.15.7...runner-network-v0.15.8) (2026-12-20)
+
+## [0.15.7](https://github.com/okou-ai/okou/compare/runner-network-v0.15.6...runner-network-v0.15.7) (2026-12-20)
+
+## [0.15.6](https://github.com/okou-ai/okou/compare/runner-network-v0.15.5...runner-network-v0.15.6) (2026-12-20)
+
+## [0.15.5](https://github.com/okou-ai/okou/compare/runner-network-v0.15.4...runner-network-v0.15.5) (2026-12-20)
+
+## [0.15.4](https://github.com/okou-ai/okou/compare/runner-network-v0.15.3...runner-network-v0.15.4) (2026-12-20)
+
+
+### Refactoring
+
+* **runner:** remove obsolete telemetry webhook schemas and error handling ([#57874](https://github.com/okou-ai/okou/issues/57874)) ([a62e1de](https://github.com/okou-ai/okou/commit/a62e1def5ef5754f6c42a7f239b5974106057896))
+
+## [0.15.3](https://github.com/okou-ai/okou/compare/runner-network-v0.15.2...runner-network-v0.15.3) (2026-12-19)
+
+
+### Refactoring
+
+* **runner:** send dispatch timings to axiom and remove the legacy telemetry webhook ([#57813](https://github.com/okou-ai/okou/issues/57813)) ([bea99cd](https://github.com/okou-ai/okou/commit/bea99cdc155f06db9cb9d10f79393942671d6343))
+
+## [0.15.2](https://github.com/okou-ai/okou/compare/runner-network-v0.15.1...runner-network-v0.15.2) (2026-12-19)
+
+
+### Performance Improvements
+
+* **runner:** deliver guest and runner telemetry directly to axiom ([#57792](https://github.com/okou-ai/okou/issues/57792)) ([5716c0c](https://github.com/okou-ai/okou/commit/5716c0c47eeeb119f6572c2333a6e5fb75fc9409))
+
 ## [0.15.1](https://github.com/okou-ai/okou/compare/runner-network-v0.15.0...runner-network-v0.15.1) (2026-12-18)
 
 ## [0.15.0](https://github.com/okou-ai/okou/compare/runner-network-v0.14.2...runner-network-v0.15.0) (2026-12-18)

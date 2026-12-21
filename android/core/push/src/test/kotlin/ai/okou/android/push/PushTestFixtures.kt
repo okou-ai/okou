@@ -15,10 +15,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 
 internal const val TEST_PUSH_APP_VERSION = "1.2.3"
+internal const val TEST_PUSH_INSTALL_UUID = "11111111-1111-4111-8111-111111111111"
 
 internal fun testPushAuthState(
     user: String = "user-a",
@@ -84,6 +86,45 @@ internal fun MockWebServer.requireRequest(): RecordedRequest =
     checkNotNull(takeRequest(5, TimeUnit.SECONDS)) {
         "Expected another HTTP request within 5 seconds (received $requestCount in total)"
     }
+
+internal fun testReconcileRequest() =
+    PushNotificationReconcileRequest(
+        notifications =
+            listOf(
+                PushNotificationReconcileItem(
+                    identifier = "run-1:completed",
+                    threadId = TEST_PUSH_INSTALL_UUID,
+                    runId = "22222222-2222-4222-8222-222222222222",
+                ),
+            ),
+    )
+
+internal suspend fun withCanonicalServer(
+    dispatcher: Dispatcher? = null,
+    setupAuth: FakePushAuthentication.() -> Unit = {},
+    block:
+        suspend (
+            MockWebServer,
+            FakePushAuthentication,
+            CanonicalAndroidPushService,
+            String,
+        ) -> Unit,
+) {
+    MockWebServer().use { server ->
+        if (dispatcher != null) server.dispatcher = dispatcher
+        server.start()
+        val origin = server.url("/").toString().trimEnd('/')
+        val auth =
+            FakePushAuthentication(testPushAuthState("user-a", "sess-a", "org-a")).apply(setupAuth)
+        CanonicalAndroidPushService(
+                origin,
+                auth,
+                appVersion = TEST_PUSH_APP_VERSION,
+                allowLoopbackCleartext = true,
+            )
+            .use { service -> block(server, auth, service, origin) }
+    }
+}
 
 class TestPushHostApplication : Application(), PushMessagingHost {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

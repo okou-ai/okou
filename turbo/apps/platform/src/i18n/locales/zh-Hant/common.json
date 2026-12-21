@@ -32,8 +32,9 @@
   },
   "agentContext": {
     "activity": {
-      "computers": "正在存取的電腦",
-      "connectors": "已用連接器",
+      "computers": "裝置",
+      "connectors": "連接器",
+      "subagents": "子 Agent",
       "tasks": "任務",
       "title": "任務動態"
     },
@@ -775,8 +776,8 @@
       "durationOptions": {
         "always": "永久",
         "oneHour": "1 小時",
-        "sevenDays": "7 天",
-        "twentyFourHours": "24 小時"
+        "twentyFourHours": "24 小時",
+        "twoHours": "2 小時"
       },
       "errors": {
         "loadGrants": "載入權限授予失敗",
@@ -1508,8 +1509,6 @@
       "institutionFallback": "銀行機構",
       "loadFailed": "無法載入銀行訪問權限",
       "noAccounts": "暫時沒有狀態正常的帳戶。請先重新連線或修復該銀行機構。",
-      "oneDay": "24 小時",
-      "oneHour": "1 小時",
       "popupBlocked": "請允許 {{assistantName}} 開啟彈出視窗，然後重試。",
       "readOnly": "帳戶、餘額和交易記錄 · 只讀",
       "repair": "修復",
@@ -1517,8 +1516,6 @@
       "revoke": "撤銷",
       "revokeConfirm": "撤銷此工作區的銀行存取權限？",
       "selectAccounts": "選擇帳戶",
-      "sevenDays": "7 天",
-      "thirtyDays": "30 天",
       "title": "銀行訪問請求",
       "waiting": "正在等待 Mastercard Data Connect。在那邊完成後，回到聊天繼續。"
     },
@@ -1795,7 +1792,6 @@
       "accountFallback": "連接器帳戶",
       "actionFailed": "無法確認帳號權限。",
       "allowed": "已允許使用 {{account}}",
-      "allowForHour": "允許 1 小時",
       "continuationSent": "已傳送繼續請求",
       "continue": "繼續",
       "continuing": "正在繼續…",
@@ -2651,7 +2647,38 @@
       }
     },
     "templates": {
+      "brandGuides": {
+        "alder-fell": "旅宿 · 山間旅舍",
+        "axiom": "建築 · 建築座標",
+        "bytebloom": "花藝 · 柵格花園",
+        "cairn": "出版 · 棉紙書局",
+        "coda": "演藝 · 墨戲劇場",
+        "deka": "工業 · 懸浮模組",
+        "fallow": "酒飲 · 山野酒鋪",
+        "folio": "軟體 · AI 寫作",
+        "iriel": "珠寶 · 鋁銀首飾",
+        "kiln": "陶藝 · 冷釉香器",
+        "kumo": "零售 · 柿子雜貨",
+        "limone": "餐飲 · 海邊手札",
+        "mingle": "軟體 · 協作白板",
+        "noctelle": "演藝 · 夜鶯劇院",
+        "onda": "玻璃 · 琥珀光學",
+        "orika": "花藝 · 摺紙花房",
+        "pace": "軟體 · 戶外跑步",
+        "parall": "光學 · 折光光學",
+        "phase": "軟體 · 音訊剪輯",
+        "pomp": "文創 · 紙上遊樂園",
+        "puffin": "家居 · 氣囊家居",
+        "relai": "運動 · 長曝光賽車",
+        "revia": "演藝 · 環形舞團",
+        "selo": "家紡 · 梭織工坊",
+        "sovra": "音樂 · 聲場唱片",
+        "tally": "軟體 · 個人財務",
+        "twice": "會展 · 反轉迷宮",
+        "velin": "香氛 · 霧面實驗室"
+      },
       "categories": {
+        "brandGuides": "品牌指南",
         "illustration": "插畫",
         "poster": "海報",
         "presentation": "簡報",
@@ -2662,10 +2689,13 @@
         "website": "網站",
         "workflow": "工作流"
       },
+      "noMatches": "沒有匹配的模板",
       "previewTemplate": "預覽模板 {{title}}",
       "removeTemplate": "移除模板 {{title}}",
       "removeWebsite": "移除網站模板 {{title}}",
       "removeWorkflow": "移除工作流模板 {{title}}",
+      "search": "搜尋模板",
+      "searchCharts": "搜尋圖表",
       "socialFormats": {
         "articleCover": "文章封面",
         "cover": "首頁封面",
@@ -2907,7 +2937,6 @@
     "workspace": {
       "back": "返回",
       "browseFailed": "無法載入資料夾。",
-      "browseTimeout": "讀取資料夾逾時。",
       "chooseComputer": "選擇電腦",
       "computerOffline": "電腦目前離線。",
       "enterPath": "輸入路徑",
@@ -2958,7 +2987,7 @@
     "scopeHint": "這裡只顯示最近的進行中對話，其他任務可能仍在使用 Okou 雲電腦。",
     "team": "與我共享的裝置",
     "teamHint": "在擁有者授權的範圍內使用與你共享的裝置。",
-    "title": "Okou 雲電腦",
+    "title": "電腦",
     "usage": "工作區已用 {{active}} / {{limit}} 台",
     "view": "查看 Okou 雲電腦",
     "waitHint": "所有 Okou 雲電腦都在忙。空閒後，新任務會自動開始。",
@@ -3389,10 +3418,7 @@
         "mixed": "部分允許"
       },
       "allowDuration": {
-        "always": "始終允許",
-        "oneHour": "允許 1 小時",
-        "sevenDays": "允許 7 天",
-        "twentyFourHours": "允許 24 小時"
+        "always": "始終允許"
       },
       "allowOptions": "{{permission}}的允許選項",
       "always": "始終",
@@ -5079,7 +5105,6 @@
     "description": "將相關的聊天集中在同一個專案。",
     "empty": "暂无聊天",
     "expand": "展開",
-    "folderAlreadyLinked": "此資料夾已綁定到專案「{{name}}」。",
     "fromChat": "从此聊天创建 Project",
     "hidePath": "隱藏路徑",
     "localFolder": "本機資料夾（選填）",
@@ -5094,7 +5119,6 @@
     "new": "新增專案",
     "noMatches": "找不到相符的專案",
     "noProject": "不關聯專案",
-    "openExistingProject": "開啟專案",
     "openHome": "在 {{name}} 中新增聊天",
     "options": "Options for {{name}}",
     "project": "Project",
@@ -5176,7 +5200,6 @@
   "remoteDesktop": {
     "automatic": "自動",
     "browserRelay": "瀏覽器主中繼",
-    "buffer": "抖動緩衝",
     "clipCopy": "從遠端複製",
     "clipDisconnected": "剪貼簿連線已中斷",
     "clipFailed": "剪貼簿傳輸失敗",
@@ -5190,7 +5213,6 @@
     "connectionFailed": "無法連線至遠端桌面，請重試。",
     "control": "接管",
     "controlling": "控制中",
-    "decode": "解碼",
     "denied": "請在遠端裝置中允許存取後重試。",
     "disconnect": "中斷連線",
     "disconnected": "已中斷連線。請檢查裝置授權後重新連線。",
@@ -5207,7 +5229,6 @@
     "pathRelay": "目前路徑中繼",
     "popout": "在新分頁開啟",
     "received": "已接收",
-    "relay": "中繼",
     "release": "停止控制",
     "resolution": "擷取解析度",
     "resolutionFailed": "無法以所選解析度連線至桌面。",
@@ -5225,15 +5246,14 @@
     "watching": "唯讀"
   },
   "remoteDevices": {
-    "accessImmediateHelp": "撤銷後，所有聊天都無法建立新連線。現有 WebRTC 直連可能持續。",
+    "accessImmediateHelp": "撤銷後，所有聊天都無法建立新連線。現有連線可能會持續。",
     "accessOff": "存取已關閉",
-    "accessScope": "撤銷後，所有聊天都無法建立新連線。現有 WebRTC 直連可能持續。",
+    "accessScope": "撤銷後，所有聊天都無法建立新連線。現有連線可能會持續。",
     "accessStillActive": "仍有存取權限",
     "accessUntil": "至 {{time}}",
     "addNode": "新增節點",
     "agentAccess": "Agent 存取權限",
     "allowDuration": "允許 {{duration}}",
-    "allowOneHour": "允許 1 小時",
     "alwaysAllowed": "一律允許",
     "approval": "遠端裝置存取",
     "approvalReason": "存取原因",
@@ -5241,6 +5261,8 @@
     "approved": "已授權",
     "ask": "每次先詢問我",
     "authorizedCount": "{{value}} 台已授權",
+    "batchDevices_other": "{{count}} 部裝置",
+    "batchScope": "授權適用於所有對話，現有授權的到期時間不變。",
     "blockAccess": "禁止存取，不再詢問",
     "blocked": "禁止存取",
     "cancel": "取消",
@@ -5262,7 +5284,6 @@
     "linux": "Linux",
     "loadFailed": "無法載入遠端裝置。",
     "mac": "Mac",
-    "macAccessScope": "授權適用於你的所有聊天。Agent 可以執行指令、存取檔案和網路、控制這部 Mac 並查看資源用量。",
     "manage": "管理裝置",
     "minutesLeft": "剩餘 {{minutes}} 分鐘",
     "moreOptions": "{{name}} 的更多選項",
@@ -5295,7 +5316,7 @@
     "shared": "已分享",
     "shareDevice": "分享裝置",
     "sharedWithMe": "分享給我的",
-    "sharingHelp": "成員可查看並控制桌面。成員可自行授權自己的 Agent 在這台裝置上執行命令、存取檔案及轉送這台裝置可連線的任意 TCP 連接埠。只有你能管理分享。 成員可開啟本機 Shell，查看、接管或結束現有終端機。 撤銷後，所有聊天都無法建立新連線。現有 WebRTC 直連可能持續。",
+    "sharingHelp": "成員可查看並控制桌面。成員可自行授權自己的 Agent 在這台裝置上執行命令、存取檔案及轉送這台裝置可連線的任意 TCP 連接埠。只有你能管理分享。 成員可開啟本機 Shell，查看、接管或結束現有終端機。 撤銷後，所有聊天都無法建立新連線。現有連線可能會持續。",
     "sharingScope": "分享範圍",
     "specificMembers": "指定成員",
     "stopAndAsk": "停止存取，之後每次先詢問我",
@@ -5313,7 +5334,6 @@
     "usage": {
       "browser": "瀏覽器",
       "computer": "Computer",
-      "computerEgress": "Computer 公網出口",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
       "direct": "直連",
@@ -5324,10 +5344,10 @@
       "memoryUsed": "已用記憶體",
       "network": "網路",
       "relay": "中繼",
-      "relayNode": "中繼節點",
       "relayRegions": {
         "ap-cn2": "亞太 CN2",
         "apac": "亞太",
+        "cn-beijing": "北京",
         "eeur": "東歐",
         "enam": "北美東部",
         "sam": "南美",
@@ -5336,7 +5356,6 @@
         "wnam": "北美西部"
       },
       "unavailable": "暫時無法取得資源資訊",
-      "unknownLocation": "未知",
       "upload": "↑ 上傳"
     },
     "wholeOrganization": "整個組織"
@@ -5382,6 +5401,7 @@
   },
   "settings": {
     "accountMenu": {
+      "accountSettings": "帳號設定",
       "addAccount": "新增帳號",
       "creditBalance_one": "{{value}} 積分",
       "creditBalance_other": "{{value}} 積分",
@@ -5706,7 +5726,6 @@
       "description": "這些工具會消耗內建積分，Okou 在執行任務時會依需要自動使用。關閉後，Okou 在執行過程中就不會再使用該工具。",
       "disabledForCreation": "{{tool}}已在你的內建工具設定中關閉。",
       "imageModel": {
-        "description": "內建圖片生成會在你的任務中使用這個模型。",
         "label": "模型",
         "saveError": "圖片模型沒有儲存成功。"
       },
@@ -5715,8 +5734,6 @@
       "openSettings": "開啟內建工具設定",
       "saveError": "修改沒有儲存成功。",
       "saving": "正在儲存…",
-      "scope": "這些設定只對你在{{workspace}}中的使用生效。",
-      "timing": "修改對之後的執行生效。正在執行和已準備好的任務可能仍沿用原來的設定。",
       "title": "內建工具",
       "tools": {
         "image-generation": {
@@ -5731,8 +5748,7 @@
     },
     "preferences": {
       "account": {
-        "manage": "管理",
-        "sectionTitle": "帳號與安全"
+        "manage": "管理"
       },
       "appearance": {
         "colorTheme": {
@@ -5820,7 +5836,7 @@
         "sectionTitle": "郵件訂閱",
         "title": "郵件更新",
         "unavailable": "郵件不可用",
-        "unavailableDescription": "請在「帳號與安全」中檢查你的郵箱；如果郵件被攔截，請聯絡客服。"
+        "unavailableDescription": "請在「帳號設定」中確認電子郵件地址。如果郵件遭到攔截，請聯絡客服。"
       },
       "language": {
         "description": "選擇 {{brandName}} 介面的顯示語言",

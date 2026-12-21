@@ -208,13 +208,31 @@ export function createComposerHomeSignals(
   clearTask$: Command<boolean, []>,
   actions: WorkflowRecommendationActions,
 ) {
+  // A template page's search. Every page opens, and every type switch lands,
+  // on an empty search, so a query never silently narrows another catalog.
+  const templateQuery$ = state("");
+  const openPage$ = command(({ set }, task: ComposerTask) => {
+    set(templateQuery$, "");
+    set(openTask$, task);
+  });
   const home = createHomeDiscoverySignals(
     selectedTask$,
-    openTask$,
+    openPage$,
     clearTask$,
     actions,
   );
-  return { ...home, swap$: createHomeSwapCommand(home, openTask$) };
+  const activateCapability$ = command(
+    async ({ set }, target: HomeCapability, signal: AbortSignal) => {
+      await set(home.openCapability$, target, signal);
+      set(actions.focusEditor$);
+    },
+  );
+  return {
+    ...home,
+    templateQuery$,
+    activateCapability$,
+    swap$: createHomeSwapCommand(home, openPage$),
+  };
 }
 
 /** Remember Create's type separately from the active submission intent. */

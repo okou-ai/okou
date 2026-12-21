@@ -83,14 +83,14 @@ it("returns the rotated tokens and rejects a refresh response missing the replac
 });
 
 it.each(["authorization_code", "refresh_token"] as const)(
-  "rejects a %s redirect without forwarding partner credentials",
+  "reads the token result after a %s redirect",
   async (grantType) => {
-    const untrustedTarget = "https://untrusted.example/collect-tokens";
+    const resultUrl = "https://www.expensify.com/oauth/result";
     server.use(
       http.post(tokenUrl, () => {
-        return HttpResponse.redirect(untrustedTarget, 307);
+        return HttpResponse.redirect(resultUrl, 303);
       }),
-      http.post(untrustedTarget, () => {
+      http.get(resultUrl, () => {
         return HttpResponse.json(issued);
       }),
     );
@@ -103,9 +103,6 @@ it.each(["authorization_code", "refresh_token"] as const)(
             new AbortController().signal,
           );
 
-    await expect(result).rejects.toMatchObject({
-      name: "OAuthProviderHttpError",
-      status: 307,
-    });
+    await expect(result).resolves.toEqual(issued);
   },
 );

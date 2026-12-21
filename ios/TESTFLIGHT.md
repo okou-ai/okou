@@ -198,7 +198,8 @@ mapping.
   `IOS_EXTERNAL_GROUP_NAMES` production variable.
 - For App Store, set the repository variable `IOS_APP_STORE_STOREFRONTS` to
   the complete list of supported storefronts (comma-separated two-letter
-  country codes). Use the same repository variable in production and CI. The
+  country codes). Use `XK` for Kosovo, which App Store Connect identifies as
+  `XKS`. Use the same repository variable in production and CI. The
   workflow checks the exact build selected in App Store Connect, each
   territory's download status, and the version served by Apple's public
   catalog in every country. A previously published version that Apple marks

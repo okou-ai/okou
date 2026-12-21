@@ -502,10 +502,7 @@ function DevicePermissions({
   readonly row: DeviceRow;
 }) {
   const { t } = useTranslation();
-  // Put the indefinite grant after the time-limited choices.
-  const options = [...useAccessPolicyOptions()].sort(([left], [right]) => {
-    return Number(left === "allow-always") - Number(right === "allow-always");
-  });
+  const options = useAccessPolicyOptions();
   const selected = !row.allowed
     ? "deny"
     : device.accessExpiresAt

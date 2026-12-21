@@ -37,7 +37,7 @@ const PREVIEW_BASE =
 
 // These official publications predate uploaded covers. Keep their original
 // URLs so persisted welcome messages receive the same static preview.
-const welcomePreviews = [
+export const welcomePreviews = [
   {
     url: "https://sproutpop-launch-deck-p9jk.okou.app/",
     image: `${PREVIEW_BASE}/sproutpop-a826bd3d2831.png`,

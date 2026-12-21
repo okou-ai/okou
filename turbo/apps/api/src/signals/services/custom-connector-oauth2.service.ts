@@ -1,5 +1,6 @@
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { connectorAccountAuditSql } from "./audit-event-sql";
+import type { ConnectorNativeCallback } from "@okouai/api-contracts/validators/connectors";
 import {
   connectorHttpsReturnState,
   connectorHttpsCallbackUrl,
@@ -718,7 +719,7 @@ interface AutomaticOAuthClientPresentation {
 }
 
 interface StartCustomConnectorOAuth2Args {
-  readonly nativeCallback?: "ios-https";
+  readonly nativeCallback?: ConnectorNativeCallback;
   readonly orgId: string;
   readonly userId: string;
   readonly connectorId: string;
@@ -1183,7 +1184,7 @@ const commitAutomaticNoAuthConnection$ = command(
       return { changed: true as const };
     }
     await Promise.all([
-      publishCustomConnectorChanged(args.userId, connector.id),
+      publishCustomConnectorChanged(args, connector.id),
       set(publishBestEffortConnectorRuntimeWakeups$, {
         scope: { orgId: args.orgId, userId: args.userId },
         targets: [{ kind: "custom", customConnectorId: connector.id }],

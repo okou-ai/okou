@@ -136,8 +136,6 @@ export type ApiDispatchTimingActionType =
   | "api_dispatch_prepare_prompt_model_route"
   | "api_dispatch_prepare_prompt_dependency_join"
   | "api_dispatch_prepare_prompt_render"
-  | "api_dispatch_prepare_prompt_templates"
-  | "api_dispatch_prepare_prompt_template_query"
   | "api_dispatch_prepare_prompt_history_query"
   | "api_dispatch_prepare_prompt_connectors"
   | "api_dispatch_prepare_prompt_connector_catalog_query"

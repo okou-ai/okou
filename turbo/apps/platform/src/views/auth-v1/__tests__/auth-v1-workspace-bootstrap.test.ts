@@ -105,7 +105,7 @@ test("authentication-startup-003 Workflows leaves foreground presence while the 
     });
     expect(
       realtime.hasSubscriptionOnChannel(
-        "user:test-user-123",
+        "user-org:test-user-123:org_default:member",
         "connectorPermissionUpdated",
       ),
     ).toBeTruthy();
@@ -551,7 +551,7 @@ test("The workspace starts its member subscription after a delayed identity load
     expect(screen.queryByLabelText("Basin Member")).toBeNull();
     expect(
       source.hasSubscriptionOnChannel(
-        "user:user-a",
+        "user-org:user-a:org_default:member",
         "connectorPermissionUpdated",
       ),
     ).toBeFalsy();
@@ -561,7 +561,7 @@ test("The workspace starts its member subscription after a delayed identity load
     await waitFor(() => {
       return expect(
         source.hasSubscriptionOnChannel(
-          "user:user-a",
+          "user-org:user-a:org_default:member",
           "connectorPermissionUpdated",
         ),
       ).toBeTruthy();

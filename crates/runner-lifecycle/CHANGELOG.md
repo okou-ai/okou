@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.22.4](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.22.3...runner-lifecycle-v0.22.4) (2026-12-20)
+
+## [0.22.3](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.22.2...runner-lifecycle-v0.22.3) (2026-12-20)
+
+## [0.22.2](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.22.1...runner-lifecycle-v0.22.2) (2026-12-20)
+
+## [0.22.1](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.22.0...runner-lifecycle-v0.22.1) (2026-12-20)
+
+## [0.22.0](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.21.7...runner-lifecycle-v0.22.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** export versionless session archives offline ([#57587](https://github.com/okou-ai/okou/issues/57587)) ([28b5eda](https://github.com/okou-ai/okou/commit/28b5eda30ccf064ef786a1361112a228fdc4ed0c))
+
+## [0.21.7](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.21.6...runner-lifecycle-v0.21.7) (2026-12-20)
+
+
+### Refactoring
+
+* **runner:** retire startup template mounts ([#57875](https://github.com/okou-ai/okou/issues/57875)) ([af97cf4](https://github.com/okou-ai/okou/commit/af97cf49bb11b021e84d9dda68a16e32c9c92a76))
+
+## [0.21.6](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.21.5...runner-lifecycle-v0.21.6) (2026-12-19)
+
+## [0.21.5](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.21.4...runner-lifecycle-v0.21.5) (2026-12-19)
+
 ## [0.21.4](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.21.3...runner-lifecycle-v0.21.4) (2026-12-18)
 
 ## [0.21.3](https://github.com/okou-ai/okou/compare/runner-lifecycle-v0.21.2...runner-lifecycle-v0.21.3) (2026-12-18)

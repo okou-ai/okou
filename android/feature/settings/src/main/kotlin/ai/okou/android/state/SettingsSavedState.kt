@@ -15,6 +15,8 @@ enum class SettingsDestination {
     ModelAccounts,
     ModelUsage,
     CreditBalance,
+    MemberCreditBalances,
+    CreditUsage,
     Account,
     ProactiveServices,
     BuiltInTools,
@@ -22,6 +24,11 @@ enum class SettingsDestination {
     FeatureSwitches,
     OpenSourceLicenses,
     OpenSourceLicenseDetail,
+}
+
+@Composable
+fun rememberSettingsReturnFocus(): MutableState<SettingsDestination?> = rememberSaveable {
+    mutableStateOf(null)
 }
 
 @Composable

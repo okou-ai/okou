@@ -805,7 +805,25 @@ export function serializeChatFollowupsContent(
   return JSON.stringify(chatFollowupsContentDocumentSchema.parse(content));
 }
 
+// Sync metadata travels beside the existing message document on all three clients.
+export const draftSnapshotSchema = object({
+  epoch: number().int().nonnegative(),
+  revision: number().int().nonnegative(),
+  ydoc: string().min(1),
+  signature: string().length(64),
+});
+export type DraftSnapshot = zInfer<typeof draftSnapshotSchema>;
+export const draftReceiptSchema = object({
+  sync: draftSnapshotSchema,
+  refresh: boolean(),
+});
+export const draftWriteFields = {
+  sync: draftSnapshotSchema.optional(),
+  sent: boolean().optional(),
+};
+
 export const composerDraftSchema = object({
+  sync: draftSnapshotSchema.optional(),
   draftUserMessage: draftDocument.nullable(),
   draftAttachments: array(persistedAttachmentSchema).nullable(),
 }).superRefine(requireUserMessageForDraftAttachments);

@@ -22,25 +22,11 @@ public enum ApiRoutes {
     method: "POST", path: "/api/computer-use/hosts/register"
   )
 
-  /// Refresh the current session's computer-use host
-  public static func computerUseHostHeartbeat(hostId: String) -> ApiRoute {
-    ApiRoute(
-      method: "POST",
-      path: "/api/computer-use/hosts/\(pathSegment(hostId))/heartbeat")
-  }
-
   /// Synchronize changed computer-use host state
   public static func computerUseHostState(hostId: String) -> ApiRoute {
     ApiRoute(
       method: "POST",
       path: "/api/computer-use/hosts/\(pathSegment(hostId))/state")
-  }
-
-  /// Authorize a Node rendezvous socket for this host generation
-  public static func computerUseHostRendezvous(hostId: String) -> ApiRoute {
-    ApiRoute(
-      method: "POST",
-      path: "/api/computer-use/hosts/\(pathSegment(hostId))/rendezvous")
   }
 
   /// Read current revocation versions for this host generation
@@ -50,13 +36,6 @@ public enum ApiRoutes {
       path: "/api/computer-use/hosts/\(pathSegment(hostId))/v3-access")
   }
 
-  /// Redeem a one-time interactive stream pairing
-  public static func computerUseHostV3Pair(hostId: String) -> ApiRoute {
-    ApiRoute(
-      method: "POST",
-      path: "/api/computer-use/hosts/\(pathSegment(hostId))/v3-pair")
-  }
-
   /// Issue realtime credentials for this authorized host generation
   public static func computerUseHostRealtimeToken(hostId: String) -> ApiRoute {
     ApiRoute(
@@ -64,26 +43,11 @@ public enum ApiRoutes {
       path: "/api/computer-use/hosts/\(pathSegment(hostId))/realtime-token")
   }
 
-  /// Report a host notification transition without changing liveness
-  public static func computerUseHostConnectionEvent(hostId: String) -> ApiRoute {
-    ApiRoute(
-      method: "POST",
-      path: "/api/computer-use/hosts/\(pathSegment(hostId))/connection-events")
-  }
-
   /// Stop the current session's computer-use host connection
   public static func computerUseHostStop(hostId: String) -> ApiRoute {
     ApiRoute(
       method: "POST",
       path: "/api/computer-use/hosts/\(pathSegment(hostId))/stop")
-  }
-
-  /// Release 2 compatibility shim for Desktop 1.6.0 and Node 1.5.0: validates host authority/version
-  /// floor and returns idle without reading the command queue
-  public static func computerUseHostCommandNext(hostId: String) -> ApiRoute {
-    ApiRoute(
-      method: "POST",
-      path: "/api/computer-use/hosts/\(pathSegment(hostId))/commands/next")
   }
 
   /// List active workspaces assigned to this computer-use host

@@ -1,7 +1,7 @@
 import type { WorkflowImportSource } from "@okouai/api-contracts/contracts/workflows";
 import { nowDate } from "../../lib/time";
 import { getDatasetName, ingestToAxiom } from "../external/axiom";
-import { publishUserSignal } from "../external/realtime";
+import { publishMemberSignal } from "../external/realtime";
 import { settleIncludingAbort } from "../utils";
 
 interface SkillImportIdentity {
@@ -40,6 +40,6 @@ export async function publishSkillImportAfterCommit(
   }
   await Promise.all([
     recordSkillImportFact({ ...identity, event: "skill_imported" }),
-    publishUserSignal([identity.userId], "skillImportChanged"),
+    publishMemberSignal(identity, "skillImportChanged"),
   ]);
 }

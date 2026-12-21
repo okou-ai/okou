@@ -15,10 +15,13 @@ import ai.okou.android.chat.MermaidDiagramVisit
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.rememberDestinationActivated
+import ai.okou.android.rememberPagerSettlement
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.state.ArtifactPageState
+import ai.okou.android.state.rememberArtifactMediaMuted
 import ai.okou.android.state.rememberArtifactMediaOpened
 import ai.okou.android.state.rememberArtifactMediaPosition
+import ai.okou.android.state.rememberArtifactMediaSpeed
 import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.state.rememberImageViewerExpanded
 import android.content.Intent
@@ -40,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -66,6 +70,7 @@ internal fun ChatArtifactSequence(
     onSource: ((ArtifactChatSourceRequest) -> Unit)? = null,
     handleSystemBack: Boolean = true,
     chatReturn: ArtifactChatReturnChannel? = null,
+    quoteHandler: ArtifactQuoteHandler? = null,
 ) {
     LiveDestinationBackHandler(enabled = handleSystemBack, onBack = onBack)
     val entry = visit.entries.singleOrNull()
@@ -97,12 +102,14 @@ internal fun ChatArtifactSequence(
         visit,
         wide,
         onBack,
-        UiR.string.back,
+        UiR.string.okou_back,
         page,
         saveLauncher,
         threads,
         onSource,
         chatReturn = chatReturn,
+        quoteHandler = quoteHandler,
+        forwardQuoteToDocumentOverlay = quoteHandler != null,
     )
 }
 
@@ -129,7 +136,10 @@ internal fun ArtifactPreviewSequence(
     onReplaceDocumentVisit: ((ArtifactPreviewVisit, Boolean) -> Boolean)? = null,
     chatReturn: ArtifactChatReturnChannel? = null,
     standalone: StandalonePreviewOptions? = null,
+    quoteHandler: ArtifactQuoteHandler? = null,
+    forwardQuoteToDocumentOverlay: Boolean = false,
 ) {
+    val findStore = remember(visit) { PreviewFindStore() }
     val content: @Composable () -> Unit = {
         ArtifactPreviewSequenceContent(
             model = model,
@@ -147,10 +157,17 @@ internal fun ArtifactPreviewSequence(
             onReplaceDocumentVisit = onReplaceDocumentVisit,
             chatReturn = chatReturn,
             standalone = standalone,
+            findStore = findStore,
+            quoteHandler = quoteHandler,
         )
     }
     if (allowDocumentOverlay && (standalone != null || visit.canHostDocumentOverlay)) {
-        ArtifactDocumentHost(model, wide, content)
+        ArtifactDocumentHost(
+            model = model,
+            wide = wide,
+            quoteHandler = quoteHandler.takeIf { forwardQuoteToDocumentOverlay },
+            root = content,
+        )
     } else {
         content()
     }
@@ -173,14 +190,21 @@ private fun ArtifactPreviewSequenceContent(
     onReplaceDocumentVisit: ((ArtifactPreviewVisit, Boolean) -> Boolean)?,
     chatReturn: ArtifactChatReturnChannel?,
     standalone: StandalonePreviewOptions?,
+    findStore: PreviewFindStore,
+    quoteHandler: ArtifactQuoteHandler?,
 ) {
     val isStandalone = standalone != null
     // The preview slot can host another visit. Resume only this visit's settled page.
     val pager = remember(visit) { PagerState(visit.selectedIndex) { visit.entries.size } }
+    val settlement = rememberPagerSettlement(pager)
+    val currentSettlement by rememberUpdatedState(settlement)
     val expanded = rememberImageViewerExpanded(initiallyExpanded)
-    val settledPage = pager.settledPage
+    val settledPage = settlement.settledPage
+    val paging = !settlement.isSettled
     val selectedEntry = visit.entries[settledPage]
     val selected = selectedEntry.source
+    val findPageKey = Triple(visit, settledPage, selected)
+    val find = rememberPreviewFindController(pageKey = findPageKey, store = findStore)
     val effectiveSource = onSource.takeIf { allowDocumentOverlay }
     val restoreSourceFocus = page.restoreSourceArtifactId == selected
     val current by
@@ -201,6 +225,8 @@ private fun ArtifactPreviewSequenceContent(
     var pdfPagingLocked by remember(visit, settledPage, selected) { mutableStateOf(false) }
     val currentUnavailable = current?.problem.isImageUnavailable
     val original = current?.access?.save.takeUnless { currentUnavailable }
+    val allowOpenWith =
+        !presentation && current?.content.allowsExternalOpen(archive = current?.isZip == true)
     val export =
         rememberArtifactExportControls(
             model,
@@ -208,6 +234,7 @@ private fun ArtifactPreviewSequenceContent(
             selected,
             saveLauncher,
             original,
+            allowOpenWith = allowOpenWith,
         )
     val currentHasContent = current?.content != null
     val currentUnavailableForReturn = current?.content == null && current?.problem != null
@@ -279,10 +306,11 @@ private fun ArtifactPreviewSequenceContent(
         }
         LaunchedWhileInteractive(model, visit, pager) {
             snapshotFlow {
+                val pagerState = currentSettlement
                 EdgePosition(
                     model.active,
-                    pager.isScrollInProgress,
-                    pager.settledPage,
+                    !pagerState.isSettled || pager.isScrollInProgress,
+                    pagerState.settledPage,
                     visit.entries.size,
                     visit.edge,
                     visit.nextCursor,
@@ -340,8 +368,7 @@ private fun ArtifactPreviewSequenceContent(
     }
     val toolbarSave = if (presentation) null else original?.let { { export.save(it) } }
     val toolbarShare = if (presentation) null else export.share
-    val toolbarOpenWith =
-        if (presentation || current?.content is ArtifactContent.ZipUnsafe) null else export.openWith
+    val toolbarOpenWith = export.openWith
     val linkSource = current?.linkSource.takeUnless { currentUnavailable }
     val hasMediaActions =
         toolbarSource != null ||
@@ -361,6 +388,7 @@ private fun ArtifactPreviewSequenceContent(
                 mixedTypes = !visit.imagesOnly,
                 keepNeighbors = visit.hasPaging,
                 lockPaging = pdf && pdfPagingLocked,
+                settlement = settlement,
                 expandedState = expanded,
                 toolbar = { expanded, toggle ->
                     ArtifactLinkControls(
@@ -370,37 +398,50 @@ private fun ArtifactPreviewSequenceContent(
                         model,
                         export.onLinkCopyFeedback,
                     ) { links ->
-                        ImageViewerToolbar(
-                            backLabel,
-                            onBack = {
-                                export.leavePreview()
-                                onBack()
-                            },
-                            wide,
-                            expanded,
-                            toggle,
-                            saveEnabled = !presentation && export.enabled,
-                            onSave = toolbarSave,
-                            onShare = toolbarShare,
-                            onSource = toolbarSource?.let { { openSource(it) } },
-                            links = links,
-                            restoreSourceFocus = restoreToolbarFocus,
-                            onSourceFocusRestored = {
-                                if (restoreSourceFocus && fullViewport) finishSourceReturn()
-                                if (browserFocus.returned) browserFocus.consume()
-                            },
-                            scopeTitle = scopeTitle,
-                            imageActions = image,
+                        PreviewFindToolbarHost(
+                            find = find,
+                            wide = wide,
+                            expanded = expanded,
                             wideDetailInset = !fullViewport,
-                            startupBackFocus = standalone?.startupBackFocus,
-                            onOpenInBrowser = onOpenInBrowser,
-                            onOpenWith = toolbarOpenWith,
-                        )
+                            resetKey = findPageKey,
+                        ) { onFind ->
+                            ImageViewerToolbar(
+                                backLabel,
+                                onBack = {
+                                    export.leavePreview()
+                                    onBack()
+                                },
+                                wide,
+                                expanded,
+                                toggle,
+                                saveEnabled = !presentation && export.enabled,
+                                onSave = toolbarSave,
+                                onShare = toolbarShare,
+                                onSource = toolbarSource?.let { { openSource(it) } },
+                                links = links,
+                                restoreSourceFocus =
+                                    restoreToolbarFocus || find.pendingRestoreTriggerFocus,
+                                onSourceFocusRestored = {
+                                    if (restoreSourceFocus && fullViewport) finishSourceReturn()
+                                    if (browserFocus.returned) browserFocus.consume()
+                                    if (find.pendingRestoreTriggerFocus) {
+                                        find.consumeRestoreTriggerFocus()
+                                    }
+                                },
+                                scopeTitle = scopeTitle,
+                                imageActions = image,
+                                wideDetailInset = !fullViewport,
+                                startupBackFocus = standalone?.startupBackFocus,
+                                onOpenInBrowser = onOpenInBrowser,
+                                onOpenWith = toolbarOpenWith,
+                                onFind = onFind,
+                            )
+                        }
                     }
                 },
             ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
                 val entry = visit.entries[index]
-                val active = index == pager.settledPage
+                val active = index == settledPage
                 val preview by
                     remember(model, entry.source) { model.observePreview(entry.source) }
                         .collectAsStateWithLifecycle()
@@ -435,6 +476,15 @@ private fun ArtifactPreviewSequenceContent(
                         onFeedback = export.onLinkCopyFeedback.takeIf { active },
                     )
                 renderPage(index) {
+                    val quoteTarget =
+                        if (active && LocalDestinationInteractive.current) {
+                            quoteHandler?.rememberTarget(preview)
+                        } else null
+                    val leaveForQuote = {
+                        export.leavePreview()
+                        page.restoreSourceArtifactId = null
+                        model.previewStore.clearDocumentReturn()
+                    }
                     Box(modifier) {
                         if (entryMode.isFullViewport) {
                             val id = entry.source
@@ -515,13 +565,21 @@ private fun ArtifactPreviewSequenceContent(
                                 chrome = pageChrome,
                                 zoom = zoom,
                                 imageViewer = viewer,
-                                paging = pager.isScrollInProgress,
+                                paging = paging,
                                 autoPlay = initialAutoPlay,
                                 mediaState = mediaState,
                                 webScrollPosition = scrollPosition,
                                 onPdfLockPagingChanged = { locked ->
                                     if (active) pdfPagingLocked = locked
                                 },
+                                find = find.takeIf { active },
+                                pdfSelectionQuote =
+                                    if (entryMode == ArtifactPreviewMode.Pdf) {
+                                        rememberArtifactPdfSelectionQuoteAction(
+                                            quoteTarget,
+                                            leaveForQuote,
+                                        )
+                                    } else null,
                             )
                         } else {
                             val label = preview?.item?.title ?: entry.description
@@ -543,14 +601,16 @@ private fun ArtifactPreviewSequenceContent(
                                         chatReturn = chatReturn.takeIf { allowDocumentOverlay },
                                     )
                                 else null
-                            val paging =
+                            val pagingModifier =
                                 if (active && visit.hasPaging) {
                                     val activated = rememberDestinationActivated()
                                     val pageUnavailable =
                                         preview?.content == null && preview?.problem != null
                                     val restoringDocument =
                                         actions?.restoring == true ||
-                                            model.previewStore.hasPendingZipReturn(entry.source) ||
+                                            model.previewStore.overlays.returnFocusFor(
+                                                entry.source,
+                                            ) != null ||
                                             (allowDocumentOverlay &&
                                                 (model.previewStore.hasPendingDocumentReturn(
                                                     entry.source,
@@ -585,8 +645,15 @@ private fun ArtifactPreviewSequenceContent(
                                 if (isStandalone) {
                                     val mediaOpened = rememberArtifactMediaOpened()
                                     val mediaPosition = rememberArtifactMediaPosition()
-                                    remember(mediaOpened, mediaPosition) {
-                                        ArtifactPreviewMediaState(mediaOpened, mediaPosition)
+                                    val mediaSpeed = rememberArtifactMediaSpeed()
+                                    val mediaMuted = rememberArtifactMediaMuted()
+                                    remember(mediaOpened, mediaPosition, mediaSpeed, mediaMuted) {
+                                        ArtifactPreviewMediaState(
+                                            mediaOpened,
+                                            mediaPosition,
+                                            mediaSpeed,
+                                            mediaMuted,
+                                        )
                                     }
                                 } else {
                                     remember(visit, entry.source) {
@@ -604,12 +671,9 @@ private fun ArtifactPreviewSequenceContent(
                                     localFile = entry.localFile,
                                     sourceId = entry.source,
                                 )
-                            val pendingZipReturn =
-                                model.previewStore.zipReturnFocus?.takeIf {
-                                    active &&
-                                        it.targetArtifactId == entry.source &&
-                                        it.targetOverlayId == null
-                                }
+                            val pendingReturn =
+                                if (active) model.previewStore.overlays.returnFocusFor(entry.source)
+                                else null
                             ArtifactPreview(
                                 source = previewSource,
                                 position = position,
@@ -618,16 +682,16 @@ private fun ArtifactPreviewSequenceContent(
                                 restoreSourceFocus = active && restoreSourceFocus,
                                 onSourceFocusRestored = finishSourceReturn,
                                 onSource = {
-                                    if (index == pager.settledPage && source != null) {
+                                    if (index == settledPage && source != null) {
                                         openSource(source)
                                     }
                                 },
                                 chrome = pageChrome,
                                 onBrowserLaunchFailure =
                                     export.onBrowserLaunchFailure.takeIf { active },
-                                modifier = paging,
+                                modifier = pagingModifier,
                                 active = active,
-                                paging = pager.isScrollInProgress,
+                                paging = paging,
                                 documentActions = actions,
                                 mediaState = audioMediaState,
                                 onOpenZipEntry = { archiveName, zipIndex, entryIndex ->
@@ -643,14 +707,32 @@ private fun ArtifactPreviewSequenceContent(
                                         export.leavePreview()
                                     }
                                 },
-                                zipReturnFocusKey = pendingZipReturn?.entryKey,
-                                onConsumeZipReturnFocus = {
-                                    if (pendingZipReturn != null) {
-                                        model.previewStore.consumeZipReturnFocus(pendingZipReturn)
+                                onOpenSqliteObject = { schemaObject ->
+                                    if (
+                                        model.previewStore.openRootSqliteTableOverlay(
+                                            artifactId = entry.source,
+                                            schemaObject = schemaObject,
+                                            initiallyExpanded = expanded.value,
+                                        )
+                                    ) {
+                                        export.leavePreview()
                                     }
+                                },
+                                returnFocusKey = pendingReturn?.key,
+                                onReturnFocusConsumed = {
+                                    if (pendingReturn != null)
+                                        model.previewStore.overlays.consumeReturnFocus(
+                                            pendingReturn,
+                                        )
                                 },
                                 onOpenWith = toolbarOpenWith.takeIf { active },
                                 openWithEnabled = export.enabled,
+                                find = find.takeIf { active },
+                                textSelectionModifier =
+                                    rememberArtifactTextSelectionModifier(
+                                        quoteTarget,
+                                        leaveForQuote,
+                                    ),
                             )
                         }
                         if (showEdgeFeedback && entryMode != ArtifactPreviewMode.Video) {

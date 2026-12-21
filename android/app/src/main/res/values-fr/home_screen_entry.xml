@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="shortcut_new_chat_short">Nouvelle discussion</string>
     <string name="shortcut_new_chat_long">Démarrer une nouvelle discussion</string>
     <string name="shortcut_voice_short">Saisie vocale</string>
     <string name="shortcut_voice_long">Démarrer la saisie vocale</string>
@@ -8,7 +7,6 @@
     <string name="shortcut_camera_long">Prendre une photo pour Okou</string>
     <string name="shortcut_disabled_message">Ce raccourci n’est pas disponible</string>
     <string name="qs_tile_new_chat_label">Discussion Okou</string>
-    <string name="qs_tile_new_chat_subtitle">Nouvelle discussion</string>
     <string name="qs_tile_voice_label">Voix Okou</string>
     <string name="qs_tile_voice_subtitle">Saisie vocale</string>
     <string name="widget_quick_capture_label">Capture rapide</string>
@@ -32,7 +30,6 @@
         <item quantity="many">%d en cours</item>
         <item quantity="other">%d en cours</item>
     </plurals>
-    <string name="widget_summary_unread_working">%1$s · %2$s</string>
     <string name="widget_updated_at">Mis à jour à %1$s</string>
     <string name="widget_empty_chats">Démarrez un chat pour voir les mises à jour ici</string>
     <string name="widget_signed_out_title">Se connecter à Okou</string>

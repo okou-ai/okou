@@ -6,6 +6,7 @@ import type { ComposerUiSignalGroups } from "./chat-composer.ts";
 import { resetSignal } from "../utils.ts";
 import { isFreeBillingPlan$ } from "./billing.ts";
 import { openSettingsBillingPlansDialog$ } from "./settings/settings-dialog.ts";
+import { updatePresentationFormat$ } from "./settings/presentation-format-preference.ts";
 import {
   rememberPresentationCheckout$,
   takePresentationCheckoutReturn$,
@@ -88,7 +89,18 @@ export function createComposerCreateSignals(
   ui: ComposerUiSignalGroups,
 ) {
   const internalMode$ = state<ComposerCreateMode | null>(null);
-  const presentationFormat$ = state<PresentationOutputFormat | null>(null);
+  const internalPresentationFormat$ = state<PresentationOutputFormat | null>(
+    null,
+  );
+  const presentationFormat$ = computed((get) => {
+    return get(internalPresentationFormat$);
+  });
+  const selectPresentationFormat$ = command(
+    async ({ set }, format: PresentationOutputFormat, signal: AbortSignal) => {
+      set(internalPresentationFormat$, format);
+      await set(updatePresentationFormat$, format, signal);
+    },
+  );
   const slideCount = createPresentationSlideCountSignals();
   const mode$ = computed((get) => {
     return get(internalMode$);
@@ -99,7 +111,7 @@ export function createComposerCreateSignals(
       set(composer.closeSuggestionMenu$);
       set(ui.model.setModelPickerOpen$, false);
       if (mode !== "presentation") {
-        set(presentationFormat$, null);
+        set(internalPresentationFormat$, null);
         set(slideCount.setPresentationSlideCount$, null);
       }
       if (focus) {
@@ -133,6 +145,7 @@ export function createComposerCreateSignals(
     setMode$,
     selectCommand$,
     presentationFormat$,
+    selectPresentationFormat$,
     ...slideCount,
   };
 }

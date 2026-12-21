@@ -1,11 +1,11 @@
 package ai.okou.android.chat
 
+import ai.okou.android.BuildConfig
 import ai.okou.android.ContentEmpty
 import ai.okou.android.ContentReadFeedback
 import ai.okou.android.ContentReadProgress
 import ai.okou.android.ControlFailureSnackbar
 import ai.okou.android.CopyFeedbackNotice
-import ai.okou.android.LatestCopyJob
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
@@ -21,10 +21,10 @@ import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.state.ConversationSharePosition
 import ai.okou.android.state.rememberConversationSharePosition
-import ai.okou.android.updateFocusOutline
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
@@ -129,18 +129,6 @@ private val DefaultTimelineEndClearance = 16.dp
 private val ReadingEdgeFadeHeight = 24.dp
 internal val LocalConversationOverlayEpoch = compositionLocalOf { 0 }
 
-// Provisional replies can copy from the transcript before Full Code navigation is available.
-internal class ConversationCopyActions(val feedback: (CopyFeedbackNotice) -> Unit) {
-    val job = LatestCopyJob()
-}
-
-internal val LocalConversationCopy = compositionLocalOf<ConversationCopyActions?> { null }
-
-// Transcript actions share a clipboard destination. Standalone readers own their own copy.
-@Composable
-internal fun rememberConversationCopyJob(): LatestCopyJob =
-    LocalConversationCopy.current?.job ?: remember { LatestCopyJob() }
-
 internal data class ConversationActivityRow(
     @StringRes val label: Int,
     val showHeader: Boolean,
@@ -186,6 +174,7 @@ internal fun ConversationRoute(
     searchMessageAnchor: SearchMessageAnchor? = null,
     onSearchMessageResolved: (SearchMessageAnchor, Boolean) -> Unit = { _, _ -> },
     onFollowup: ((String) -> Unit)? = null,
+    onPickAttachment: (() -> Unit)? = null,
     modelOptions: DefaultModelOptions? = null,
     actionOrgId: String? = null,
     actionUserId: String? = null,
@@ -207,7 +196,12 @@ internal fun ConversationRoute(
     ScopedEntryLifecycleOwner(
         if (interactive) Lifecycle.State.RESUMED else Lifecycle.State.STARTED,
     ) {
-        CompositionLocalProvider(LocalDestinationInteractive provides interactive) {
+        CompositionLocalProvider(
+            LocalDestinationInteractive provides interactive,
+            LocalConversationFollowup provides onFollowup.takeIf { shareVisit == null },
+            LocalConversationAttachmentPicker provides
+                onPickAttachment.takeIf { shareVisit == null },
+        ) {
             // Activity and rows must advance together when history claims a waiting input.
             val state =
                 controls?.history
@@ -230,7 +224,11 @@ internal fun ConversationRoute(
                 val url = (link as? ConversationLink.Web)?.url ?: return null
                 // Resolve the action against the model even if this composition has not caught up
                 // yet.
-                return mailModel?.reviewLink(url.toString())
+                return mailModel?.reviewLink(
+                    url.toString(),
+                    BuildConfig.WEB_ORIGIN,
+                    BuildConfig.API_ORIGIN,
+                )
             }
             val sharing = shareVisit?.state?.collectAsStateWithLifecycle()?.value
             val output = controls?.output ?: model.output.state.collectAsStateWithLifecycle().value
@@ -428,10 +426,8 @@ internal fun ConversationRoute(
                         !readingTarget.isRun -> readingTarget.id
                         else ->
                             content
-                                .asSequence()
-                                .flatMap { (it.earlier + it.message).asSequence() }
-                                .firstOrNull { it.runId == readingTarget.id }
-                                ?.id
+                                .firstOrNull { it.message.runId == readingTarget.id }
+                                ?.firstMessageId
                     }
                 }
             key(model, threadId) {
@@ -569,7 +565,8 @@ internal fun ConversationRoute(
                     remember(restoredAnchor, timeline) {
                         restoredAnchor?.let { anchor ->
                             timeline.indexOfFirst {
-                                it is ConversationMessage && it.includes(anchor.eventId)
+                                it is ConversationMessage &&
+                                    (it.key == anchor.eventId || it.includes(anchor.eventId))
                             }
                         } ?: -1
                     }
@@ -1002,16 +999,18 @@ internal fun ConversationRoute(
                 val sourceFocus = artifactActions?.restoreKey ?: restoringLink
                 val imageReply = imageFocusReply(sourceFocus)
                 val attachmentMessage = attachmentFocusMessage(sourceFocus)
+                val artifactTurn = artifactCardFocusTurn(sourceFocus)
                 val returnMessage =
                     imageReply
                         ?: attachmentMessage
-                        ?: artifactCardFocusTurn(sourceFocus)
+                        ?: artifactTurn
                         ?: triggerFocusMessage(restoringLink)
                         ?: markdownLinkFocusReply(restoringLink)
                 if (destinationResumed && returnMessage != null && readingReady) {
                     LaunchedEffect(sourceFocus, visibleTimeline) {
                         val index = visibleTimeline.indexOfFirst {
-                            it is ConversationMessage && it.includes(returnMessage)
+                            it is ConversationMessage &&
+                                (it.key == artifactTurn || it.includes(returnMessage))
                         }
                         val keyboardMode = inputMode.inputMode == InputMode.Keyboard
                         if (index < 0 && (!keyboardMode || timelineFocus.requestFocus())) {
@@ -1062,6 +1061,7 @@ internal fun ConversationRoute(
                     remember(threadId) {
                         ConversationCopyActions { currentCopyFeedback?.invoke(it) }
                     }
+                val activeCodeReturn = returningCode.takeIf { destinationResumed && readingReady }
                 val code = codeReading?.let { reading ->
                     ConversationCodeActions(
                         open = { target, previewOffsetPx ->
@@ -1070,8 +1070,11 @@ internal fun ConversationRoute(
                             codeKeyboard?.hide()
                             reading.open(threadId, target, anchor, previewOffsetPx)
                         },
-                        returning = returningCode.takeIf { destinationResumed && readingReady },
-                        restored = reading::restored,
+                        returning =
+                            activeCodeReturn?.let {
+                                ConversationCodeReturn(it.target, it.previewOffsetPx)
+                            },
+                        restored = { activeCodeReturn?.let(reading::restored) },
                         feedback = copyActions.feedback,
                         mermaid = reading.mermaid,
                     )
@@ -1116,7 +1119,6 @@ internal fun ConversationRoute(
                 val avatarPlayback =
                     if (animateCurrentTurn && !reducedMotion) rememberReplyAvatarPlayback()
                     else null
-                val markdownTimeFormat = rememberMarkdownTimeFormat()
                 val htmlViewport =
                     if (htmlPreviewEnabled) {
                         val context = LocalContext.current
@@ -1143,6 +1145,7 @@ internal fun ConversationRoute(
                             LocalConversationOverlayEpoch provides overlayDismissEpoch,
                             LocalHtmlViewport provides htmlViewport,
                         ) {
+                            val markdownTimeFormat = rememberMarkdownTimeFormat()
                             LazyColumn(
                                 contentWidth
                                     .fillMaxSize()
@@ -1611,7 +1614,7 @@ internal fun ConversationRoute(
                                         }
                                         if (replyIndex >= 0) position.scrollToItem(replyIndex + 1)
                                     }
-                                    timelineFocus.requestFocus()
+                                    timelineFocus.restoreFocusIfKeyboard(inputMode)
                                 }
                             }
                             if (feedback != null && queueFeedback == null) {
@@ -1689,17 +1692,18 @@ internal fun ConversationRoute(
                                 onLink?.invoke(link, source)
                             }
                         }
-                    } else if (review is MailReviewLink.Batch && enabled == null) {
-                        MailBatchCapabilityPanel(mailModel, review.id, dismiss)
                     } else {
-                        if (awaitBatchSwitch) {
+                        if (
+                            awaitBatchSwitch && (review !is MailReviewLink.Batch || enabled == true)
+                        ) {
                             LaunchedWhenInteractive(activeMail) {
                                 actionCards.clearMailBatchSwitchPending(activeMail)
                             }
                         }
                         MailReviewPanel(
-                            mailModel,
-                            review,
+                            model = mailModel,
+                            review = review,
+                            attachmentHost = AppMailAttachmentHost,
                             onUnavailable = {
                                 if (onLink == null || link == null || source == null) dismiss()
                                 else {
@@ -1707,21 +1711,23 @@ internal fun ConversationRoute(
                                     onLink(link, source)
                                 }
                             },
-                            onQuoteSelection =
-                                onQuoteSelection
-                                    ?.takeIf { shareVisit == null }
-                                    ?.let { quote ->
-                                        { selection ->
-                                            quote(selection).also { accepted ->
-                                                if (accepted) {
-                                                    actionCards.closeMailReview(
-                                                        activeMail,
-                                                        returnFocus = false,
-                                                    )
+                            selectionModifier =
+                                mailSelectionQuoteModifier(
+                                    onQuoteSelection
+                                        ?.takeIf { shareVisit == null }
+                                        ?.let { quote ->
+                                            { selection ->
+                                                quote(selection).also { accepted ->
+                                                    if (accepted) {
+                                                        actionCards.closeMailReview(
+                                                            activeMail,
+                                                            returnFocus = false,
+                                                        )
+                                                    }
                                                 }
                                             }
-                                        }
-                                    },
+                                        },
+                                ),
                             dismiss = dismiss,
                         )
                     }
@@ -1833,7 +1839,13 @@ private fun LazyListState.restoreSharePosition(
     position: ConversationSharePosition,
     source: List<ConversationTimelineRow>? = null,
 ) {
-    val index = rows.indexOfFirst { it.key == position.key }
+    // A grouped reply can split into several choices. The reverse list anchors its bottom edge.
+    val anchorKeys = buildSet {
+        add(position.key)
+        val anchor = source?.firstOrNull { it.key == position.key }
+        if (anchor is ConversationMessage) anchor.results.mapTo(this) { it.id }
+    }
+    val index = rows.indexOfFirst { it.key in anchorKeys }
     if (index >= 0) {
         requestScrollToItem(index + 1, position.offset)
         return
@@ -2079,7 +2091,6 @@ private fun ConversationJump(
         modifier =
             modifier
                 .heightIn(min = 48.dp)
-                .updateFocusOutline(CircleShape, colors.onSurface)
                 .then(
                     if (enabled) {
                         Modifier.semantics {
@@ -2105,7 +2116,7 @@ private fun ConversationJump(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                painterResource(R.drawable.ic_arrow_downward),
+                painterResource(UiR.drawable.okou_ic_arrow_downward),
                 null,
                 Modifier.size(if (iconOnly) 20.dp else 16.dp),
             )

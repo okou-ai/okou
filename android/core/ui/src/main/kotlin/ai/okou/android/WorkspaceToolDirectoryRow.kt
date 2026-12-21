@@ -20,7 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -90,36 +89,36 @@ fun OkouSegmentedItem(
                 if (applyRowPadding) it.workspaceSegmentedRowPadding(position, topOffset) else it
             }
             .then(modifier)
-            .focusProperties { canFocus = enabled }
             .semantics { role = Role.Button }
-            .updateFocusOutline(shapes.focusedShape, foreground, keyboardOnly = true)
-    if (selected != null) {
-        SegmentedListItem(
-            selected = selected,
-            onClick = onClick,
-            shapes = shapes,
-            modifier = rowModifier,
-            enabled = enabled,
-            leadingContent = leadingContent,
-            overlineContent = overlineContent,
-            supportingContent = supportingContent,
-            trailingContent = trailingContent,
-            colors = colors,
-            content = content,
-        )
-    } else {
-        SegmentedListItem(
-            onClick = onClick,
-            shapes = shapes,
-            modifier = rowModifier,
-            enabled = enabled,
-            leadingContent = leadingContent,
-            overlineContent = overlineContent,
-            supportingContent = supportingContent,
-            trailingContent = trailingContent,
-            colors = colors,
-            content = content,
-        )
+    WithButtonFocusOutline(foreground) {
+        if (selected != null) {
+            SegmentedListItem(
+                selected = selected,
+                onClick = onClick,
+                shapes = shapes,
+                modifier = rowModifier,
+                enabled = enabled,
+                leadingContent = leadingContent,
+                overlineContent = overlineContent,
+                supportingContent = supportingContent,
+                trailingContent = trailingContent,
+                colors = colors,
+                content = content,
+            )
+        } else {
+            SegmentedListItem(
+                onClick = onClick,
+                shapes = shapes,
+                modifier = rowModifier,
+                enabled = enabled,
+                leadingContent = leadingContent,
+                overlineContent = overlineContent,
+                supportingContent = supportingContent,
+                trailingContent = trailingContent,
+                colors = colors,
+                content = content,
+            )
+        }
     }
 }
 
@@ -216,23 +215,20 @@ fun WorkspaceToolDirectoryRow(
         return
     }
     val foreground = if (selected) colors.selectedContentColor else colors.contentColor
-    ListItem(
-        selected = selected,
-        onClick = onClick,
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .focusProperties { canFocus = enabled }
-                .semantics { role = Role.Button }
-                .updateFocusOutline(shapes.focusedShape, foreground, keyboardOnly = true),
-        enabled = enabled,
-        leadingContent = { WorkspaceToolDirectoryMedia(leading) },
-        trailingContent = trailing,
-        supportingContent = supportingContent,
-        shapes = shapes,
-        colors = colors,
-    ) {
-        Text(title)
+    WithButtonFocusOutline(foreground) {
+        ListItem(
+            selected = selected,
+            onClick = onClick,
+            modifier = modifier.fillMaxWidth().semantics { role = Role.Button },
+            enabled = enabled,
+            leadingContent = { WorkspaceToolDirectoryMedia(leading) },
+            trailingContent = trailing,
+            supportingContent = supportingContent,
+            shapes = shapes,
+            colors = colors,
+        ) {
+            Text(title)
+        }
     }
 }
 

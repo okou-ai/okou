@@ -5,6 +5,7 @@ import type {
   AgentRunStorageMounts,
 } from "@okouai/db/jsonb-contracts/agent-run-session-conversation";
 import type { RunActivitySnapshot } from "@okouai/db/jsonb-contracts/run-activity";
+import type { SandboxIrohTransport } from "@okouai/db/jsonb-contracts/sandbox-node";
 import {
   bigint,
   boolean,
@@ -68,6 +69,7 @@ export const activeAgentRuns = pgTable(
       length: 20,
     }).$type<SandboxStartupPath>(),
     runnerId: uuid("runner_id"),
+    irohTransport: jsonb("iroh_transport").$type<SandboxIrohTransport>(),
     runnerHeartbeatGeneration: bigint("runner_heartbeat_generation", {
       mode: "number",
     }),

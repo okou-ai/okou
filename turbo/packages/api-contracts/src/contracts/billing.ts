@@ -205,7 +205,6 @@ const usagePackCatalogItemSchema = object({
 const usagePackCatalogResponseSchema = object({
   teamBasePriceUsd: number().positive(),
   usagePacks: array(usagePackCatalogItemSchema),
-  supportsFreeMembers: literal(true),
 });
 
 const usagePackCreditBalanceSchema = object({
@@ -299,8 +298,8 @@ const usagePackManagementResponseSchema = object({
   }).optional(),
   tier: zEnum(["pro", "team"]),
   currentPeriodEnd: iso.datetime().nullable(),
-  supportsMemberAdditions: boolean().optional(),
-  supportsFreeMembers: literal(true),
+  // Keep until the Web floor excludes pickers that hide unallocated members without this flag.
+  supportsMemberAdditions: literal(true),
   allocations: array(managedUsagePackAllocationSchema),
 });
 

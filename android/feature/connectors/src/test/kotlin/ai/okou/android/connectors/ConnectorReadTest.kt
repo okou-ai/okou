@@ -1,6 +1,7 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RequiredUpdate
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import kotlin.time.TestTimeSource
@@ -11,6 +12,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -130,6 +132,45 @@ class ConnectorReadTest {
             assertEquals(listOf(ConnectorRead<String>(failure = expected)), published)
             assertEquals(startedAt, testScheduler.currentTime)
         }
+    }
+
+    @Test
+    fun hasUncertainResponseMatchesWriteDidNotExecuteOnApiFailures() {
+        assertTrue(ApiFailure.Network(SocketTimeoutException()).hasUncertainResponse())
+        assertTrue(ApiFailure.IncompatibleResponse().hasUncertainResponse())
+        assertTrue(ApiFailure.Http(408, null, null, null).hasUncertainResponse())
+        assertTrue(ApiFailure.Http(409, null, null, null).hasUncertainResponse())
+        assertTrue(ApiFailure.Http(503, null, null, null).hasUncertainResponse())
+
+        assertFalse(ApiFailure.Network(ConnectException()).hasUncertainResponse())
+        assertFalse(ApiFailure.Http(429, null, null, 5).hasUncertainResponse())
+        assertFalse(ApiFailure.Http(400, null, null, null).hasUncertainResponse())
+        assertFalse(ApiFailure.Http(401, null, null, null).hasUncertainResponse())
+        assertFalse(ApiFailure.Http(403, null, null, null).hasUncertainResponse())
+        assertFalse(ApiFailure.Http(404, null, null, null).hasUncertainResponse())
+        assertFalse(ApiFailure.Unauthenticated().hasUncertainResponse())
+        assertFalse(ApiFailure.UpdateRequired(RequiredUpdate("1.0.0")).hasUncertainResponse())
+        assertFalse(IllegalStateException("local").hasUncertainResponse())
+    }
+
+    @Test
+    fun definitiveAuthorizationFailureCoversClientAuthVersionConflictAndIncompatible() {
+        assertTrue(ApiFailure.Unauthenticated().isDefinitiveAuthorizationFailure())
+        assertTrue(
+            ApiFailure.UpdateRequired(RequiredUpdate("1.0.0")).isDefinitiveAuthorizationFailure(),
+        )
+        assertTrue(ApiFailure.IncompatibleResponse().isDefinitiveAuthorizationFailure())
+        assertTrue(ApiFailure.Http(400, null, null, null).isDefinitiveAuthorizationFailure())
+        assertTrue(ApiFailure.Http(401, null, null, null).isDefinitiveAuthorizationFailure())
+        assertTrue(ApiFailure.Http(403, null, null, null).isDefinitiveAuthorizationFailure())
+        assertTrue(ApiFailure.Http(404, null, null, null).isDefinitiveAuthorizationFailure())
+        assertTrue(ApiFailure.Http(409, null, null, null).isDefinitiveAuthorizationFailure())
+
+        assertFalse(ApiFailure.Http(408, null, null, null).isDefinitiveAuthorizationFailure())
+        assertFalse(ApiFailure.Http(429, null, null, 5).isDefinitiveAuthorizationFailure())
+        assertFalse(ApiFailure.Http(503, null, null, null).isDefinitiveAuthorizationFailure())
+        assertFalse(ApiFailure.Network(ConnectException()).isDefinitiveAuthorizationFailure())
+        assertFalse(ApiFailure.Network(SocketTimeoutException()).isDefinitiveAuthorizationFailure())
     }
 
     private fun unavailable() = ApiFailure.Http(503, null, null, null)

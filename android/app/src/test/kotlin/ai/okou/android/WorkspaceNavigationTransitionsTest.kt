@@ -9,7 +9,9 @@ import ai.okou.android.chat.ConversationLinkSource
 import ai.okou.android.chat.MessageLinkAnchor
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.connectors.ConnectorBrowseFilter
+import ai.okou.android.connectors.ConnectorTarget
 import ai.okou.android.state.ArtifactsDestination
+import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.state.ConnectorDirectoryState
 import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.SearchRoute
@@ -78,6 +80,15 @@ internal class WorkspaceNavigationTransitionsTest {
         check(null, SettingsDestination.Overview, clear = true)
         check(SettingsDestination.Overview, SettingsDestination.ModelAccounts)
         check(null, SettingsDestination.ModelAccounts, direct = true)
+        check(
+            SettingsDestination.CreditBalance,
+            SettingsDestination.MemberCreditBalances,
+            direct = true,
+            reset = false,
+        )
+        check(null, SettingsDestination.CreditBalance, direct = true)
+        check(SettingsDestination.Overview, SettingsDestination.CreditBalance)
+        check(SettingsDestination.Overview, SettingsDestination.CreditUsage)
     }
 
     @Test
@@ -556,22 +567,30 @@ internal class WorkspaceNavigationTransitionsTest {
 
     @Test
     fun computeWorkspaceHubVisibilityDerivesSearchHubAndDirectStates() {
-        val dir = ConnectorDirectoryState(slug = "github", category = "dev", connected = false)
+        val dir =
+            ConnectorDirectoryState(
+                target = ConnectorTarget.Builtin("github"),
+                category = "dev",
+                scope = ConnectorDirectoryScope.All,
+            )
         fun vis(
             nav: WorkspaceNavigation,
             wf: WorkflowsRoute = WorkflowsRoute(),
             art: String? = null,
+            directory: ConnectorDirectoryState = dir,
             type: WorkspaceSearchType,
-            kw: String,
+            kw: String = "",
             direct: Boolean = false,
             slug: String? = null,
             wide: Boolean = false,
+            creatingCustom: Boolean = false,
+            pendingCreated: ConnectorTarget? = null,
         ) =
             computeWorkspaceHubVisibility(
                 navigation = nav,
                 workflowRoute = wf,
                 artifactSelectedId = art,
-                connectorDirectory = dir,
+                connectorDirectory = directory,
                 activeHubSearchType = type,
                 activeHubSearchKeyword = kw,
                 showingDirectConnector = direct,
@@ -581,6 +600,8 @@ internal class WorkspaceNavigationTransitionsTest {
                 hasArtifacts = true,
                 hasConnectors = true,
                 hasListOwner = true,
+                hubCreatingCustomConnector = creatingCustom,
+                pendingCreatedCustomConnector = pendingCreated,
             )
 
         val hub =
@@ -592,7 +613,7 @@ internal class WorkspaceNavigationTransitionsTest {
         assertTrue(hub.workspaceActive)
         assertTrue(hub.workspaceSearchOpen)
         assertTrue(hub.searchActive)
-        assertEquals("github", hub.hubSelectedConnectorSlug)
+        assertEquals(ConnectorTarget.Builtin("github"), hub.hubSelectedConnectorTarget)
         assertEquals(HubDetailKind.Connector, hub.selectedHubDetail)
         assertEquals(HubDetailKind.Connector, hub.activeHubDetailKind)
         assertTrue(hub.phoneHubDetailVisible)
@@ -619,7 +640,34 @@ internal class WorkspaceNavigationTransitionsTest {
         assertFalse(direct.workspaceActive)
         assertFalse(direct.workspaceSearchOpen)
         assertTrue(direct.connectorsOpen)
-        assertEquals("slack", direct.selectedConnector)
+        assertEquals(ConnectorTarget.Builtin("slack"), direct.selectedConnector)
+
+        val customDir = ConnectorDirectoryState(scope = ConnectorDirectoryScope.Custom)
+        val creating =
+            vis(
+                WorkspaceNavigation(search = SearchRoute.Open),
+                directory = customDir,
+                type = WorkspaceSearchType.Connectors,
+                creatingCustom = true,
+            )
+        assertTrue(creating.hubCreatingCustomConnector)
+        assertEquals(HubDetailKind.Connector, creating.selectedHubDetail)
+        assertTrue(creating.phoneHubDetailVisible)
+        assertTrue(creating.connectorsOpen)
+        assertFalse(creating.connectorDirectoryVisible)
+
+        val pendingTarget = ConnectorTarget.Custom("60000000-0000-4000-8000-000000000001")
+        val handoff =
+            vis(
+                WorkspaceNavigation(search = SearchRoute.Open),
+                directory = customDir,
+                type = WorkspaceSearchType.Connectors,
+                pendingCreated = pendingTarget,
+            )
+        assertEquals(pendingTarget, handoff.hubSelectedConnectorTarget)
+        assertEquals(pendingTarget, handoff.selectedConnector)
+        assertEquals(HubDetailKind.Connector, handoff.selectedHubDetail)
+        assertTrue(handoff.phoneHubDetailVisible)
     }
 
     private fun backStep(

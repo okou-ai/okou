@@ -184,6 +184,19 @@ describe("registerCommands", () => {
     expect(visibleCommandNames(prog)).toContain("presentation");
   });
 
+  it("exposes template retrieval to readers without exposing publishing", () => {
+    vi.stubEnv(
+      "OKOU_TOKEN",
+      buildOkouToken({ scope: "okou", capabilities: ["agent:read"] }),
+    );
+    const prog = new Command();
+    registerCommands(prog);
+    expect(visibleCommandNames(prog)).toContain("template");
+    expect(hiddenCommandNames(prog)).toEqual(
+      expect.arrayContaining(["presentation-template", "user-template"]),
+    );
+  });
+
   it("shows both template publishers with the Custom catalog capability", () => {
     vi.stubEnv(
       "OKOU_TOKEN",

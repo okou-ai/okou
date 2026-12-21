@@ -338,7 +338,7 @@ const postImageInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   const generationId = randomUUID();
   const realtime = await createBuiltInGenerationRealtimeSubscription(
-    auth.userId,
+    auth,
     generationId,
   );
   signal.throwIfAborted();

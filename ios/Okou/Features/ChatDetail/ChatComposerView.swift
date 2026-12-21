@@ -183,157 +183,8 @@ private struct ChatComposerContent: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: OkouSpace.sm) {
-      Group {
-        if let project {
-          OkouBanner(Text(verbatim: project.name), icon: "folder", dismiss: removeProject)
-            .accessibilityLabel("Project: \(project.name)")
-            .disabled(isBusy || needsUpgrade)
-        }
-        if let voice = draftState.voice, current.voiceHasError {
-          ComposerVoiceInputNotice(voice: voice)
-            .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
-        }
-        // Every notice above the composer is the same quiet banner (OkouBanner): one footnote
-        // sentence, its actions as text buttons, a ✕ where the reader can dismiss it.
-        if !current.draft.document.isSupported {
-          OkouBanner(
-            Text("This draft contains content this app cannot edit. Open it on the web."),
-            icon: "file-warning", tone: .problem
-          ) {
-            Link("Open on web", destination: attachmentURL)
-          }
-        }
-        let contextLabels = ChatDraftDocument(
-          parts: current.draft.document.parts.filter { !ComposerAttributedDocument.isInline($0) }
-        ).contextLabels
-        if !contextLabels.isEmpty {
-          Text(contextLabels.joined(separator: " · "))
-            .font(.okou(.footnote)).foregroundStyle(OkouColor.mutedForeground).lineLimit(3)
-            .padding(.horizontal, OkouSpace.md)
-            .accessibilityLabel("Saved context: " + contextLabels.joined(separator: ", "))
-        }
-        if let draftError = current.error,
-          current.draft.document.isSupported || current.hasLocalFailure
-            || current.status.conflictingRemote != nil
-        {
-          OkouBanner(Text(draftError), icon: "circle-alert", tone: .problem) {
-            if current.status.conflictingRemote != nil {
-              Button("Keep this draft") { draftState.keepLocal() }
-              Button("Use other device's draft") { draftState.useRemote() }
-            } else if current.hasLocalFailure {
-              Button("Copy draft text") { UIPasteboard.general.string = draftState.text }
-                .disabled(current.text.isEmpty)
-              Button("Save on this device") { draftState.retryLocalSave() }
-                .disabled(!current.canRetryLocalSave)
-            } else {
-              Button("Retry draft sync") { Task { await draftState.synchronize() } }
-            }
-          }
-        }
-        if let warning = current.status.syncWarning {
-          OkouBanner(Text(warning), icon: "refresh-cw") {
-            Button("Sync draft") { Task { await draftState.synchronize() } }
-          }
-        }
-        if !current.voiceClipIDs.isEmpty && !current.containsOnlyFinishingRecording {
-          ComposerVoiceDraftChip(
-            fileIDs: current.voiceClipIDs,
-            playback: draftState.voicePlayback,
-            isDisabled: isBusy || needsUpgrade || voiceActive,
-            onRemove: { draftState.removeVoiceClips() })
-        }
-        SharedAttachmentBanner(sharedFiles: $sharedFiles, attachments: attachments)
-          .disabled(isBusy || needsUpgrade || voiceActive || !current.draft.document.isSupported)
-        if current.attachments.hasAttachments {
-          ChatAttachmentChips(
-            draft: attachments, content: current.attachments, isDisabled: isBusy || needsUpgrade)
-        }
-        if let importError = current.attachments.error {
-          OkouBanner(
-            Text(importError), icon: "circle-alert", tone: .problem,
-            dismiss: { attachments.error = nil })
-        }
-        if let error {
-          OkouBanner(Text(error), icon: "circle-alert", tone: .problem) {
-            if let refresh {
-              Button("Refresh") { Task { await refresh() } }
-              Link("Open on web", destination: attachmentURL)
-            }
-          }
-        }
-      }
-      .chatFeedbackContentAnchor()
-
-      let inputID = current.attachments.inputID
-      VStack(alignment: .trailing, spacing: 0) {
-        // Retired native editors must leave immediately. Fading a first responder
-        // through a draft reset can restart keyboard avoidance during the send flight.
-        let followup = visibleFollowup
-        let hidesEditor = voiceActive && !expandsInput
-        OkouComposerSurface(
-          isExpanded: expandsInput,
-          compactTrailingCount: draftState.voice == nil ? 1 : 2,
-          showsBottomBar: voiceActive
-        ) {
-          textInput(id: inputID, followup: followup)
-            .frame(height: hidesEditor ? 0 : nil)
-            .opacity(hidesEditor ? 0 : 1)
-            .allowsHitTesting(!voiceActive)
-            .accessibilityHidden(hidesEditor)
-            .accessibilityIdentifier("message-input")
-        } leading: {
-          HStack(spacing: 0) {
-            Button {
-              showsAddSheet = true
-            } label: {
-              OkouToolbarIcon("plus")
-                .frame(width: actionSize, height: actionSize)
-                .contentShape(Rectangle())
-                .overlay(alignment: .topTrailing) {
-                  if connectorSelection != nil && connectors.uncertain {
-                    OkouIcon("circle-alert", size: OkouIconSize.badge)
-                      .foregroundStyle(OkouStatusColor.warning)
-                  }
-                }
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Add attachments and tools")
-            .accessibilityValue(
-              connectorSelection != nil && connectors.uncertain
-                ? "Confirm connector settings before sending" : ""
-            )
-            .disabled(isBusy || needsUpgrade)
-          }
-        } trailing: {
-          trailingActions
-        } bottomBar: {
-          if voiceActive, let voice = draftState.voice {
-            ComposerVoiceInputTray(
-              voice: voice, canSend: canSendRecording,
-              send: { await submit() }, requireSharing: { requireAIDataSharing($0) })
-          }
-        }
-        .chatFeedbackContentAnchor()
-        .anchorPreference(key: ComposerSuggestionPresentation.self, value: .bounds) { bounds in
-          let editor = draftState.editor
-          let content: ComposerSuggestionPresentation.Content
-          if editor.workflows.query != nil {
-            content = .workflows(editor.workflows)
-          } else if editor.mentionQuery != nil {
-            content = .chats(editor, mentionSource)
-          } else {
-            return nil
-          }
-          return ComposerSuggestionPresentation.Presentation(
-            bounds: bounds, content: content, isDisabled: isBusy || needsUpgrade)
-        }
-      }
-      .animation(focusAnimation, value: isFocused)
-      .animation(
-        !reduceMotion && sendTransition?.hidesBubbleID != nil
-          ? sendTransition?.composerAnimation : nil,
-        value: hasText
-      )
+      composerNotices
+      composerInput
     }
     .animation(reduceMotion ? nil : .easeInOut(duration: 0.22), value: voiceActive)
     .padding(.horizontal, writesDirection ? 0 : OkouControl.pageInset)
@@ -471,6 +322,27 @@ private struct ChatComposerContent: View {
   private var canSendRecording: Bool {
     !isBusy && !needsUpgrade && current.attachments.isReady && modelsAllowSending
       && draftState.canEditVoice
+  }
+
+  private var addButton: some View {
+    let uncertain = connectorSelection != nil && connectors.uncertain
+    return Button {
+      showsAddSheet = true
+    } label: {
+      OkouToolbarIcon("plus")
+        .frame(width: actionSize, height: actionSize)
+        .contentShape(Rectangle())
+        .overlay(alignment: .topTrailing) {
+          if uncertain {
+            OkouIcon("circle-alert", size: OkouIconSize.badge)
+              .foregroundStyle(OkouStatusColor.warning)
+          }
+        }
+    }
+    .buttonStyle(.plain)
+    .accessibilityLabel("Add attachments and tools")
+    .accessibilityValue(uncertain ? "Confirm connector settings before sending" : "")
+    .disabled(isBusy || needsUpgrade)
   }
 
   private var trailingActions: some View {
@@ -642,5 +514,142 @@ private struct ComposerVoiceDraftChip: View {
       .accessibilityLabel("Remove voice draft")
       .accessibilityIdentifier("remove-composer-voice-draft")
     }
+  }
+}
+
+extension ChatComposerContent {
+  fileprivate var composerNotices: some View {
+    Group {
+      if let project {
+        OkouBanner(Text(verbatim: project.name), icon: "folder", dismiss: removeProject)
+          .accessibilityLabel("Project: \(project.name)")
+          .disabled(isBusy || needsUpgrade)
+      }
+      if let voice = draftState.voice, current.voiceHasError {
+        ComposerVoiceInputNotice(voice: voice)
+          .transition(reduceMotion ? .identity : .move(edge: .bottom).combined(with: .opacity))
+      }
+      // Every notice above the composer is the same quiet banner (OkouBanner): one footnote
+      // sentence, its actions as text buttons, a ✕ where the reader can dismiss it.
+      if !current.draft.document.isSupported {
+        OkouBanner(
+          Text("This draft contains content this app cannot edit. Open it on the web."),
+          icon: "file-warning", tone: .problem
+        ) {
+          Link("Open on web", destination: attachmentURL)
+        }
+      }
+      let contextLabels = ChatDraftDocument(
+        parts: current.draft.document.parts.filter { !ComposerAttributedDocument.isInline($0) }
+      ).contextLabels
+      if !contextLabels.isEmpty {
+        Text(contextLabels.joined(separator: " · "))
+          .font(.okou(.footnote)).foregroundStyle(OkouColor.mutedForeground).lineLimit(3)
+          .padding(.horizontal, OkouSpace.md)
+          .accessibilityLabel("Saved context: " + contextLabels.joined(separator: ", "))
+      }
+      if let draftError = current.error,
+        current.draft.document.isSupported || current.hasLocalFailure
+          || current.status.conflictingRemote != nil
+      {
+        OkouBanner(Text(draftError), icon: "circle-alert", tone: .problem) {
+          if current.status.conflictingRemote != nil {
+            Button("Keep this draft") { draftState.keepLocal() }
+            Button("Use other device's draft") { draftState.useRemote() }
+          } else if current.hasLocalFailure {
+            Button("Copy draft text") { UIPasteboard.general.string = draftState.text }
+              .disabled(current.text.isEmpty)
+            Button("Save on this device") { draftState.retryLocalSave() }
+              .disabled(!current.canRetryLocalSave)
+          } else {
+            Button("Retry draft sync") { Task { await draftState.synchronize() } }
+          }
+        }
+      }
+      if let warning = current.status.syncWarning {
+        OkouBanner(Text(warning), icon: "refresh-cw") {
+          Button("Sync draft") { Task { await draftState.synchronize() } }
+        }
+      }
+      if !current.voiceClipIDs.isEmpty && !current.containsOnlyFinishingRecording {
+        ComposerVoiceDraftChip(
+          fileIDs: current.voiceClipIDs,
+          playback: draftState.voicePlayback,
+          isDisabled: isBusy || needsUpgrade || voiceActive,
+          onRemove: { draftState.removeVoiceClips() })
+      }
+      SharedAttachmentBanner(sharedFiles: $sharedFiles, attachments: attachments)
+        .disabled(isBusy || needsUpgrade || voiceActive || !current.draft.document.isSupported)
+      if current.attachments.hasAttachments {
+        ChatAttachmentChips(
+          draft: attachments, content: current.attachments, isDisabled: isBusy || needsUpgrade)
+      }
+      if let importError = current.attachments.error {
+        OkouBanner(
+          Text(importError), icon: "circle-alert", tone: .problem,
+          dismiss: { attachments.error = nil })
+      }
+      if let error {
+        OkouBanner(Text(error), icon: "circle-alert", tone: .problem) {
+          if let refresh {
+            Button("Refresh") { Task { await refresh() } }
+            Link("Open on web", destination: attachmentURL)
+          }
+        }
+      }
+    }
+    .chatFeedbackContentAnchor()
+  }
+
+  fileprivate var composerInput: some View {
+    let inputID = current.attachments.inputID
+    return VStack(alignment: .trailing, spacing: 0) {
+      // Retired native editors must leave immediately. Fading a first responder
+      // through a draft reset can restart keyboard avoidance during the send flight.
+      let followup = visibleFollowup
+      let hidesEditor = voiceActive && !expandsInput
+      OkouComposerSurface(
+        isExpanded: expandsInput,
+        compactTrailingCount: draftState.voice == nil ? 1 : 2,
+        showsBottomBar: voiceActive
+      ) {
+        textInput(id: inputID, followup: followup)
+          .frame(height: hidesEditor ? 0 : nil)
+          .opacity(hidesEditor ? 0 : 1)
+          .allowsHitTesting(!voiceActive)
+          .accessibilityHidden(hidesEditor)
+          .accessibilityIdentifier("message-input")
+      } leading: {
+        addButton
+      } trailing: {
+        trailingActions
+      } bottomBar: {
+        if voiceActive, let voice = draftState.voice {
+          ComposerVoiceInputTray(
+            voice: voice, canSend: canSendRecording,
+            send: { await submit() }, requireSharing: { requireAIDataSharing($0) })
+        }
+      }
+      .chatFeedbackContentAnchor()
+      .anchorPreference(key: ComposerSuggestionPresentation.self, value: .bounds) { bounds in
+        let editor = draftState.editor
+        let content: ComposerSuggestionPresentation.Content
+        if editor.workflows.query != nil {
+          content = .workflows(editor.workflows)
+        } else if editor.mentionQuery != nil {
+          content = .chats(editor, mentionSource)
+        } else {
+          return nil
+        }
+        return ComposerSuggestionPresentation.Presentation(
+          bounds: bounds, content: content, isDisabled: isBusy || needsUpgrade)
+      }
+    }
+    .animation(focusAnimation, value: isFocused)
+    .animation(
+      !reduceMotion && sendTransition?.hidesBubbleID != nil
+        ? sendTransition?.composerAnimation : nil,
+      value: hasText
+    )
   }
 }

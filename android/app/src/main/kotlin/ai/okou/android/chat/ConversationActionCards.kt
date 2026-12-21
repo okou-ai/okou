@@ -1,12 +1,14 @@
 package ai.okou.android.chat
 
+import ai.okou.android.BuildConfig
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.auth.WorkspaceSession
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.ConnectorPermissionInvalidation
 import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.connectors.ConnectorTarget
+import ai.okou.android.settings.ModelAccountSubscription
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -41,13 +43,17 @@ internal sealed interface ConversationCardOverlay {
 
     class Form(val request: ElicitationActionRequest) : Review()
 
+    class Options(val request: OptionsActionRequest) : Review()
+
     class Banking(val key: BankingCardKey, val request: BankingAccessRequest) : Review()
 
     class Permissions(val id: String, val request: ConnectorConversationRequest) : Review()
 
+    class RemoteBatch(val request: RemoteDeviceRequest) : Review()
+
     class Reset(
         val request: ConversationWorkspaceRequest.Reset,
-        val account: RecoverySubscriptionsSubscriptionsItem,
+        val account: ModelAccountSubscription,
     ) : Review()
 
     class RecoveryReset(
@@ -184,7 +190,7 @@ internal class ConnectorCardStores(
     onAccepted: (String) -> Unit,
     onSessionFailure: (ApiFailure) -> Unit,
     scope: CoroutineScope,
-    onConnectorChanged: (String, String?) -> Unit = { _, _ -> },
+    onConnectorChanged: (ConnectorTarget, String?) -> Unit = { _, _ -> },
     history: StateFlow<ConversationUiState>? = null,
     clock: Clock = Clock.System,
     permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
@@ -215,7 +221,10 @@ internal class ConnectorCardStores(
             onAccepted,
             onSessionFailure,
             scope,
-            policy::refreshCustomMembers,
+            onCustomAuthorized = { connectorId ->
+                policy.refreshCustomMembers(connectorId)
+                onConnectorChanged(ConnectorTarget.Custom(connectorId), null)
+            },
             history,
             monotonicClock,
             claims,
@@ -229,10 +238,12 @@ internal data class ConversationActionCardStores(
     val codexResets: CodexResetModel? = null,
     val conversationHandoffs: ConversationHandoffModel? = null,
     val mailDrafts: MailDraftModel? = null,
+    val mailReconnectAuthorization: ConnectorModel? = null,
     val browserSessions: BrowserSessionModel? = null,
     val bankingActions: BankingActionModel? = null,
     val browserUserActions: BrowserUserActionModel? = null,
     val elicitationActions: ElicitationActionModel? = null,
+    val optionsActions: OptionsActionModel? = null,
     val recovery: AssistantRecoveryModel? = null,
     val composer: ChatComposerModel? = null,
     val chats: ChatListModel? = null,
@@ -269,6 +280,9 @@ private constructor(
     val mailDrafts: MailDraftModel?
         get() = stores.mailDrafts
 
+    internal val mailReconnectAuthorization: ConnectorModel?
+        get() = stores.mailReconnectAuthorization
+
     val browserSessions: BrowserSessionModel?
         get() = stores.browserSessions
 
@@ -280,6 +294,9 @@ private constructor(
 
     val elicitationActions: ElicitationActionModel?
         get() = stores.elicitationActions
+
+    val optionsActions: OptionsActionModel?
+        get() = stores.optionsActions
 
     internal val recovery: AssistantRecoveryModel?
         get() = stores.recovery
@@ -321,6 +338,15 @@ private constructor(
                 model.closeEditor(target.request)
                 closeOverlay(target)
             }
+            is ConversationCardOverlay.Options -> {
+                val model = optionsActions ?: return
+                if (target.request.payload.options.size <= 1) {
+                    closeOverlay(target)
+                    return
+                }
+                model.observe(target.request).first { it.controlsDisabled }
+                closeOverlay(target)
+            }
             is ConversationCardOverlay.Banking -> {
                 val model = bankingActions ?: return
                 model.observe(target.key, target.request).first {
@@ -340,6 +366,17 @@ private constructor(
                     if (entry != null) seenEntry = true
                     (entry == null && seenEntry) ||
                         (entry != null && !entry.isValidPermissionOverlay(target.request))
+                }
+                closeOverlay(target)
+            }
+            is ConversationCardOverlay.RemoteBatch -> {
+                val model = remoteDeviceActions ?: return
+                if (target.request.batch == null) {
+                    closeOverlay(target)
+                    return
+                }
+                model.observe(target.request).first { state ->
+                    !state.isValidRemoteBatchOverlay(target.request)
                 }
                 closeOverlay(target)
             }
@@ -379,6 +416,8 @@ private constructor(
         bankingActions?.onChatChanges(changes)
         browserUserActions?.onChatChanges(changes)
         elicitationActions?.onChatChanges(changes)
+        optionsActions?.onChatChanges(changes)
+        recovery?.onChatChanges(changes)
     }
 
     internal val overlayState: StateFlow<ConversationOverlayState> = overlays.state
@@ -394,9 +433,16 @@ private constructor(
                 is ConversationCardOverlay.Browser ->
                     browserUserActions?.open(target.request) == true
                 is ConversationCardOverlay.Form -> elicitationActions?.open(target.request) == true
+                is ConversationCardOverlay.Options ->
+                    optionsActions?.let { model ->
+                        target.request.payload.options.size > 1 &&
+                            !model.currentCard(target.request).controlsDisabled
+                    } == true
                 is ConversationCardOverlay.Banking ->
                     bankingActions?.openEditor(target.key, target.request) == true
                 is ConversationCardOverlay.Permissions -> connectors != null
+                is ConversationCardOverlay.RemoteBatch ->
+                    remoteDeviceActions != null && target.request.batch != null
                 is ConversationCardOverlay.Reset -> codexResets != null
                 is ConversationCardOverlay.RecoveryReset ->
                     if (target.target == null) true
@@ -429,8 +475,14 @@ private constructor(
     internal fun closeOverlay(target: ConversationCardOverlay.Review): Boolean {
         validatedOverlay.update { if (it === target) null else it }
         val closed = overlays.close(target, returnFocus = true)
-        if (closed && target is ConversationCardOverlay.Permissions) {
-            connectors?.policy?.clearChosenDuration(target.id)
+        if (closed) {
+            when (target) {
+                is ConversationCardOverlay.Permissions ->
+                    connectors?.policy?.clearChosenDuration(target.id)
+                is ConversationCardOverlay.RemoteBatch ->
+                    remoteDeviceActions?.clearChosenDuration(target.request)
+                else -> Unit
+            }
         }
         return closed
     }
@@ -464,6 +516,13 @@ private constructor(
         conversationId = id
     }
 
+    internal fun onConnectorAuthorizationReturn(attemptId: String): Boolean {
+        val authorization = connectors?.authorization ?: return false
+        val builtin = authorization.authorization.onNativeAuthorizationReturn(attemptId)
+        val custom = authorization.customAuthorization.onNativeAuthorizationReturn(attemptId)
+        return builtin || custom
+    }
+
     internal fun dismissOverlays() {
         connectors?.authorization?.hideAuthorizationForNavigation()
         mailDrafts?.hideReconnect()
@@ -479,6 +538,8 @@ private constructor(
             is ConversationCardOverlay.Banking -> bankingActions?.closeEditor(target.key)
             is ConversationCardOverlay.Permissions ->
                 connectors?.policy?.clearChosenDuration(target.id)
+            is ConversationCardOverlay.RemoteBatch ->
+                remoteDeviceActions?.clearChosenDuration(target.request)
             else -> Unit
         }
         validatedOverlay.update { null }
@@ -491,6 +552,7 @@ private constructor(
         bankingActions?.closeEditor()
         browserUserActions?.clear()
         elicitationActions?.clear()
+        optionsActions?.clear()
     }
 
     internal companion object {
@@ -501,7 +563,8 @@ private constructor(
             connectorAuthorization: ConnectorModel?,
             onSessionFailure: (ApiFailure) -> Unit,
             onPlanChanged: () -> Unit,
-            onConnectorChanged: (String, String?) -> Unit,
+            onConnectorChanged: (ConnectorTarget, String?) -> Unit,
+            onRemoteDeviceChanged: () -> Unit = {},
             recovery: AssistantRecoveryModel? = null,
             composer: ChatComposerModel? = null,
             clock: Clock = Clock.System,
@@ -522,7 +585,9 @@ private constructor(
                                 scope,
                                 onContinuationAccepted = chats::refreshAfterSend,
                                 onSessionFailure = onSessionFailure,
+                                batchEnabled = { "remoteBatchApproval" in featureSwitches.read() },
                                 clock = clock,
+                                onDirectoryChanged = onRemoteDeviceChanged,
                             )
                         },
                     connectors =
@@ -545,14 +610,13 @@ private constructor(
                             )
                         },
                     browserAuthorizations =
-                        owner.conversationActions?.let { service ->
+                        owner.browserAuthorizations?.let { service ->
                             BrowserAuthorizationModel(
                                 service,
-                                owner,
+                                ChatActionContinuation(owner, history),
                                 chats::refreshAfterSend,
                                 onSessionFailure,
                                 scope = scope,
-                                history = history,
                             )
                         },
                     codexResets =
@@ -578,12 +642,18 @@ private constructor(
                                 featureSwitches = featureSwitches,
                                 onSessionFailure = onSessionFailure,
                                 scope = scope,
-                                overlayAuthorization = overlayAuthorization,
+                                reconnectHost =
+                                    overlayAuthorization?.let(::ConversationMailReconnectHost),
                                 providerMark = {
-                                    mailConnectors?.detail(it.connectorSlug)?.entry?.icon
+                                    mailConnectors
+                                        ?.detail(it.connectorSlug)
+                                        ?.entry
+                                        ?.icon
+                                        ?.let(::ConnectorMailProviderMark)
                                 },
                             )
                         },
+                    mailReconnectAuthorization = owner.mailDrafts?.let { connectorAuthorization },
                     browserSessions =
                         owner.browserSessions?.let { service ->
                             BrowserSessionModel(
@@ -591,33 +661,42 @@ private constructor(
                                 onSessionFailure,
                                 scope = scope,
                                 images = owner.artifacts.images,
+                                allowLoopbackCleartext = BuildConfig.DEBUG,
                             )
                         },
                     bankingActions =
                         owner.bankingActions?.let { service ->
                             BankingActionModel(
                                 service,
-                                owner,
+                                ChatActionContinuation(owner, history),
                                 chats::refreshAfterSend,
                                 onSessionFailure,
                                 scope = scope,
                                 clock = clock,
-                                history = history,
+                                allowLoopbackCleartext = BuildConfig.DEBUG,
                             )
                         },
                     browserUserActions =
                         owner.browserUserActions?.let { service ->
                             BrowserUserActionModel(
                                 service,
-                                owner,
+                                ChatActionContinuation(owner, history),
                                 chats::refreshAfterSend,
                                 onSessionFailure,
                                 scope = scope,
-                                history = history,
                             )
                         },
                     elicitationActions =
                         ElicitationActionModel(
+                            owner,
+                            history,
+                            chats::refreshAfterSend,
+                            onSessionFailure,
+                            scope = scope,
+                            memberConfirmations = owner.memberConfirmations,
+                        ),
+                    optionsActions =
+                        OptionsActionModel(
                             owner,
                             history,
                             chats::refreshAfterSend,

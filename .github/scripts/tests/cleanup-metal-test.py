@@ -3,18 +3,24 @@
 
 import contextlib
 import fcntl
+import fnmatch
 import hashlib
 import io
 import json
 import multiprocessing
 import os
+import re
 import runpy
 import select
+import shlex
+import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import traceback
 import unittest
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 from pathlib import Path
@@ -28,95 +34,69 @@ PYTHON_SHEBANG = (
     if " " not in sys.executable
     else "#!/usr/bin/env python3\n"
 )
+REAL_SLEEP = shlex.quote(shutil.which("sleep") or "sleep")
+REAL_FLOCK = shlex.quote(shutil.which("flock") or "flock")
+SYSTEMCTL_ENV_VARS = (
+    "FIXTURE_HOST",
+    "MUTATION_ERROR",
+    "RELOAD_ERROR",
+    "STALE_STRIPE_UNIT",
+    "STAGING_STATE_ERROR",
+    "STATE_ERROR",
+    "DRAIN_FILES",
+)
 
-GH = r"""import fcntl,json,os,re,sys
-root=os.environ['FIXTURE']
-def rtext(p):
- with open(p) as f:return f.read()
-def wtext(p,s):
- with open(p,'w') as f:f.write(s)
-data=json.loads(rtext(os.path.join(root,'github.json')));args=sys.argv[1:]
-with open(os.path.join(root,'github.log'),'a') as log:log.write(json.dumps(args)+'\n')
-if 'graphql' in args:
- query=next(a[6:] for a in args if a.startswith('query='));numbers=[int(n) for n in re.findall(r'pullRequest\(number:(\d+)\)',query)];pulls={}
- for n in numbers:
-  locked=True
-  for host in ('metal-a','metal-b'):
-   lockdir=os.path.join(root,host,'var/lock');os.makedirs(lockdir,exist_ok=True)
-   with open(os.path.join(lockdir,f'vm0-runner-lifecycle-pr-{n}.lock'),'a') as lock:
-    try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB);locked=False
-    except BlockingIOError:pass
-  reopened = data.get('reopen') == n
-  if locked and data.get('reopen_after_recovery') == n:
-   reopened = rtext(os.path.join(root,'metal-a/ssh.log')).count('session\n') == 2
-  state = 'OPEN' if (locked or data.get('preview')) and reopened else 'CLOSED'
-  pulls[f'p{n}']={'number':n,'state':state,'createdAt':'2026-10-01T00:00:00Z','closedAt':'2026-10-02T00:00:00Z','headRefName':'reused','headRepository':{'nameWithOwner':'okou-ai/okou'}}
-  if 'headRefOid' in query:pulls[f'p{n}']['headRefOid']='b'*40
-  pulls[f'p{n}'].update({k:v for k,v in data.get('pulls',{}).get(str(n),{}).items() if k in query})
- print(json.dumps({'data':{'repository':pulls}}))
-elif any(a.endswith('/actions/runs') for a in args):
- if data.get('api_error'):sys.exit(1)
- if data.get('reopen_during_owners'):
-  data['reopen']=data['reopen_during_owners'];wtext(os.path.join(root,'github.json'),json.dumps(data))
- status=next(a.split('=',1)[1] for a in args if a.startswith('status='))
- if status in data.get('run_pages',{}):
-  scans=data['run_pages'][status];pages=scans[0]
-  if len(scans)>1:
-   scans.pop(0);wtext(os.path.join(root,'github.json'),json.dumps(data))
-  print(json.dumps(pages));sys.exit(0)
- runs=[dict(r) for r in data.get('runs',[]) if r['status']==status]
- if data.get('hide_owners_after_recovery') and rtext(os.path.join(root,'metal-a/ssh.log')).count('session\n') == 2:
-  runs=[]
- if data.get('churn'):
-  for run in runs:run['id']+=len(rtext(os.path.join(root,'github.log')).splitlines())
- pages=[{'total_count':len(runs),'workflow_runs':runs[offset:offset+100]} for offset in range(0,min(len(runs),1000),100)]
- print(json.dumps(pages or [{'total_count':0,'workflow_runs':[]}]))
-elif any(a.endswith('/cancel') for a in args):
- assert args[args.index('--method')+1]=='POST'
- code=data.get('cancel_status',202)
- print('HTTP/2.0',code)
- sys.exit(0 if code==202 else 1)
-elif any('/actions/runs/' in a for a in args):
- run_id=next(a.rsplit('/',1)[1] for a in args if '/actions/runs/' in a)
- if data.get('preview') and run_id not in data.get('run_details',{}):
-  record=next(r for r in data['runs'] if str(r['id'])==run_id)
-  if record.pop('finish_on_next_read',False):
-   if data.get('fail_completion_read'):sys.exit(1)
-   data['runs'].remove(record)
-   record['status']='completed'
-   data.setdefault('run_details',{})[run_id]=record
-   data['runs'].extend(data.pop('late_runs',[]))
-  else:
-   record['finish_on_next_read']=True
-  wtext(os.path.join(root,'github.json'),json.dumps(data))
-  print(json.dumps(record));sys.exit(0)
- record=data.get('run_details',{}).get(run_id)
- if record is None:sys.exit(1)
- print(record['created_at'] if '--jq' in args else json.dumps(record))
-elif any('/commits/' in a for a in args):print(json.dumps([[{'number':n} for n in data.get('associated',[])]]))
-elif 'repos/okou-ai/okou/pulls' in args:
- if data.get('head_error'):sys.exit(1)
- pages=data.get('head_pages',[[]]) if 'state=all' in args and 'head=okou-ai:reused' in args else [[]]
- print(json.dumps(pages if '--paginate' in args else pages[:1]))
-else:raise SystemExit('unexpected gh call')
-"""
 
-NEON = r"""import json,os,sys
-from pathlib import Path
-root=Path(os.environ['FIXTURE'])
-args=sys.argv[1:]
-assert args[0]=='branches' and args[args.index('--project-id')+1]=='test'
-if args[1]=='list':
- print((root/'branches.json').read_text())
-elif args[1]=='delete':
- with (root/'deleted').open('a') as f:print(args[2],file=f)
- path=root/'github.json'
- state=json.loads(path.read_text())
- if 'late_runs' in state:
-  state.setdefault('runs',[]).extend(state.pop('late_runs'))
-  path.write_text(json.dumps(state))
-else:raise SystemExit('unexpected neonctl call')
-"""
+def _rpc_stub(tool, *, env_vars=(), pre_hook="", post_hook=""):
+    # Forward CLI invocations to the per-test in-process dispatcher using pure
+    # POSIX /bin/sh + NUL-delimited args and an fd-9 reply FIFO (avoiding low
+    # inherited pass_fds lock descriptors and per-call Python startup cost).
+    env_args = "".join(f' "${{{name}:-}}"' for name in env_vars)
+    lines = ["#!/bin/sh", "set -eu"]
+    if pre_hook:
+        lines.append(pre_hook)
+    lines.extend(
+        [
+            'id="$$"',
+            'rpc="$FIXTURE/rpc"',
+            'r="$rpc/r.$id"',
+            'o="$rpc/o.$id"',
+            'e="$rpc/e.$id"',
+            '[ ! -e "$r" ] || rm -f "$r"',
+            'mkfifo "$r"',
+            'exec 9<>"$r"',
+            f'printf \'%s\\0\' {shlex.quote(tool)}{env_args} "$@" > "$rpc/a.$id"',
+            'printf \'%s\\n\' "$id" > "$rpc/req.fifo"',
+            "IFS= read -r rc <&9",
+            "exec 9>&-",
+            '[ ! -s "$o" ] || cat "$o"',
+            '[ ! -s "$e" ] || cat "$e" >&2',
+        ]
+    )
+    if post_hook:
+        lines.append(post_hook)
+    lines.append('exit "$rc"')
+    return "\n".join(lines) + "\n"
+
+
+GH_STUB = _rpc_stub("gh")
+NEON_STUB = _rpc_stub("neonctl")
+SYSTEMCTL_STUB = _rpc_stub(
+    "systemctl",
+    env_vars=SYSTEMCTL_ENV_VARS,
+    pre_hook=(
+        'if [ "${1:-}" = stop ] && [ -n "${BLOCK_STOP:-}" ]; then\n'
+        '  printf \'%s\\n\' "$$" > "$FIXTURE/ready"\n'
+        f"  exec {REAL_SLEEP} 300\n"
+        "fi"
+    ),
+    post_hook=(
+        'if [ "$rc" -eq 0 ] && [ "${1:-}" = reset-failed ] && [ -n "${CLEANUP_RELOAD_GATE:-}" ]; then\n'
+        '  : >> "$FIXTURE_HOST/cleanup-wrote-unit-files"\n'
+        f'  {REAL_FLOCK} "$CLEANUP_RELOAD_GATE" true\n'
+        "fi"
+    ),
+)
 
 SSH = r"""import os,sys
 root = os.environ['FIXTURE']
@@ -312,123 +292,6 @@ def sleep(seconds):
 time.monotonic=monotonic;time.sleep=sleep
 """
 
-SYSTEMCTL = r"""import os,sys
-root=os.environ['FIXTURE_HOST']
-args=sys.argv[1:];op=args[0]
-def jstr(s):return '"'+s.replace('\\','\\\\').replace('"','\\"').replace('\n','\\n').replace('\r','\\r').replace('\t','\\t')+'"'
-with open(os.path.join(root,'systemctl.log'),'a') as log:log.write('['+','.join(jstr(a) for a in args)+']\n')
-if os.environ.get('MUTATION_ERROR') and op in ('stop','disable','reset-failed'):
- print('manager rejected '+op,file=sys.stderr);sys.exit(1)
-if op=='daemon-reload':
- if os.environ.get('RELOAD_ERROR'):
-  print('manager rejected daemon-reload',file=sys.stderr);sys.exit(1)
- sys.exit(0)
-def rtext(p):
- with open(p) as f:return f.read()
-def wtext(p,s):
- with open(p,'w') as f:f.write(s)
-def unlink(p):
- try:os.unlink(p)
- except FileNotFoundError:pass
-roots=('etc/systemd/system','run/systemd/system','run/systemd/transient')
-names=[a for a in args[1:] if a.endswith('.service')]
-if op=='disable':
- for d in roots:
-  full=os.path.join(root,d)
-  if os.path.isdir(full):
-   for entry in os.listdir(full):
-    if entry.endswith('.wants'):
-     want_dir=os.path.join(full,entry)
-     if os.path.isdir(want_dir):
-      for name in names:unlink(os.path.join(want_dir,name))
- sys.exit(0)
-files={}
-for d in roots:
- full=os.path.join(root,d)
- if os.path.isdir(full):
-  for entry in os.listdir(full):
-   if entry.endswith('.service'):files[entry]='/'+d+'/'+entry
-if op=='show' and '--property=LoadState,FragmentPath,NeedDaemonReload' in args:
- name,=names
- print('LoadState=loaded')
- print('FragmentPath='+os.path.join(root,files[name].lstrip('/')))
- print('NeedDaemonReload='+('yes' if os.environ.get('STALE_STRIPE_UNIT') else 'no'))
- sys.exit(0)
-import json
-statefile=os.path.join(root,'states.json');states=json.loads(rtext(statefile)) if os.path.exists(statefile) else {}
-jobsfile=os.path.join(root,'stop-jobs.json');jobs=json.loads(rtext(jobsfile)) if os.path.exists(jobsfile) else {}
-if op=='list-units':
- import fnmatch
- patterns=[a for a in args[1:] if not a.startswith('-')]
- if os.environ.get('STAGING_STATE_ERROR')==os.path.basename(root) and 'vm0-runner-staging*.service' in patterns:sys.exit(1)
- for name in sorted(states):
-  if any(fnmatch.fnmatch(name,p) for p in patterns):print(name+' loaded inactive dead Fixture')
-elif op=='show':
- if os.environ.get('STATE_ERROR') and os.path.exists(os.path.join(root,'stopped')):sys.exit(1)
- if os.environ.get('DRAIN_FILES') and os.path.exists(os.path.join(root, 'stopped')):
-  events = os.path.join(root, 'sys/fs/cgroup/system.slice/fixture.service/cgroup.events')
-  files_to_watch = json.loads(os.environ['DRAIN_FILES'])
-  if os.path.basename(files_to_watch['unit']) in names and 'populated 1' in rtext(events):
-   observations = os.path.join(root, 'drain.log')
-   second = os.path.exists(observations)
-   present = {key: os.path.exists(path) for key, path in files_to_watch.items()}
-   with open(observations, 'a') as log:
-    log.write(json.dumps(present) + '\n')
-   if second:
-    wtext(events, 'populated 0\nfrozen 0\n')
- for name in names:
-  if name in jobs and jobs[name] is not None and float(rtext(os.path.join(root,'clock')))>=jobs[name]:
-   states[name].update(ActiveState='inactive',MainPID='0',Job='')
-   unlink(os.path.join(root,'run/systemd/transient',name))
-   del jobs[name]
- wtext(statefile,json.dumps(states));wtext(jobsfile,json.dumps(jobs))
- include_exec_start=any(a.startswith('--property=') and 'ExecStart' in a for a in args)
- missing=False
- for name in names:
-  state={'Id':name,'LoadState':'loaded' if name in files else 'not-found','ActiveState':'inactive','MainPID':'0','ControlGroup':'','FragmentPath':files.get(name,''),'Job':''};state.update(states.get(name,{}))
-  missing=missing or (not include_exec_start and state['LoadState']=='not-found')
-  print('\n'.join(k+'='+str(v) for k,v in state.items()));print()
- if missing:sys.exit(4)
-elif op in ('stop','reset-failed'):
- if op=='stop' and os.environ.get('BLOCK_STOP'):
-  import signal
-  with open(os.path.join(os.environ['FIXTURE'],'ready'),'w') as ready:ready.write(str(os.getpid())+'\n')
-  signal.pause()
- open(os.path.join(root,'stopped'),'a').close()
- delaysfile=os.path.join(root,'stop-delays.json');delays=json.loads(rtext(delaysfile)) if os.path.exists(delaysfile) else {}
- for name in names:
-  if op=='stop' and name in delays:
-   states.setdefault(name,{}).update(ActiveState='deactivating',Job='91')
-   jobs[name]=None if delays[name] is None else float(rtext(os.path.join(root,'clock')))+delays[name]
-  else:states.setdefault(name,{}).update(ActiveState='inactive',MainPID='0',Job='')
- if op=='stop':
-  for name in names:
-   if name not in jobs:unlink(os.path.join(root,'run/systemd/transient',name))
- wtext(statefile,json.dumps(states));wtext(jobsfile,json.dumps(jobs))
- if op=='reset-failed' and os.environ.get('CLEANUP_RELOAD_GATE'):
-  import fcntl
-  with open(os.environ['CLEANUP_RELOAD_GATE']) as gate:
-   open(os.path.join(root,'cleanup-wrote-unit-files'),'a').close()
-   fcntl.flock(gate,fcntl.LOCK_EX)
-elif op=='start':
- import fcntl
- name,=names
- ref=name.removeprefix('vm0-stripe-listener-').removesuffix('.service')
- directory=os.path.join(root,'var/lib/vm0-runner/stripe',ref)
- with open(os.path.join(root,'var/lock',f'vm0-runner-lifecycle-{ref}.lock')) as lock:
-  try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-  except BlockingIOError:pass
-  else:raise SystemExit('Stripe listener started outside the lifecycle lock')
- assert os.path.isfile(os.path.join(directory,'bin/stripe'))
- assert not states.get(name,{}).get('Job')
- states[name]={'ActiveState':'active','MainPID':'123'}
- wtext(statefile,json.dumps(states))
- wtext(os.path.join(directory,'stripe-listen.log'),'Ready! Your webhook signing secret is fixture\n')
-elif op=='is-active':
- sys.exit(0 if all(states[name]['ActiveState']=='active' for name in names) else 3)
-else:raise SystemExit('unexpected systemctl call')
-"""
-
 STRIPE_SSH = r"""import io,json,os,shlex,sys
 fixture=os.environ['FIXTURE']
 assert sys.argv[1:3]==['-T','ubuntu@metal-b']
@@ -499,13 +362,23 @@ class CleanupTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
+        self.rpc_dir = self.root / "rpc"
+        self.rpc_dir.mkdir()
+        self.req_fifo = self.rpc_dir / "req.fifo"
+        os.mkfifo(self.req_fifo)
+        self._req_fifo_fd = os.open(self.req_fifo, os.O_RDWR)
+        self._fixture_thread = threading.Thread(
+            target=self._serve_fixture_rpc, daemon=True
+        )
+        self._fixture_thread.start()
+        self.addCleanup(self._stop_fixture_server)
         bin_dir = self.root / "bin"
         bin_dir.mkdir()
         for name, script in (
-            ("gh", PYTHON_SHEBANG + GH),
-            ("neonctl", PYTHON_SHEBANG + NEON),
+            ("gh", GH_STUB),
+            ("neonctl", NEON_STUB),
             ("ssh", PYTHON_SHEBANG + SSH),
-            ("systemctl", PYTHON_SHEBANG + SYSTEMCTL),
+            ("systemctl", SYSTEMCTL_STUB),
         ):
             path = bin_dir / name
             path.write_text(script)
@@ -524,6 +397,409 @@ class CleanupTests(unittest.TestCase):
             "METAL_HOSTS": "metal-a,metal-b",
             "METAL_USER": "ubuntu",
         }
+
+    def _stop_fixture_server(self):
+        try:
+            with contextlib.suppress(OSError):
+                os.write(self._req_fifo_fd, b"STOP\n")
+            self._fixture_thread.join(timeout=5)
+        finally:
+            with contextlib.suppress(OSError):
+                os.close(self._req_fifo_fd)
+
+    def _serve_fixture_rpc(self):
+        fd = self._req_fifo_fd
+        buf = b""
+        while True:
+            try:
+                chunk = os.read(fd, 4096)
+            except OSError:
+                return
+            if not chunk:
+                return
+            buf += chunk
+            while b"\n" in buf:
+                line, buf = buf.split(b"\n", 1)
+                if line == b"STOP":
+                    return
+                if not line:
+                    continue
+                req_id = line.decode()
+                self._process_rpc_request(req_id)
+
+    def _process_rpc_request(self, req_id):
+        req_file = self.rpc_dir / f"a.{req_id}"
+        out_file = self.rpc_dir / f"o.{req_id}"
+        err_file = self.rpc_dir / f"e.{req_id}"
+        reply_fifo = self.rpc_dir / f"r.{req_id}"
+        rc, stdout, stderr = 1, "", ""
+        try:
+            raw = req_file.read_bytes()
+            req_file.unlink(missing_ok=True)
+            fields = [
+                part.decode("utf-8", "surrogateescape")
+                for part in raw.removesuffix(b"\0").split(b"\0")
+            ]
+            rc, stdout, stderr = self._dispatch_fixture_rpc(fields)
+        except SystemExit as exc:
+            if exc.code is None:
+                rc = 0
+            elif isinstance(exc.code, int):
+                rc = exc.code
+            else:
+                stderr = f"{exc.code}\n"
+        except (
+            AssertionError,
+            LookupError,
+            OSError,
+            RuntimeError,
+            StopIteration,
+            TypeError,
+            ValueError,
+        ):
+            stderr = traceback.format_exc()
+        finally:
+            if stdout:
+                out_file.write_bytes(stdout.encode("utf-8", "surrogateescape"))
+            else:
+                out_file.unlink(missing_ok=True)
+            if stderr:
+                err_file.write_bytes(stderr.encode("utf-8", "surrogateescape"))
+            else:
+                err_file.unlink(missing_ok=True)
+            # Timed-out or killed clients may have already closed/removed reply_fifo.
+            with contextlib.suppress(OSError):
+                rfd = os.open(reply_fifo, os.O_WRONLY | os.O_NONBLOCK)
+                try:
+                    os.write(rfd, f"{rc}\n".encode("ascii"))
+                finally:
+                    os.close(rfd)
+            reply_fifo.unlink(missing_ok=True)
+
+    def _dispatch_fixture_rpc(self, fields):
+        tool = fields[0]
+        if tool == "gh":
+            return self._handle_gh(fields[1:])
+        if tool == "neonctl":
+            return self._handle_neon(fields[1:])
+        if tool == "systemctl":
+            env_count = len(SYSTEMCTL_ENV_VARS)
+            env = dict(zip(SYSTEMCTL_ENV_VARS, fields[1 : 1 + env_count], strict=True))
+            return self._handle_systemctl(env, fields[1 + env_count :])
+        return 1, "", f"unexpected rpc tool: {tool}\n"
+
+    def _handle_gh(self, args):
+        root = self.root
+        github_path = root / "github.json"
+        data = json.loads(github_path.read_text())
+        with (root / "github.log").open("a") as log:
+            log.write(json.dumps(args) + "\n")
+        if "graphql" in args:
+            query = next(a[6:] for a in args if a.startswith("query="))
+            numbers = [
+                int(n) for n in re.findall(r"pullRequest\(number:(\d+)\)", query)
+            ]
+            pulls = {}
+            for n in numbers:
+                locked = True
+                for host in ("metal-a", "metal-b"):
+                    lockdir = root / host / "var/lock"
+                    lockdir.mkdir(parents=True, exist_ok=True)
+                    # BlockingIOError means another process holds the lifecycle lock.
+                    with (
+                        (lockdir / f"vm0-runner-lifecycle-pr-{n}.lock").open(
+                            "a"
+                        ) as lock,
+                        contextlib.suppress(BlockingIOError),
+                    ):
+                        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        locked = False
+                reopened = data.get("reopen") == n
+                if locked and data.get("reopen_after_recovery") == n:
+                    reopened = (root / "metal-a/ssh.log").read_text().count(
+                        "session\n"
+                    ) == 2
+                state = (
+                    "OPEN" if (locked or data.get("preview")) and reopened else "CLOSED"
+                )
+                pulls[f"p{n}"] = {
+                    "number": n,
+                    "state": state,
+                    "createdAt": "2026-10-01T00:00:00Z",
+                    "closedAt": "2026-10-02T00:00:00Z",
+                    "headRefName": "reused",
+                    "headRepository": {"nameWithOwner": "okou-ai/okou"},
+                }
+                if "headRefOid" in query:
+                    pulls[f"p{n}"]["headRefOid"] = "b" * 40
+                pulls[f"p{n}"].update(
+                    {
+                        k: v
+                        for k, v in data.get("pulls", {}).get(str(n), {}).items()
+                        if k in query
+                    }
+                )
+            return 0, json.dumps({"data": {"repository": pulls}}) + "\n", ""
+        if any(a.endswith("/actions/runs") for a in args):
+            if data.get("api_error"):
+                return 1, "", ""
+            if data.get("reopen_during_owners"):
+                data["reopen"] = data["reopen_during_owners"]
+                github_path.write_text(json.dumps(data))
+            status = next(a.split("=", 1)[1] for a in args if a.startswith("status="))
+            if status in data.get("run_pages", {}):
+                scans = data["run_pages"][status]
+                pages = scans[0]
+                if len(scans) > 1:
+                    scans.pop(0)
+                    github_path.write_text(json.dumps(data))
+                return 0, json.dumps(pages) + "\n", ""
+            runs = [dict(r) for r in data.get("runs", []) if r["status"] == status]
+            if (
+                data.get("hide_owners_after_recovery")
+                and (root / "metal-a/ssh.log").read_text().count("session\n") == 2
+            ):
+                runs = []
+            if data.get("churn"):
+                call_count = len((root / "github.log").read_text().splitlines())
+                for run in runs:
+                    run["id"] += call_count
+            pages = [
+                {"total_count": len(runs), "workflow_runs": runs[offset : offset + 100]}
+                for offset in range(0, min(len(runs), 1000), 100)
+            ]
+            return (
+                0,
+                json.dumps(pages or [{"total_count": 0, "workflow_runs": []}]) + "\n",
+                "",
+            )
+        if any(a.endswith("/cancel") for a in args):
+            assert args[args.index("--method") + 1] == "POST"
+            code = data.get("cancel_status", 202)
+            return (0 if code == 202 else 1), f"HTTP/2.0 {code}\n", ""
+        if any("/actions/runs/" in a for a in args):
+            run_id = next(a.rsplit("/", 1)[1] for a in args if "/actions/runs/" in a)
+            if data.get("preview") and run_id not in data.get("run_details", {}):
+                record = next(r for r in data["runs"] if str(r["id"]) == run_id)
+                if record.pop("finish_on_next_read", False):
+                    if data.get("fail_completion_read"):
+                        return 1, "", ""
+                    data["runs"].remove(record)
+                    record["status"] = "completed"
+                    data.setdefault("run_details", {})[run_id] = record
+                    data["runs"].extend(data.pop("late_runs", []))
+                else:
+                    record["finish_on_next_read"] = True
+                github_path.write_text(json.dumps(data))
+                return 0, json.dumps(record) + "\n", ""
+            record = data.get("run_details", {}).get(run_id)
+            if record is None:
+                return 1, "", ""
+            text = record["created_at"] if "--jq" in args else json.dumps(record)
+            return 0, text + "\n", ""
+        if any("/commits/" in a for a in args):
+            return (
+                0,
+                json.dumps([[{"number": n} for n in data.get("associated", [])]])
+                + "\n",
+                "",
+            )
+        if "repos/okou-ai/okou/pulls" in args:
+            if data.get("head_error"):
+                return 1, "", ""
+            pages = (
+                data.get("head_pages", [[]])
+                if "state=all" in args and "head=okou-ai:reused" in args
+                else [[]]
+            )
+            return (
+                0,
+                json.dumps(pages if "--paginate" in args else pages[:1]) + "\n",
+                "",
+            )
+        return 1, "", "unexpected gh call\n"
+
+    def _handle_neon(self, args):
+        assert args[0] == "branches" and args[args.index("--project-id") + 1] == "test"
+        if args[1] == "list":
+            return 0, (self.root / "branches.json").read_text() + "\n", ""
+        if args[1] == "delete":
+            with (self.root / "deleted").open("a") as deleted:
+                deleted.write(args[2] + "\n")
+            path = self.root / "github.json"
+            state = json.loads(path.read_text())
+            if "late_runs" in state:
+                state.setdefault("runs", []).extend(state.pop("late_runs"))
+                path.write_text(json.dumps(state))
+            return 0, "", ""
+        return 1, "", "unexpected neonctl call\n"
+
+    def _handle_systemctl(self, env, args):
+        host_root = Path(env["FIXTURE_HOST"])
+        op = args[0]
+        with (host_root / "systemctl.log").open("a") as log:
+            log.write(json.dumps(args, separators=(",", ":")) + "\n")
+        if env.get("MUTATION_ERROR") and op in ("stop", "disable", "reset-failed"):
+            return 1, "", f"manager rejected {op}\n"
+        if op == "daemon-reload":
+            if env.get("RELOAD_ERROR"):
+                return 1, "", "manager rejected daemon-reload\n"
+            return 0, "", ""
+        roots = ("etc/systemd/system", "run/systemd/system", "run/systemd/transient")
+        names = [a for a in args[1:] if a.endswith(".service")]
+        if op == "disable":
+            for rel in roots:
+                full = host_root / rel
+                if full.is_dir():
+                    for entry in full.iterdir():
+                        if entry.name.endswith(".wants") and entry.is_dir():
+                            for name in names:
+                                (entry / name).unlink(missing_ok=True)
+            return 0, "", ""
+        files = {}
+        for rel in roots:
+            full = host_root / rel
+            if full.is_dir():
+                for entry in full.iterdir():
+                    if entry.name.endswith(".service"):
+                        files[entry.name] = f"/{rel}/{entry.name}"
+        if (
+            op == "show"
+            and "--property=LoadState,FragmentPath,NeedDaemonReload" in args
+        ):
+            (name,) = names
+            out = (
+                "LoadState=loaded\n"
+                f"FragmentPath={host_root / files[name].lstrip('/')}\n"
+                f"NeedDaemonReload={'yes' if env.get('STALE_STRIPE_UNIT') else 'no'}\n"
+            )
+            return 0, out, ""
+        statefile = host_root / "states.json"
+        states = json.loads(statefile.read_text()) if statefile.exists() else {}
+        jobsfile = host_root / "stop-jobs.json"
+        jobs = json.loads(jobsfile.read_text()) if jobsfile.exists() else {}
+        if op == "list-units":
+            patterns = [a for a in args[1:] if not a.startswith("-")]
+            if (
+                env.get("STAGING_STATE_ERROR") == host_root.name
+                and "vm0-runner-staging*.service" in patterns
+            ):
+                return 1, "", ""
+            lines = [
+                f"{name} loaded inactive dead Fixture\n"
+                for name in sorted(states)
+                if any(fnmatch.fnmatch(name, p) for p in patterns)
+            ]
+            return 0, "".join(lines), ""
+        if op == "show":
+            stopped = (host_root / "stopped").exists()
+            if env.get("STATE_ERROR") and stopped:
+                return 1, "", ""
+            if env.get("DRAIN_FILES") and stopped:
+                events = (
+                    host_root
+                    / "sys/fs/cgroup/system.slice/fixture.service/cgroup.events"
+                )
+                files_to_watch = json.loads(env["DRAIN_FILES"])
+                if (
+                    os.path.basename(files_to_watch["unit"]) in names
+                    and "populated 1" in events.read_text()
+                ):
+                    observations = host_root / "drain.log"
+                    second = observations.exists()
+                    present = {
+                        key: os.path.exists(path)
+                        for key, path in files_to_watch.items()
+                    }
+                    with observations.open("a") as log:
+                        log.write(json.dumps(present) + "\n")
+                    if second:
+                        events.write_text("populated 0\nfrozen 0\n")
+            for name in names:
+                if (
+                    name in jobs
+                    and jobs[name] is not None
+                    and float((host_root / "clock").read_text()) >= jobs[name]
+                ):
+                    states[name].update(ActiveState="inactive", MainPID="0", Job="")
+                    (host_root / "run/systemd/transient" / name).unlink(missing_ok=True)
+                    del jobs[name]
+            statefile.write_text(json.dumps(states))
+            jobsfile.write_text(json.dumps(jobs))
+            include_exec_start = any(
+                a.startswith("--property=") and "ExecStart" in a for a in args
+            )
+            missing = False
+            chunks = []
+            for name in names:
+                state = {
+                    "Id": name,
+                    "LoadState": "loaded" if name in files else "not-found",
+                    "ActiveState": "inactive",
+                    "MainPID": "0",
+                    "ControlGroup": "",
+                    "FragmentPath": files.get(name, ""),
+                    "Job": "",
+                }
+                state.update(states.get(name, {}))
+                missing = missing or (
+                    not include_exec_start and state["LoadState"] == "not-found"
+                )
+                chunks.append("\n".join(f"{k}={v}" for k, v in state.items()) + "\n\n")
+            return (4 if missing else 0), "".join(chunks), ""
+        if op in ("stop", "reset-failed"):
+            (host_root / "stopped").touch()
+            delaysfile = host_root / "stop-delays.json"
+            delays = json.loads(delaysfile.read_text()) if delaysfile.exists() else {}
+            for name in names:
+                if op == "stop" and name in delays:
+                    states.setdefault(name, {}).update(
+                        ActiveState="deactivating", Job="91"
+                    )
+                    jobs[name] = (
+                        None
+                        if delays[name] is None
+                        else float((host_root / "clock").read_text()) + delays[name]
+                    )
+                else:
+                    states.setdefault(name, {}).update(
+                        ActiveState="inactive", MainPID="0", Job=""
+                    )
+            if op == "stop":
+                for name in names:
+                    if name not in jobs:
+                        (host_root / "run/systemd/transient" / name).unlink(
+                            missing_ok=True
+                        )
+            statefile.write_text(json.dumps(states))
+            jobsfile.write_text(json.dumps(jobs))
+            return 0, "", ""
+        if op == "start":
+            (name,) = names
+            ref = name.removeprefix("vm0-stripe-listener-").removesuffix(".service")
+            directory = host_root / "var/lib/vm0-runner/stripe" / ref
+            with (
+                host_root / "var/lock" / f"vm0-runner-lifecycle-{ref}.lock"
+            ).open() as lock:
+                try:
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    # Expected: caller holds the lifecycle lock across systemctl start.
+                    pass
+                else:
+                    return 1, "", "Stripe listener started outside the lifecycle lock\n"
+            assert (directory / "bin/stripe").is_file()
+            assert not states.get(name, {}).get("Job")
+            states[name] = {"ActiveState": "active", "MainPID": "123"}
+            statefile.write_text(json.dumps(states))
+            (directory / "stripe-listen.log").write_text(
+                "Ready! Your webhook signing secret is fixture\n"
+            )
+            return 0, "", ""
+        if op == "is-active":
+            active = all(states[name]["ActiveState"] == "active" for name in names)
+            return (0 if active else 3), "", ""
+        return 1, "", "unexpected systemctl call\n"
 
     def github(self, **data):
         (self.root / "github.json").write_text(json.dumps(data))
@@ -1272,6 +1548,24 @@ class CleanupTests(unittest.TestCase):
             **fields,
         }
 
+    def preview_progress(self):
+        # Report only fixture counts and ready state, never raw arguments or secrets.
+        log = self.root / "github.log"
+        lines = log.read_text().splitlines() if log.exists() else []
+        cancellations = sum(
+            1
+            for line in lines
+            if any(arg.endswith("/cancel") for arg in json.loads(line))
+        )
+        deleted = self.root / "deleted"
+        deleted_count = deleted.read_bytes().count(b"\n") if deleted.exists() else 0
+        output = self.root / "output"
+        ready = output.exists() and output.read_text().strip() == "ready=true"
+        return (
+            f"github={len(lines)}, cancellations={cancellations}, "
+            f"deleted={deleted_count}, ready={ready}"
+        )
+
     def preview(self, *args, merged=False, dry_run=False, **data):
         pull = {**self.closed_head(), "merged": merged}
         pulls = {42: {"headRefOid": pull["head"]["sha"]}}
@@ -1292,9 +1586,8 @@ class CleanupTests(unittest.TestCase):
         for path in (log, output, deleted):
             path.write_text("")
         script = "cleanup-neon.py" if args else "settle-pr-ci.py"
-        result = subprocess.run(
+        with subprocess.Popen(
             [sys.executable, "-SB", str(TOOLS / script), *args],
-            check=False,
             env={
                 **self.env,
                 "GITHUB_EVENT_NAME": "schedule"
@@ -1305,10 +1598,29 @@ class CleanupTests(unittest.TestCase):
                 "NEON_PROJECT_ID": "test",
                 "DRY_RUN": str(dry_run).lower(),
             },
-            timeout=10,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
             text=True,
-            capture_output=True,
-        )
+        ) as process:
+            try:
+                stdout, stderr = process.communicate(timeout=15)
+            except subprocess.TimeoutExpired:
+                process.terminate()
+                try:
+                    process.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=5)
+                raise self.failureException(
+                    f"{script} timed out: {self.preview_progress()}"
+                ) from None
+            except BaseException:
+                process.kill()
+                process.wait(timeout=5)
+                raise
+            result = subprocess.CompletedProcess(
+                process.args, process.returncode, stdout, stderr
+            )
         self.cancellations = [
             arg
             for line in log.read_text().splitlines()
@@ -1390,6 +1702,49 @@ class CleanupTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(self.ready)
         self.assertFalse(self.cancellations)
+
+    def test_hyperdrive_sweep_rechecks_ci_under_the_deployment_lock(self):
+        node = self.root / "bin/node"
+        node.write_text(
+            """#!/bin/sh
+set -eu
+case "$2" in
+  list-previews) echo '{"42":"active","43":"open","44":"idle","45":"fork"}' ;;
+  cleanup) echo "$JOB_REF $EXPECTED_HYPERDRIVE_ID" >> "$FIXTURE/deleted" ;;
+  *) exit 1 ;;
+esac
+"""
+        )
+        node.chmod(0o755)
+        output = self.root / "plan"
+        deleted = self.root / "deleted"
+        command = [sys.executable, "-SB", str(TOOLS / "cleanup-api-worker.py")]
+        env = {**self.env, "GITHUB_OUTPUT": str(output)}
+        self.github(
+            runs=[self.preview_owner()],
+            pulls={
+                43: {"state": "OPEN"},
+                44: {"state": "MERGED", "headRefName": "idle"},
+                45: {"headRepository": {"nameWithOwner": "fork/okou"}},
+            },
+        )
+        subprocess.run([*command, "--plan"], env=env, check=True)
+        plan = json.loads(output.read_text().removeprefix("previews="))
+        self.assertEqual([item["number"] for item in plan], [44])
+        env.update(
+            EXPECTED_CLOSED_AT=plan[0]["closedAt"],
+            EXPECTED_HYPERDRIVE_ID=plan[0]["id"],
+        )
+        command.extend(["--pr", "44"])
+        self.github(runs=[self.owner(44)])
+        subprocess.run(command, env={**env, "DRY_RUN": "false"}, check=True)
+        self.github(pulls={44: {"state": "OPEN"}})
+        subprocess.run(command, env={**env, "DRY_RUN": "false"}, check=True)
+        self.github()
+        subprocess.run(command, env={**env, "DRY_RUN": "true"}, check=True)
+        self.assertFalse(deleted.exists())
+        subprocess.run(command, env={**env, "DRY_RUN": "false"}, check=True)
+        self.assertEqual(deleted.read_text().splitlines(), ["pr-44 idle"])
 
     def test_neon_sweep_preserves_open_active_unverified_and_non_pr_branches(self):
         names = ["pr-42", "pr-43", "pr-44", "pr-45", "pr-46", "staging", "pr-45-copy"]
@@ -2058,7 +2413,7 @@ class CleanupTests(unittest.TestCase):
         with (
             (self.root / "partial-reply.log").open("w") as log,
             subprocess.Popen(
-                [sys.executable, str(TOOLS / "cleanup-metal-runners.py")],
+                [sys.executable, "-SB", str(TOOLS / "cleanup-metal-runners.py")],
                 env={**self.env, "PARTIAL_RELEASE": "1", "METAL_HOSTS": "metal-a"},
                 stdout=log,
                 stderr=log,
@@ -2117,7 +2472,7 @@ class CleanupTests(unittest.TestCase):
         with (
             (self.root / "cancel.log").open("w") as log,
             subprocess.Popen(
-                [sys.executable, str(TOOLS / "cleanup-metal-runners.py")],
+                [sys.executable, "-SB", str(TOOLS / "cleanup-metal-runners.py")],
                 env={**self.env, "BLOCK_STOP": "1"},
                 stdout=log,
                 stderr=log,
@@ -2166,6 +2521,7 @@ class CleanupTests(unittest.TestCase):
         with subprocess.Popen(
             [
                 sys.executable,
+                "-SB",
                 str(TOOLS / "cleanup-metal-resources.py"),
                 "session",
                 "41",
@@ -2220,6 +2576,7 @@ class CleanupTests(unittest.TestCase):
         with subprocess.Popen(
             [
                 sys.executable,
+                "-SB",
                 str(TOOLS / "cleanup-metal-resources.py"),
                 "session",
                 "41",
@@ -2279,6 +2636,135 @@ class CleanupTests(unittest.TestCase):
                 if process.poll() is None:
                     process.kill()
                     process.wait(timeout=5)
+
+    def test_command_replays_deferred_signal_and_reaps_child(self):
+        resources = runpy.run_path(str(TOOLS / "cleanup-metal-resources.py"))
+        command_fn = resources["command"]
+        real_popen = subprocess.Popen
+        sleep_cmd = shutil.which("sleep") or "sleep"
+
+        def on_alrm(_signum, _frame):
+            raise SystemExit(124)
+
+        def on_term(_signum, _frame):
+            raise SystemExit(143)
+
+        prev_alrm = signal.signal(signal.SIGALRM, on_alrm)
+        prev_term = signal.signal(signal.SIGTERM, on_term)
+        self.addCleanup(signal.signal, signal.SIGALRM, prev_alrm)
+        self.addCleanup(signal.signal, signal.SIGTERM, prev_term)
+
+        def reap_if_alive(proc):
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=5)
+
+        # 1. SIGALRM arrives inside Popen() after fork/exec: child is reaped and 124 raised.
+        spawned = []
+
+        def popen_with_alarm(*args, **kwargs):
+            proc = real_popen(*args, **kwargs)
+            self.addCleanup(reap_if_alive, proc)
+            spawned.append(proc)
+            os.kill(os.getpid(), signal.SIGALRM)
+            return proc
+
+        with (
+            patch.object(
+                resources["subprocess"], "Popen", side_effect=popen_with_alarm
+            ),
+            self.assertRaises(SystemExit) as caught,
+        ):
+            command_fn(sleep_cmd, "300")
+        self.assertEqual(caught.exception.code, 124)
+        self.assertEqual(len(spawned), 1)
+        self.assertFalse(Path(f"/proc/{spawned[0].pid}").exists())
+        self.assertIs(signal.getsignal(signal.SIGALRM), on_alrm)
+        self.assertIs(signal.getsignal(signal.SIGTERM), on_term)
+
+        # 2. SIGALRM arrives while Popen() fails with OSError: deadline is not swallowed.
+        def failing_popen(*_args, **_kwargs):
+            os.kill(os.getpid(), signal.SIGALRM)
+            raise FileNotFoundError("missing binary")
+
+        with (
+            patch.object(resources["subprocess"], "Popen", side_effect=failing_popen),
+            self.assertRaises(SystemExit) as caught,
+        ):
+            command_fn("missing-binary")
+        self.assertEqual(caught.exception.code, 124)
+        self.assertIs(signal.getsignal(signal.SIGALRM), on_alrm)
+
+        # 3. SIGTERM arrives during wait() after SIGALRM: wait() completes and reaps child.
+        spawned.clear()
+
+        def popen_with_term_in_wait(*args, **kwargs):
+            proc = real_popen(*args, **kwargs)
+            self.addCleanup(reap_if_alive, proc)
+            spawned.append(proc)
+            real_wait = proc.wait
+            sent = []
+
+            def wait_with_term(*w_args, **w_kwargs):
+                if not sent:
+                    sent.append(True)
+                    os.kill(os.getpid(), signal.SIGTERM)
+                return real_wait(*w_args, **w_kwargs)
+
+            proc.wait = wait_with_term
+            os.kill(os.getpid(), signal.SIGALRM)
+            return proc
+
+        with (
+            patch.object(
+                resources["subprocess"], "Popen", side_effect=popen_with_term_in_wait
+            ),
+            self.assertRaises(SystemExit) as caught,
+        ):
+            command_fn(sleep_cmd, "300")
+        self.assertEqual(caught.exception.code, 124)
+        self.assertEqual(len(spawned), 1)
+        self.assertFalse(Path(f"/proc/{spawned[0].pid}").exists())
+        self.assertIs(signal.getsignal(signal.SIGALRM), on_alrm)
+        self.assertIs(signal.getsignal(signal.SIGTERM), on_term)
+
+        # 4. SIGALRM arrives during kill/wait after TimeoutExpired: deadline is replayed.
+        spawned.clear()
+
+        def popen_with_timeout_then_alarm(*args, **kwargs):
+            proc = real_popen(*args, **kwargs)
+            self.addCleanup(reap_if_alive, proc)
+            spawned.append(proc)
+            real_wait = proc.wait
+            sent = []
+
+            def failing_communicate(*_c_args, **_c_kwargs):
+                raise subprocess.TimeoutExpired(args[0], 35)
+
+            def wait_with_alarm(*w_args, **w_kwargs):
+                if not sent:
+                    sent.append(True)
+                    os.kill(os.getpid(), signal.SIGALRM)
+                return real_wait(*w_args, **w_kwargs)
+
+            proc.communicate = failing_communicate
+            proc.wait = wait_with_alarm
+            return proc
+
+        with (
+            patch.object(
+                resources["subprocess"],
+                "Popen",
+                side_effect=popen_with_timeout_then_alarm,
+            ),
+            self.assertRaises(SystemExit) as caught,
+        ):
+            command_fn(sleep_cmd, "300")
+        self.assertEqual(caught.exception.code, 124)
+        self.assertEqual(len(spawned), 1)
+        self.assertFalse(Path(f"/proc/{spawned[0].pid}").exists())
+        self.assertIs(signal.getsignal(signal.SIGALRM), on_alrm)
+        self.assertIs(signal.getsignal(signal.SIGTERM), on_term)
 
     def stripe_fixture(self):
         (self.root / "stripe-bin").mkdir()
@@ -2381,7 +2867,7 @@ class CleanupTests(unittest.TestCase):
         return (
             f"submits={calls.count('submit')}, observations={calls.count('observe')}, "
             f"worker_log_created={(host / 'stripe-worker.log').exists()}, "
-            f"last_listener_command={last}"
+            f"systemctl_calls={len(commands)}, last_listener_command={last}"
         )
 
     def test_stripe_preview_rejects_live_credentials_before_contacting_host(self):
@@ -2600,17 +3086,17 @@ class CleanupTests(unittest.TestCase):
 SLOW_TESTS_FIRST = (
     "test_lock_readiness_recovers_after_lost_reply_and_slow_diagnostics",
     "test_partial_release_reply_obeys_deadline_and_preserves_resource_receipt",
+    "test_pre_dispatch_restart_does_not_retry_a_second_disconnect",
+    "test_reacquires_locks_when_old_release_receipt_is_lost",
+    "test_rechecks_github_authority_after_pre_dispatch_restart",
+    "test_scheduled_sweep_rechecks_owners_seen_before_their_batch",
+    "test_pre_dispatch_command_failure_keeps_all_host_resources",
     "test_disappeared_run_is_rechecked_before_cleanup",
     "test_stripe_recovers_original_listener_after_both_reply_losses",
-    "test_reacquires_locks_when_old_release_receipt_is_lost",
     "test_cleanup_retains_files_until_cgroup_execution_drains",
-    "test_stripe_startup_and_cleanup_share_the_reload",
-    "test_pre_dispatch_command_failure_keeps_all_host_resources",
-    "test_pre_dispatch_restart_does_not_retry_a_second_disconnect",
+    "test_lock_readiness_failure_preserves_all_host_resources",
     "test_stripe_queued_worker_checks_closure_and_cleanup_retires_receipt",
-    "test_rechecks_github_authority_after_pre_dispatch_restart",
-    "test_stripe_stop_failure_preserves_the_original_listener_files",
-    "test_stripe_refuses_to_start_if_manager_still_needs_reload",
+    "test_stripe_startup_and_cleanup_share_the_reload",
 )
 
 

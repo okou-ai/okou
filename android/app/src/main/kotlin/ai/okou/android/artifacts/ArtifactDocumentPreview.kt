@@ -9,8 +9,8 @@ import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatDiagramViewer
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationCodeActions
+import ai.okou.android.chat.ConversationCodeReturn
 import ai.okou.android.chat.ConversationCodeSource
-import ai.okou.android.chat.ConversationCodeVisit
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.ConversationLinkActions
 import ai.okou.android.chat.ConversationMermaidRenderer
@@ -38,15 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import okio.ByteString
-
-internal fun ArtifactService.parseArtifact(link: ConversationLink.Web): MessageArtifact? =
-    if (link.hasParentTraversal) null else parseArtifact(link.url.toString())
-
-internal fun ArtifactCatalogModel.parseArtifact(link: ConversationLink.Web): MessageArtifact? =
-    service.parseArtifact(link)
-
-internal fun ArtifactCatalogModel.parseArtifactLink(link: ConversationLink.Web): String? =
-    service.parseArtifact(link)?.previewLink
 
 internal data class ChatArtifactDocumentActions(
     val media: ChatArtifactActions,
@@ -87,14 +78,6 @@ private fun ArtifactDocumentOverlay?.usesImageTransition(): Boolean =
         null -> false
     }
 
-private fun documentHostDepth(page: Any): Int =
-    when (page) {
-        RootDocumentPage -> 0
-        is ArtifactDocumentOverlay -> 1
-        is ZipEntryOverlay -> 2 + page.depth
-        else -> 0
-    }
-
 /**
  * Overlay host for single-level document readers/viewers and recursive ZIP entry stacks above one
  * artifact preview.
@@ -103,109 +86,36 @@ private fun documentHostDepth(page: Any): Int =
 internal fun ArtifactDocumentHost(
     model: ArtifactCatalogModel,
     wide: Boolean,
+    quoteHandler: ArtifactQuoteHandler? = null,
     root: @Composable () -> Unit,
 ) {
     val interactive = LocalDestinationInteractive.current
     val overlay = retainLivePageContent(interactive, model.previewStore.documentOverlay)
-    val zipStack = retainLivePageContent(interactive, model.previewStore.zipEntryStack)
-    val backStack: List<Any> = buildList {
-        add(RootDocumentPage)
-        if (overlay != null) add(overlay)
-        addAll(zipStack)
-    }
     val rootReading = rememberArtifactPageHolder()
-    val topZip = zipStack.lastOrNull()
-    val backHandler: (() -> Unit)? =
-        when {
-            topZip != null -> ({ model.previewStore.popZipOverlay(topZip) })
-            overlay != null -> ({ model.previewStore.closeDocumentOverlay(overlay) })
-            else -> null
-        }
-    OkouNavDisplay(
-        backStack = backStack,
-        modifier = Modifier.fillMaxSize(),
-        contentKey = { page ->
-            when (page) {
-                is ArtifactDocumentOverlay -> "doc:${page.overlayId}"
-                is ZipEntryOverlay -> "zip:${page.overlayId}"
-                else -> RootDocumentPage
+    PreviewOverlayHost(
+        overlays = model.previewStore.overlays,
+        wide = wide,
+        overlay = overlay,
+        closeDocument = { model.previewStore.closeDocumentOverlay(it) },
+        exportAccess = { id ->
+            val previews = remember(model, id) { model.observePreview(id) }
+            val preview by previews.collectAsStateWithLifecycle()
+            val allowed: () -> Boolean = {
+                // A picker result can arrive before lifecycle collection resumes.
+                val live = previews.value
+                val grant = preview?.access?.save
+                grant != null &&
+                    live != null &&
+                    !live.problem.isImageUnavailable &&
+                    live.access?.previewOnly != true &&
+                    live.access?.save == grant
             }
-        },
-        onBack = backHandler,
-        pauseOnDrag = true,
-        transition = { from, to ->
-            val fromDepth = documentHostDepth(from)
-            val toDepth = documentHostDepth(to)
-            when {
-                toDepth > fromDepth ->
-                    artifactPreviewTransition(
-                        WorkspacePageDirection.Push,
-                        when (to) {
-                            is ArtifactDocumentOverlay -> to.usesImageTransition()
-                            is ZipEntryOverlay -> to.usesImageTransition(settled = false)
-                            else -> false
-                        },
-                    )
-                toDepth < fromDepth ->
-                    artifactPreviewTransition(
-                        WorkspacePageDirection.Pop,
-                        when (from) {
-                            is ArtifactDocumentOverlay -> from.usesImageTransition()
-                            is ZipEntryOverlay -> from.usesImageTransition(settled = true)
-                            else -> false
-                        },
-                    )
-                from is ArtifactDocumentOverlay && to is ArtifactDocumentOverlay ->
-                    artifactPreviewTransition(
-                        WorkspacePageDirection.Push,
-                        to.usesImageTransition(),
-                    )
-                else -> null
-            }
+            allowed
         },
     ) { entry ->
-        if (entry is ZipEntryOverlay) {
-            val preview by
-                remember(model, entry.openerArtifactId) {
-                        model.observePreview(entry.openerArtifactId)
-                    }
-                    .collectAsStateWithLifecycle()
-            val latestPreview by rememberUpdatedState(preview)
-            val effectivePreviewOnly =
-                entry.previewOnly ||
-                    preview?.access?.previewOnly == true ||
-                    preview?.access?.save == null
-            ZipEntrySequenceScreen(
-                overlay = entry,
-                wide = wide,
-                previewOnly = effectivePreviewOnly,
-                onBack = { model.previewStore.popZipOverlay(entry) },
-                onOpenNestedZip = { name, file, index, entryIndex, expanded ->
-                    model.previewStore.pushNestedZipOverlay(
-                        parent = entry,
-                        archiveName = name,
-                        archiveFile = file,
-                        index = index,
-                        entryIndex = entryIndex,
-                        initiallyExpanded = expanded,
-                    )
-                },
-                returnFocus = model.previewStore.zipReturnFocus,
-                onConsumeReturnFocus = model.previewStore::consumeZipReturnFocus,
-                canExportArchive = {
-                    val live = latestPreview
-                    live != null &&
-                        !live.problem.isImageUnavailable &&
-                        live.access?.previewOnly != true &&
-                        live.access?.save != null
-                },
-                isCurrentOverlay = { model.previewStore.zipEntryStack.lastOrNull() === entry },
-            )
-            return@OkouNavDisplay
-        }
-        if (entry !is ArtifactDocumentOverlay) {
+        if (entry == null) {
             rootReading.SaveableStateProvider("root") { root() }
-            return@OkouNavDisplay
+            return@PreviewOverlayHost
         }
         val close = { model.previewStore.closeDocumentOverlay(entry) }
         when (entry) {
@@ -256,8 +166,94 @@ internal fun ArtifactDocumentHost(
                     onReplaceDocumentVisit = { nextVisit, expanded ->
                         model.previewStore.replaceDocumentOverlayVisit(entry, nextVisit, expanded)
                     },
+                    quoteHandler = quoteHandler,
                 )
             }
+        }
+    }
+}
+
+@Composable
+internal fun PreviewOverlayHost(
+    overlays: PreviewOverlayStack,
+    wide: Boolean,
+    exportAccess: @Composable (String) -> (() -> Boolean),
+    overlay: ArtifactDocumentOverlay? = null,
+    closeDocument: (ArtifactDocumentOverlay) -> Unit = {},
+    base: @Composable (ArtifactDocumentOverlay?) -> Unit,
+) {
+    val interactive = LocalDestinationInteractive.current
+    val zipStack = retainLivePageContent(interactive, overlays.zipEntryStack)
+    val sqliteOverlay = retainLivePageContent(interactive, overlays.sqliteTableOverlay)
+    val backStack: List<Any> = buildList {
+        add(RootDocumentPage)
+        if (overlay != null) add(overlay)
+        addAll(zipStack)
+        if (sqliteOverlay != null) add(sqliteOverlay)
+    }
+    val topZip = zipStack.lastOrNull()
+    val backHandler: (() -> Unit)? =
+        when {
+            sqliteOverlay != null -> ({ overlays.popSqliteTableOverlay(sqliteOverlay) })
+            topZip != null -> ({ overlays.popZipOverlay(topZip) })
+            overlay != null -> ({ closeDocument(overlay) })
+            else -> null
+        }
+    OkouNavDisplay(
+        backStack = backStack,
+        modifier = Modifier.fillMaxSize(),
+        contentKey = { page ->
+            when (page) {
+                is ArtifactDocumentOverlay -> "doc:${page.overlayId}"
+                is ZipEntryOverlay -> "zip:${page.overlayId}"
+                is SqliteTableOverlay -> "sqlite:${page.overlayId}"
+                else -> RootDocumentPage
+            }
+        },
+        onBack = backHandler,
+        pauseOnDrag = true,
+        transition = { from, to, stackDirection ->
+            val direction =
+                stackDirection
+                    ?: WorkspacePageDirection.Push.takeIf {
+                        from is ArtifactDocumentOverlay && to is ArtifactDocumentOverlay
+                    }
+                    ?: return@OkouNavDisplay null
+            val image =
+                if (direction == WorkspacePageDirection.Push) {
+                    when (to) {
+                        is ArtifactDocumentOverlay -> to.usesImageTransition()
+                        is ZipEntryOverlay -> to.usesImageTransition(settled = false)
+                        else -> false
+                    }
+                } else {
+                    when (from) {
+                        is ArtifactDocumentOverlay -> from.usesImageTransition()
+                        is ZipEntryOverlay -> from.usesImageTransition(settled = true)
+                        else -> false
+                    }
+                }
+            artifactPreviewTransition(direction, image)
+        },
+    ) { entry ->
+        when (entry) {
+            is SqliteTableOverlay -> {
+                val allowed = exportAccess(entry.openerArtifactId)
+                SqliteTableDetailScreen(
+                    overlay = entry,
+                    wide = wide,
+                    onBack = { overlays.popSqliteTableOverlay(entry) },
+                    canExport = entry.canExport && allowed(),
+                )
+            }
+            is ZipEntryOverlay ->
+                ZipEntrySequenceScreen(
+                    overlays = overlays,
+                    overlay = entry,
+                    wide = wide,
+                    canExportArchive = exportAccess(entry.openerArtifactId),
+                )
+            else -> base(entry as? ArtifactDocumentOverlay)
         }
     }
 }
@@ -315,14 +311,6 @@ internal fun rememberDocumentActions(
                     it.codeReturn != null
             }
             ?.codeReturn
-            ?.let {
-                ConversationCodeVisit(
-                    it.artifactId,
-                    it.target,
-                    anchor = null,
-                    previewOffsetPx = it.previewOffsetPx,
-                )
-            }
     fun failure(message: Int) {
         export.onLinkCopyFeedback(CopyFeedbackNotice(message, isError = true))
     }
@@ -353,7 +341,7 @@ internal fun rememberDocumentActions(
                 null,
                 listOf(entry),
                 0,
-                scopeTitleRes = R.string.artifact_title,
+                scopeTitleRes = ArtifactsR.string.artifact_title,
             )
         val opened =
             if (onReplaceDocumentVisit != null) {
@@ -470,12 +458,9 @@ internal fun rememberDocumentActions(
                         }
                     }
                 } else null,
-            returning = returningCode,
-            restored = { visit ->
-                model.previewStore.finishDocumentCodeReturn(
-                    ArtifactDocumentCodeReturn(visit.threadId, visit.target, visit.previewOffsetPx),
-                )
-            },
+            returning =
+                returningCode?.let { ConversationCodeReturn(it.target, it.previewOffsetPx) },
+            restored = { returningCode?.let(model.previewStore::finishDocumentCodeReturn) },
             feedback = export.onLinkCopyFeedback,
             mermaid = mermaid,
         ),

@@ -38,7 +38,6 @@ export async function listOkouBrowserExtensions(origin, key) {
     const response = await fetch(url, {
       headers: { "X-Browser-Use-API-Key": key },
       signal,
-      redirect: "error",
     });
     if (!response.ok)
       throw new BrowserExtensionRegistryError(

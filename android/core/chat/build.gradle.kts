@@ -1,0 +1,12 @@
+plugins {
+    id("java-library")
+    id("java-test-fixtures")
+    alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.kotlin.serialization)
+}
+
+dependencies {
+    api(project(":core:api"))
+    api(libs.coroutines.core)
+    testImplementation(libs.junit)
+}

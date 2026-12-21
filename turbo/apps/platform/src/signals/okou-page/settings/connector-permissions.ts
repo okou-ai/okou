@@ -153,6 +153,7 @@ export function createConnectorPermissionsSignals(
     set(
       setAblyLoop$,
       {
+        scope: "member",
         topic: "connectorPermissionUpdated",
         loopCommand$: refresh$,
       },

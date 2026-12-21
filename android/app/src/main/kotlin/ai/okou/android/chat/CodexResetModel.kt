@@ -1,13 +1,14 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem as SubscriptionItem
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
-import ai.okou.android.api.generated.ResetSubscriptionResult
-import ai.okou.android.api.generated.ResetSubscriptionResultOutcome
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.api.targetUnavailable
 import ai.okou.android.chat.ConversationWorkspaceRequest.Reset as ResetRequest
+import ai.okou.android.settings.ModelAccountSubscription as SubscriptionItem
+import ai.okou.android.settings.ModelAccountType
+import ai.okou.android.settings.SubscriptionResetOutcome
+import ai.okou.android.settings.SubscriptionResetResult
 import ai.okou.android.settings.availableResetCredits
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ensureActive
@@ -23,7 +24,7 @@ interface CodexResetService {
     suspend fun resetSubscription(
         accountId: String,
         idempotencyKey: String,
-    ): ResetSubscriptionResult
+    ): SubscriptionResetResult
 }
 
 class CodexResetModel
@@ -45,7 +46,7 @@ internal constructor(
     internal data class Entry(
         val phase: Phase = Phase.Reading,
         val account: SubscriptionItem? = null,
-        val outcome: ResetSubscriptionResultOutcome? = null,
+        val outcome: SubscriptionResetOutcome? = null,
         val retryingApply: Boolean = false,
     )
 
@@ -249,7 +250,7 @@ internal constructor(
 internal fun SubscriptionItem.canReset(): Boolean = isCodex && availableResetCredits() != null
 
 internal val SubscriptionItem.isCodex: Boolean
-    get() = type == RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN
+    get() = type == ModelAccountType.CODEX_OAUTH_TOKEN
 
 internal fun SubscriptionItem.visibleLabel(): String? =
     accountEmail?.takeIf(String::isNotBlank) ?: workspaceName?.takeIf(String::isNotBlank)

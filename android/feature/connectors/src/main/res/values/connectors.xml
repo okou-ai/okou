@@ -1,11 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources>
+<resources xmlns:tools="http://schemas.android.com/tools">
     <string name="connector_title">Connectors</string>
     <string name="connector_discover">Discover</string>
     <string name="connector_connected">Connected</string>
     <string name="connector_filter">Filter connectors</string>
     <string name="connector_connected_only">Connected only</string>
-    <string name="connector_filter_state">%1$s · %2$s</string>
     <string name="connector_any_category">Any category</string>
     <string name="connector_clear_category">Clear category filter</string>
     <string name="connector_recommended">Recommended</string>
@@ -51,6 +50,15 @@
     <string name="connector_account_name">Account name</string>
     <string name="connector_rename_required">Enter an account name.</string>
     <string name="connector_rename_too_long">The account name exceeds the character limit of %1$d.</string>
+    <string name="connector_name_prompt_title">Name your %1$s account</string>
+    <string name="connector_name_prompt_description">Optional. You can rename it anytime.</string>
+    <string name="connector_name_skip">Skip</string>
+    <string name="connector_name_preset_primary">Primary</string>
+    <string name="connector_name_preset_secondary">Secondary</string>
+    <string name="connector_name_preset_personal">Personal</string>
+    <string name="connector_name_preset_work">Work</string>
+    <string name="connector_name_preset_customer">Customer</string>
+    <string name="connector_name_preset_company">Company</string>
     <string name="connector_disconnect">Disconnect account</string>
     <string name="connector_disconnect_title">Disconnect this account?</string>
     <string name="connector_disconnect_copy">Chats and automations using this account may need to choose another connection. Other accounts remain available.</string>
@@ -67,7 +75,6 @@
     <string name="connector_account_unavailable">This account is no longer available.</string>
     <string name="connector_unavailable">Authorization is unavailable for this account.</string>
     <string name="connector_no_method">This service has no account setup action here.</string>
-    <string name="connector_authorization">%1$s · %2$s</string>
     <string name="connector_authorize_browser">Choose an account and review access on the provider’s page.</string>
     <string name="connector_authorize_no_auth">This service can be enabled without signing in to a provider.</string>
     <string name="connector_google_warning">Google may ask you to review an app security notice before you continue.</string>
@@ -75,16 +82,14 @@
     <string name="connector_open_provider">Open provider page</string>
     <string name="connector_return_browser">After authorizing, return to Okou to confirm the connection.</string>
     <string name="connector_verify_authorization">Check authorization</string>
-    <string name="connector_incomplete">The provider has not confirmed authorization yet.</string>
+    <string name="connector_incomplete">The provider hasn’t confirmed authorization yet.</string>
     <string name="connector_verify_pending">The outcome is still unconfirmed.</string>
     <string name="connector_verify_network">The outcome is still unconfirmed. Check your connection.</string>
     <string name="connector_authorization_unconfirmed">Authorization is unconfirmed. Check the service’s accounts before trying again.</string>
-    <string name="connector_submitting">Submitting…</string>
     <string name="connector_waiting_authorization">Waiting for authorization…</string>
     <string name="connector_change_failed">Couldn’t complete this action. Check the account and try again.</string>
     <string name="connector_device_code">Enter this code on the provider’s page</string>
     <string name="connector_external_code">Authorization code</string>
-    <string name="connector_checking_code">Checking…</string>
     <string name="connector_external_code_too_long">Maximum code length is %1$d.</string>
     <string name="connector_external_code_failed">Code verification failed.</string>
     <string name="connector_external_instructions">Complete authorization on the provider’s page, then enter its code here.</string>
@@ -121,14 +126,133 @@
     <string name="connector_access_scope">Access policies apply to all your chats in this workspace.</string>
     <string name="connector_access_policy">Access policy</string>
     <string name="connector_access_timed">Allowed · %1$s remaining</string>
-    <string name="connector_access_deny">Deny</string>
     <string name="connector_access_allow_always">Allow always</string>
-    <string name="connector_access_allow_hour">Allow for 1h</string>
-    <string name="connector_access_allow_day">Allow for 24h</string>
-    <string name="connector_access_allow_week">Allow for 7d</string>
+    <string name="connector_access_allow_hour">Allow for 1 hour</string>
+    <string name="connector_access_allow_day">Allow for 24 hours</string>
+    <string name="connector_access_allow_week">Allow for 7 days</string>
     <string name="chat_connector_save_failed">Couldn’t confirm the access policy change.</string>
     <string name="connector_device_denied">The provider denied authorization.</string>
     <string name="connector_device_expired">The device code expired. Start authorization again.</string>
     <string name="connector_device_failed">Couldn’t complete device authorization.</string>
     <string name="connector_field_configured">Configured</string>
+    <string name="connector_custom">Custom</string>
+    <string name="connector_empty_custom">No custom connectors yet</string>
+    <string name="connector_needs_setup">Setup incomplete</string>
+    <string name="connector_setup_unavailable">Setup unavailable</string>
+    <string name="connector_custom_kind_http" translatable="false">HTTP</string>
+    <string name="connector_custom_kind_mcp" translatable="false">MCP</string>
+    <string name="connector_custom_target_more" translatable="false">%1$s (+%2$d)</string>
+    <string name="connector_custom_access_viewer">Workspace · Can view</string>
+    <string name="connector_custom_access_editor">Workspace · Can edit</string>
+    <string name="connector_basic_auth_toggle">Encode username and password</string>
+    <string name="connector_basic_auth_description">Enter credentials to encode them as Base64 for HTTP Basic authentication.</string>
+    <string name="connector_basic_auth_username">Username</string>
+    <string name="connector_basic_auth_username_colon_error">Username can’t contain a colon (:).</string>
+    <string name="connector_custom_share">Share</string>
+    <string name="connector_custom_share_title">Share %1$s</string>
+    <string name="connector_custom_share_help">Share the connector settings. Everyone connects their own account.</string>
+    <string name="connector_custom_share_private_description">Only you can view or connect accounts.</string>
+    <string name="connector_custom_share_viewer_description">View settings and connect an account.</string>
+    <string name="connector_custom_share_editor_description">Also edit the connector settings.</string>
+    <string name="connector_custom_share_revoke">Other members will lose access. Their workflows may stop working.</string>
+    <string name="connector_custom_share_failed">Couldn’t save access. Try again.</string>
+    <string name="connector_custom_unavailable">This custom connector is no longer available.</string>
+    <string name="connector_custom_delete_title">Delete %1$s?</string>
+    <string name="connector_custom_delete_copy">Deleting this connector immediately removes access and the secrets saved by all workspace members. This can’t be undone.</string>
+    <string name="connector_custom_delete_failed">Couldn’t delete this custom connector. Try again.</string>
+    <string name="connector_custom_type_http" translatable="false">HTTP API</string>
+    <string name="connector_custom_type_mcp" translatable="false">MCP · Streamable HTTP</string>
+    <string name="connector_custom_prefixes_placeholder" translatable="false">https://api.example.com/v1</string>
+    <string name="connector_custom_mcp_endpoint_placeholder" translatable="false">https://mcp.example.com/mcp</string>
+    <string name="connector_custom_oauth_authorization_url_placeholder" translatable="false">https://auth.example.com/oauth/authorize</string>
+    <string name="connector_custom_oauth_token_url_placeholder" translatable="false">https://auth.example.com/oauth/token</string>
+    <string name="connector_custom_oauth_scopes_placeholder" translatable="false">read write</string>
+    <string name="connector_custom_oauth_pkce" translatable="false">PKCE</string>
+    <string name="connector_custom_oauth_pkce_s256" translatable="false">S256</string>
+    <string name="connector_custom_new">New</string>
+    <string name="connector_custom_create_title">New custom connector</string>
+    <string name="connector_custom_edit_title">Edit custom connector</string>
+    <string name="connector_custom_discard_create_detail">Your new custom connector draft on this device will be discarded.</string>
+    <string name="connector_custom_type">Connector type</string>
+    <string name="connector_custom_display_name">Display name</string>
+    <string name="connector_custom_display_name_placeholder">My API</string>
+    <string name="connector_custom_icon_pick">Choose icon</string>
+    <string name="connector_custom_icon_change">Change icon</string>
+    <string name="connector_custom_icon_remove">Remove icon</string>
+    <string name="connector_custom_icon_loading">Processing icon…</string>
+    <string name="connector_custom_icon_error_type">Use a PNG, JPEG, or WebP image.</string>
+    <string name="connector_custom_icon_error_size">Image must be 2 MB or smaller.</string>
+    <string name="connector_custom_icon_error_dimensions">Image must be between 32 × 32 and 4096 × 4096 pixels.</string>
+    <string name="connector_custom_icon_error_unreadable">Couldn’t read that image. Choose another file.</string>
+    <string name="connector_custom_prefixes">Allowed URL prefixes</string>
+    <string name="connector_custom_prefixes_help">One HTTPS URL prefix per line.</string>
+    <string name="connector_custom_prefixes_invalid">Enter valid HTTPS URL prefixes, one per line.</string>
+    <string name="connector_custom_mcp_endpoint">MCP server URL</string>
+    <string name="connector_custom_auth">Authentication</string>
+    <string name="connector_custom_auth_choose">Select authentication</string>
+    <string name="connector_custom_auth_none">No authentication</string>
+    <string name="connector_custom_auth_manual">API authentication</string>
+    <string name="connector_custom_auth_automatic">Automatic</string>
+    <string name="connector_custom_auth_oauth">Custom OAuth app</string>
+    <string name="connector_custom_auth_none_help">Requests are sent without credentials.</string>
+    <string name="connector_custom_auth_automatic_help">Recommended. Uses the MCP server’s built-in OAuth discovery.</string>
+    <string name="connector_custom_auth_manual_help">Store a secret per connected account and inject it into requests.</string>
+    <string name="connector_custom_auth_oauth_help">Connect accounts with your own OAuth 2.0 client.</string>
+    <string name="connector_custom_injection_location">Location</string>
+    <string name="connector_custom_injection_header">Header</string>
+    <string name="connector_custom_injection_query">Query parameter</string>
+    <string name="connector_custom_injection_header_name">Header name</string>
+    <string name="connector_custom_injection_query_name">Query parameter name</string>
+    <string name="connector_custom_injection_header_value">Header template</string>
+    <string name="connector_custom_injection_query_value">Value template</string>
+    <string name="connector_custom_injection_remove">Remove parameter</string>
+    <string name="connector_custom_injection_add">Add header or query parameter</string>
+    <string name="connector_custom_injection_secret_help">Use {{secret}} where the saved account secret should be inserted.</string>
+    <string name="connector_custom_injection_duplicate_error">Remove duplicate header or query parameter names.</string>
+    <string name="connector_custom_manual_advanced_notice">This connector uses advanced credential fields configured on the web. Your current API authentication settings will be preserved unless you switch authentication modes.</string>
+    <string name="connector_custom_oauth_authorization_url">Authorization URL</string>
+    <string name="connector_custom_oauth_token_url">Token URL</string>
+    <string name="connector_custom_oauth_client_id">Client ID</string>
+    <string name="connector_custom_oauth_client_secret">Client secret</string>
+    <string name="connector_custom_oauth_new_client_secret">New client secret</string>
+    <string name="connector_custom_oauth_keep_secret_help">Leave blank to keep the saved client secret.</string>
+    <string name="connector_custom_oauth_show_secret">Show client secret</string>
+    <string name="connector_custom_oauth_hide_secret">Hide client secret</string>
+    <string name="connector_custom_oauth_scopes">Scopes</string>
+    <string name="connector_custom_oauth_scopes_help">Separate scopes with spaces or new lines.</string>
+    <string name="connector_custom_oauth_client_auth">Token endpoint authentication</string>
+    <string name="connector_custom_oauth_client_auth_post">Client secret in request body</string>
+    <string name="connector_custom_oauth_client_auth_basic">HTTP Basic authentication</string>
+    <string name="connector_custom_oauth_client_auth_none">None (public client)</string>
+    <string name="connector_custom_oauth_redirect_url">Redirect URL</string>
+    <string name="connector_custom_oauth_redirect_copy">Copy redirect URL</string>
+    <string name="connector_custom_oauth_redirect_copied">Redirect URL copied</string>
+    <string name="connector_custom_oauth_redirect_copy_failed">Couldn’t copy redirect URL.</string>
+    <string name="connector_custom_oauth_options">OAuth options</string>
+    <string name="connector_custom_oauth_pkce_none">None</string>
+    <string name="connector_custom_oauth_pkce_public_help">Public clients always use S256 PKCE.</string>
+    <string name="connector_custom_oauth_resource">Resource</string>
+    <string name="connector_custom_oauth_audience">Audience</string>
+    <string name="connector_custom_oauth_access_type">Access type</string>
+    <string name="connector_custom_oauth_prompt">Prompt</string>
+    <string name="connector_custom_oauth_edit_disconnect_notice">Changing routing, authentication mode, or OAuth app settings disconnects existing OAuth accounts.</string>
+    <string name="connector_custom_oauth_disconnect_title">Disconnect existing OAuth connections?</string>
+    <string name="connector_custom_oauth_disconnect_copy">Saving these changes will disconnect all workspace members’ existing OAuth accounts for this connector. They’ll need to reconnect.</string>
+    <string name="connector_custom_oauth_disconnect_confirm">Save and disconnect</string>
+    <string name="connector_custom_create_failed">Couldn’t create this custom connector. Your draft is kept.</string>
+    <string name="connector_custom_edit_forbidden">You don’t have permission to edit this custom connector.</string>
+    <string name="connector_custom_field_too_long" tools:ignore="PluralsCandidate">Must be %1$d characters or fewer.</string>
+    <string name="connector_custom_oauth_scopes_too_many" tools:ignore="PluralsCandidate">Enter %1$d scopes or fewer.</string>
+    <string name="connector_custom_injection_secret_missing">Include {{secret}} in at least one header or query parameter.</string>
+    <string name="connector_custom_oauth_secret_reenter_help">Enter the client secret to save these OAuth changes.</string>
+    <string name="connector_custom_automatic_oauth_auth_response_invalid">The MCP server returned an unsupported authentication response. Check the server URL or authentication setup.</string>
+    <string name="connector_custom_automatic_oauth_discovery_invalid">The MCP server’s OAuth discovery metadata is incomplete or invalid. Check the server’s OAuth setup.</string>
+    <string name="connector_custom_automatic_oauth_authorization_unsupported">This OAuth provider doesn’t support Automatic authentication. Use Custom OAuth app if you have client credentials.</string>
+    <string name="connector_custom_automatic_oauth_registration_unavailable">This OAuth provider doesn’t support automatic client registration. Use Custom OAuth app if you have client credentials.</string>
+    <string name="connector_custom_automatic_oauth_registration_rejected">The OAuth provider rejected automatic client registration. Use Custom OAuth app if you have client credentials.</string>
+    <string name="connector_custom_automatic_oauth_registration_invalid">The OAuth provider returned invalid client registration details. Use Custom OAuth app if you have client credentials.</string>
+    <string name="connector_custom_automatic_oauth_registration_conflict">Disconnect existing accounts using automatic OAuth and reconnect, or switch to Custom OAuth app.</string>
+    <string name="connector_custom_automatic_oauth_unsafe_url">The MCP server advertised an OAuth URL that isn’t a public HTTPS endpoint.</string>
+    <string name="connector_custom_automatic_oauth_provider_unavailable">The MCP OAuth provider is temporarily unavailable or rate-limited. Try again later.</string>
+    <string name="connector_custom_automatic_oauth_binding_changed">The MCP OAuth authority or client registration changed. Reconnect the account and try again.</string>
 </resources>

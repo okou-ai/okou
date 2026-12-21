@@ -2,8 +2,9 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import process from "node:process";
-import { build } from "esbuild";
-import { builtins, workerBuildOptions } from "./worker-build-options.mjs";
+import { bundleWorker } from "./worker-modules.mjs";
+import { workerSchemas } from "./worker-schemas.mjs";
+import { builtins } from "./worker-build-options.mjs";
 
 const apiRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const outputDirectory = resolve(apiRoot, "dist-worker");
@@ -15,23 +16,23 @@ await rm(outputDirectory, { recursive: true, force: true });
 await mkdir(outputDirectory, { recursive: true });
 
 try {
-  const result = await build({
-    absWorkingDir: apiRoot,
-    entryPoints: ["src/worker.ts"],
-    outfile: "dist-worker/worker.js",
-    ...workerBuildOptions(apiRoot),
-    sourcemap: true,
-    metafile: true,
-    write: false,
-  });
+  const result = await bundleWorker(apiRoot, [workerSchemas]);
 
   // A no-bundle deployment cannot resolve third-party packages at runtime.
-  // Only Workers native modules and nodejs_compat builtins may stay external.
+  // Permit only emitted sibling ESMs, Workers natives and Node builtins.
   const unresolvedDependencies = new Set();
   for (const output of Object.values(result.metafile.outputs)) {
     for (const dependency of output.imports) {
       if (
         dependency.external &&
+        !(
+          dependency.kind === "require-call" &&
+          /^\.\/[\w-]+\.js$/.test(dependency.path) &&
+          Object.hasOwn(
+            result.metafile.outputs,
+            "dist-worker/" + dependency.path.slice(2),
+          )
+        ) &&
         !dependency.path.startsWith("cloudflare:") &&
         !builtins.has(dependency.path.replace(/^node:/, ""))
       ) {
@@ -41,7 +42,7 @@ try {
   }
   if (unresolvedDependencies.size > 0) {
     throw new Error(
-      `Unbundled dependencies ${[...unresolvedDependencies].join(", ")} are not Workers native modules or Node builtins. Resolve these Worker compatibility blockers before deploying.`,
+      `Unbundled dependencies ${[...unresolvedDependencies].join(", ")} are not emitted modules, Workers native modules or Node builtins. Resolve these Worker compatibility blockers before deploying.`,
     );
   }
 

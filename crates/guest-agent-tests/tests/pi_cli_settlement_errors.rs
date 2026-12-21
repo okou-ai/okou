@@ -859,9 +859,21 @@ async fn guest_preserves_pi_completed_length_error_and_aborted_settlement_result
     let upstream_unicode_stream_error: Value = serde_json::from_str(include_str!(
         "../../../turbo/packages/pi-agent-runtime/src/test/fixtures/pi-upstream-unicode-stream-error.json"
     ))?;
-    for (upstream_error, cases) in [
+    let native_safety: Value = serde_json::from_str(include_str!(
+        "../../../turbo/packages/pi-agent-runtime/src/test/fixtures/pi-native-safety.json"
+    ))?;
+    for (upstream_error, reason, cases) in [
+        (
+            &native_safety,
+            FailureReason::SafetyPolicyRefusal,
+            [
+                ("00000000-0000-4000-8000-000000000198", true),
+                ("00000000-0000-4000-8000-000000000199", false),
+            ],
+        ),
         (
             &upstream_stream_error,
+            FailureReason::ProviderServerError,
             [
                 ("00000000-0000-4000-8000-000000000193", true),
                 ("00000000-0000-4000-8000-000000000194", false),
@@ -869,6 +881,7 @@ async fn guest_preserves_pi_completed_length_error_and_aborted_settlement_result
         ),
         (
             &upstream_unicode_stream_error,
+            FailureReason::ProviderServerError,
             [
                 ("00000000-0000-4000-8000-000000000195", true),
                 ("00000000-0000-4000-8000-000000000196", false),
@@ -891,7 +904,7 @@ async fn guest_preserves_pi_completed_length_error_and_aborted_settlement_result
                         .as_str()
                         .ok_or_else(|| std::io::Error::other("missing upstream error text"))?,
                 ),
-                Some(FailureReason::ProviderServerError),
+                Some(reason),
                 None,
                 &base_path,
                 &original_directory,

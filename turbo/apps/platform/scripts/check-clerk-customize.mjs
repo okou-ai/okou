@@ -108,6 +108,7 @@ function getCheckedFiles(appRoot = defaultAppRoot) {
   }
 
   collect(authV1Directory);
+  checkedFiles.push("src/signals/clerk-account-settings.ts");
   return checkedFiles.sort();
 }
 

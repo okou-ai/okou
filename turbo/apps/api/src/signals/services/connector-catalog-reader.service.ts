@@ -1,7 +1,8 @@
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import { connectorPermissionGrants as grants } from "@okouai/db/schema/connector-permission-grant";
-import { asc } from "drizzle-orm";
-import { toolRulesWhere } from "./connector-tool-policy";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { providerUnavailable } from "../../lib/error";
+import { settle } from "../utils";
 import {
   connectorCatalog,
   connectorCatalogEntries,
@@ -16,7 +17,7 @@ import { db$ } from "../external/db";
 import type { ConnectorFeatureStates } from "./connector-catalog-feature-states";
 import {
   ExternalConnectorCatalogUnavailableError,
-  publicConnectorCatalogPermissionDetailFromSource,
+  publicConnectorCatalogPermissionDetailsFromSource,
 } from "./connector-catalog-external-reader.service";
 import {
   connectorCatalogSlugJoin,
@@ -27,18 +28,39 @@ export function isConnectorCatalogUnavailableError(error: unknown): boolean {
   return error instanceof ExternalConnectorCatalogUnavailableError;
 }
 
-export function publicConnectorCatalogPermissionDetail(
+export function connectorCatalogUnavailable() {
+  return providerUnavailable("Connector catalog is temporarily unavailable");
+}
+
+export async function settleConnectorCatalogRead<T>(
+  read: Promise<T>,
+  signal: AbortSignal,
+): Promise<{ readonly ok: true; readonly value: T } | { readonly ok: false }> {
+  const result = await settle(read, signal);
+  if (result.ok) {
+    return result;
+  }
+  if (isConnectorCatalogUnavailableError(result.error)) {
+    return { ok: false };
+  }
+  throw result.error;
+}
+
+export function publicConnectorCatalogPermissionDetails(
   scope$: Computed<
     Promise<{
       readonly orgId: string;
       readonly userId: string;
-      readonly connectorSlug: ConnectorSlug;
+      readonly connectorSlugs: readonly ConnectorSlug[];
       readonly featureStates: ConnectorFeatureStates;
     }>
   >,
 ) {
   return computed(async (get) => {
     const args = await get(scope$);
+    if (!args.connectorSlugs.length) {
+      return [];
+    }
     const db = get(db$);
     const rows = await db
       .select({
@@ -55,26 +77,43 @@ export function publicConnectorCatalogPermissionDetail(
       .from(connectorCatalog)
       .leftJoin(
         connectorCatalogEntries,
-        connectorCatalogSlugJoin([args.connectorSlug]),
+        connectorCatalogSlugJoin(args.connectorSlugs),
       )
       .where(currentCatalogSchema);
-    const catalog = connectorCatalogSlugSourceFromRows(rows, [
-      args.connectorSlug,
-    ]);
-    // Resolve policy and display metadata from the same immutable entry.
-    // Only tool policies need the member's previously approved names.
-    const grantsByName =
-      catalog.connectors[0]?.firewall.kind === "mcp"
-        ? await db
-            .select({ name: grants.permission })
-            .from(grants)
-            .where(toolRulesWhere({ ...args, slug: args.connectorSlug }))
-            .orderBy(asc(grants.permission))
-        : [];
-    return publicConnectorCatalogPermissionDetailFromSource({
-      ...args,
+    const catalog = connectorCatalogSlugSourceFromRows(
+      rows,
+      args.connectorSlugs,
+    );
+    // Expired grants still name personal tools that must display as denied.
+    const toolSlugs = catalog.connectors.flatMap((entry) => {
+      return entry.firewall.kind === "mcp" ? [entry.slug] : [];
+    });
+    const tools = toolSlugs.length
+      ? await db
+          .select({ slug: grants.connectorSlug, name: grants.permission })
+          .from(grants)
+          .where(
+            and(
+              eq(grants.orgId, args.orgId),
+              eq(grants.userId, args.userId),
+              inArray(grants.connectorSlug, toolSlugs),
+            ),
+          )
+          .orderBy(asc(grants.permission))
+      : [];
+    const toolsBySlug = new Map<string, { name: string }[]>();
+    for (const tool of tools) {
+      if (tool.slug === null) {
+        continue;
+      }
+      const names = toolsBySlug.get(tool.slug) ?? [];
+      names.push(tool);
+      toolsBySlug.set(tool.slug, names);
+    }
+    return publicConnectorCatalogPermissionDetailsFromSource({
+      featureStates: args.featureStates,
       catalog,
-      grantsByName,
+      toolsBySlug,
     });
   });
 }

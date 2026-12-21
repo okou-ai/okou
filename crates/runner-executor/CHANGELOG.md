@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.38.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.37.8...runner-executor-v0.38.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** restore the previous session in a fresh guest after local reuse misses ([#57998](https://github.com/okou-ai/okou/issues/57998)) ([cfa43e5](https://github.com/okou-ai/okou/commit/cfa43e5f8e08c591248425673d04e647f5532181))
+
+## [0.37.8](https://github.com/okou-ai/okou/compare/runner-executor-v0.37.7...runner-executor-v0.37.8) (2026-12-20)
+
+## [0.37.7](https://github.com/okou-ai/okou/compare/runner-executor-v0.37.6...runner-executor-v0.37.7) (2026-12-20)
+
+## [0.37.6](https://github.com/okou-ai/okou/compare/runner-executor-v0.37.5...runner-executor-v0.37.6) (2026-12-20)
+
+## [0.37.5](https://github.com/okou-ai/okou/compare/runner-executor-v0.37.4...runner-executor-v0.37.5) (2026-12-20)
+
+## [0.37.4](https://github.com/okou-ai/okou/compare/runner-executor-v0.37.3...runner-executor-v0.37.4) (2026-12-20)
+
+
+### Refactoring
+
+* **runner:** retire startup template mounts ([#57875](https://github.com/okou-ai/okou/issues/57875)) ([af97cf4](https://github.com/okou-ai/okou/commit/af97cf49bb11b021e84d9dda68a16e32c9c92a76))
+
+## [0.37.3](https://github.com/okou-ai/okou/compare/runner-executor-v0.37.2...runner-executor-v0.37.3) (2026-12-19)
+
+## [0.37.2](https://github.com/okou-ai/okou/compare/runner-executor-v0.37.1...runner-executor-v0.37.2) (2026-12-19)
+
+
+### Refactoring
+
+* unify connector, budget and web image reminders under inner voice ([#57794](https://github.com/okou-ai/okou/issues/57794)) ([4102b98](https://github.com/okou-ai/okou/commit/4102b983fa404f1beea8dd09463305e03b13094b))
+
+
+### Performance Improvements
+
+* **runner:** deliver guest and runner telemetry directly to axiom ([#57792](https://github.com/okou-ai/okou/issues/57792)) ([5716c0c](https://github.com/okou-ai/okou/commit/5716c0c47eeeb119f6572c2333a6e5fb75fc9409))
+
 ## [0.37.1](https://github.com/okou-ai/okou/compare/runner-executor-v0.37.0...runner-executor-v0.37.1) (2026-12-18)
 
 ## [0.37.0](https://github.com/okou-ai/okou/compare/runner-executor-v0.36.3...runner-executor-v0.37.0) (2026-12-18)

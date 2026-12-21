@@ -99,13 +99,7 @@ struct HostRequestDiagnostics {
         retryable = true
       }
     case let error as URLError:
-      switch error.code {
-      case .cancelled, .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost,
-        .dnsLookupFailed, .notConnectedToInternet, .secureConnectionFailed,
-        .internationalRoamingOff, .callIsActive, .dataNotAllowed, .resourceUnavailable:
-        retryable = true
-      default: retryable = false
-      }
+      retryable = error.code == .cancelled || Self.retryableTransportError(error)
     case is CancellationError: retryable = true
     default: retryable = false
     }
@@ -130,8 +124,21 @@ struct HostRequestDiagnostics {
   }
 
   /// Server responses that ordinary retries are expected to outlast.
-  private static func retryableStatus(_ status: Int) -> Bool {
+  static func retryableStatus(_ status: Int) -> Bool {
     status == 408 || status == 429 || (500..<600).contains(status)
+  }
+
+  static func retryableTransportError(_ error: Error) -> Bool {
+    guard let error = error as? URLError else {
+      return (error as? DesktopFailure)?.code == "network_error"
+    }
+    switch error.code {
+    case .timedOut, .cannotFindHost, .cannotConnectToHost, .networkConnectionLost,
+      .dnsLookupFailed, .notConnectedToInternet, .secureConnectionFailed,
+      .internationalRoamingOff, .callIsActive, .dataNotAllowed, .resourceUnavailable:
+      return true
+    default: return false
+    }
   }
 
   mutating func finish(

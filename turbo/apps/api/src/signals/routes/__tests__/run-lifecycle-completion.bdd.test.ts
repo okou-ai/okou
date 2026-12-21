@@ -15,7 +15,6 @@ import {
   webhookHeartbeatContract,
   webhookStoragesCommitContract,
   webhookStoragesPrepareContract,
-  webhookTelemetryContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { userPreferencesContract } from "@okouai/api-contracts/contracts/user-preferences";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -27,7 +26,7 @@ import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { env, mockOptionalEnv } from "../../../lib/env";
+import { env } from "../../../lib/env";
 import { now, nowDate, withMockNowForTest } from "../../../lib/time";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { joinAll } from "../../utils";
@@ -37,7 +36,7 @@ import { userPreferencesRoutes } from "../user-preferences";
 import { runnersRoutes } from "../runners";
 import { runnersStartupRoutes } from "../runners-startup";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
-import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
+import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import { webhooksAgentStorageRoutes } from "../webhooks-agent-storage";
 import { storageTextFile } from "./helpers/api-bdd-storage-files";
 import { readProjectedChatEvents } from "./helpers/chat-event-test-reader";
@@ -109,12 +108,8 @@ const webhooksAgentEventsApi = setupApp({
 })(webhookEventsContract);
 const webhooksAgentHeartbeatApi = setupApp({
   context,
-  routes: webhooksAgentHealthUsageTelemetryRoutes,
+  routes: webhooksAgentHealthUsageRoutes,
 })(webhookHeartbeatContract);
-const webhooksAgentTelemetryApi = setupApp({
-  context,
-  routes: webhooksAgentHealthUsageTelemetryRoutes,
-})(webhookTelemetryContract);
 const webhooksAgentStoragePrepareApi = setupApp({
   context,
   routes: webhooksAgentStorageRoutes,
@@ -732,7 +727,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       const ingest = captureRunContextIngest();
 
       const launched = await setup.launchChatRun({
-        prompt: "Write memory and report telemetry",
+        prompt: "Write memory",
         model: CLAUDE_MODEL,
       });
       const memory = launched.execution.startupInputs.memory;
@@ -931,7 +926,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
   });
 
   it(
-    "run-lifecycle-completion.bdd-008 (2/2) passes the debug flag after Debug is turned off, accepts telemetry and rejects invalid storage outputs on a live run",
+    "run-lifecycle-completion.bdd-008 (2/2) passes the debug flag after Debug is turned off and rejects invalid storage outputs on a live run",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const setup = await setupNativeRunMember();
@@ -945,60 +940,12 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       );
       await setDebugSwitch(setup.actor, false);
       const launched = await setup.launchChatRun({
-        prompt: "Write memory and report telemetry",
+        prompt: "Write memory",
         model: CLAUDE_MODEL,
       });
       expect(launched.execution.debugRun).toBeTruthy();
 
       const headers = sandboxHeaders(launched.execution.sandboxToken);
-      const timestamp = nowDate().toISOString();
-      const configuredTelemetry = await accept(
-        webhooksAgentTelemetryApi.send({
-          headers,
-          body: {
-            runId: launched.runId,
-            networkLogs: [{ timestamp, type: "http" }],
-            sandboxOperations: [
-              {
-                ts: timestamp,
-                action_type: "storage_commit",
-                duration_ms: 12,
-                success: true,
-              },
-              {
-                ts: timestamp,
-                action_type: "agent_execute",
-                duration_ms: 42,
-                success: false,
-                error: "exit status 1",
-              },
-            ],
-          },
-        }),
-        [200],
-      );
-      expect(configuredTelemetry.status).toBe(200);
-
-      mockOptionalEnv("AXIOM_TOKEN_TELEMETRY", undefined);
-      const unconfiguredTelemetry = await accept(
-        webhooksAgentTelemetryApi.send({
-          headers,
-          body: {
-            runId: launched.runId,
-            networkLogs: [{ timestamp, type: "http" }],
-            sandboxOperations: [
-              {
-                ts: timestamp,
-                action_type: "storage_commit",
-                duration_ms: 8,
-                success: true,
-              },
-            ],
-          },
-        }),
-        [200],
-      );
-      expect(unconfiguredTelemetry.status).toBe(200);
 
       const memory = launched.execution.startupInputs.memory;
       if (!memory) {

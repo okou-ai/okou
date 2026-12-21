@@ -1,3 +1,4 @@
+import type { UserPermissionGrantExpiresIn } from "@okouai/api-contracts/validators/user-permission-grants";
 import { connectorAccountAuditSql } from "./audit-event-sql";
 import { command, computed, type Computed } from "ccstate";
 import type { ConnectorAccountPolicyChoice } from "@okouai/api-contracts/contracts/chat-connector-access";
@@ -71,10 +72,6 @@ const policyDurationHours = {
   "allow-7d": 168,
 } satisfies Record<ConnectorAccountPolicyChoice, number | null>;
 
-function approvalExpiry(at: Date) {
-  return new Date(at.getTime() + policyDurationHours["allow-1h"] * 3_600_000);
-}
-
 const applyConnectorAccountPolicy$ = command(
   async (
     { set },
@@ -141,10 +138,15 @@ export const grantMemberConnectorAccount$ = command(
     { set },
     owner: ConnectorAccessOwner,
     connectionId: string,
+    duration: UserPermissionGrantExpiresIn,
     signal: AbortSignal,
   ) => {
     const at = nowDate();
-    const expiresAt = approvalExpirySql(approvalExpiry(at));
+    const hours = policyDurationHours[`allow-${duration}`];
+    const expiresAt =
+      hours === null
+        ? sql`NULL::timestamp`
+        : approvalExpirySql(new Date(at.getTime() + hours * 3_600_000));
     return await set(
       applyConnectorAccountPolicy$,
       {

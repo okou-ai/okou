@@ -34,7 +34,6 @@ data class InlineImageGrant(
     val filename: String,
     val version: String? = null,
     val isVideo: Boolean = false,
-    val isGif: Boolean = false,
 ) {
     val originalVersion: String?
         get() = version?.substringBefore('/')
@@ -52,7 +51,7 @@ data class InlineImageState(
     val grant: InlineImageGrant? = null,
     val bitmap: Bitmap? = null,
     val newlyLoaded: Boolean = false,
-    val animatedBadge: AnimatedImageBadgeKind? = null,
+    val isAnimated: Boolean = false,
 )
 
 /** The catalog owns reference metadata on Main. Coil owns the retained image bytes. */
@@ -80,7 +79,7 @@ class InlineArtifactImages(
         return InlineImageState(
             InlineImageStatus.Loading,
             bitmap = cached.bitmap,
-            animatedBadge = resolveAnimatedImageBadgeKind(cached.animatedFormat),
+            isAnimated = cached.isAnimated,
         ) to key
     }
 
@@ -277,18 +276,13 @@ class InlineArtifactImages(
     private fun render(entry: Entry?): InlineImageState? {
         entry ?: return null
         val cached = entry.key?.let(service.images::cachedImage)
-        val badge =
-            resolveAnimatedImageBadgeKind(
-                detected = cached?.animatedFormat,
-                isGifSource = entry.state.grant?.isGif == true,
-            )
         return entry.state.copy(
             status =
                 if (entry.state.status == InlineImageStatus.Ready && cached == null)
                     InlineImageStatus.Loading
                 else entry.state.status,
             bitmap = cached?.bitmap,
-            animatedBadge = badge,
+            isAnimated = cached?.isAnimated == true,
         )
     }
 

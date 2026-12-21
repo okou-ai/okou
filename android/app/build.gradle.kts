@@ -103,13 +103,9 @@ val gitCommitSha =
 
 android {
     namespace = "ai.okou.android"
-    compileSdk = 37
-    compileSdkMinor = 2
-    buildToolsVersion = "37.0.0"
     ndkVersion = "29.0.14206865"
     defaultConfig {
         applicationId = "ai.okou.android"
-        minSdk = 28
         targetSdk = 37
         versionName = appVersion
         testInstrumentationRunner = "ai.okou.android.OkouTestRunner"
@@ -146,10 +142,6 @@ android {
         }
     }
     testBuildType = "debug"
-    buildFeatures {
-        compose = true
-        buildConfig = false
-    }
     sourceSets["test"].kotlin.directories.add("src/sharedTest/kotlin")
     sourceSets["androidTest"].kotlin.directories.add("src/sharedTest/kotlin")
     captureScenarioDir?.let { value ->
@@ -161,18 +153,9 @@ android {
         require(directory.resolve("src").isDirectory) { "Capture scenario has no src directory" }
         sourceSets["androidTest"].kotlin.directories.add(directory.resolve("src").absolutePath)
     }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
     lint {
-        warningsAsErrors = true
         // Direct-distribution Release APKs intentionally exclude x86/x86_64 ABIs.
         informational += "ChromeOsAbiSupport"
-        // Upstream releases can change version suggestions without a source change.
-        informational += "NewerVersionAvailable"
-        informational += "GradleDependency"
-        informational += "AndroidGradlePluginVersion"
     }
     testOptions {
         unitTests.isIncludeAndroidResources = true
@@ -187,8 +170,6 @@ android {
         }
     }
 }
-
-kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 
 tasks.withType<Test>().configureEach {
     if (name == "testDebugUnitTest") {
@@ -570,32 +551,38 @@ dependencies {
     implementation(libs.lifecycle.runtime.compose)
     implementation(libs.navigation3.runtime)
     implementation(libs.navigation3.ui)
+    implementation(libs.webkit)
     implementation(libs.coroutines.android)
     implementation(libs.retrofit)
     implementation(libs.retrofit.serialization)
     implementation(libs.okhttp)
     implementation(libs.serialization.json)
-    implementation(libs.jsoup)
-    implementation(libs.ably.device) {
-        // Ably owns foreground realtime only; FCM is declared directly by this app.
-        exclude(group = "com.google.firebase", module = "firebase-messaging")
-    }
     implementation(project(":core:api"))
     implementation(project(":core:auth"))
+    implementation(project(":core:chat"))
     implementation(project(":core:database"))
     implementation(project(":core:markdown"))
     implementation(project(":core:media"))
     implementation(project(":core:push"))
+    implementation(project(":core:realtime"))
     implementation(project(":core:ui"))
     implementation(project(":feature:artifacts"))
+    implementation(project(":feature:banking"))
+    implementation(project(":feature:browser"))
     implementation(project(":feature:connectors"))
+    implementation(project(":feature:mail"))
     implementation(project(":feature:remote-devices"))
     implementation(project(":feature:settings"))
+    implementation(project(":feature:updates"))
     implementation(project(":feature:workflows"))
     implementation(libs.datastore.preferences.core)
+    testImplementation(testFixtures(project(":core:chat")))
     testImplementation(testFixtures(project(":core:network")))
+    testImplementation(testFixtures(project(":core:ui")))
     testImplementation(testFixtures(project(":feature:artifacts")))
     testImplementation(testFixtures(project(":feature:connectors")))
+    testImplementation(testFixtures(project(":feature:updates")))
+    testImplementation(libs.androidx.pdf.document.service)
     testImplementation(libs.browser)
     testImplementation(libs.play.services.base)
     testImplementation(libs.junit)
@@ -608,7 +595,9 @@ dependencies {
     testImplementation(libs.compose.ui.test)
     testImplementation(libs.lifecycle.runtime.testing)
     debugImplementation(libs.compose.ui.test.manifest)
+    androidTestImplementation(testFixtures(project(":core:chat")))
     androidTestImplementation(testFixtures(project(":core:network")))
+    androidTestImplementation(libs.androidx.pdf.document.service)
     androidTestImplementation(libs.test.core.ktx)
     androidTestImplementation(libs.test.ext.junit)
     androidTestImplementation(libs.test.runner)

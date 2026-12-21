@@ -534,7 +534,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
         drainBrowserSessionChangedPublications(publications),
       ).toStrictEqual([
         {
-          channel: `user:${owned.actor.userId}`,
+          channel: `user-org:${owned.actor.userId}:${owned.actor.orgId}:member`,
           name: "browserSessionChanged",
           data: { threadId: chat.threadId, operationId },
         },
@@ -563,7 +563,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
         drainBrowserSessionChangedPublications(publications),
       ).toStrictEqual([
         {
-          channel: `user:${owned.actor.userId}`,
+          channel: `user-org:${owned.actor.userId}:${owned.actor.orgId}:member`,
           name: "browserSessionChanged",
           data: { threadId: chat.threadId },
         },
@@ -593,7 +593,7 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
         drainBrowserSessionChangedPublications(publications),
       ).toStrictEqual([
         {
-          channel: `user:${owned.actor.userId}`,
+          channel: `user-org:${owned.actor.userId}:${owned.actor.orgId}:member`,
           name: "browserSessionChanged",
           data: { threadId: chat.threadId },
         },
@@ -685,12 +685,12 @@ describe("Browser reuse, expiry, and viewer acquisition", () => {
         drainBrowserSessionChangedPublications(publications),
       ).toStrictEqual([
         {
-          channel: `user:${owned.actor.userId}`,
+          channel: `user-org:${owned.actor.userId}:${owned.actor.orgId}:member`,
           name: "browserSessionChanged",
           data: { threadId: chat.threadId, operationId },
         },
         {
-          channel: `user:${owned.actor.userId}`,
+          channel: `user-org:${owned.actor.userId}:${owned.actor.orgId}:member`,
           name: "browserSessionChanged",
           data: { threadId: chat.threadId, operationId },
         },

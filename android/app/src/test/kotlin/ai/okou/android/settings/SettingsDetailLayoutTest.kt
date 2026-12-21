@@ -4,9 +4,6 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.SettingsDetailRow
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsRow
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItem
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemFramework
-import ai.okou.android.api.generated.RecoverySubscriptionsSubscriptionsItemType
 import ai.okou.android.updates.AppUpdateSettings
 import ai.okou.android.updates.UpdateCheck
 import ai.okou.android.updates.UpdateTransfer
@@ -45,11 +42,11 @@ class SettingsDetailLayoutTest {
     @Test
     fun googleAiSectionAppearsWheneverLinkedWithoutPilotGate() {
         val chatGpt =
-            RecoverySubscriptionsSubscriptionsItem(
+            ModelAccountSubscription(
                 id = "chatgpt",
                 isActive = true,
-                type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
-                framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                type = ModelAccountType.CODEX_OAUTH_TOKEN,
+                framework = ModelAccountFramework.CODEX,
                 createdAt = "2026-01-01T00:00:00Z",
                 updatedAt = "2026-01-01T00:00:00Z",
                 needsReconnect = false,
@@ -58,7 +55,7 @@ class SettingsDetailLayoutTest {
         val googleAi =
             chatGpt.copy(
                 id = "google",
-                type = RecoverySubscriptionsSubscriptionsItemType.ANTIGRAVITY,
+                type = ModelAccountType.ANTIGRAVITY,
                 accountEmail = "google@example.test",
                 needsReconnect = true,
             )
@@ -110,11 +107,11 @@ class SettingsDetailLayoutTest {
         val width = mutableIntStateOf(311)
         val fontScale = mutableFloatStateOf(1.3f)
         val account =
-            RecoverySubscriptionsSubscriptionsItem(
+            ModelAccountSubscription(
                 id = "test-account",
                 isActive = true,
-                type = RecoverySubscriptionsSubscriptionsItemType.CODEX_OAUTH_TOKEN,
-                framework = RecoverySubscriptionsSubscriptionsItemFramework.CODEX,
+                type = ModelAccountType.CODEX_OAUTH_TOKEN,
+                framework = ModelAccountFramework.CODEX,
                 createdAt = "2026-01-01T00:00:00Z",
                 updatedAt = "2026-01-01T00:00:00Z",
                 accountEmail = "test@example.com",

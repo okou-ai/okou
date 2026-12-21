@@ -5,6 +5,7 @@ import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.feature.workflows.R
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -26,10 +27,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 
 @Composable
-fun WorkflowDirectorySkeleton() {
+fun WorkflowDirectorySkeleton(@StringRes label: Int = R.string.workspace_workflows) {
     val typography = MaterialTheme.typography
     val count = 5
-    Column(Modifier.workflowLoading()) {
+    Column(Modifier.workflowLoading(label)) {
         repeat(count) { index ->
             WorkspaceToolDirectoryRowSkeleton(
                 Modifier.heightIn(min = 88.dp),
@@ -97,8 +98,10 @@ internal fun WorkflowDetailSkeleton(modifier: Modifier) {
 }
 
 @Composable
-private fun Modifier.workflowLoading(): Modifier {
-    val label = stringResource(R.string.workspace_workflows)
+private fun Modifier.workflowLoading(
+    @StringRes labelId: Int = R.string.workspace_workflows,
+): Modifier {
+    val label = stringResource(labelId)
     return fillMaxWidth().testTag("workflow_loading").semantics {
         contentDescription = label
         progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate

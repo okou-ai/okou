@@ -3,13 +3,11 @@
     <string name="artifact_access_denied">Você não tem acesso a este artefato</string>
     <string name="artifact_avatar">Avatar</string>
     <string name="artifact_image_actions">Ações da imagem</string>
-    <string name="artifact_image_animated_badge">Animada</string>
     <string name="artifact_image_animated_state">Imagem animada</string>
     <string name="artifact_image_collapse">Recolher visualizador de imagens</string>
     <string name="artifact_image_expand">Expandir visualizador de imagens</string>
     <string name="artifact_image_fit">Ajustar imagem</string>
     <string name="artifact_image_fitted">Ajustada à tela</string>
-    <string name="artifact_image_gif_state">GIF animado</string>
     <string name="artifact_image_load_failed">Não é possível carregar a imagem no momento</string>
     <string name="artifact_image_loading">Carregando imagem…</string>
     <string name="artifact_image_next_page">Próxima imagem</string>
@@ -21,10 +19,15 @@
     <string name="artifact_image_unavailable">Imagem indisponível</string>
     <string name="artifact_image_zoom_in">Ampliar</string>
     <string name="artifact_image_zoom_out">Reduzir</string>
+    <string name="artifact_mute">Silenciar</string>
     <string name="artifact_next_item">Próximo item</string>
+    <string name="artifact_no_audio_track">Sem faixa de áudio</string>
     <string name="artifact_open_denied">Não foi possível abrir este arquivo.</string>
     <string name="artifact_open_failed">Não foi possível preparar este arquivo para abrir.</string>
     <string name="artifact_open_no_app">Nenhum aplicativo disponível para abrir este arquivo.</string>
+    <string name="artifact_open_package_confirm">Abrir mesmo assim</string>
+    <string name="artifact_open_package_message">%1$s é um pacote de aplicativo Android e pode instalar um aplicativo no seu dispositivo. Abra somente se confiar na origem.</string>
+    <string name="artifact_open_package_title">Abrir pacote de aplicativo?</string>
     <string name="artifact_open_preparing">Preparando para abrir…</string>
     <string name="artifact_open_website">Abrir no navegador</string>
     <string name="artifact_open_with">Abrir com</string>
@@ -32,6 +35,8 @@
     <string name="artifact_pdf_loading">Carregando PDF…</string>
     <string name="artifact_play">Reproduzir</string>
     <string name="artifact_play_media">Reprodução de mídia</string>
+    <string name="artifact_playback_speed">Velocidade de reprodução, %1$s</string>
+    <string name="artifact_playback_speed_normal">%1$s · Normal</string>
     <string name="artifact_presentation">Apresentação</string>
     <string name="artifact_preview_collapse">Recolher prévia</string>
     <string name="artifact_preview_expand">Expandir prévia</string>
@@ -52,8 +57,10 @@
     <string name="artifact_share_file">Compartilhar arquivo</string>
     <string name="artifact_share_image">Compartilhar imagem</string>
     <string name="artifact_share_preparing">Preparando compartilhamento…</string>
+    <string name="artifact_unmute">Reativar som</string>
     <string name="artifact_video">Vídeo</string>
     <string name="artifact_view_source">Ver conversa de origem</string>
     <string name="inline_video_loading">Carregando vídeo…</string>
     <string name="inline_video_unavailable">Vídeo indisponível</string>
+    <string name="artifact_find">Buscar</string>
 </resources>

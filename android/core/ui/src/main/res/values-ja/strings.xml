@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="back">戻る</string>
+    <string name="okou_back">戻る</string>
     <string name="settings_cancel">キャンセル</string>
     <string name="on_this_device">このデバイス</string>
     <string name="settings_models">モデル</string>
@@ -55,4 +55,32 @@
     <string name="conversation_action_check_failed">リクエストを確認できませんでした。</string>
     <string name="conversation_action_continue">続行</string>
     <string name="composer_sending">送信中…</string>
+    <string name="access_duration">アクセス期間</string>
+    <string name="okou_retry">再試行</string>
+    <string name="composer_send">送信</string>
+    <string name="conversation_action_check_status">状態を確認</string>
+    <string name="chat_project_checking">確認中…</string>
+    <string name="settings_account_reconnect">再接続が必要</string>
+    <string name="settings_timezone">タイムゾーン</string>
+    <string name="access_duration_hour">1 時間</string>
+    <string name="access_duration_day">24 時間</string>
+    <string name="access_duration_week">7 日間</string>
+    <string name="access_duration_month">30 日間</string>
+    <string name="access_duration_always">常に</string>
+    <string name="access_allow">許可</string>
+    <string name="access_deny">拒否</string>
+    <string name="okou_action_edit">編集</string>
+    <string name="okou_label_password">パスワード</string>
+    <string name="okou_action_open">開く</string>
+    <string name="chat_connector_followup_failed">フォローアップを送信できませんでした。</string>
+    <string name="settings_account">アカウント</string>
+    <string name="okou_field_required">この項目は必須です。</string>
+    <string name="okou_action_submitting">送信中…</string>
+    <string name="okou_action_delete">削除</string>
+    <string name="okou_action_deleting">削除中…</string>
+    <string name="okou_action_create">作成</string>
+    <string name="okou_action_creating">作成中…</string>
+    <string name="okou_access_only_me">自分のみ</string>
+    <string name="okou_access_who_can_access">アクセスできるユーザー</string>
+    <string name="okou_action_reconnect">再接続</string>
 </resources>

@@ -479,8 +479,7 @@ export function RemoteDesktop({
           data-connection-id={connectionId}
           ref={mount}
           className={cn(
-            "absolute inset-0 flex justify-center [container-type:size]",
-            embedded ? "items-start" : "items-center bg-black",
+            "absolute inset-0 flex items-center justify-center bg-[#000000] [container-type:size]",
             !connected && "invisible",
           )}
         />

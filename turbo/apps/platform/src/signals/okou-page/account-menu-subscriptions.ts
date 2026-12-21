@@ -11,6 +11,8 @@ import {
   subscriptionUsageWindows,
 } from "../../lib/subscription-usage-windows.ts";
 import { reloadThirdPartySubscriptions$ } from "../external/third-party-subscriptions.ts";
+import { detach, Reason } from "../utils.ts";
+import { reloadAccountMenuCreditBalances$ } from "./billing.ts";
 import {
   accountMenuCodexResetDialog$,
   personalConfiguredProviders$,
@@ -113,6 +115,42 @@ export const reloadAccountMenuSubscriptionUsageRows$ = command(
     set(internalAccountMenuSubscriptionUsageRowsRefreshPromise$, promise);
 
     return promise;
+  },
+);
+
+export const refreshAccountMenuOnOpen$ = command(
+  (
+    { set },
+    args: {
+      readonly showSubscriptionEntry: boolean;
+      readonly linkingEnabled: boolean;
+      readonly subscriptionRowsCacheKey: AccountMenuSubscriptionUsageRowsCacheKey;
+    },
+    signal: AbortSignal,
+  ): void => {
+    // Refresh credit balances every time the menu opens so the displayed
+    // remaining credits reflect the latest usage.
+    detach(
+      set(reloadAccountMenuCreditBalances$, signal),
+      Reason.DomCallback,
+      "reload account menu credit balances",
+    );
+    if (args.showSubscriptionEntry) {
+      if (args.linkingEnabled) {
+        set(reloadThirdPartySubscriptions$);
+      }
+      return;
+    }
+
+    detach(
+      set(
+        reloadAccountMenuSubscriptionUsageRows$,
+        args.subscriptionRowsCacheKey,
+        signal,
+      ),
+      Reason.DomCallback,
+      "reload account menu subscriptions",
+    );
   },
 );
 

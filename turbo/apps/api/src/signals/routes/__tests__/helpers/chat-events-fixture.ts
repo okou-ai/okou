@@ -314,9 +314,12 @@ export function createChatEventsFixture(context: TestContext) {
 
   const routeMocks = createRouteMocks(context);
 
-  async function entitledChatActor(
-    options: ApiTestUserOptions = {},
-    tier: "pro" | "team" = "pro",
+  async function createEntitledActor(
+    options: ApiTestUserOptions,
+    tier: "pro" | "team",
+    personalModelOptions?: Parameters<
+      typeof api.ensurePersonalSubscriptionModel
+    >[1],
   ): Promise<EntitledChatActor> {
     const actor = bdd.user(options);
     chatCallbacks.acceptChatObjectStorage();
@@ -324,17 +327,23 @@ export function createChatEventsFixture(context: TestContext) {
     api.acceptTelemetryIngest();
     mockOptionalEnv("OPENROUTER_API_KEY", undefined);
     chatCallbacks.disableVapid();
-    const runnerGroup = await api.configureRunnerGroup();
-    const { customerId } = await api.grantProEntitlement(actor, {
-      ...(options.orgId === STAFF_ORG_ID
-        ? {
-            customerId: "cus_bdd_chat_events_staff",
-            subscriptionId: "sub_bdd_chat_events_staff",
-          }
-        : {}),
-      tier,
-    });
-    const { providerId } = await api.ensurePersonalSubscriptionModel(actor);
+    const [runnerGroup, { customerId }] = await Promise.all([
+      api.configureRunnerGroup(),
+      api.grantProEntitlement(actor, {
+        ...(options.orgId === STAFF_ORG_ID
+          ? {
+              customerId: "cus_bdd_chat_events_staff",
+              subscriptionId: "sub_bdd_chat_events_staff",
+            }
+          : {}),
+        tier,
+        stripeTransport: "http",
+      }),
+    ]);
+    const { providerId } = await api.ensurePersonalSubscriptionModel(
+      actor,
+      personalModelOptions,
+    );
     return {
       actor,
       customerId,
@@ -343,22 +352,22 @@ export function createChatEventsFixture(context: TestContext) {
     };
   }
 
+  function entitledChatActor(
+    options: ApiTestUserOptions = {},
+    tier: "pro" | "team" = "pro",
+  ): Promise<EntitledChatActor> {
+    return createEntitledActor(options, tier);
+  }
+
   /**
    * An entitled actor with a personal Fable subscription route for sends
    * that must remain executable by the native Runner.
    */
-  async function entitledNativeChatActor(
+  function entitledNativeChatActor(
     options: ApiTestUserOptions = {},
     tier: "pro" | "team" = "pro",
   ): Promise<EntitledChatActor> {
-    const entitled = await entitledChatActor(options, tier);
-    const { providerId } = await api.ensurePersonalSubscriptionModel(
-      entitled.actor,
-      {
-        model: "claude-fable-5-1",
-      },
-    );
-    return { ...entitled, providerId };
+    return createEntitledActor(options, tier, { model: "claude-fable-5-1" });
   }
 
   async function connectCodexSubscription(

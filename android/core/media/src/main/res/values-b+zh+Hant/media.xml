@@ -3,13 +3,11 @@
     <string name="artifact_access_denied">你無權存取此成果</string>
     <string name="artifact_avatar">頭像</string>
     <string name="artifact_image_actions">圖片操作</string>
-    <string name="artifact_image_animated_badge">動圖</string>
     <string name="artifact_image_animated_state">動態圖片</string>
     <string name="artifact_image_collapse">收合圖片檢視器</string>
     <string name="artifact_image_expand">展開圖片檢視器</string>
     <string name="artifact_image_fit">符合螢幕</string>
     <string name="artifact_image_fitted">已符合螢幕</string>
-    <string name="artifact_image_gif_state">GIF 動圖</string>
     <string name="artifact_image_load_failed">暫時無法載入圖片</string>
     <string name="artifact_image_loading">正在載入圖片</string>
     <string name="artifact_image_next_page">下一張圖片</string>
@@ -21,10 +19,15 @@
     <string name="artifact_image_unavailable">圖片無法使用</string>
     <string name="artifact_image_zoom_in">放大</string>
     <string name="artifact_image_zoom_out">縮小</string>
+    <string name="artifact_mute">靜音</string>
     <string name="artifact_next_item">下一項</string>
+    <string name="artifact_no_audio_track">無音軌</string>
     <string name="artifact_open_denied">無法開啟此檔案。</string>
     <string name="artifact_open_failed">無法準備開啟此檔案。</string>
     <string name="artifact_open_no_app">沒有可開啟此檔案的應用程式。</string>
+    <string name="artifact_open_package_confirm">仍然開啟</string>
+    <string name="artifact_open_package_message">%1$s 是 Android 應用程式安裝套件，可能會在你的裝置上安裝應用程式。請僅在信任該檔案來源時開啟。</string>
+    <string name="artifact_open_package_title">開啟應用程式安裝套件？</string>
     <string name="artifact_open_preparing">正在準備開啟…</string>
     <string name="artifact_open_website">在瀏覽器中開啟</string>
     <string name="artifact_open_with">用其他應用程式開啟</string>
@@ -32,6 +35,8 @@
     <string name="artifact_pdf_loading">正在載入 PDF…</string>
     <string name="artifact_play">播放</string>
     <string name="artifact_play_media">媒體播放</string>
+    <string name="artifact_playback_speed">播放速度，%1$s</string>
+    <string name="artifact_playback_speed_normal">%1$s · 正常</string>
     <string name="artifact_presentation">簡報</string>
     <string name="artifact_preview_collapse">縮回預覽</string>
     <string name="artifact_preview_expand">展開預覽</string>
@@ -52,8 +57,10 @@
     <string name="artifact_share_file">分享檔案</string>
     <string name="artifact_share_image">分享圖片</string>
     <string name="artifact_share_preparing">正在準備分享…</string>
+    <string name="artifact_unmute">取消靜音</string>
     <string name="artifact_video">影片</string>
     <string name="artifact_view_source">查看來源對話</string>
     <string name="inline_video_loading">正在載入影片</string>
     <string name="inline_video_unavailable">影片無法使用</string>
+    <string name="artifact_find">尋找</string>
 </resources>

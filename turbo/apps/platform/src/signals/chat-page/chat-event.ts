@@ -6,6 +6,10 @@ import type { ElicitationActionSignals } from "./elicitation-action-block.ts";
 import { command } from "ccstate";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { navigateToNewChat$ } from "../okou-page/nav.ts";
+import {
+  pendingDeleteThreadId$,
+  setPendingDeleteThreadId$,
+} from "../okou-page/sidebar-state.ts";
 import { currentChatThreadId$ } from "../chat-thread-list.ts";
 import {
   chatThreadArchiveContract,
@@ -125,7 +129,7 @@ export interface ChatEventGroup {
 // Delete thread
 // ---------------------------------------------------------------------------
 
-export const deleteChatThread$ = command(
+const deleteChatThread$ = command(
   async ({ get, set }, threadId: string, signal: AbortSignal) => {
     signal.throwIfAborted();
     const eventId = crypto.randomUUID();
@@ -160,6 +164,18 @@ export const deleteChatThread$ = command(
     if (get(currentChatThreadId$) === threadId) {
       await set(navigateToNewChat$, signal);
     }
+  },
+);
+
+export const confirmPendingDeleteChatThread$ = command(
+  async ({ get, set }, signal: AbortSignal) => {
+    signal.throwIfAborted();
+    const threadId = get(pendingDeleteThreadId$);
+    if (!threadId) {
+      return;
+    }
+    set(setPendingDeleteThreadId$, null);
+    await set(deleteChatThread$, threadId, signal);
   },
 );
 

@@ -84,15 +84,19 @@ final class ChatConnectorInputTests: XCTestCase {
   }
 
   func testCustomConnectTrimsEdgesAndPreservesInternalSpacesInSecrets() async throws {
+    let connectorDetails = """
+      "id":"\(FixtureData.customID)","slug":"_internal","displayName":"Internal service",
+      "kind":"http","authMode":"manual","prefixTemplates":["https://internal.example.invalid/"],
+      "fields":[{"key":"secret","label":"Secret","kind":"secret","required":true},
+                {"key":"blank","label":"Optional","kind":"secret","required":false}],
+      "headerInjections":[{"name":"Authorization","valueTemplate":"{{secrets.secret}}"}],
+      "queryInjections":[],"permissionBundleRef":null,"storageVersion":1,
+      "createdAt":"2026-10-21T00:00:00Z","updatedAt":"2026-10-21T00:00:00Z"
+      """
     let fixture = ChatHTTPFixture.api { request in
       switch request.url?.path {
       case "/api/custom-connectors/\(FixtureData.customID)" where request.httpMethod == "GET":
-        let fields = """
-          [{"key":"secret","label":"Secret","kind":"secret","required":true},
-           {"key":"blank","label":"Optional","kind":"secret","required":false}]
-          """
-        return ChatHTTPResponse(
-          body: FixtureData.custom(mode: "manual", fieldsJSON: fields))
+        return ChatHTTPResponse(body: "{\(connectorDetails)}")
       case "/api/custom-connectors/\(FixtureData.customID)/values" where request.httpMethod == "PUT":
         XCTAssertEqual(request.httpMethod, "PUT")
         let body = try JSONSerialization.jsonObject(with: chatRequestBody(request)) as? NSDictionary
@@ -102,7 +106,8 @@ final class ChatConnectorInputTests: XCTestCase {
             "account": ["intent": "add"],
             "values": [["key": "secret", "kind": "secret", "value": "Bearer tok-123"]]
           ])
-        return ChatHTTPResponse(body: "{\"connectionId\":\"\(FixtureData.accountID)\"}")
+        return ChatHTTPResponse(
+          body: "{\(connectorDetails),\"connectionId\":\"\(FixtureData.accountID)\"}")
       default: return try XCTUnwrap(FixtureData.response(request))
       }
     }

@@ -1,24 +1,31 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
+import { GetObjectCommand, PutObjectCommand } from "@aws-sdk/client-s3";
 import { artifactAccessContract } from "@okouai/api-contracts/contracts/artifact-access";
+import { artifactFavoritesContract } from "@okouai/api-contracts/contracts/artifact-favorites";
 import { artifactOgContract } from "@okouai/api-contracts/contracts/artifact-og";
 import { artifactReferencesContract } from "@okouai/api-contracts/contracts/artifact-references";
 import { hostContract } from "@okouai/api-contracts/contracts/host";
+import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { env } from "../../../lib/env";
+import { server } from "../../../mocks/server";
 import { artifactAccessRoutes } from "../artifact-access";
+import { artifactFavoritesRoutes } from "../artifact-favorites";
 import { artifactOgRoutes } from "../artifact-og";
 import { artifactReferenceRoutes } from "../artifact-references";
 import { hostRoutes } from "../host";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
+import { uploadHostedTextFiles } from "./helpers/api-bdd-host-files";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
 const bdd = createBddApi(context);
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
+const STORAGE_ORIGIN = "https://r2.example.test";
 const COVER = Buffer.from([
   0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49,
   0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01,
@@ -57,25 +64,60 @@ function storageError(name: string, status: number): Error {
   });
 }
 
-/** In-memory R2: presigned PUT URLs address the object a browser writes. */
+/** Browser requests and server-side S3 commands share the same objects. */
 function installStorage() {
   const objects = new Map<string, StoredObject>();
   const puts: StoragePut[] = [];
-  const signed = new Map<string, { bucket: string; key: string }>();
+  const signed = new Map<
+    string,
+    { bucket: string; key: string; method: "PUT" | "GET" }
+  >();
   const id = (bucket: unknown, key: unknown) => {
     return `${String(bucket)}/${String(key)}`;
   };
 
-  context.mocks.s3.getSignedUrl.mockImplementation(
-    (_client: unknown, command: unknown) => {
-      const { constructor, input } = command as {
-        readonly constructor: { readonly name: string };
-        readonly input: { readonly Bucket: string; readonly Key: string };
-      };
-      const url = `https://r2.example.test/${input.Bucket}/${input.Key}?op=${constructor.name}&n=${String(signed.size)}`;
-      signed.set(url, { bucket: input.Bucket, key: input.Key });
-      return Promise.resolve(url);
-    },
+  context.mocks.s3.getSignedUrl.mockImplementation((_client, command) => {
+    if (
+      !(
+        command instanceof PutObjectCommand ||
+        command instanceof GetObjectCommand
+      ) ||
+      !command.input.Bucket ||
+      !command.input.Key
+    ) {
+      throw new Error("Expected a preview upload or download");
+    }
+    const { Bucket: bucket, Key: key } = command.input;
+    const url = `${STORAGE_ORIGIN}/${bucket}/${key}?grant=${randomUUID()}`;
+    const method = command instanceof PutObjectCommand ? "PUT" : "GET";
+    signed.set(url, { bucket, key, method });
+    return Promise.resolve(url);
+  });
+
+  server.use(
+    http.all(`${STORAGE_ORIGIN}/*`, async ({ request }) => {
+      const target = signed.get(request.url);
+      if (!target || target.method !== request.method) {
+        return new HttpResponse(null, { status: 403 });
+      }
+      const path = id(target.bucket, target.key);
+      if (target.method === "PUT") {
+        objects.set(path, {
+          body: Buffer.from(await request.arrayBuffer()),
+          contentType: request.headers.get("content-type") ?? undefined,
+        });
+        return new HttpResponse(null, { status: 200 });
+      }
+      const stored = objects.get(path);
+      if (!stored) {
+        return new HttpResponse(null, { status: 404 });
+      }
+      return new HttpResponse(new Uint8Array(stored.body), {
+        headers: {
+          "content-type": stored.contentType ?? "application/octet-stream",
+        },
+      });
+    }),
   );
 
   context.mocks.s3.send.mockImplementation((command: unknown) => {
@@ -158,21 +200,8 @@ function installStorage() {
 
   return {
     puts,
-    /** The browser PUTs bytes to a presigned upload URL. */
-    upload(uploadUrl: string, body: Buffer, contentType: string) {
-      const target = signed.get(uploadUrl);
-      if (!target) {
-        throw new Error(`Unknown upload URL ${uploadUrl}`);
-      }
-      objects.set(id(target.bucket, target.key), { body, contentType });
-    },
     read(bucket: string, key: string) {
       return objects.get(id(bucket, key))?.body;
-    },
-    /** Bytes behind a presigned GET URL issued by this storage. */
-    readSigned(url: string) {
-      const [bucket = "", ...key] = new URL(url).pathname.slice(1).split("/");
-      return objects.get(id(bucket, key.join("/")))?.body;
     },
     /** The bucket and key a presigned upload URL addresses. */
     target(uploadUrl: string) {
@@ -195,7 +224,6 @@ const HTML = "<html><head><title>Cover</title></head><body>Hi</body></html>";
 
 async function prepareWithCover(
   owner: ApiTestUser,
-  storage: Storage,
   visibility?: "public",
   options: {
     readonly site?: string;
@@ -232,14 +260,33 @@ async function prepareWithCover(
     }),
     [200],
   );
-  for (const upload of response.body.uploads) {
-    storage.upload(upload.uploadUrl, Buffer.from(html), "text/html");
-  }
+  await uploadHostedTextFiles(response.body, { "/index.html": html });
   const preview = response.body.preview;
   if (!preview) {
     throw new Error("Expected a preview upload grant");
   }
   return { ...response.body, site, preview };
+}
+
+async function uploadCover(uploadUrl: string, body = COVER) {
+  expect(new URL(uploadUrl).origin).toBe(STORAGE_ORIGIN);
+  const response = await fetch(uploadUrl, {
+    method: "PUT",
+    headers: { "content-type": "image/png" },
+    body,
+  });
+  expect(response.status).toBe(200);
+}
+
+async function expectCover(url: string | null | undefined) {
+  if (!url) {
+    throw new Error("Expected a cover URL");
+  }
+  expect(new URL(url).origin).toBe(STORAGE_ORIGIN);
+  const response = await fetch(url);
+  expect(response.status).toBe(200);
+  expect(response.headers.get("content-type")).toBe("image/png");
+  expect(Buffer.from(await response.arrayBuffer())).toStrictEqual(COVER);
 }
 
 function complete(owner: ApiTestUser, deploymentId: string) {
@@ -295,8 +342,8 @@ describe("sandbox hosted previews", () => {
   it("host-preview-001 preserves original image/png bytes and file identity", async () => {
     const storage = installStorage();
     const owner = bdd.user();
-    const prepared = await prepareWithCover(owner, storage);
-    storage.upload(prepared.preview.uploadUrl, COVER, "image/png");
+    const prepared = await prepareWithCover(owner);
+    await uploadCover(prepared.preview.uploadUrl);
 
     const completed = await accept(
       complete(owner, prepared.deploymentId),
@@ -341,11 +388,11 @@ describe("sandbox hosted previews", () => {
   });
 
   it("host-preview-003 authorizes published covers through the current Site policy", async () => {
-    const storage = installStorage();
+    installStorage();
     const owner = bdd.user();
     const outsider = bdd.user();
-    const prepared = await prepareWithCover(owner, storage, "public");
-    storage.upload(prepared.preview.uploadUrl, COVER, "image/png");
+    const prepared = await prepareWithCover(owner, "public");
+    await uploadCover(prepared.preview.uploadUrl);
     await accept(complete(owner, prepared.deploymentId), [200]);
     const preview = (actor: ApiTestUser) => {
       return hostApi().sitePreview({
@@ -387,16 +434,65 @@ describe("sandbox hosted previews", () => {
     expect(outsiderPrivate.status).toBe(404);
   });
 
-  it("host-preview-005 (1/2) advertises the published cover and redirects to its original bytes", async () => {
-    const storage = installStorage();
+  it("serves a shared site's cover in Favorites only while the viewer can read the site", async () => {
+    installStorage();
     const owner = bdd.user();
-    const first = await prepareWithCover(owner, storage, "public", {
+    const viewer = bdd.user();
+    const site = await prepareWithCover(owner, "public");
+    await uploadCover(site.preview.uploadUrl);
+    await accept(complete(owner, site.deploymentId), [200]);
+    const favorites = setupApp({ context, routes: artifactFavoritesRoutes })(
+      artifactFavoritesContract,
+    );
+    const added = await accept(
+      favorites.create({
+        headers: signIn(viewer),
+        body: { url: `https://${site.publicSlug}.okou.app/` },
+      }),
+      [200],
+    );
+    const list = async () => {
+      const result = await accept(
+        favorites.list({ headers: signIn(viewer), query: {} }),
+        [200],
+      );
+      return result.body.favorites;
+    };
+    const { artifactId } = added.body;
+    const detail = () => {
+      return favorites.get({ headers: signIn(viewer), params: { artifactId } });
+    };
+    const [item] = await list();
+    const opened = await accept(detail(), [200]);
+    await expectCover(item?.artifact?.thumbnail?.url);
+    await expectCover(opened.body.thumbnail?.url);
+
+    await accept(
+      setupApp({ context, routes: artifactAccessRoutes })(
+        artifactAccessContract,
+      ).updateVisibility({
+        headers: signIn(owner),
+        params: { artifactId: site.siteId },
+        body: { visibility: "private" },
+      }),
+      [200],
+    );
+    await expect(list()).resolves.toMatchObject([
+      { artifactId, artifact: null },
+    ]);
+    await accept(detail(), [404]);
+  });
+
+  it("host-preview-005 (1/2) advertises the published cover and redirects to its original bytes", async () => {
+    installStorage();
+    const owner = bdd.user();
+    const first = await prepareWithCover(owner, "public", {
       html: OG_HTML,
     });
     const target = { kind: "host", id: first.deploymentId } as const;
 
     const pending = await accept(ogApi().metadata({ query: target }), [200]);
-    storage.upload(first.preview.uploadUrl, COVER, "image/png");
+    await uploadCover(first.preview.uploadUrl);
     await accept(complete(owner, first.deploymentId), [200]);
     const published = await accept(ogApi().metadata({ query: target }), [200]);
     if (!published.body.available) {
@@ -417,9 +513,7 @@ describe("sandbox hosted previews", () => {
     expect(JSON.stringify(published.body)).not.toContain(
       env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME"),
     );
-    expect(
-      storage.readSigned(original.headers.get("location") ?? ""),
-    ).toStrictEqual(COVER);
+    await expectCover(original.headers.get("location"));
     expect(new URL(slack.headers.get("location") ?? "").pathname).toBe(
       new URL(original.headers.get("location") ?? "").pathname,
     );
@@ -432,13 +526,13 @@ describe("sandbox hosted previews", () => {
   });
 
   it("host-preview-005 (2/2) retains the older cover version and revokes OG on deletion", async () => {
-    const storage = installStorage();
+    installStorage();
     const owner = bdd.user();
-    const first = await prepareWithCover(owner, storage, "public", {
+    const first = await prepareWithCover(owner, "public", {
       html: OG_HTML,
     });
     const target = { kind: "host", id: first.deploymentId } as const;
-    storage.upload(first.preview.uploadUrl, COVER, "image/png");
+    await uploadCover(first.preview.uploadUrl);
     await accept(complete(owner, first.deploymentId), [200]);
     const published = await accept(ogApi().metadata({ query: target }), [200]);
     if (!published.body.available) {
@@ -448,12 +542,12 @@ describe("sandbox hosted previews", () => {
     const brand = await accept(ogApi().defaultImage(), [302]);
 
     const newerCover = Buffer.concat([COVER, Buffer.from([0x01])]);
-    const second = await prepareWithCover(owner, storage, "public", {
+    const second = await prepareWithCover(owner, "public", {
       site: first.site,
       html: OG_HTML,
       cover: newerCover,
     });
-    storage.upload(second.preview.uploadUrl, newerCover, "image/png");
+    await uploadCover(second.preview.uploadUrl, newerCover);
     await accept(complete(owner, second.deploymentId), [200]);
     const retained = await ogImage(target, version);
     await accept(
@@ -466,9 +560,7 @@ describe("sandbox hosted previews", () => {
     const deleted = await accept(ogApi().metadata({ query: target }), [200]);
     const revoked = await ogImage(target, version);
 
-    expect(
-      storage.readSigned(retained.headers.get("location") ?? ""),
-    ).toStrictEqual(COVER);
+    await expectCover(retained.headers.get("location"));
     expect(deleted.body).toStrictEqual({ available: false });
     expect(revoked.headers.get("location")).toBe(brand.headers.get("location"));
   });
@@ -476,22 +568,21 @@ describe("sandbox hosted previews", () => {
   it("host-preview-008 does not activate missing or mismatched covers and permits repair", async () => {
     const storage = installStorage();
     const owner = bdd.user();
-    const prepared = await prepareWithCover(owner, storage);
+    const prepared = await prepareWithCover(owner);
     const staging = storage.target(prepared.preview.uploadUrl);
     const tampered = Buffer.from(COVER);
     tampered[0] = 0x00;
 
     const missing = await accept(complete(owner, prepared.deploymentId), [400]);
-    storage.upload(
+    await uploadCover(
       prepared.preview.uploadUrl,
       COVER.subarray(0, COVER.byteLength - 4),
-      "image/png",
     );
     const incomplete = await accept(
       complete(owner, prepared.deploymentId),
       [400],
     );
-    storage.upload(prepared.preview.uploadUrl, tampered, "image/png");
+    await uploadCover(prepared.preview.uploadUrl, tampered);
     const mismatched = await accept(
       complete(owner, prepared.deploymentId),
       [400],
@@ -503,13 +594,13 @@ describe("sandbox hosted previews", () => {
       }),
       [200],
     );
-    storage.upload(prepared.preview.uploadUrl, COVER, "image/png");
+    await uploadCover(prepared.preview.uploadUrl);
     const repaired = await accept(
       complete(owner, prepared.deploymentId),
       [200],
     );
     const stagingAfterRepair = storage.read(staging.bucket, staging.key);
-    storage.upload(prepared.preview.uploadUrl, tampered, "image/png");
+    await uploadCover(prepared.preview.uploadUrl, tampered);
     const replayed = await accept(
       complete(owner, prepared.deploymentId),
       [200],

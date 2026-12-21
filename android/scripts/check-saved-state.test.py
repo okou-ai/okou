@@ -34,8 +34,17 @@ class SavedStateAuditTest(unittest.TestCase):
             "import androidx.lifecycle.`createSavedStateHandle`",
             "import androidx.lifecycle.*",
             "import androidx.savedstate.SavedStateRegistry",
+            "import androidx.savedstate.compose.LocalSavedStateRegistryOwner",
+            "import androidx.savedstate.compose.*",
+            "import androidx.savedstate.serialization.encodeToSavedState",
+            "import androidx.savedstate.serialization.decodeFromSavedState",
+            "import androidx.savedstate.serialization.*",
             "import androidx.savedstate.*",
             "import androidx.compose.runtime.`saveable`.`rememberSaveable`",
+            "val value = rememberSerializable { data }",
+            "val owner = LocalSavedStateRegistryOwner.current",
+            "val bundle = encodeToSavedState(data)",
+            "val restored = decodeFromSavedState<MyState>(bundle)",
             "owner.savedStateRegistry.registerSavedStateProvider(\"payload\") { state }",
             "handle.setSavedStateProvider(\"payload\") { state }",
             "val registration = owner.savedStateRegistry::registerSavedStateProvider",
@@ -84,11 +93,12 @@ class SavedStateAuditTest(unittest.TestCase):
 // androidx.compose.runtime.saveable.rememberSaveable
 val documentation = "androidx.compose.runtime.saveable.rememberSaveable"
 val multiline = """androidx.compose.runtime.saveable.Saver"""
+val trailingQuote = """ends with quote""""
 import androidx.compose.runtime.saveable.rememberSaveable
 '''
         errors = self.scan(source)
         self.assertEqual(1, len(errors))
-        self.assertIn("Screen.kt:5:", errors[0])
+        self.assertIn("Screen.kt:6:", errors[0])
 
     def test_framework_scroll_and_approved_metadata_helpers_remain_available(self):
         self.assertEqual(

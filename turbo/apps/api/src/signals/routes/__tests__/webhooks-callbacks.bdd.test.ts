@@ -28,7 +28,6 @@ import {
   webhookStoragesCommitContract,
   webhookStoragesPrepareContract,
   webhookStripeContract,
-  webhookTelemetryContract,
   webhookUsageEventContract,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { workflowAutomationsContract } from "@okouai/api-contracts/contracts/workflows";
@@ -61,7 +60,7 @@ import { sharedThreadRoutes } from "../shared-threads";
 import { voiceIoQuotaRoutes } from "../voice-io-quota";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksAgentEventsRoutes } from "../webhooks-agent-events";
-import { webhooksAgentHealthUsageTelemetryRoutes } from "../webhooks-agent-health-usage-telemetry";
+import { webhooksAgentHealthUsageRoutes } from "../webhooks-agent-health-usage";
 import { webhooksAgentSessionOutputRoutes } from "../webhooks-agent-session-output";
 import { webhooksAgentStorageRoutes } from "../webhooks-agent-storage";
 import { webhooksStripeRoutes } from "../webhooks-stripe";
@@ -279,15 +278,11 @@ describe("webhooks-callbacks.bdd", () => {
   })(webhookEventsContract);
   const webhooksAgentHeartbeatApi = setupApp({
     context,
-    routes: webhooksAgentHealthUsageTelemetryRoutes,
+    routes: webhooksAgentHealthUsageRoutes,
   })(webhookHeartbeatContract);
-  const webhooksAgentTelemetryApi = setupApp({
-    context,
-    routes: webhooksAgentHealthUsageTelemetryRoutes,
-  })(webhookTelemetryContract);
   const webhooksAgentUsageEventApi = setupApp({
     context,
-    routes: webhooksAgentHealthUsageTelemetryRoutes,
+    routes: webhooksAgentHealthUsageRoutes,
   })(webhookUsageEventContract);
   const webhooksAgentStoragePrepareApi = setupApp({
     context,
@@ -2692,52 +2687,43 @@ describe("webhooks-callbacks.bdd", () => {
         model: CLAUDE_MODEL,
       });
 
-      const [noAuth, nonSandbox, mismatchedTelemetry, mismatchedUsage] =
-        await Promise.all([
-          accept(
-            webhooksAgentHeartbeatApi.send({
-              headers: {},
-              body: { runId: firstRun.runId },
-            }),
-            [401],
-          ),
-          accept(
-            webhooksAgentHeartbeatApi.send({
-              headers: { authorization: "Bearer not-a-sandbox-token" },
-              body: { runId: firstRun.runId },
-            }),
-            [401],
-          ),
-          accept(
-            webhooksAgentTelemetryApi.send({
-              headers: sandboxHeaders(secondRun.execution.sandboxToken),
-              body: { runId: firstRun.runId },
-            }),
-            [401],
-          ),
-          accept(
-            webhooksAgentUsageEventApi.send({
-              headers: sandboxHeaders(secondRun.execution.sandboxToken),
-              body: {
-                runId: firstRun.runId,
-                events: [
-                  {
-                    idempotencyKey: randomUUID(),
-                    kind: "model",
-                    provider: "anthropic",
-                    category: "input_tokens",
-                    quantity: 25,
-                  },
-                ],
-              },
-            }),
-            [401],
-          ),
-        ]);
+      const [noAuth, nonSandbox, mismatchedUsage] = await Promise.all([
+        accept(
+          webhooksAgentHeartbeatApi.send({
+            headers: {},
+            body: { runId: firstRun.runId },
+          }),
+          [401],
+        ),
+        accept(
+          webhooksAgentHeartbeatApi.send({
+            headers: { authorization: "Bearer not-a-sandbox-token" },
+            body: { runId: firstRun.runId },
+          }),
+          [401],
+        ),
+        accept(
+          webhooksAgentUsageEventApi.send({
+            headers: sandboxHeaders(secondRun.execution.sandboxToken),
+            body: {
+              runId: firstRun.runId,
+              events: [
+                {
+                  idempotencyKey: randomUUID(),
+                  kind: "model",
+                  provider: "anthropic",
+                  category: "input_tokens",
+                  quantity: 25,
+                },
+              ],
+            },
+          }),
+          [401],
+        ),
+      ]);
 
       expect(noAuth.body.error.code).toBe("UNAUTHORIZED");
       expect(nonSandbox.body.error.code).toBe("UNAUTHORIZED");
-      expect(mismatchedTelemetry.body.error.code).toBe("UNAUTHORIZED");
       expect(mismatchedUsage.body.error.code).toBe("UNAUTHORIZED");
     },
   );

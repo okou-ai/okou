@@ -10,14 +10,16 @@ import {
   handleError,
 } from "../core/client-factory";
 
-export async function listRunConnectorAccounts() {
+export async function listRunConnectorAccounts(
+  query: { include?: "permissions" } = {},
+) {
   const client = initClient(runConnectorAccountsContract, {
     ...(await getClientConfig()),
     validateResponse: true,
   });
   const result = await client.list({
     headers: {},
-    query: {},
+    query,
   });
   if (result.status !== 200)
     handleError(result, "Failed to read this Run's Chat account access");

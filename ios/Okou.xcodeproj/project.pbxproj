@@ -89,6 +89,7 @@
 		00000000000000000000000B /* Exceptions for "Okou" folder in "Okou" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
+				Resources/ComputerTunnel.wasm.gz,
 				Resources/Info.plist,
 			);
 			target = 000000000000000000000002 /* Okou */;
@@ -276,6 +277,7 @@
 				000000000000000000000014 /* Sources */,
 				000000000000000000000015 /* Frameworks */,
 				000000000000000000000016 /* Resources */,
+				0000000000000000000000F0 /* Expand computer tunnel module */,
 				000000000000000000000054 /* Embed App Extensions */,
 			);
 			buildRules = (
@@ -504,6 +506,25 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		0000000000000000000000F0 /* Expand computer tunnel module */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"$(SRCROOT)/Okou/Resources/ComputerTunnel.wasm.gz",
+			);
+			name = "Expand computer tunnel module";
+			outputPaths = (
+				"$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ComputerTunnel.wasm",
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "/usr/bin/gzip -dc \"$SCRIPT_INPUT_FILE_0\" > \"$SCRIPT_OUTPUT_FILE_0\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		000000000000000000000014 /* Sources */ = {
@@ -959,7 +980,7 @@
 			repositoryURL = "https://github.com/clerk/clerk-ios.git";
 			requirement = {
 				kind = exactVersion;
-				version = 1.8.1;
+				version = 1.8.2;
 			};
 		};
 		00000000000000000000000D /* XCRemoteSwiftPackageReference "ably-cocoa" */ = {

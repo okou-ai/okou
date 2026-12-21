@@ -1,8 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_resources_empty">Belum ada sumber daya chat</string>
+    <string name="chat_resources">Sumber daya chat</string>
+    <string name="chat_resources_back">Kembali ke sumber daya chat</string>
+    <string name="artifact_title">Artefak</string>
+    <string name="chat_resources_syncing">Menyinkronkan sumber daya chat</string>
+    <string name="chat_resources_related">Chat terkait</string>
+    <string name="chat_resources_related_access_lost">Chat terkait sudah tidak tersedia</string>
+    <string name="chat_resources_origin">Sumber</string>
+    <string name="chat_resources_workflows">Alur kerja yang pernah dipicu</string>
     <string name="artifact_scope_document_media">Media dokumen</string>
     <string name="artifact_type_filter">Filter berdasarkan jenis artefak</string>
-    <string name="artifact_all">Semua</string>
     <string name="artifact_filter_files">File</string>
     <string name="artifact_filter_sites">Situs web</string>
     <string name="artifact_filter_images">Gambar</string>
@@ -42,7 +50,6 @@
     <string name="artifact_link_load_failed">Tidak dapat memeriksa akses tautan</string>
     <string name="artifact_link_save_failed">Akses tidak dapat dikonfirmasi.</string>
     <string name="artifact_link_handoff_failed">Tidak dapat membuka panel berbagi Android</string>
-    <string name="artifact_link_who_can_access">Siapa yang dapat mengakses</string>
     <string name="artifact_workspace_link_hint">Anggota %1$s dan orang yang diundang dapat membuka tautan ini.</string>
     <string name="artifact_workspace_unnamed_hint">Anggota ruang kerja asal dan orang yang diundang dapat membuka tautan ini.</string>
     <string name="artifact_workspace_role_hint">Pilih peran untuk menggantikan peran ruang kerja sebelumnya.</string>
@@ -66,13 +73,11 @@
     <string name="artifact_pdf_unavailable">PDF tidak tersedia</string>
     <string name="artifact_pdf_password_title">Kata sandi diperlukan</string>
     <string name="artifact_pdf_password_message">Masukkan kata sandi untuk membuka PDF ini.</string>
-    <string name="artifact_pdf_password_label">Kata sandi</string>
     <string name="artifact_pdf_password_incorrect">Kata sandi salah. Coba lagi.</string>
     <string name="artifact_pdf_password_unlock">Buka kunci</string>
     <string name="artifact_pdf_password_locked">PDF ini dilindungi kata sandi</string>
     <string name="artifact_pdf_password_unsupported">PDF yang dilindungi kata sandi tidak didukung di perangkat ini</string>
     <string name="artifact_pdf_link_title">Buka tautan?</string>
-    <string name="artifact_pdf_link_open">Buka</string>
     <string name="artifact_pdf_link_unsupported">Tautan ini tidak dapat dibuka.</string>
     <string name="artifact_zip">Arsip</string>
     <plurals name="artifact_zip_file_count">
@@ -95,4 +100,63 @@
     <string name="artifact_table_truncated_of_total">Menampilkan %1$s baris pertama dari %2$s.</string>
     <string name="artifact_table_truncated_exportable">Menampilkan %1$s baris pertama. Simpan atau buka file untuk melihat tabel lengkap.</string>
     <string name="artifact_table_truncated">Menampilkan %1$s baris pertama.</string>
+    <string name="artifact_find_hint">Cari di pratinjau</string>
+    <string name="artifact_find_filter_files_hint">Filter file</string>
+    <string name="artifact_find_filter_rows_hint">Filter baris</string>
+    <string name="artifact_find_close">Tutup pencarian</string>
+    <string name="artifact_find_previous">Hasil sebelumnya</string>
+    <string name="artifact_find_next">Hasil berikutnya</string>
+    <string name="artifact_find_searching">Sedang mencari…</string>
+    <string name="artifact_find_no_matches">Tidak ada hasil</string>
+    <string name="artifact_find_no_matching_files">Tidak ada file yang cocok</string>
+    <string name="artifact_find_no_matching_rows">Tidak ada baris yang cocok</string>
+    <string name="artifact_find_match_position">Hasil %1$s dari %2$s</string>
+    <string name="artifact_find_match_position_capped">Hasil %1$s dari lebih dari %2$s</string>
+    <plurals name="artifact_find_filtered_files">
+        <item quantity="other">%1$d dari %2$d file</item>
+    </plurals>
+    <plurals name="artifact_find_filtered_rows">
+        <item quantity="other">%1$d dari %2$d baris</item>
+    </plurals>
+    <string name="artifact_database">Database SQLite</string>
+    <plurals name="artifact_sqlite_table_count">
+        <item quantity="other">%d tabel</item>
+    </plurals>
+    <plurals name="artifact_sqlite_view_count">
+        <item quantity="other">%d tampilan</item>
+    </plurals>
+    <plurals name="artifact_sqlite_column_count">
+        <item quantity="other">%d kolom</item>
+    </plurals>
+    <plurals name="artifact_sqlite_row_count">
+        <item quantity="other">%1$s baris</item>
+    </plurals>
+    <string name="artifact_sqlite_row_count_capped">%1$s+ baris</string>
+    <string name="artifact_sqlite_column_count_capped">%1$s+ kolom</string>
+    <string name="artifact_sqlite_empty">Database ini tidak memiliki tabel atau tampilan</string>
+    <string name="artifact_sqlite_too_large">Database di atas 32 MB tidak dapat dipratinjau</string>
+    <string name="artifact_sqlite_invalid">Database ini tidak dapat dibuka</string>
+    <string name="artifact_sqlite_table_load_failed">Tabel ini tidak dapat dimuat</string>
+    <string name="artifact_sqlite_table_empty">Tabel ini tidak memiliki baris</string>
+    <string name="artifact_sqlite_tables_section">Tabel</string>
+    <string name="artifact_sqlite_views_section">Tampilan</string>
+    <string name="artifact_sqlite_unsupported_section">Tidak didukung</string>
+    <string name="artifact_sqlite_view_label">Tampilan</string>
+    <string name="artifact_sqlite_virtual_label">Tabel virtual · Tidak didukung</string>
+    <string name="artifact_sqlite_schema_action">Skema tabel</string>
+    <string name="artifact_sqlite_schema_title">Skema</string>
+    <string name="artifact_sqlite_schema_empty">Detail kolom tidak tersedia</string>
+    <string name="artifact_sqlite_primary_key">Kunci utama</string>
+    <string name="artifact_sqlite_back">Kembali ke database</string>
+    <string name="artifact_sqlite_truncated_objects">Menampilkan %1$s item pertama.</string>
+    <string name="artifact_sqlite_truncated_columns">Menampilkan %1$s kolom pertama.</string>
+    <string name="artifact_sqlite_truncated_columns_exportable">Menampilkan %1$s kolom pertama. Simpan atau buka file untuk melihat tabel lengkap.</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns">Menampilkan %1$s baris dan %2$s kolom pertama.</string>
+    <string name="artifact_sqlite_truncated_rows_and_columns_exportable">Menampilkan %1$s baris dan %2$s kolom pertama. Simpan atau buka file untuk melihat tabel lengkap.</string>
+    <string name="artifact_table_sort_ascending">Urutkan naik</string>
+    <string name="artifact_table_sort_descending">Urutkan turun</string>
+    <string name="artifact_table_sort_clear">Hapus urutan</string>
+    <string name="artifact_table_sorted_ascending">Diurutkan naik</string>
+    <string name="artifact_table_sorted_descending">Diurutkan turun</string>
+    <string name="artifact_table_not_sorted">Tidak diurutkan</string>
 </resources>

@@ -1,5 +1,112 @@
 # Changelog
 
+## [1.37.2](https://github.com/okou-ai/okou/compare/desktop-v1.37.1...desktop-v1.37.2) (2026-12-21)
+
+
+### Refactoring
+
+* replace node lifecycle and idle address polling with events ([#58032](https://github.com/okou-ai/okou/issues/58032)) ([e60203f](https://github.com/okou-ai/okou/commit/e60203f1287ca1d3f4821a5b3522af5408ed9cc0))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.37.1](https://github.com/okou-ai/okou/compare/desktop-v1.37.0...desktop-v1.37.1) (2026-12-20)
+
+
+### Refactoring
+
+* require current node, desktop and web clients and retire quic stream pairing ([#58008](https://github.com/okou-ai/okou/issues/58008)) ([706aaf4](https://github.com/okou-ai/okou/commit/706aaf469a4435acf8d63e5edabb1befcafc1073))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.37.0](https://github.com/okou-ai/okou/compare/desktop-v1.36.9...desktop-v1.37.0) (2026-12-20)
+
+
+### Features
+
+* **api:** use workers for previews, add lab routing and fix app store connect signing ([#57936](https://github.com/okou-ai/okou/issues/57936)) ([2f15667](https://github.com/okou-ai/okou/commit/2f15667d817dff79edd7cf024f76602ddd297c07))
+
+## [1.36.9](https://github.com/okou-ai/okou/compare/desktop-v1.36.8...desktop-v1.36.9) (2026-12-20)
+
+
+### Refactoring
+
+* retire legacy device access and simplify tunnel streams and skill parsing ([#57897](https://github.com/okou-ai/okou/issues/57897)) ([081268e](https://github.com/okou-ai/okou/commit/081268e6bde6a009acddcb6236840ca2085b319e))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.36.8](https://github.com/okou-ai/okou/compare/desktop-v1.36.7...desktop-v1.36.8) (2026-12-20)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.36.7](https://github.com/okou-ai/okou/compare/desktop-v1.36.6...desktop-v1.36.7) (2026-12-19)
+
+
+### Refactoring
+
+* **node:** make tunnel v3 the only transport ([#57767](https://github.com/okou-ai/okou/issues/57767)) ([48c9af8](https://github.com/okou-ai/okou/commit/48c9af8ece6abbfaae13172686da0d2495260c80))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.36.6](https://github.com/okou-ai/okou/compare/desktop-v1.36.5...desktop-v1.36.6) (2026-12-19)
+
+
+### Bug Fixes
+
+* **desktop:** follow the native macOS appearance across the main window ([#57787](https://github.com/okou-ai/okou/issues/57787)) ([8e80548](https://github.com/okou-ai/okou/commit/8e80548a3252a7eb22797146802fe8ce357553ae))
+
+## [1.36.5](https://github.com/okou-ai/okou/compare/desktop-v1.36.4...desktop-v1.36.5) (2026-12-19)
+
+
+### Performance Improvements
+
+* **ci:** reuse desktop third-party dependencies and native compilation caches ([#57761](https://github.com/okou-ai/okou/issues/57761)) ([d056567](https://github.com/okou-ai/okou/commit/d05656708f877a88233977e0fab0ffad72b41c6d))
+
+## [1.36.4](https://github.com/okou-ai/okou/compare/desktop-v1.36.3...desktop-v1.36.4) (2026-12-19)
+
+
+### Performance Improvements
+
+* **node:** pace v3 desktop capture using the selected iroh path ([#57744](https://github.com/okou-ai/okou/issues/57744)) ([8112420](https://github.com/okou-ai/okou/commit/8112420d09ff728ffce6c3aef23574c9d59b6d15))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.36.3](https://github.com/okou-ai/okou/compare/desktop-v1.36.2...desktop-v1.36.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* **desktop:** retry dmg verification only on transient resource errors ([#57689](https://github.com/okou-ai/okou/issues/57689)) ([84de5d9](https://github.com/okou-ai/okou/commit/84de5d92855ec1071b8012b7fda539a2198c2be8))
+* **desktop:** upgrade clerk-ios to 1.8.2 to reduce main-thread keychain writes ([#57685](https://github.com/okou-ai/okou/issues/57685)) ([c29894b](https://github.com/okou-ai/okou/commit/c29894b103807d9de4be2f0557fbb8c5f6bbe195)) [#57446](https://github.com/okou-ai/okou/issues/57446)
+
+## [1.36.2](https://github.com/okou-ai/okou/compare/desktop-v1.36.1...desktop-v1.36.2) (2026-12-18)
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.36.1](https://github.com/okou-ai/okou/compare/desktop-v1.36.0...desktop-v1.36.1) (2026-12-18)
+
+
+### Refactoring
+
+* **node:** decouple tunnel v3 from pipe and yamux ([#57627](https://github.com/okou-ai/okou/issues/57627)) ([8f32be3](https://github.com/okou-ai/okou/commit/8f32be354493e67bea3b78d2df3ce0a635824ae4))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.36.0](https://github.com/okou-ai/okou/compare/desktop-v1.35.5...desktop-v1.36.0) (2026-12-18)
 
 

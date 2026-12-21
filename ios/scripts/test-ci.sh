@@ -178,7 +178,7 @@ gate() {
   if [[ "$2" == false ]]; then preview_result=skipped; fi
   EVENT_NAME=pull_request DETECT_RESULT=$1 SCRIPT_CHECKS_RESULT=${5-success} LINT_RESULT=${6-$lint_result} PREVIEW_RESULT=${7-$preview_result} IOS_NEEDED=$2 RELEASE_RESULT=skipped BUILD_RESULT=$3 PACKAGES_RESULT=${4-$3} ARCHIVE_RESULT=skipped PUBLISH_RESULT=skipped bash "$script_dir/ci-gate.sh"
 }
-export MINI_RESULT=skipped
+export MINI_RESULT=skipped NATIVE_MINI_RESULT=skipped
 gate success true success
 gate success false skipped
 SCRIPTS_NEEDED=false gate success false skipped skipped skipped
@@ -239,12 +239,34 @@ fi
 export LINT_RESULT=success
 export PREVIEW_RESULT=skipped
 export RELEASE_RESULT=skipped
+native_gate() {
+  env EVENT_NAME=merge_group DETECT_RESULT=success SCRIPT_CHECKS_RESULT=success IOS_NEEDED=true \
+    NATIVE_MINI_RESULT=success LINT_RESULT=skipped PACKAGES_RESULT=skipped BUILD_RESULT=skipped MINI_RESULT=skipped \
+    ARCHIVE_RESULT=skipped PUBLISH_RESULT=success "$@" bash "$script_dir/ci-gate.sh"
+}
+native_gate
+for conflict in LINT_RESULT=success LINT_RESULT=failure LINT_RESULT=cancelled LINT_RESULT= \
+  PACKAGES_RESULT=success BUILD_RESULT=success MINI_RESULT=success ARCHIVE_RESULT=success \
+  BUILD_RESULT=failure ARCHIVE_RESULT=cancelled NATIVE_MINI_RESULT=skipped NATIVE_MINI_RESULT=failure \
+  PUBLISH_RESULT=skipped PUBLISH_RESULT=failure EVENT_NAME=pull_request EVENT_NAME=push; do
+  if native_gate "$conflict" > "$test_root/rejected.log" 2>&1; then
+    echo "Gate accepted inconsistent full worker results: $conflict" >&2
+    exit 1
+  fi
+done
 simulator_gate() {
   EVENT_NAME=merge_group DETECT_RESULT=success SCRIPT_CHECKS_RESULT=success IOS_NEEDED=true \
     PACKAGES_RESULT=success BUILD_RESULT=$1 MINI_RESULT=$2 ARCHIVE_RESULT=success PUBLISH_RESULT=success \
     bash "$script_dir/ci-gate.sh"
 }
 simulator_gate skipped success
+for lint in failure cancelled skipped ''; do
+  if LINT_RESULT="$lint" simulator_gate skipped success > "$test_root/rejected.log" 2>&1 ||
+    LINT_RESULT="$lint" simulator_gate success skipped > "$test_root/rejected.log" 2>&1; then
+    echo "Gate accepted hosted native jobs without successful Linux lint: $lint" >&2
+    exit 1
+  fi
+done
 for hosted in success skipped failure cancelled; do
   for mini in success skipped failure cancelled ''; do
     if [[ "$hosted:$mini" == success:skipped || "$hosted:$mini" == skipped:success ]]; then continue; fi

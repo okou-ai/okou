@@ -98,7 +98,7 @@ scenarios = [
     ('guest-contracts', ['crates/guest-contracts/src/disk_cleanup.rs'], 'coverage', True, True),
     ('guest-api-contracts', ['crates/api-contracts/src/lib.rs'], 'coverage', True, True),
     ('runner-types', ['crates/runner-types/src/types.rs'], 'coverage', True, True),
-    ('node-only', ['crates/okou-node/src/pipe_host.rs'], 'coverage', False, False),
+    ('node-only', ['crates/okou-node/src/node/session.rs'], 'coverage', False, False),
     ('other-crate', ['crates/xtask/src/main.rs'], 'coverage', False, True),
     ('workspace-lock', ['crates/Cargo.lock'], 'coverage', True, True),
     ('workspace-config', ['crates/.cargo/config.toml'], 'coverage', True, True),

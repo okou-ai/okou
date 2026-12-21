@@ -20,7 +20,9 @@ function mockNetworkStats() {
   };
 }
 
-function makeMockBiStream(inboundChunks: Uint8Array[]): {
+function makeMockBiStream(
+  inboundChunks: (Uint8Array | Promise<Uint8Array>)[],
+): {
   readonly stream: WasmBiStreamLike;
   readonly written: Uint8Array[];
   readonly finished: { value: boolean };
@@ -100,6 +102,107 @@ describe("validateBrowserIrohRelayUrl", () => {
 });
 
 describe("createIrohWasmDialer", () => {
+  const controllerParams = (signal: AbortSignal) => {
+    return {
+      target: {
+        nodeId: "node-1",
+        endpointId: ENDPOINT_ID,
+        relayUrls: ["https://relay.okou.ai"],
+        directAddrs: [],
+      },
+      ticket: "ticket-1",
+      client: CLIENT,
+      signal,
+    };
+  };
+
+  function connection(stream: WasmBiStreamLike): WasmConnectionLike {
+    return {
+      networkStats: mockNetworkStats,
+      remoteEndpointId: () => {
+        return ENDPOINT_ID;
+      },
+      openBiStream: async () => {
+        return stream;
+      },
+      waitClosed: () => {
+        return new Promise<string>(() => {});
+      },
+      close: vi.fn(() => {
+        return Promise.resolve();
+      }),
+    };
+  }
+
+  it.each(["during dial", "after dial starts"])(
+    "closes a late success once when aborted %s",
+    async (timing) => {
+      const controller = new AbortController();
+      let start!: () => void;
+      const started = new Promise<void>((resolve) => {
+        start = resolve;
+      });
+      let succeed!: (value: WasmConnectionLike) => void;
+      const pending = new Promise<WasmConnectionLike>((resolve) => {
+        succeed = resolve;
+      });
+      const conn = connection(makeMockBiStream([]).stream);
+      const dialer = createIrohWasmDialer({
+        loadWasm: () => {
+          return Promise.resolve();
+        },
+        connectFn() {
+          start();
+          if (timing === "during dial") controller.abort();
+          return pending;
+        },
+      });
+      const result = dialer(controllerParams(controller.signal));
+      await started;
+      controller.abort();
+      await expect(result).rejects.toMatchObject({ name: "AbortError" });
+      succeed(conn);
+      await pending;
+      expect(conn.close).toHaveBeenCalledExactlyOnceWith("aborted");
+    },
+  );
+
+  it("keeps reading after local FIN and releases a reset stream once", async () => {
+    let send!: (chunk: Uint8Array) => void;
+    const reply = new Promise<Uint8Array>((resolve) => {
+      send = resolve;
+    });
+    const bi = makeMockBiStream([reply]);
+    const conn = connection(bi.stream);
+    const dialer = createIrohWasmDialer({
+      loadWasm: () => {
+        return Promise.resolve();
+      },
+      connectFn: () => {
+        return Promise.resolve(conn);
+      },
+    });
+    const { link } = await dialer(
+      controllerParams(new AbortController().signal),
+    );
+    const channel = await link.open();
+    const body = channel.body();
+    await body.writable.close();
+    expect(link.streamCount).toBe(1);
+    send(new Uint8Array([42]));
+    const reader = body.readable.getReader();
+    expect((await reader.read()).value).toEqual(new Uint8Array([42]));
+    expect((await reader.read()).done).toBe(true);
+    expect(link.streamCount).toBe(0);
+
+    const second = await link.open();
+    expect(link.streamCount).toBe(1);
+    second.abort(new Error("cancelled"));
+    second.abort(new Error("cancelled"));
+    expect(bi.resetCodes).toEqual([0]);
+    expect(link.streamCount).toBe(0);
+  });
+
   it("fails closed when target has no relay URLs without loading WASM", async () => {
     const loadWasm = vi.fn(() => {
       return Promise.resolve();
@@ -126,14 +229,13 @@ describe("createIrohWasmDialer", () => {
 
   it("wraps WASM QUIC bidirectional streams as framed StreamChannels and verifies remoteEndpointId", async () => {
     const mockBi = makeMockBiStream([
-      frameJson({ type: "welcome", version: 2 }),
+      frameJson({ type: "welcome", version: 3 }),
       new TextEncoder().encode("hello-quic"),
     ]);
     let resolveClosed!: (reason: string) => void;
     const closedPromise = new Promise<string>((resolve) => {
       resolveClosed = resolve;
     });
-    const sendDatagram = vi.fn();
     const closeConn = vi.fn(() => {
       resolveClosed("done");
       return Promise.resolve();
@@ -146,7 +248,6 @@ describe("createIrohWasmDialer", () => {
       openBiStream: () => {
         return Promise.resolve(mockBi.stream);
       },
-      sendDatagram,
       waitClosed: () => {
         return closedPromise;
       },
@@ -193,7 +294,7 @@ describe("createIrohWasmDialer", () => {
     expect(mockBi.written.length).toBe(1);
 
     const header = await channel.readHeader();
-    expect(header).toStrictEqual({ type: "welcome", version: 2 });
+    expect(header).toStrictEqual({ type: "welcome", version: 3 });
 
     const body = channel.body();
     const reader = body.readable.getReader();
@@ -201,11 +302,12 @@ describe("createIrohWasmDialer", () => {
     expect(new TextDecoder().decode(first.value)).toBe("hello-quic");
     const eof = await reader.read();
     expect(eof.done).toBe(true);
+    expect(result.link.streamCount).toBe(1);
+    const writer = body.writable.getWriter();
+    await writer.write(new Uint8Array([42]));
+    await writer.close();
+    expect(mockBi.finished.value).toBe(true);
     expect(result.link.streamCount).toBe(0);
-
-    const dgram = new Uint8Array([1, 2, 3]);
-    await result.sendDatagram?.(dgram);
-    expect(sendDatagram).toHaveBeenCalledWith(dgram);
 
     result.link.close("bye");
     expect(closeConn).toHaveBeenCalledWith("bye");
@@ -229,7 +331,6 @@ describe("createIrohWasmDialer", () => {
           openBiStream: () => {
             return Promise.reject(new Error("unused"));
           },
-          sendDatagram: vi.fn(),
           waitClosed: () => {
             return Promise.resolve("closed");
           },
@@ -267,7 +368,6 @@ describe("createIrohWasmDialer", () => {
         openBiStream: () => {
           return Promise.reject(new Error("unused"));
         },
-        sendDatagram: vi.fn(),
         waitClosed: () => {
           return Promise.resolve("closed");
         },

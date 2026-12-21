@@ -8,6 +8,7 @@ import ai.okou.android.chat.codeHighlight
 import ai.okou.android.chat.pagerAwareHorizontalScroll
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R
 import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -19,6 +20,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.DisableSelection
@@ -29,18 +32,28 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -55,7 +68,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private val StructuredTableHorizontalPadding = 12.dp
-private val StructuredTableCellPadding =
+internal val StructuredTableCellPadding =
     PaddingValues(horizontal = StructuredTableHorizontalPadding, vertical = 8.dp)
 private val StructuredTableMinimumColumnWidth = 64.dp
 private val StructuredTableMaximumColumnWidth = 240.dp
@@ -65,6 +78,9 @@ fun ArtifactStructuredTextPreview(
     structured: ArtifactStructuredText,
     onCopyFeedback: ((CopyFeedbackNotice) -> Unit)?,
     modifier: Modifier = Modifier,
+    active: Boolean = true,
+    find: PreviewFindController? = null,
+    selectionActive: () -> Boolean = { false },
 ) {
     when (structured) {
         is ArtifactStructuredText.Table ->
@@ -72,6 +88,8 @@ fun ArtifactStructuredTextPreview(
                 table = structured,
                 onCopyFeedback = onCopyFeedback,
                 modifier = modifier,
+                active = active,
+                find = find,
             )
         is ArtifactStructuredText.FormattedJson ->
             ArtifactCodePreview(
@@ -83,6 +101,9 @@ fun ArtifactStructuredTextPreview(
                 sourceTag = "artifact_json_source",
                 onCopyFeedback = onCopyFeedback,
                 modifier = modifier,
+                active = active,
+                find = find,
+                selectionActive = selectionActive,
             )
         is ArtifactStructuredText.Code ->
             ArtifactCodePreview(
@@ -94,19 +115,54 @@ fun ArtifactStructuredTextPreview(
                 sourceTag = "artifact_code_source",
                 onCopyFeedback = onCopyFeedback,
                 modifier = modifier,
+                active = active,
+                find = find,
+                selectionActive = selectionActive,
             )
     }
 }
+
+private data class CodeTextFindState(val query: String, val matches: TextFindMatches)
 
 @Composable
 private fun ArtifactTablePreview(
     table: ArtifactStructuredText.Table,
     onCopyFeedback: ((CopyFeedbackNotice) -> Unit)?,
     modifier: Modifier = Modifier,
+    active: Boolean = true,
+    find: PreviewFindController? = null,
 ) {
     val rows = table.rows
     if (rows.firstOrNull().isNullOrEmpty()) return
     val colors = MaterialTheme.colorScheme
+    val interactiveActive = active && LocalDestinationInteractive.current
+    val totalDataRows = (rows.size - 1).coerceAtLeast(0)
+    val hasSortableRows = totalDataRows > 1
+    BindPreviewFindMode(
+        find = find,
+        enabled = active && find != null && totalDataRows > 0,
+        mode = PreviewFindMode.FilterRows,
+    )
+    val allDataRows = remember(rows) { rows.drop(1) }
+    val numericCells =
+        remember(allDataRows) {
+            buildSet {
+                for (row in allDataRows) {
+                    for (cell in row) {
+                        if (isNumericTableCell(cell)) add(cell)
+                    }
+                }
+            }
+        }
+    val display =
+        rememberTableDisplayState(
+            tableKey = rows,
+            allRows = allDataRows,
+            find = find,
+            active = active,
+        ) { query, sort ->
+            filterAndSortCsvTableRows(rows, query, sort)
+        }
     val copy =
         rememberStructuredCopyAction(
             text = { table.toClipboardTsv() },
@@ -116,7 +172,12 @@ private fun ArtifactTablePreview(
         )
     val horizontalScroll = rememberScrollState()
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val widths = structuredTableColumnWidths(rows = rows, available = maxWidth)
+        val widths =
+            structuredTableColumnWidths(
+                rows = rows,
+                available = maxWidth,
+                headerExtraWidth = if (hasSortableRows) TableHeaderSortIndicatorWidth else 0.dp,
+            )
         val gridWidth = widths.fold(0.dp, Dp::plus)
         Surface(
             modifier = Modifier.width(minOf(gridWidth, maxWidth)).testTag("artifact_csv_table"),
@@ -139,27 +200,58 @@ private fun ArtifactTablePreview(
                         .testTag("artifact_csv_table_grid"),
                 ) {
                     val bodyStyle = MaterialTheme.typography.bodyMedium
+                    val numberStyle = bodyStyle.copy(fontFeatureSettings = "tnum")
                     val headerStyle = bodyStyle.copy(fontWeight = FontWeight.SemiBold)
-                    for ((index, row) in rows.withIndex()) {
-                        if (index != 0) HorizontalDivider(color = colors.outlineVariant)
+                    TableHeaderRow(
+                        titles = rows.first(),
+                        widths = widths,
+                        sortState = display.sortState,
+                        hasSortableRows = hasSortableRows,
+                        interactive = interactiveActive,
+                        style = headerStyle,
+                        onToggleColumn = display.onToggleColumn,
+                        rowTag = "artifact_csv_table_header",
+                        cellTagPrefix = "artifact_csv_header_",
+                    )
+                    for ((dataIndex, row) in display.rows.withIndex()) {
+                        HorizontalDivider(color = colors.outlineVariant)
                         Row(
-                            when {
-                                index == 0 -> Modifier.background(colors.surfaceContainerHigh)
-                                index % 2 == 0 -> Modifier.background(colors.surfaceContainerLow)
-                                else -> Modifier
-                            },
+                            if (dataIndex % 2 == 1) Modifier.background(colors.surfaceContainerLow)
+                            else Modifier,
                         ) {
-                            val cellStyle = if (index == 0) headerStyle else bodyStyle
                             for ((column, value) in row.withIndex()) {
-                                Text(
+                                TableCellText(
                                     text = value,
+                                    highlightQuery = display.activeHighlightQuery,
+                                    style = if (value in numericCells) numberStyle else bodyStyle,
                                     modifier =
                                         Modifier.width(widths[column])
                                             .padding(StructuredTableCellPadding),
-                                    style = cellStyle,
                                 )
                             }
                         }
+                    }
+                }
+                if (display.emptyFilter) {
+                    HorizontalDivider(color = colors.outlineVariant)
+                    DisableSelection {
+                        Text(
+                            text = stringResource(R.string.artifact_find_no_matching_rows),
+                            modifier =
+                                Modifier.fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 20.dp)
+                                    .then(
+                                        if (interactiveActive) {
+                                            Modifier.semantics {
+                                                liveRegion = LiveRegionMode.Polite
+                                            }
+                                        } else Modifier,
+                                    )
+                                    .testTag("artifact_csv_empty_filter"),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
                     }
                 }
             }
@@ -174,6 +266,8 @@ private data class HighlightedCode(
     val text: AnnotatedString,
 )
 
+private class RetainedTextHolder(var value: AnnotatedString)
+
 @Composable
 private fun ArtifactCodePreview(
     label: String,
@@ -184,9 +278,43 @@ private fun ArtifactCodePreview(
     sourceTag: String,
     onCopyFeedback: ((CopyFeedbackNotice) -> Unit)?,
     modifier: Modifier = Modifier,
+    active: Boolean = true,
+    find: PreviewFindController? = null,
+    selectionActive: () -> Boolean = { false },
 ) {
     val colors = MaterialTheme.colorScheme
     val background = colors.surfaceContainerLow
+    BindPreviewFindMode(
+        find = find,
+        enabled = active && find != null && displayText.isNotEmpty(),
+        mode = PreviewFindMode.NavigateMatches,
+    )
+    val activeFind = find?.takeIf { active && it.isOpen }
+    val findQuery = activeFind?.debouncedQuery.orEmpty()
+    var findState by
+        remember(displayText) {
+            mutableStateOf(CodeTextFindState("", TextFindMatches(emptyList())))
+        }
+    LaunchedEffect(displayText, activeFind, findQuery) {
+        if (activeFind == null || findQuery.isBlank()) {
+            findState = CodeTextFindState("", TextFindMatches(emptyList()))
+            activeFind?.updateStatus(PreviewFindStatus.Idle)
+            return@LaunchedEffect
+        }
+        val found =
+            withContext(Dispatchers.Default) { findTextMatchesSuspend(displayText, findQuery) }
+        findState = CodeTextFindState(findQuery, found)
+        val activeIdx =
+            if (found.ranges.isEmpty()) 0
+            else activeFind.activeMatchIndex.coerceIn(0, found.ranges.lastIndex)
+        activeFind.updateStatus(
+            PreviewFindStatus.Matches(
+                activeIndex = activeIdx,
+                count = found.ranges.size,
+                hasMore = found.hasMore,
+            ),
+        )
+    }
     val copy =
         rememberStructuredCopyAction(
             text = { copyText },
@@ -215,7 +343,7 @@ private fun ArtifactCodePreview(
                         },
                 )
         }
-    val shownText =
+    val resolvedBaseText =
         if (
             highlighted.language == language &&
                 highlighted.colors == colors &&
@@ -226,6 +354,44 @@ private fun ArtifactCodePreview(
         } else {
             AnnotatedString(displayText)
         }
+    val retainedBaseText = remember(displayText) { RetainedTextHolder(resolvedBaseText) }
+    val hasActiveSelection by remember(selectionActive) { derivedStateOf { selectionActive() } }
+    // Hold style-only highlight swaps while text is selected so Compose's SelectionController
+    // does not reset the active selection or dismiss the context menu.
+    val baseText = if (hasActiveSelection) retainedBaseText.value else resolvedBaseText
+    SideEffect { retainedBaseText.value = baseText }
+    val currentMatches =
+        if (activeFind != null && findState.query == findQuery) findState.matches.ranges
+        else emptyList()
+    val activeMatchIndex = activeFind?.activeMatchIndex ?: 0
+    val shownText =
+        remember(baseText, currentMatches, activeMatchIndex, colors) {
+            if (currentMatches.isEmpty()) {
+                baseText
+            } else {
+                applyTextFindHighlights(
+                    base = baseText,
+                    matches = currentMatches,
+                    activeIndex = activeMatchIndex,
+                    matchBackground = colors.secondaryContainer,
+                    matchForeground = colors.onSecondaryContainer,
+                    activeBackground = colors.primary,
+                    activeForeground = colors.onPrimary,
+                )
+            }
+        }
+    val bringIntoView = remember { BringIntoViewRequester() }
+    var textLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
+    val activeRange =
+        if (currentMatches.isNotEmpty()) {
+            currentMatches.getOrNull(activeMatchIndex.coerceIn(0, currentMatches.lastIndex))
+        } else null
+    BringTextRangeIntoView(
+        bringIntoView = bringIntoView,
+        textLayout = textLayout,
+        activeRange = activeRange,
+        navigationKey = Triple(findQuery, activeMatchIndex, activeFind?.navigationEpoch ?: 0),
+    )
     Surface(
         modifier = modifier.fillMaxWidth().testTag(previewTag),
         shape = MaterialTheme.shapes.medium,
@@ -250,7 +416,9 @@ private fun ArtifactCodePreview(
                 ) {
                     Text(
                         text = shownText,
+                        modifier = Modifier.bringIntoViewRequester(bringIntoView),
                         softWrap = false,
+                        onTextLayout = { textLayout = it },
                         style =
                             MaterialTheme.typography.bodyMedium.copy(
                                 color = colors.onSurface,
@@ -266,7 +434,7 @@ private fun ArtifactCodePreview(
 }
 
 @Composable
-private fun rememberStructuredCopyAction(
+internal fun rememberStructuredCopyAction(
     text: () -> String,
     @StringRes copiedMessage: Int,
     @StringRes failedMessage: Int,
@@ -292,11 +460,15 @@ private fun rememberStructuredCopyAction(
 }
 
 @Composable
-private fun structuredTableColumnWidths(rows: List<List<String>>, available: Dp): List<Dp> {
+internal fun structuredTableColumnWidths(
+    rows: List<List<String>>,
+    available: Dp,
+    headerExtraWidth: Dp = 0.dp,
+): List<Dp> {
     val measurer = rememberTextMeasurer()
     val body = MaterialTheme.typography.bodyMedium
     val density = LocalDensity.current
-    return remember(rows, measurer, body, density, available) {
+    return remember(rows, measurer, body, density, available, headerExtraWidth) {
         with(density) {
             val headerStyle = body.copy(fontWeight = FontWeight.SemiBold)
             // Modifier.padding rounds each side separately.
@@ -304,11 +476,11 @@ private fun structuredTableColumnWidths(rows: List<List<String>>, available: Dp)
             val maxTextPx =
                 (StructuredTableMaximumColumnWidth.roundToPx() - padding).coerceAtLeast(1)
             val constraints = Constraints(maxWidth = maxTextPx)
-            fun measureCell(text: String, style: TextStyle): Dp {
-                if (text.isEmpty()) return 0.dp
+            fun measureCell(text: String, style: TextStyle, extraWidth: Dp = 0.dp): Dp {
+                if (text.isEmpty()) return extraWidth
                 if (text.length > 96) return StructuredTableMaximumColumnWidth
                 val textWidth = measurer.measure(text, style, constraints = constraints).size.width
-                return (textWidth + padding).toDp()
+                return (textWidth + padding).toDp() + extraWidth
             }
             // Bound extra text layout to the header and one body sample per column.
             val preferred =
@@ -318,7 +490,10 @@ private fun structuredTableColumnWidths(rows: List<List<String>>, available: Dp)
                         val candidate = rows[index][column]
                         if (candidate.length > longest.length) longest = candidate
                     }
-                    maxOf(measureCell(header, headerStyle), measureCell(longest, body))
+                    maxOf(
+                            measureCell(header, headerStyle, headerExtraWidth),
+                            measureCell(longest, body),
+                        )
                         .coerceIn(
                             StructuredTableMinimumColumnWidth,
                             StructuredTableMaximumColumnWidth,

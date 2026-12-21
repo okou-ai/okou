@@ -7,7 +7,7 @@ import {
 import { command } from "ccstate";
 import {
   ACTIVE_INPUT_CONTROL_PAYLOAD_MAX_BYTES,
-  type VoiceInput,
+  type NextSteerableInput,
 } from "@okouai/api-contracts/contracts/runners";
 import {
   chatEvents,
@@ -19,6 +19,7 @@ import type { SelectResultFields } from "drizzle-orm/query-builders/select.types
 import { and, eq } from "drizzle-orm";
 
 import { db$ } from "../external/db";
+import { usesManagedImageInstructions } from "../../lib/generation-template-prompt";
 import { resolveThreadGenerationTemplates } from "../../lib/thread-generation-template";
 import { loadAgentPhoneActivePrompt$ } from "./agentphone-queued-launch-context.service";
 import {
@@ -33,6 +34,8 @@ import {
 import { loadTeamsActivePrompt$ } from "./teams-queued-launch-context.service";
 import { loadTelegramActivePrompt$ } from "./telegram-queued-launch-context.service";
 import {
+  userMessageReferences,
+  projectLeadingVoice,
   projectUserMessage,
   requiredUserMessageForEvent,
 } from "./chat-user-message.service";
@@ -43,13 +46,8 @@ import {
 import { loadUserFeatureSwitchContext$ } from "./feature-switches.service";
 import type { PresentationPreferenceContext } from "@okouai/api-contracts/contracts/presentation-preference-context";
 import { presentationPreferencePrompt } from "@okouai/core/presentation-generation-instructions";
-import {
-  artifactMentionPrompt,
-  artifactMentionResourcesQuery,
-  materializeArtifactMentionRows,
-} from "./artifact-mention.service";
-import { createDeviceMentionPrompt } from "./device-mention.service";
-import { resolveWorkspaceMentionPrompt$ } from "./workspace-mention.service";
+import { resourceReferencesPrompt } from "./resource-references-prompt";
+import { whisper } from "@okouai/api-contracts/contracts/inner-voice";
 
 type ChatEventContextType = NonNullable<
   (typeof chatEvents.$inferSelect)["contextType"]
@@ -68,7 +66,7 @@ type ContextBackedContextType =
 interface ActiveInputPromptEvent {
   readonly id: string;
   readonly chatThreadId: string;
-  readonly eventType: "input.prompt" | "input.budget";
+  readonly eventType: "input.prompt";
   readonly contextType: ChatEventContextType;
   readonly userMessage: ChatEventUserMessage;
 }
@@ -93,15 +91,14 @@ const CONTEXT_BACKED_CONTEXT_TYPES: readonly ContextBackedContextType[] = [
 ];
 
 export function activeInputDeliveryPromptFitsControlPayload(
-  deliveryId: string,
-  prompt: string,
-  voice?: VoiceInput,
+  input: NextSteerableInput,
 ): boolean {
   return activeInputControlPayloadFits({
     type: "active-input",
-    deliveryId,
-    text: prompt,
-    voice,
+    eventId: input.eventId,
+    text: input.prompt,
+    voice: input.voice,
+    innerVoice: input.innerVoice,
   });
 }
 
@@ -146,7 +143,7 @@ export const materializeActiveInputSource$ = command(
         PresentationPreferenceContext | undefined;
     },
     signal: AbortSignal,
-  ): Promise<string> => {
+  ) => {
     if (
       !source.userMessage ||
       (source.eventType !== "input.prompt" &&
@@ -157,6 +154,11 @@ export const materializeActiveInputSource$ = command(
     if (source.contextType === null) {
       throw new Error("Pending active input is missing its context type");
     }
+    // A budget is already a complete server-authored message. It must not
+    // acquire user mentions, attachments or presentation preferences.
+    if (source.eventType === "input.budget") {
+      return whisper(projectUserMessage(source.userMessage).displayText);
+    }
     const featureSwitchContext = await set(
       loadUserFeatureSwitchContext$,
       auth.orgId,
@@ -164,7 +166,7 @@ export const materializeActiveInputSource$ = command(
       signal,
     );
     signal.throwIfAborted();
-    return await set(
+    const prompt = await set(
       materializeActiveInputPrompt$,
       {
         event: {
@@ -182,6 +184,8 @@ export const materializeActiveInputSource$ = command(
       },
       signal,
     );
+    const voice = projectLeadingVoice(source.userMessage)?.voice;
+    return { prompt, ...(voice && { voice }) };
   },
 );
 
@@ -311,59 +315,26 @@ const materializeActiveInputPrompt$ = command(
       );
     }
     const projection = projectUserMessage(userMessage);
-    const artifactRows =
-      projection.artifacts.length > 0
-        ? await get(db$)
-            .select()
-            .from(
-              artifactMentionResourcesQuery({
-                orgId: args.orgId,
-                userId: args.userId,
-                document: userMessage,
-                destination: { threadId: args.event.chatThreadId },
-              }).as("artifact_mention_resources"),
-            )
-        : [];
-    signal.throwIfAborted();
-    const artifactPrompt = artifactMentionPrompt(
-      materializeArtifactMentionRows(projection.artifacts, artifactRows),
-    );
-    const mentionInput = {
-      orgId: args.orgId,
-      userId: args.userId,
-      document: userMessage,
-    };
-    const devicePrompt = await get(createDeviceMentionPrompt(mentionInput));
-    signal.throwIfAborted();
-    const workspacePrompt = await set(
-      resolveWorkspaceMentionPrompt$,
-      mentionInput,
-      signal,
-    );
-    signal.throwIfAborted();
-    const [disabledImageGeneration] =
-      projection.templates.length === 0
-        ? []
-        : await get(db$)
-            .select({ toolId: userDisabledPaidTools.toolId })
-            .from(userDisabledPaidTools)
-            .where(
-              and(
-                eq(userDisabledPaidTools.orgId, args.orgId),
-                eq(userDisabledPaidTools.userId, args.userId),
-                eq(userDisabledPaidTools.toolId, "image-generation"),
-              ),
-            )
-            .limit(1);
+    const [disabledImageGeneration] = !usesManagedImageInstructions(
+      projection.templates,
+    )
+      ? []
+      : await get(db$)
+          .select({ toolId: userDisabledPaidTools.toolId })
+          .from(userDisabledPaidTools)
+          .where(
+            and(
+              eq(userDisabledPaidTools.orgId, args.orgId),
+              eq(userDisabledPaidTools.userId, args.userId),
+              eq(userDisabledPaidTools.toolId, "image-generation"),
+            ),
+          )
+          .limit(1);
     signal.throwIfAborted();
     const templatePrompt = resolveThreadGenerationTemplates({
       explicit: projection.primaryTemplate,
       explicitTemplates: projection.templates,
       includeManagedImageInstructions: disabledImageGeneration === undefined,
-      // Steer cannot change the volumes fixed at Run creation, so private and
-      // custom templates contribute no guidance pointing at an unmounted path.
-      mountedUserPresentationTemplateIds: [],
-      mountedUserTemplates: [],
     }).prompt;
     const prompt = integration ? integration.prompt : projection.agentPrompt;
     const fromEmail = integration && "emailSource" in integration;
@@ -389,9 +360,7 @@ const materializeActiveInputPrompt$ = command(
         args.previousPresentationPreference,
       ),
       prompt,
-      artifactPrompt,
-      workspacePrompt,
-      devicePrompt,
+      resourceReferencesPrompt(userMessageReferences(userMessage)),
     ].filter((part) => {
       return part.length > 0;
     });

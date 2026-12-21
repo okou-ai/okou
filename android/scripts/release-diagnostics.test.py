@@ -80,9 +80,14 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
             (
                 "ai.okou.android.api.generated.CanonicalApi",
                 "ai.okou.android.api.generated.artifacts.ArtifactsApi",
+                "ai.okou.android.api.generated.banking.BankingApi",
+                "ai.okou.android.api.generated.browser.BrowserApi",
                 "ai.okou.android.api.generated.connectors.ConnectorsApi",
+                "ai.okou.android.api.generated.mail.MailApi",
                 "ai.okou.android.api.generated.push.PushApi",
                 "ai.okou.android.api.generated.remotedevices.RemoteDevicesApi",
+                "ai.okou.android.api.generated.settings.SettingsApi",
+                "ai.okou.android.api.generated.workflows.WorkflowsApi",
             ),
         )
         suspend = """
@@ -98,9 +103,14 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
         mapping_lines = [
             "ai.okou.android.api.generated.CanonicalApi -> a.a:",
             "ai.okou.android.api.generated.artifacts.ArtifactsApi -> a.b:",
-            "ai.okou.android.api.generated.connectors.ConnectorsApi -> a.c:",
-            "ai.okou.android.api.generated.push.PushApi -> a.d:",
-            "ai.okou.android.api.generated.remotedevices.RemoteDevicesApi -> a.e:",
+            "ai.okou.android.api.generated.banking.BankingApi -> a.c:",
+            "ai.okou.android.api.generated.browser.BrowserApi -> a.d:",
+            "ai.okou.android.api.generated.connectors.ConnectorsApi -> a.e:",
+            "ai.okou.android.api.generated.mail.MailApi -> a.f:",
+            "ai.okou.android.api.generated.push.PushApi -> a.g:",
+            "ai.okou.android.api.generated.remotedevices.RemoteDevicesApi -> a.h:",
+            "ai.okou.android.api.generated.settings.SettingsApi -> a.i:",
+            "ai.okou.android.api.generated.workflows.WorkflowsApi -> a.j:",
             "retrofit2.Response -> r:",
             "retrofit2.Call -> call:",
             "retrofit2.http.GET -> x:",
@@ -119,7 +129,7 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
             with mock.patch.dict(os.environ, ANDROID_HOME=str(root)), \
                  mock.patch.object(subprocess, "check_output", side_effect=fake_analyzer):
                 main(str(root / "app.apk"), str(mapping))
-            self.assertEqual(inspected, ["a.a", "a.b", "a.c", "a.d", "a.e"])
+            self.assertEqual(inspected, ["a.a", "a.b", "a.c", "a.d", "a.e", "a.f", "a.g", "a.h", "a.i", "a.j"])
 
             # Fail closed when a generated service has an erased response type.
             def erased_artifacts(argv, text):
@@ -133,9 +143,12 @@ class ReleaseDiagnosticsTest(unittest.TestCase):
                 main(str(root / "app.apk"), str(mapping))
 
             # Fail closed when R8 removes a generated service from mapping.txt.
-            mapping.write_text("\n".join(mapping_lines[:1] + mapping_lines[5:]) + "\n", encoding="utf-8")
+            mapping.write_text("\n".join(mapping_lines[:1] + mapping_lines[10:]) + "\n", encoding="utf-8")
             with mock.patch.dict(os.environ, ANDROID_HOME=str(root)), \
-                 self.assertRaisesRegex(ValueError, "ArtifactsApi.*ConnectorsApi.*PushApi.*RemoteDevicesApi"):
+                 self.assertRaisesRegex(
+                     ValueError,
+                     "ArtifactsApi.*BankingApi.*BrowserApi.*ConnectorsApi.*MailApi.*PushApi.*RemoteDevicesApi.*SettingsApi.*WorkflowsApi",
+                 ):
                 main(str(root / "app.apk"), str(mapping))
 
     def test_release_smoke_requires_app_owned_auth_surface(self):

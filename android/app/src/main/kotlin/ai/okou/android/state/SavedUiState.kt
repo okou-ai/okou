@@ -85,11 +85,6 @@ internal fun rememberUpdateDetailsOpen(): MutableState<Boolean> = rememberSaveab
 }
 
 @Composable
-internal fun rememberSettingsReturnFocus(): MutableState<SettingsDestination?> = rememberSaveable {
-    mutableStateOf(null)
-}
-
-@Composable
 internal fun rememberWorkspaceSwitchTarget(): MutableState<String?> = rememberSaveable {
     mutableStateOf(null)
 }
@@ -358,11 +353,6 @@ internal fun rememberDraftAttachmentPreview(): MutableState<String?> = rememberS
 }
 
 @Composable
-internal fun rememberLocalFileSaveTarget(): MutableState<String?> = rememberSaveable {
-    mutableStateOf(null)
-}
-
-@Composable
 internal fun rememberDraftAttachmentsOpen(): MutableState<Boolean> = rememberSaveable {
     mutableStateOf(false)
 }
@@ -419,9 +409,6 @@ internal fun rememberDismissedComposerOptions(): MutableState<List<String>> =
     ) {
         mutableStateOf(emptyList())
     }
-
-@Composable
-internal fun rememberUpdateWorkspaceState(): SaveableStateHolder = rememberSaveableStateHolder()
 
 /** Evict closed visits after their provider has saved the last frame and detached. */
 internal class WorkspacePageState(private val holder: SaveableStateHolder) {
@@ -604,14 +591,6 @@ internal class ChatSearchState(
     }
 }
 
-// Keep absent metadata out of the Activity Bundle, especially in nested return histories.
-private fun savedRecord(vararg fields: Pair<String, Any?>): HashMap<String, Any> =
-    HashMap<String, Any>().apply {
-        for ((key, value) in fields) {
-            if (value != null) put(key, value)
-        }
-    }
-
 // A closing pane can still be drawing the previous visit after navigation resets Search.
 internal class ChatSearchHost(
     private val initialType: WorkspaceSearchType,
@@ -641,8 +620,14 @@ internal fun rememberChatSearchHost(
                     val search = host.visit
                     val query = search.savedQuery()
                     if (query.text.length <= MAX_SAVED_SEARCH_QUERY_CHARS) {
-                        val anchor = search.savedAnchor()
-                        val request = search.returnFocus.pending
+                        val anchor =
+                            search.savedAnchor()?.takeIf {
+                                it.key.length <= MAX_SAVED_SEARCH_QUERY_CHARS
+                            }
+                        val request =
+                            search.returnFocus.pending?.takeIf {
+                                it.rowKey.length <= MAX_SAVED_SEARCH_QUERY_CHARS
+                            }
                         savedRecord(
                             "text" to query.text,
                             "selectionStart" to query.selection.start,
@@ -668,13 +653,17 @@ internal fun rememberChatSearchHost(
                                     fields["selectionEnd"] as? Int ?: 0,
                                 ),
                             anchor =
-                                (fields["anchorKey"] as? String)?.takeIf(String::isNotEmpty)?.let {
-                                    SearchResultAnchor(
-                                        it,
-                                        fields["anchorOffset"] as? Int ?: 0,
-                                        fields["anchorIndex"] as? Int ?: 0,
-                                    )
-                                },
+                                (fields["anchorKey"] as? String)
+                                    ?.takeIf {
+                                        it.isNotEmpty() && it.length <= MAX_SAVED_SEARCH_QUERY_CHARS
+                                    }
+                                    ?.let {
+                                        SearchResultAnchor(
+                                            it,
+                                            fields["anchorOffset"] as? Int ?: 0,
+                                            fields["anchorIndex"] as? Int ?: 0,
+                                        )
+                                    },
                             type =
                                 WorkspaceSearchType.entries.firstOrNull {
                                     it.name == fields["type"]
@@ -693,7 +682,10 @@ internal fun rememberChatSearchHost(
                                     false -> InputMode.Touch
                                     null -> inputMode.inputMode
                                 }
-                            val target = (fields["returnKey"] as? String)?.ifEmpty { null }
+                            val target =
+                                (fields["returnKey"] as? String)?.takeIf {
+                                    it.isNotEmpty() && it.length <= MAX_SAVED_SEARCH_QUERY_CHARS
+                                }
                             search.returnFocus.returningFrom(target, mode, keyboardOnly = false)
                         }
                         .let { ChatSearchHost(initialType, uptimeMillis, it) }
@@ -710,6 +702,7 @@ internal data class WorkspaceNavigation(
     val search: SearchRoute = SearchRoute.Closed,
     val artifacts: ArtifactsDestination? = null,
     val chatResourcesId: String? = null,
+    val chatAutomations: Boolean = false,
     val chatArtifactLink: String? = null,
     val chatArtifactFocusKey: String? = null,
     val searchMessageAnchor: SearchMessageAnchor? = null,
@@ -821,11 +814,12 @@ private fun WorkspaceNavigation.savedFields(): HashMap<String, Any> {
         "hasArtifacts" to true.takeIf { artifacts != null },
         "artifactSource" to artifacts?.sourceId,
         "chatResourcesId" to chatResourcesId,
+        "chatAutomations" to chatAutomations.takeIf { it },
         "chatArtifactLink" to chatArtifactLink?.restorableArtifactLink(),
         "chatArtifactFocusKey" to
             chatArtifactFocusKey?.takeIf { it.length <= MAX_SAVED_ARTIFACT_LINK_CHARS },
         "messageSequence" to searchMessageAnchor?.sequence,
-        "artifactResult" to artifacts?.searchResultId,
+        "artifactResult" to artifacts?.searchResultId.restorableArtifactId(),
         "messageRangeStart" to searchMessageAnchor?.range?.first,
         "messageRangeEnd" to searchMessageAnchor?.range?.last,
         "forYouReturnThread" to forYouReturnThread,
@@ -851,15 +845,8 @@ private fun restoreWorkspaceNavigation(fields: Map<*, *>): WorkspaceNavigation {
         if (fields["hasArtifacts"] == true) {
             ArtifactsDestination(
                 sourceId = (fields["artifactSource"] as? String)?.ifEmpty { null },
-                searchResultId = (fields["artifactResult"] as? String)?.ifEmpty { null },
-                searchResultMode =
-                    restoreArtifactPreviewMode(
-                        raw = fields["artifactOpening"],
-                        isImage = fields["artifactIsImage"],
-                        isVideo = fields["artifactIsVideo"],
-                        isPdf = fields["artifactIsPdf"],
-                        isPresentation = fields["artifactIsPresentation"],
-                    ),
+                searchResultId = (fields["artifactResult"] as? String).restorableArtifactId(),
+                searchResultMode = restoreArtifactPreviewMode(fields["artifactOpening"]),
                 documentOrigin = restoreDocumentChatOrigin(fields["artifactDocOrigin"]),
             )
         } else null
@@ -877,6 +864,7 @@ private fun restoreWorkspaceNavigation(fields: Map<*, *>): WorkspaceNavigation {
         search = search ?: SearchRoute.Closed,
         artifacts = artifacts,
         chatResourcesId = (fields["chatResourcesId"] as? String)?.ifEmpty { null },
+        chatAutomations = fields["chatAutomations"] == true,
         chatArtifactLink =
             (fields["chatArtifactLink"] as? String)?.ifEmpty { null }?.restorableArtifactLink(),
         chatArtifactFocusKey =
@@ -885,7 +873,10 @@ private fun restoreWorkspaceNavigation(fields: Map<*, *>): WorkspaceNavigation {
                 ?.takeIf { it.length <= MAX_SAVED_ARTIFACT_LINK_CHARS },
         searchMessageAnchor = searchMessageAnchor,
         forYouReturnThread = (fields["forYouReturnThread"] as? String)?.ifEmpty { null },
-        settingsReturnDirectly = fields["settingsReturnDirectly"] == true,
+        // Older usage screens could inherit a direct return to chat from Credit balance.
+        settingsReturnDirectly =
+            destination != SettingsDestination.CreditUsage &&
+                fields["settingsReturnDirectly"] == true,
     )
 }
 
@@ -899,7 +890,10 @@ internal fun rememberConversationLinkReturns(): MutableState<List<ConversationLi
                         savedRecord(
                             "navigation" to entry.navigation.savedFields(),
                             "threadId" to entry.threadId,
-                            "sourceKey" to entry.source.key,
+                            "sourceKey" to
+                                entry.source.key.takeIf {
+                                    it.length <= MAX_SAVED_ARTIFACT_LINK_CHARS
+                                },
                             "anchorId" to entry.source.anchor?.eventId,
                             "anchorOffset" to entry.source.anchor?.offsetDp,
                             "fromPreview" to entry.fromPreview.takeIf { it },
@@ -915,7 +909,9 @@ internal fun rememberConversationLinkReturns(): MutableState<List<ConversationLi
                             threadId = fields["threadId"] as String,
                             source =
                                 ConversationLinkSource(
-                                    fields["sourceKey"] as String,
+                                    (fields["sourceKey"] as? String)
+                                        ?.takeIf { it.length <= MAX_SAVED_ARTIFACT_LINK_CHARS }
+                                        .orEmpty(),
                                     (fields["anchorId"] as? String)
                                         ?.takeIf(String::isNotEmpty)
                                         ?.let {
@@ -933,11 +929,6 @@ internal fun rememberConversationLinkReturns(): MutableState<List<ConversationLi
     }
 
 private const val MAX_SAVED_CONVERSATION_EVENT_ID_CHARS = 36
-
-@Composable
-internal fun rememberMermaidSourceExpansion(): MutableState<Boolean?> = rememberSaveable {
-    mutableStateOf(null)
-}
 
 @Composable
 internal fun rememberConversationCodeVisit(): MutableState<ConversationCodeVisit?> =
@@ -1036,12 +1027,13 @@ internal fun rememberConversationFindHost(): ConversationFindHost {
                         return@Saver null
                     }
                     val focusedResult =
-                        visit.focusedResult
-                            ?.takeIf { it.length <= MAX_SAVED_CONVERSATION_EVENT_ID_CHARS }
-                            .orEmpty()
+                        visit.focusedResult?.takeIf {
+                            it.isNotEmpty() && it.length <= MAX_SAVED_CONVERSATION_EVENT_ID_CHARS
+                        }
                     val pendingReturn =
                         visit.returnFocus.pending?.takeIf {
-                            it.rowKey.length <= MAX_SAVED_CONVERSATION_EVENT_ID_CHARS
+                            it.rowKey.isNotEmpty() &&
+                                it.rowKey.length <= MAX_SAVED_CONVERSATION_EVENT_ID_CHARS
                         }
                     savedRecord(
                         "threadId" to visit.threadId,
@@ -1053,21 +1045,24 @@ internal fun rememberConversationFindHost(): ConversationFindHost {
                         "focusedResult" to focusedResult,
                         "openingIndex" to visit.openingRow?.index,
                         "openingOffset" to visit.openingRow?.offset,
-                        "returnKey" to pendingReturn?.rowKey.orEmpty(),
-                        "returnByKeyboard" to (pendingReturn?.inputMode == InputMode.Keyboard),
+                        "returnKey" to pendingReturn?.rowKey,
+                        "returnByKeyboard" to
+                            pendingReturn?.let { it.inputMode == InputMode.Keyboard },
                         "returnPreviousIndex" to pendingReturn?.previousIndex,
                         "returnRowOffset" to pendingReturn?.rowOffset,
-                        "restoreActionsFocus" to visit.restoreActionsFocus,
-                        "focusOnEntry" to visit.focusOnEntry,
-                        "hasTarget" to (target != null),
-                        "targetId" to target?.id.orEmpty(),
+                        "restoreActionsFocus" to visit.restoreActionsFocus.takeIf { it },
+                        "focusOnEntry" to visit.focusOnEntry.takeIf { it },
+                        "hasTarget" to true.takeIf { target != null },
+                        "targetId" to target?.id?.takeIf { it.isNotEmpty() },
                         "markdownBlockPath" to
-                            (target?.markdownBlockPath?.takeIf { it.length <= 128 }.orEmpty()),
-                        "isRun" to (target?.isRun == true),
+                            target?.markdownBlockPath?.takeIf {
+                                it.isNotEmpty() && it.length <= 128
+                            },
+                        "isRun" to true.takeIf { target?.isRun == true },
                         "bodyIndex" to target?.bodyIndex,
                         "markdownImage" to
-                            (target?.markdownImage?.takeIf { it.length <= 512 }.orEmpty()),
-                        "positioned" to (target?.positioned == true),
+                            target?.markdownImage?.takeIf { it.isNotEmpty() && it.length <= 512 },
+                        "positioned" to true.takeIf { target?.positioned == true },
                     )
                 },
                 restore = { fields ->
@@ -1243,14 +1238,24 @@ internal fun rememberHubArtifactNavigation(
                     save = {
                         when (it) {
                             is HubArtifactDetour.WorkflowDraft ->
-                                savedRecord("kind" to "workflow", "artifactId" to it.artifactId)
+                                it.artifactId
+                                    .takeIf { id ->
+                                        id.isNotEmpty() && !id.isInMemoryOnlyArtifactLink()
+                                    }
+                                    ?.let { id ->
+                                        savedRecord("kind" to "workflow", "artifactId" to id)
+                                    }
                             null -> null
                         }
                     },
                     restore = { fields ->
                         when (fields["kind"]) {
                             "workflow" ->
-                                HubArtifactDetour.WorkflowDraft(fields["artifactId"] as String)
+                                (fields["artifactId"] as? String)
+                                    ?.takeIf { id ->
+                                        id.isNotEmpty() && !id.isInMemoryOnlyArtifactLink()
+                                    }
+                                    ?.let(HubArtifactDetour::WorkflowDraft)
                             else -> null
                         }
                     },
@@ -1324,8 +1329,9 @@ internal fun rememberWorkflowChatReturns(): MutableState<List<WorkflowChatReturn
         mutableStateOf(emptyList())
     }
 
-private fun WorkflowsRoute.savedFields(): HashMap<String, Any> =
-    savedRecord(
+private fun WorkflowsRoute.savedFields(): HashMap<String, Any> {
+    val savedTrigger = triggerSource?.takeIf { it.key.length <= MAX_SAVED_ARTIFACT_LINK_CHARS }
+    return savedRecord(
         "mode" to mode.name,
         "id" to id,
         "tab" to tab.name,
@@ -1333,10 +1339,11 @@ private fun WorkflowsRoute.savedFields(): HashMap<String, Any> =
         "draftAction" to draftReturn?.action?.name,
         "draftRestoreFocus" to draftReturn?.restoreFocus?.takeIf { it },
         "sourceReturnRow" to sourceReturnRow,
-        "triggerKey" to triggerSource?.key,
-        "triggerAnchorId" to triggerSource?.anchor?.eventId,
-        "triggerAnchorOffset" to triggerSource?.anchor?.offsetDp,
+        "triggerKey" to savedTrigger?.key,
+        "triggerAnchorId" to savedTrigger?.anchor?.eventId,
+        "triggerAnchorOffset" to savedTrigger?.anchor?.offsetDp,
     )
+}
 
 private fun restoreWorkflowsRoute(fields: Map<*, *>): WorkflowsRoute {
     return WorkflowsRoute(
@@ -1354,7 +1361,7 @@ private fun restoreWorkflowsRoute(fields: Map<*, *>): WorkflowsRoute {
         sourceReturnRow = (fields["sourceReturnRow"] as? String)?.ifEmpty { null },
         triggerSource =
             (fields["triggerKey"] as? String)
-                ?.ifEmpty { null }
+                ?.takeIf { it.isNotEmpty() && it.length <= MAX_SAVED_ARTIFACT_LINK_CHARS }
                 ?.let { key ->
                     val anchor =
                         (fields["triggerAnchorId"] as? String)
@@ -1447,6 +1454,7 @@ internal class ConversationUiState(
         composerSlots.value =
             composerSlots.value + (source to "after-send:$threadId") + (threadId to sourceSlot)
         open(source)
+        open(threadId)
     }
 
     fun handOffNewChat(source: String, destination: String = "new:") {

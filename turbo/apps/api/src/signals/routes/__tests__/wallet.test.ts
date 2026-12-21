@@ -534,7 +534,10 @@ describe("Link wallet Run flows", () => {
       });
       expect(
         context.mocks.ably.channelGet.mock.calls.some((call) => {
-          return call[0] === `user:${member.actor.userId}`;
+          return (
+            call[0] ===
+            `user-org:${member.actor.userId}:${member.actor.orgId}:member`
+          );
         }),
       ).toBeTruthy();
 

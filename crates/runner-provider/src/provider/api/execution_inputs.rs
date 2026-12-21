@@ -25,8 +25,6 @@ struct ContentBundles {
     _format: BundleFormat,
     instructions: BundleReference,
     skills: Vec<NamedSkillBundle>,
-    #[serde(default)]
-    templates: Vec<TemplateBundle>,
 }
 
 #[derive(Deserialize)]
@@ -88,56 +86,6 @@ impl MemoryInput {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "kebab-case")]
-enum TemplateOwnerKind {
-    UserTemplate,
-    PresentationTemplate,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct TemplateBundle {
-    sha256: String,
-    archive_bytes: u64,
-    download_url: String,
-    owner_kind: TemplateOwnerKind,
-    template_id: String,
-}
-
-impl TemplateBundle {
-    fn owner_directory(&self) -> &'static str {
-        match self.owner_kind {
-            TemplateOwnerKind::UserTemplate => "user-template",
-            TemplateOwnerKind::PresentationTemplate => "presentation-template",
-        }
-    }
-
-    fn display_name(&self) -> String {
-        format!("{}/{}", self.owner_directory(), self.template_id)
-    }
-
-    fn mount_path(&self) -> Result<String, String> {
-        let id = self.template_id.as_bytes();
-        if id.len() != 36
-            || !id.iter().enumerate().all(|(index, c)| {
-                if [8, 13, 18, 23].contains(&index) {
-                    *c == b'-'
-                } else {
-                    c.is_ascii_hexdigit()
-                }
-            })
-        {
-            return Err("Invalid template guidance owner ID".into());
-        }
-        Ok(format!(
-            "/home/user/workspace/generated/{}/{}",
-            self.owner_directory(),
-            self.template_id
-        ))
-    }
-}
-
 impl BundleReference {
     fn storage(
         self,
@@ -145,23 +93,13 @@ impl BundleReference {
         vas_storage_name: &str,
         mount_path: String,
     ) -> Result<StorageEntry, String> {
-        self.storage_with_limit(name, vas_storage_name, mount_path, 32 * 1024 * 1024)
-    }
-
-    fn storage_with_limit(
-        self,
-        name: impl Into<String>,
-        vas_storage_name: &str,
-        mount_path: String,
-        max_bytes: u64,
-    ) -> Result<StorageEntry, String> {
         if self.sha256.len() != 64
             || !self
                 .sha256
                 .bytes()
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
             || self.archive_bytes == 0
-            || self.archive_bytes > max_bytes
+            || self.archive_bytes > 32 * 1024 * 1024
         {
             return Err("Invalid content bundle identity or size".into());
         }
@@ -174,7 +112,6 @@ impl BundleReference {
             return Err("Invalid content bundle URL".into());
         }
         Ok(StorageEntry {
-            template_guidance: None,
             name: name.into(),
             mount_path,
             vas_storage_name: vas_storage_name.into(),
@@ -216,7 +153,7 @@ fn normalize(
         .map(|entry| entry.mount_path.clone())
         .collect();
     let mut manifest = StorageManifest {
-        storages: Vec::with_capacity(packages.skills.len() + 1 + packages.templates.len()),
+        storages: Vec::with_capacity(packages.skills.len() + 1),
         artifacts: memory.into_iter().collect(),
     };
     for skill in packages.skills {
@@ -255,34 +192,6 @@ fn normalize(
             storage_mount: mount,
         })
     };
-    for template in packages.templates {
-        let mount_path = template.mount_path()?;
-        let template_name = template.display_name();
-        if paths
-            .iter()
-            .any(|path| Path::new(path) == Path::new(&mount_path))
-        {
-            return Err("Conflicting template guidance mount".into());
-        }
-        paths.insert(mount_path.clone());
-        let integrity = guest_contracts::storage_manifest::TemplateGuidanceReference {
-            sha256: template.sha256.clone(),
-            archive_bytes: template.archive_bytes,
-        };
-        let mut entry = BundleReference {
-            sha256: template.sha256,
-            archive_bytes: template.archive_bytes,
-            download_url: template.download_url,
-        }
-        .storage_with_limit(
-            template_name,
-            guest_contracts::storage_manifest::TEMPLATE_GUIDANCE_STORAGE_NAME,
-            mount_path,
-            guest_contracts::storage_manifest::MAX_TEMPLATE_ARCHIVE_BYTES,
-        )?;
-        entry.template_guidance = Some(integrity);
-        manifest.storages.push(entry);
-    }
     context.storage_manifest = Some(manifest);
     context.instruction_file = instruction_file;
     Ok(context)

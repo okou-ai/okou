@@ -198,7 +198,40 @@ async function accountSettings() {
   return screen.findByRole("dialog", { name: "Settings" });
 }
 
-test("sidebar-account-settings-001 Alex’s account menu opens focused preferences with the profile link and Morning Brief", async () => {
+test("sidebar-account-settings-003 Account settings opens Clerk’s profile dialog from the account menu", async () => {
+  const sdk = context.mocks.clerk();
+  await setupAddAccountPage(context);
+  await openAccountMenu();
+  click(await screen.findByText("Account settings"));
+  await waitFor(() => {
+    expect(mockedClerk.openUserProfile).toHaveBeenCalledWith({
+      apiKeysProps: { hide: true },
+      appearance: expect.objectContaining({ theme: "simple" }),
+    });
+  });
+  expect(sdk.uiRequests).toContain(
+    "https://app.example.test/assets/clerk-ui-test.js",
+  );
+});
+
+test("sidebar-account-settings-004 With the dialog disabled, preferences still links to the hosted profile", async () => {
+  await setupPage({
+    context,
+    path: "/",
+    featureSwitches: { [FeatureSwitchKey.AccountSettingsDialog]: false },
+    auth: { user: { id: "alex", fullName: "Alex Rivera" } },
+  });
+  const menu = await openAccountMenu();
+  expect(within(menu).queryByText("Account settings")).toBeNull();
+  click(within(menu).getByText("Settings"));
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  const manage = await findAction("link", "Manage", settings);
+  expect(manage).toHaveAttribute("href", "https://accounts.example.test/user");
+  expect(manage).toHaveAttribute("target", "_blank");
+  expect(manage).toHaveAttribute("rel", expect.stringContaining("noreferrer"));
+});
+
+test("sidebar-account-settings-001 Alex’s account menu opens preferences and Morning Brief", async () => {
   context.mocks.data.userPreferences({
     timezone: "America/New_York",
     locale: "en-US",
@@ -206,15 +239,6 @@ test("sidebar-account-settings-001 Alex’s account menu opens focused preferenc
   const settings = await accountSettings();
   const view = within(settings);
   await view.findByRole("heading", { name: "Preference" });
-  expect(
-    view.getByRole("heading", { name: "Account & security" }),
-  ).toBeInTheDocument();
-  expect(view.getByText("Alex Rivera")).toBeInTheDocument();
-  expect(view.getByText("alex@example.test")).toBeInTheDocument();
-  const manage = getAction("link", "Manage", settings);
-  expect(manage).toHaveAttribute("href", "https://accounts.example.test/user");
-  expect(manage).toHaveAttribute("target", "_blank");
-  expect(manage).toHaveAttribute("rel", expect.stringContaining("noreferrer"));
   click(await findAction("button", "My Okou", settings));
   const proactive = await view.findByRole("region", { name: "Proactive" });
   await expect(

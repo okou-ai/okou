@@ -37,10 +37,7 @@ import { ConnectModal } from "./components/settings/add-connection-dialog.tsx";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { assistantName$ } from "../../signals/branding.ts";
-import {
-  customConnectors$,
-  resetCustomConnectorConnectInput$,
-} from "../../signals/okou-page/settings/custom-connectors.ts";
+import { customConnectors$ } from "../../signals/okou-page/settings/custom-connectors.ts";
 import { CustomConnectorIcon } from "./components/settings/custom-connector-icon.tsx";
 import {
   activeChatConnectorAction$,
@@ -467,7 +464,6 @@ function CustomDirectedConnectCard({
   const connectedLoadable = useLastLoadable(directedConnectCustomConnected$);
   const dialogKey = useGet(directedConnectCustomDialogKey$);
   const setDialogKey = useSet(setDirectedConnectCustomDialogKey$);
-  const resetConnectInput = useSet(resetCustomConnectorConnectInput$);
   const [authorization, connectAuthorization] = useLoadableSet(
     connectCustomConnectorAuthorizationAndContinue$,
   );
@@ -536,7 +532,6 @@ function CustomDirectedConnectCard({
             );
             return;
           }
-          resetConnectInput();
           setDialogKey({ connectorSlug }, signal);
         }}
       />

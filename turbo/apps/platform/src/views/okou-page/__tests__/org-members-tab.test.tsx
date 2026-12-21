@@ -603,7 +603,7 @@ function fundedPackage() {
     return respond(200, {
       tier: "pro",
       currentPeriodEnd: null,
-      supportsFreeMembers: true,
+      supportsMemberAdditions: true,
       allocations: [
         {
           id: "8c5fc10a-fd37-4a31-95c9-0644fc71a918",
@@ -620,7 +620,6 @@ function priceBook() {
   packages(context);
   context.mocks.api(billingUsagePackCatalogContract.get, ({ respond }) => {
     return respond(200, {
-      supportsFreeMembers: true,
       teamBasePriceUsd: 160,
       usagePacks: [
         {
@@ -673,4 +672,23 @@ test("org-members-tab-003 An Atom grant leads through plan choice before member 
   await expect(
     screen.findByRole("group", { name: "Member usage" }),
   ).resolves.toBeInTheDocument();
+});
+test("Editing an invalid invite email clears the validation message until the next blur", async () => {
+  const user = userEvent.setup({ delay: null });
+  roster();
+  directInvites();
+  await people();
+  const dialog = await inviteForm();
+  const input = within(dialog).getByPlaceholderText("email@example.com");
+  await fill(input, "not-an-email");
+  await user.click(
+    within(dialog).getByRole("heading", { name: "Invite member" }),
+  );
+  await expect(
+    within(dialog).findByText("Please enter a valid email address"),
+  ).resolves.toBeVisible();
+  await fill(input, "not-an-email@foundry.org");
+  expect(
+    within(dialog).queryByText("Please enter a valid email address"),
+  ).toBeNull();
 });

@@ -21,6 +21,7 @@ import { checkoutWouldReplaceWithSameOrLowerTier } from "./billing-checkout.serv
 import {
   orgPlanEntitlementValues,
   parseCn2RelayAllowedMetadata,
+  subscriptionRelayMetadata,
 } from "./org-plan-entitlements.service";
 import { trialCreditExtensionWhere } from "./org-credit-expiration";
 import { subscriptionScheduleId } from "./stripe-subscription-schedules.service";
@@ -185,7 +186,7 @@ export function legacyPlanInvoiceEntitlement(
               stripeSubscriptionSnapshotSkipped:
                 "duplicate_stripe_subscription_id",
             }
-          : {},
+          : subscriptionRelayMetadata(args.details.subscription.metadata),
       },
     ),
     stripeProductId: null,

@@ -149,21 +149,8 @@ async fn proxy_registration_projects_captured_model_policy_without_reselection()
 
 #[tokio::test]
 async fn proxy_registration_exports_only_fixed_content_free_operations() {
-    use runner_provider::http::{HttpClient, HttpClientConfig};
-    let server = RawHttpTestServer::spawn(vec![RawHttpAction::Respond(http_response(
-        "200 OK",
-        br#"{"success":true}"#,
-    ))])
-    .await;
     let dir = tempfile::tempdir().unwrap();
-    let mut config = test_executor_config(dir.path()).await;
-    config.http = HttpClient::new(HttpClientConfig {
-        api_url: server.url(),
-        vercel_bypass: None,
-        client_session_id: "registration-observation".into(),
-        runner_version: env!("CARGO_PKG_VERSION"),
-    })
-    .unwrap();
+    let config = test_executor_config(dir.path()).await;
     let mut context = minimal_context();
     context.firewall_token = Some("host-only-firewall-authority".into());
     context.vars = Some(HashMap::from([(
@@ -174,14 +161,8 @@ async fn proxy_registration_exports_only_fixed_content_free_operations() {
     let _session = register_proxy(&config, &context, "10.200.0.3", &mut telemetry)
         .await
         .unwrap();
-    telemetry.flush().await;
-    let requests = server.assert_finished_with_requests().await;
-    assert_eq!(requests.len(), 1);
-    assert!(requests[0].starts_with("POST /api/webhooks/run/telemetry "));
-    let payload: serde_json::Value =
-        serde_json::from_str(requests[0].split_once("\r\n\r\n").unwrap().1).unwrap();
-    assert_eq!(payload["runId"], context.run_id.to_string());
-    let operations = payload["sandboxOperations"].as_array().unwrap();
+    let payload = telemetry.pending_rows();
+    let operations = payload.as_array().unwrap();
     assert_eq!(
         operations
             .iter()
@@ -216,7 +197,7 @@ async fn proxy_registration_exports_only_fixed_content_free_operations() {
     assert_eq!(operations[8]["outcome"], "le_1");
     assert_eq!(operations[7]["duration_ms"], 0);
     assert_eq!(operations[8]["duration_ms"], 0);
-    let body = payload["sandboxOperations"].to_string();
+    let body = payload.to_string();
     for private in [
         context.firewall_token.as_deref().unwrap(),
         "private-variable-value",

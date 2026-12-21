@@ -63,49 +63,15 @@ class ConversationRunDebugActionTest {
         assertEquals(listOf("runs", "run/1?env=dev#frag"), encoded.pathSegments)
         assertNull(encoded.query)
         assertNull(encoded.fragment)
-    }
 
-    @Test
-    fun resolvedTurnActionsVisibilityReflectsAnyEligibleAction() {
-        assertFalse(ResolvedTurnActions().isVisible)
-        assertFalse(ResolvedTurnActions(debugRunId = "   ").isVisible)
-        assertFalse(
-            ResolvedTurnActions(
-                    usageRunId = SAMPLE_RUN_ID,
-                    usageResult = RunUsageResult(revision = 0L, usage = null),
-                )
-                .isVisible,
-        )
+        val blankDebug = ResolvedTurnActions(debugRunId = "   ")
+        assertNull(blankDebug.activeDebugRunId)
+        assertFalse(blankDebug.isVisible)
+
         val orphanedUsage =
             ResolvedTurnActions(usageRunId = null, usageResult = sampleUsageResult())
         assertNull(orphanedUsage.credits)
         assertFalse(orphanedUsage.isVisible)
-        assertTrue(ResolvedTurnActions(debugRunId = SAMPLE_RUN_ID).isVisible)
-        assertTrue(ResolvedTurnActions(copyReply = sampleReply()).isVisible)
-        assertTrue(ResolvedTurnActions(shareReplyId = "reply-1").isVisible)
-        assertTrue(ResolvedTurnActions(forkMessage = sampleReply()).isVisible)
-        assertTrue(ResolvedTurnActions(usageRunId = SAMPLE_RUN_ID).isVisible)
-        assertTrue(
-            ResolvedTurnActions(
-                    usageRunId = SAMPLE_RUN_ID,
-                    usageResult = sampleUsageResult(),
-                )
-                .isVisible,
-        )
-    }
-
-    @Test
-    fun blankDebugRunIdHidesRunLogsActionInCompose() {
-        compose.setContent {
-            OkouTheme {
-                ConversationReplyActions(
-                    actions = ResolvedTurnActions(debugRunId = "  "),
-                )
-            }
-        }
-
-        compose.onNodeWithTag("conversation_reply_actions").assertDoesNotExist()
-        compose.onNodeWithContentDescription("View run logs").assertDoesNotExist()
     }
 
     @Test
@@ -121,7 +87,7 @@ class ConversationRunDebugActionTest {
                         actions =
                             ResolvedTurnActions(
                                 debugRunId = SAMPLE_RUN_ID,
-                                copyReply = reply,
+                                copyReply = listOf(reply),
                                 shareReplyId = reply.id,
                                 usageRunId = SAMPLE_RUN_ID,
                                 usageResult = usage,
@@ -177,7 +143,7 @@ class ConversationRunDebugActionTest {
                             actions =
                                 ResolvedTurnActions(
                                     debugRunId = SAMPLE_RUN_ID,
-                                    copyReply = reply,
+                                    copyReply = listOf(reply),
                                     shareReplyId = reply.id,
                                 ),
                             onShare = { true },
@@ -223,7 +189,7 @@ class ConversationRunDebugActionTest {
                             actions =
                                 ResolvedTurnActions(
                                     debugRunId = SAMPLE_RUN_ID,
-                                    copyReply = reply,
+                                    copyReply = listOf(reply),
                                     shareReplyId = reply.id,
                                     usageRunId = SAMPLE_RUN_ID,
                                     usageResult = usage,

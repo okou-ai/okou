@@ -58,7 +58,7 @@ import org.robolectric.shadows.ShadowDialog
     application = TestOkouApplication::class,
     qualifiers = "en-rUS-w412dp-h892dp-mdpi",
 )
-class MailAttachmentPreviewTest : MailReviewPanelFixture() {
+class MailAttachmentPreviewTest : MailAppPanelFixture() {
     private val viewerToolbarBack =
         hasContentDescription("Back") and hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
     private val inPanel = hasAnyAncestor(hasTestTag("mail-review-panel"))
@@ -100,7 +100,7 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
 
     private fun attachmentSummary(typeResId: Int, bytes: Long) =
         compose.activity.getString(
-            R.string.chat_attachment_type_size,
+            UiR.string.artifact_metadata,
             str(typeResId),
             Formatter.formatShortFileSize(compose.activity, bytes),
         )
@@ -346,7 +346,7 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
             openAttachment("archive.mp4")
             waitExists(hasText(str(R.string.chat_attachment_too_large)) and inAttachmentSheet)
             val videoSummary =
-                attachmentSummary(R.string.chat_attachment_type_video, MaxChatAttachmentBytes + 1L)
+                attachmentSummary(MediaR.string.artifact_video, MaxChatAttachmentBytes + 1L)
             assertSheetItems(listOf(videoSummary, "Close"), listOf("Save", "Open with"))
             tag("artifact_image_toolbar").assertDoesNotExist()
         }
@@ -383,7 +383,7 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
                 failGate.complete(Unit)
             },
         ) {
-            val fileSummary = attachmentSummary(R.string.chat_attachment_type_file, 64L)
+            val fileSummary = attachmentSummary(ArtifactsR.string.artifact_file, 64L)
             val panelDialog = compose.runOnIdle { checkNotNull(ShadowDialog.getLatestDialog()) }
             fun openLoadingSheet(name: String, started: AtomicReference<File?>): Dialog {
                 openAttachment(name)
@@ -535,6 +535,41 @@ class MailAttachmentPreviewTest : MailReviewPanelFixture() {
             assertTrue(downloadedFiles[1].exists())
 
             closeViewerAndAssertPanel { !downloadedFiles[1].exists() }
+        }
+    }
+
+    @Test
+    fun parameterizedJsonAttachmentContentTypePreviewsTextAndCleansStaleTempFiles() {
+        val mailDir = compose.activity.cacheDir.resolve("chat-attachments/mail").apply { mkdirs() }
+        val orphaned = File(mailDir, "mail-orphaned.part").apply { writeText("stale") }
+        withAttachmentPanel(
+            att("payload.json", "application/json; charset=utf-8", 12L, "1"),
+            configure = { it.partText = """{"ok":true}""" },
+        ) {
+            openAttachment("payload.json")
+            waitExists(hasTestTag("artifact_json_preview"))
+            compose.onNodeWithText("\"ok\": true", substring = true).assertIsDisplayed()
+            tag("artifact_preview_title").assertIsDisplayed()
+            text("Open with").assertDoesNotExist()
+            assertFalse(orphaned.exists())
+            closeViewerAndAssertPanel { mailDir.listFiles().orEmpty().isEmpty() }
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun genericPngMailAttachmentOpensTheInlineImagePreview() {
+        withAttachmentPanel(
+            att("Chart.PNG", "application/octet-stream", 16L, "1"),
+            configure = { it.partBytes = mailDiagramPng() },
+        ) {
+            openAttachment("Chart.PNG")
+            val image = hasContentDescription("Chart.PNG")
+            waitExists(image)
+            compose.onNode(image).assertIsDisplayed()
+            desc(str(MediaR.string.artifact_image_actions)).assertIsDisplayed()
+            text("Open").assertDoesNotExist()
+            text("Open with").assertDoesNotExist()
         }
     }
 }

@@ -2,9 +2,11 @@ import {
   array,
   boolean,
   discriminatedUnion,
+  enum as zEnum,
   literal,
   object,
   string,
+  union,
   url,
   uuid,
   type ZodType,
@@ -15,6 +17,9 @@ import type {
   ResponseWithBody,
 } from "../contracts/trpc-contract";
 import { orgContract } from "../contracts/org-routes";
+import { orgMembersContract } from "../contracts/org-member-routes";
+import { runsQueueContract } from "../contracts/run-routes";
+import { computerUseHostsContract } from "../contracts/computer-use";
 import { userPreferencesContract } from "../contracts/user-preferences";
 import { emailSubscriptionContract } from "../contracts/email-subscription";
 import { apiErrorSchema } from "../contracts/api-error";
@@ -84,6 +89,8 @@ import {
   billingUsagePackCreditsContract,
 } from "../contracts/billing";
 import { usageSubscriptionTokensContract } from "../contracts/usage-subscription-tokens";
+import { usageRecordContract } from "../contracts/usage-record";
+import { usageMembersContract } from "../contracts/usage";
 import { artifactAccessContract } from "../contracts/artifact-access";
 import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
 import { artifactCatalogContract } from "../contracts/artifact-catalog";
@@ -97,7 +104,10 @@ import {
 } from "../contracts/personal-model-providers";
 import { connectedConnectorsContract } from "../contracts/connected-connectors";
 import {
+  chatThreadWorkflowScheduleAutomationSchema,
+  eventAutomationSummarySchema,
   workflowAutomationsContract,
+  workflowAutomationSummarySchema,
   workflowScheduleAutomationSummarySchema,
   workflowSummarySchema,
   workflowsCollectionContract,
@@ -116,10 +126,18 @@ import { browserUserActionsContract } from "../contracts/browser-user-actions";
 import { walletUserContract } from "../contracts/wallet";
 import { bankingWorkspaceContract } from "../contracts/banking";
 import {
+  mcpConnectorsContract,
+  toolConfirmationPayloadSchema,
+} from "../contracts/mcp-connectors";
+import {
   mailContract,
   mailDraftSchema,
   mailProviderSchema,
 } from "../contracts/mail";
+import {
+  mailReviewDraftSchema,
+  mailReviewItemSchema,
+} from "../validators/mail";
 import {
   builtinConnectorAutomaticContract,
   builtinConnectorExternalCodeSessionContract,
@@ -129,18 +147,37 @@ import {
   builtinConnectorOauthStartContract,
   builtinConnectorOpenIdStartContract,
 } from "../contracts/connectors";
+import { builtinConnectorsSlugCallbackContract } from "../contracts/connectors-slug-callback";
 import {
   customConnectorAuthModeSchema,
+  customConnectorByIdContract,
   customConnectorFieldSchema,
+  customConnectorHeaderInjectionSchema,
   customConnectorOAuth2Contract,
+  customConnectorOAuthConfigInputSchema,
+  customConnectorOAuthConfigSchema,
+  customConnectorOAuthPkceMethodSchema,
   customConnectorOAuthProviderAdapterSchema,
+  customConnectorOAuthTokenEndpointAuthMethodSchema,
+  customConnectorQueryInjectionSchema,
   customConnectorsContract,
   customConnectorValuesContract,
 } from "../contracts/custom-connectors";
 import { customConnectorIconDataUrlSchema } from "../validators/custom-connector-icon";
+import { customConnectorAccessModeSchema } from "../validators/custom-connectors";
 
 export type KotlinApiDomain =
-  "common" | "core" | "artifacts" | "connectors" | "push" | "remote-devices";
+  | "common"
+  | "core"
+  | "artifacts"
+  | "banking"
+  | "browser"
+  | "connectors"
+  | "mail"
+  | "push"
+  | "remote-devices"
+  | "settings"
+  | "workflows";
 
 export interface KotlinRouteBinding {
   readonly authenticated?: boolean;
@@ -148,11 +185,14 @@ export interface KotlinRouteBinding {
   readonly name: string;
   readonly response: string;
   readonly request?: string;
+  /** Native query projection when the canonical route accepts additional provider parameters. */
+  readonly querySchema?: ZodType;
   readonly route: {
     readonly method: string;
     readonly path: string;
     readonly body?: ZodType | NoBodyMarker | TypeMarker<FormData>;
     readonly contentType?: string;
+    readonly headers?: unknown;
     readonly query?: ZodType;
     readonly pathParams?: ZodType;
     readonly responses: Readonly<
@@ -238,6 +278,14 @@ const historyReadBindings = [
     route: chatThreadMarkReadContract.markRead,
   },
 ] satisfies readonly KotlinRouteBinding[];
+
+const connectorOauthCallbackQuerySchema = object({
+  code: builtinConnectorsSlugCallbackContract.callback.query.shape.code.unwrap(),
+  state:
+    builtinConnectorsSlugCallbackContract.callback.query.shape.state.unwrap(),
+  responseMode:
+    builtinConnectorsSlugCallbackContract.callback.query.shape.responseMode.unwrap(),
+});
 
 const connectorBindings = [
   {
@@ -350,6 +398,13 @@ const connectorBindings = [
     route: builtinConnectorOauthStartContract.start,
   },
   {
+    name: "connectorOauthCallback",
+    domain: "connectors",
+    response: "ConnectorOauthCallback",
+    querySchema: connectorOauthCallbackQuerySchema,
+    route: builtinConnectorsSlugCallbackContract.callback,
+  },
+  {
     name: "connectorOpenIdStart",
     domain: "connectors",
     response: "ConnectorOauthStart",
@@ -410,99 +465,136 @@ const connectorBindings = [
 /** Only routes used by the installed native client, not every Web contract. */
 export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
   {
+    domain: "browser",
     name: "browserUserAction",
     response: "BrowserUserActionResponse",
     route: browserUserActionsContract.get,
   },
   {
+    domain: "browser",
     name: "preflightBrowserUserAction",
     request: "BrowserUserActionEmptyRequest",
     response: "BrowserUserActionResponse",
     route: browserUserActionsContract.preflight,
   },
   {
+    domain: "browser",
     name: "prepareBrowserUserActionFileUpload",
     request: "BrowserUserActionFileUploadPrepareRequest",
     response: "BrowserUserActionFileUploadPrepareResponse",
     route: browserUserActionsContract.prepareFileUpload,
   },
   {
+    domain: "browser",
     name: "applyBrowserUserAction",
     request: "BrowserUserActionApplyRequest",
     response: "BrowserUserActionResponse",
     route: browserUserActionsContract.apply,
   },
   {
+    domain: "browser",
     name: "cancelBrowserUserAction",
     request: "BrowserUserActionEmptyRequest",
     response: "BrowserUserActionResponse",
     route: browserUserActionsContract.cancel,
   },
   {
+    domain: "banking",
     name: "bankingStatus",
     response: "BankingWorkspaceStatus",
     route: bankingWorkspaceContract.accessRequestStatus,
   },
   {
+    domain: "banking",
     name: "createBankingConnectSession",
     request: "CreateBankingConnectSessionRequest",
     response: "BankingConnectSession",
     route: bankingWorkspaceContract.createConnectSession,
   },
   {
+    domain: "banking",
     name: "saveBankingGrant",
     request: "SaveBankingGrantRequest",
     response: "BankingWorkspaceStatus",
     route: bankingWorkspaceContract.saveGrant,
   },
   {
+    domain: "banking",
     name: "revokeBankingGrant",
     request: "RevokeBankingGrantRequest",
     response: "BankingWorkspaceStatus",
     route: bankingWorkspaceContract.revokeGrant,
   },
   {
+    domain: "connectors",
+    name: "mcpToolForm",
+    response: "McpToolConfirmation",
+    route: mcpConnectorsContract.toolForm,
+  },
+  {
+    domain: "connectors",
+    name: "answerMcpToolForm",
+    request: "McpToolAnswerRequest",
+    response: "McpToolCallback",
+    route: mcpConnectorsContract.answerToolForm,
+  },
+  {
+    domain: "mail",
     name: "mailDraft",
     response: "MailDraftResponse",
     route: mailContract.getDraft,
   },
   {
+    domain: "mail",
     name: "mailDraftBatch",
     response: "MailDraftBatch",
     route: mailContract.getBatch,
   },
   {
+    domain: "mail",
+    name: "reviewMailDraftBatch",
+    response: "ResponseBody",
+    route: mailContract.reviewBatch,
+  },
+  {
+    domain: "mail",
     name: "sendMailDraft",
     response: "MailDraftResponse",
     route: mailContract.sendDraft,
   },
   {
+    domain: "mail",
     name: "sendMailDrafts",
     request: "SendMailDraftsRequest",
     response: "SendMailDraftsResponse",
     route: mailContract.sendDrafts,
   },
   {
+    domain: "mail",
     name: "deleteMailDraft",
     response: "Unit",
     route: mailContract.deleteDraft,
   },
   {
+    domain: "mail",
     name: "mailDraftPart",
     response: "ResponseBody",
     route: mailContract.getAttachment,
   },
   {
+    domain: "browser",
     name: "browserSession",
     response: "BrowserSessionResponse",
     route: browserContract.get,
   },
   {
+    domain: "browser",
     name: "browserAuthorizationRequest",
     response: "BrowserAuthorizationRequest",
     route: browserAuthorizationRequestsContract.get,
   },
   {
+    domain: "browser",
     name: "applyBrowserAuthorizationRequest",
     request: "ApplyBrowserAuthorizationRequest",
     response: "BrowserAuthorizationResult",
@@ -576,70 +668,95 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: hostContract.siteUrl,
   },
   {
+    domain: "workflows",
     name: "connectedConnectors",
     response: "ConnectedConnectors",
     route: connectedConnectorsContract.list,
   },
   {
+    domain: "workflows",
     name: "workflows",
     response: "Workflows",
     route: workflowsCollectionContract.list,
   },
   {
+    domain: "workflows",
     name: "composerWorkflows",
     response: "ComposerWorkflows",
     route: workflowsCollectionContract.composer,
   },
   {
+    domain: "workflows",
     name: "recentComposerWorkflows",
     response: "RecentComposerWorkflows",
     route: workflowsCollectionContract.recent,
   },
   {
+    domain: "workflows",
     name: "recordComposerWorkflowUse",
     request: "RecordComposerWorkflowUseRequest",
     response: "RecordedComposerWorkflowUse",
     route: workflowsCollectionContract.recordRecentUse,
   },
   {
+    domain: "workflows",
     name: "workflow",
     response: "WorkflowDetail",
     route: workflowsDetailContract.get,
   },
   {
+    domain: "workflows",
     name: "updateWorkflow",
     request: "UpdateWorkflowRequest",
     response: "WorkflowDetail",
     route: workflowsDetailContract.update,
   },
   {
+    domain: "workflows",
+    name: "chatWorkflowAutomations",
+    response: "ChatWorkflowAutomations",
+    route: workflowAutomationsContract.listForChatThread,
+  },
+  {
+    domain: "workflows",
+    name: "runWorkflowAutomation",
+    response: "WorkflowRunResponse",
+    route: workflowAutomationsContract.run,
+  },
+  {
+    domain: "workflows",
     name: "workspaceWorkflowAutomations",
     response: "WorkspaceWorkflowAutomations",
     route: workflowAutomationsContract.listWorkspace,
   },
   {
+    domain: "workflows",
     name: "workflowAutomation",
     response: "WorkflowAutomation",
     route: workflowAutomationsContract.get,
   },
   {
+    domain: "workflows",
     name: "createWorkflowAutomation",
     request: "CreateWorkflowAutomationRequest",
     response: "WorkflowAutomation",
     route: workflowAutomationsContract.create,
   },
   {
+    domain: "workflows",
     name: "updateWorkflowAutomation",
     request: "UpdateWorkflowAutomationRequest",
     response: "WorkflowAutomation",
     route: workflowAutomationsContract.update,
   },
   {
+    domain: "workflows",
     name: "enableWorkflowAutomation",
     response: "WorkflowAutomation",
     route: workflowAutomationsContract.enable,
   },
   {
+    domain: "workflows",
     name: "disableWorkflowAutomation",
     response: "WorkflowAutomation",
     route: workflowAutomationsContract.disable,
@@ -666,104 +783,134 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: composerDraftContract.patch,
   },
   {
+    name: "syncWorkspaceDraft",
+    request: "SaveWorkspaceDraft",
+    response: "DraftReceipt",
+    route: composerDraftContract.sync,
+  },
+  {
     name: "saveThreadDraft",
     request: "SaveThreadDraft",
     response: "Unit",
     route: chatThreadByIdContract.patch,
   },
   {
+    name: "syncThreadDraft",
+    request: "SaveThreadDraft",
+    response: "DraftReceipt",
+    route: chatThreadDraftContract.sync,
+  },
+  {
+    domain: "settings",
     name: "userModels",
     response: "UserModels",
     route: modelsV2Contract.list,
   },
   {
+    domain: "settings",
     name: "updateDefaultModelPreference",
     request: "UpdateDefaultModelPreference",
     response: "DefaultModelPreference",
     route: userModelPreferenceContract.update,
   },
   {
+    domain: "settings",
     name: "updateImageModelPreference",
     request: "UpdateImageModelPreference",
     response: "DefaultModelPreference",
     route: userModelPreferenceContract.updateImageModel,
   },
   {
+    domain: "settings",
     name: "paidToolPreferences",
     response: "PaidToolPreferences",
     route: paidToolsContract.get,
   },
   {
+    domain: "settings",
     name: "updatePaidTool",
     request: "UpdatePaidTool",
     response: "PaidToolUpdate",
     route: paidToolsContract.update,
   },
   {
+    domain: "settings",
     name: "emailSubscription",
     response: "EmailSubscription",
     route: emailSubscriptionContract.get,
   },
   {
+    domain: "settings",
     name: "updateEmailSubscription",
     request: "UpdateEmailSubscriptionRequest",
     response: "EmailSubscriptionUpdate",
     route: emailSubscriptionContract.update,
   },
   {
+    domain: "settings",
     name: "featureSwitches",
     response: "FeatureSwitches",
     route: featureSwitchesContract.get,
   },
   {
+    domain: "settings",
     name: "enabledFeatureSwitches",
     response: "EnabledFeatureSwitches",
     route: featureSwitchesContract.enabled,
   },
   {
+    domain: "settings",
     name: "labFeatureSwitches",
     response: "LabFeatureSwitches",
     route: featureSwitchesContract.lab,
   },
   {
+    domain: "settings",
     name: "updateFeatureSwitches",
     request: "UpdateFeatureSwitchesRequest",
     response: "FeatureSwitches",
     route: featureSwitchesContract.update,
   },
   {
+    domain: "settings",
     name: "resetFeatureSwitches",
     response: "DeletedFeatureSwitches",
     route: featureSwitchesContract.delete,
   },
   {
+    domain: "settings",
     name: "morningBriefPreference",
     response: "MorningBriefPreference",
     route: morningBriefPreferenceContract.get,
   },
   {
+    domain: "settings",
     name: "updateMorningBriefPreference",
     request: "SetMorningBriefPreference",
     response: "MorningBriefPreference",
     route: morningBriefPreferenceContract.update,
   },
   {
+    domain: "settings",
     name: "proactiveSuggestionsPreference",
     response: "ProactiveSuggestionsPreference",
     route: proactiveSuggestionsContract.get,
   },
   {
+    domain: "settings",
     name: "updateProactiveSuggestionsWithFeed",
     request: "SetProactiveSuggestionsPreference",
     response: "ProactiveSuggestionsPreference",
     route: proactiveSuggestionsContract.updateWithFeed,
   },
   {
+    domain: "settings",
     name: "forYouSources",
     response: "ForYouSources",
     route: feedContract.sources,
   },
   {
+    domain: "settings",
     name: "updateForYouSources",
     request: "UpdateForYouSources",
     response: "ForYouSources",
@@ -799,16 +946,19 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: chatThreadMetadataContract.get,
   },
   {
+    domain: "settings",
     name: "recoverySubscriptions",
     response: "RecoverySubscriptions",
     route: thirdPartySubscriptionsMainContract.list,
   },
   {
+    domain: "settings",
     name: "personalSubscription",
     response: "RecoverySubscriptionsSubscriptionsItem",
     route: personalSubscriptionsContract.get,
   },
   {
+    domain: "settings",
     name: "recoveryBilling",
     response: "RecoveryBilling",
     route: billingStatusContract.get,
@@ -826,22 +976,38 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: walletUserContract.spendStatus,
   },
   {
+    domain: "settings",
     name: "usagePackCredits",
     response: "UsagePackCredits",
     route: billingUsagePackCreditsContract.get,
   },
   {
+    domain: "settings",
     name: "subscriptionTokenUsage",
     response: "UsageSubscriptionTokens",
     route: usageSubscriptionTokensContract.get,
   },
   {
+    domain: "settings",
+    name: "usageRecord",
+    response: "UsageRecord",
+    route: usageRecordContract.get,
+  },
+  {
+    domain: "settings",
+    name: "usageMembers",
+    response: "UsageMembers",
+    route: usageMembersContract.get,
+  },
+  {
+    domain: "settings",
     name: "activateModelAccount",
     request: "ActivateModelAccountRequest",
     response: "ActivatedModelAccount",
     route: personalModelProviderAccountsByIdContract.activate,
   },
   {
+    domain: "settings",
     name: "resetSubscription",
     request: "ResetSubscriptionRequest",
     response: "ResetSubscriptionResult",
@@ -910,11 +1076,51 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: remoteDevicesContract.list,
   },
   {
+    name: "remoteDeviceReleases",
+    domain: "remote-devices",
+    response: "RemoteDeviceReleases",
+    route: remoteDevicesContract.releases,
+  },
+  {
+    name: "updateRemoteDevice",
+    domain: "remote-devices",
+    request: "UpdateRemoteDeviceRequest",
+    response: "Unit",
+    route: remoteDevicesContract.update,
+  },
+  {
+    name: "renameRemoteDevice",
+    domain: "remote-devices",
+    request: "RenameRemoteDeviceRequest",
+    response: "RemoteDevice",
+    route: remoteDevicesContract.rename,
+  },
+  {
+    name: "deleteRemoteDevice",
+    domain: "remote-devices",
+    response: "Unit",
+    route: remoteDevicesContract.delete,
+  },
+  {
+    name: "setRemoteDeviceSharing",
+    domain: "remote-devices",
+    request: "SetRemoteDeviceSharingRequest",
+    response: "Unit",
+    route: remoteDevicesContract.setSharing,
+  },
+  {
     name: "approveRemoteConnection",
     domain: "remote-devices",
     request: "ApproveRemoteConnectionRequest",
     response: "RemoteDevice",
     route: remoteDevicesContract.approveConnection,
+  },
+  {
+    name: "approveRemoteBatch",
+    domain: "remote-devices",
+    request: "ApproveRemoteBatchRequest",
+    response: "Unit",
+    route: remoteDevicesContract.approveBatch,
   },
   {
     name: "setRemoteDeviceServiceAccess",
@@ -924,16 +1130,34 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: remoteDevicesContract.setServiceAccess,
   },
   {
+    name: "computerUseHost",
+    domain: "remote-devices",
+    response: "ComputerUseHostStatus",
+    route: computerUseHostsContract.get,
+  },
+  {
+    name: "orgMembers",
+    response: "OrgMembers",
+    route: orgMembersContract.members,
+  },
+  {
+    name: "runsQueue",
+    response: "RunsQueue",
+    route: runsQueueContract.getQueue,
+  },
+  {
     name: "onboardingStatus",
     response: "OnboardingStatus",
     route: onboardingStatusContract.getStatus,
   },
   {
+    domain: "settings",
     name: "personalInstructions",
     response: "PersonalInstructions",
     route: instructionsContract.get,
   },
   {
+    domain: "settings",
     name: "updatePersonalInstructions",
     response: "PersonalInstructions",
     request: "UpdateInstructionsRequest",
@@ -951,17 +1175,20 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: platformRealtimeTokenContract.get,
   },
   {
+    domain: "settings",
     name: "preferences",
     response: "UserPreferences",
     route: userPreferencesContract.get,
   },
   {
+    domain: "settings",
     name: "initializePreferences",
     response: "UserPreferences",
     request: "InitializePreferencesRequest",
     route: userPreferencesContract.initialize,
   },
   {
+    domain: "settings",
     name: "updatePreferences",
     response: "UserPreferences",
     request: "UpdatePreferencesRequest",
@@ -1121,6 +1348,39 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: customConnectorsContract.list,
   },
   {
+    name: "customConnectorCreate",
+    domain: "connectors",
+    request: "CustomConnectorCreateRequest",
+    response: "CustomConnector",
+    route: customConnectorsContract.create,
+  },
+  {
+    name: "customConnectorGet",
+    domain: "connectors",
+    response: "CustomConnector",
+    route: customConnectorByIdContract.get,
+  },
+  {
+    name: "customConnectorUpdate",
+    domain: "connectors",
+    request: "CustomConnectorUpdateRequest",
+    response: "CustomConnector",
+    route: customConnectorByIdContract.update,
+  },
+  {
+    name: "customConnectorShare",
+    domain: "connectors",
+    request: "CustomConnectorShareRequest",
+    response: "Unit",
+    route: customConnectorByIdContract.share,
+  },
+  {
+    name: "customConnectorDelete",
+    domain: "connectors",
+    response: "Unit",
+    route: customConnectorByIdContract.delete,
+  },
+  {
     name: "customConnectorOauthStart",
     domain: "connectors",
     request: "CustomConnectorOauthStartRequest",
@@ -1203,18 +1463,39 @@ const connectorTypeBindings: KotlinTypeBinding[] = connectorBindings.flatMap(
   },
 );
 
-const customConnectorOauthConfigReadSchema = object({
-  providerAdapter: customConnectorOAuthProviderAdapterSchema,
+// Chat rows add the owning workflow inline to the same schedule and event
+// variants. Share the native union with workflow detail and the directory.
+const chatWorkflowSchema =
+  chatThreadWorkflowScheduleAutomationSchema.shape.workflow;
+const chatOwner = { workflow: chatWorkflowSchema.optional() };
+const automationReadSchema = union([
+  workflowScheduleAutomationSummarySchema.extend(chatOwner),
+  ...eventAutomationSummarySchema.options.map((rule) => {
+    return rule.extend(chatOwner);
+  }),
+]);
+
+const customConnectorKindSchema = zEnum(["http", "mcp"]);
+
+const customConnectorAccessReadSchema = object({
+  mode: customConnectorAccessModeSchema,
+  owner: boolean(),
 });
 
 const customConnectorReadSchema = object({
   id: uuid(),
   slug: string(),
   displayName: string(),
+  kind: customConnectorKindSchema,
+  endpoint: string().optional(),
+  prefixTemplates: array(string()),
+  access: customConnectorAccessReadSchema.optional(),
   iconDataUrl: customConnectorIconDataUrlSchema.nullable().optional(),
   authMode: customConnectorAuthModeSchema,
   fields: array(customConnectorFieldSchema),
-  oauthConfig: customConnectorOauthConfigReadSchema.optional(),
+  headerInjections: array(customConnectorHeaderInjectionSchema),
+  queryInjections: array(customConnectorQueryInjectionSchema),
+  oauthConfig: customConnectorOAuthConfigSchema.optional(),
   connected: boolean().optional(),
   connectedAccountId: uuid().optional(),
   missingRequiredFields: array(string()).optional(),
@@ -1222,6 +1503,27 @@ const customConnectorReadSchema = object({
 });
 
 const customConnectorTypeBindings: readonly KotlinTypeBinding[] = [
+  {
+    name: "CustomConnectorKind",
+    domain: "connectors",
+    schema: customConnectorKindSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "CustomConnectorAccessMode",
+    domain: "connectors",
+    schema: customConnectorAccessModeSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "CustomConnectorAccess",
+    domain: "connectors",
+    schema: customConnectorAccessReadSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
   {
     name: "CustomConnectorAuthMode",
     domain: "connectors",
@@ -1237,16 +1539,52 @@ const customConnectorTypeBindings: readonly KotlinTypeBinding[] = [
     reusableOutput: true,
   },
   {
+    name: "CustomConnectorHeaderInjection",
+    domain: "connectors",
+    schema: customConnectorHeaderInjectionSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "CustomConnectorQueryInjection",
+    domain: "connectors",
+    schema: customConnectorQueryInjectionSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "CustomConnectorOauthProviderAdapter",
+    domain: "connectors",
+    schema: customConnectorOAuthProviderAdapterSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "CustomConnectorOauthTokenEndpointAuthMethod",
+    domain: "connectors",
+    schema: customConnectorOAuthTokenEndpointAuthMethodSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    name: "CustomConnectorOauthPkceMethod",
+    domain: "connectors",
+    schema: customConnectorOAuthPkceMethodSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
     name: "CustomConnectorOauthConfig",
     domain: "connectors",
-    schema: customConnectorOauthConfigReadSchema,
+    schema: customConnectorOAuthConfigSchema,
     direction: "output",
     reusableOutput: true,
   },
   {
     name: "CustomConnector",
     domain: "connectors",
-    schema: customConnectorReadSchema,
+    schema: customConnectorByIdContract.get.responses[200],
+    readSchema: customConnectorReadSchema,
     direction: "output",
     reusableOutput: true,
   },
@@ -1258,6 +1596,80 @@ const customConnectorTypeBindings: readonly KotlinTypeBinding[] = [
       connectors: array(customConnectorReadSchema),
     }),
     direction: "output",
+  },
+  {
+    name: "CustomConnectorAuthModeInput",
+    domain: "connectors",
+    schema: customConnectorAuthModeSchema,
+    direction: "input",
+    reusableInput: true,
+  },
+  {
+    name: "CustomConnectorFieldInput",
+    domain: "connectors",
+    schema: customConnectorFieldSchema,
+    direction: "input",
+    reusableInput: true,
+  },
+  {
+    name: "CustomConnectorHeaderInjectionInput",
+    domain: "connectors",
+    schema: customConnectorHeaderInjectionSchema,
+    direction: "input",
+    reusableInput: true,
+  },
+  {
+    name: "CustomConnectorQueryInjectionInput",
+    domain: "connectors",
+    schema: customConnectorQueryInjectionSchema,
+    direction: "input",
+    reusableInput: true,
+  },
+  {
+    name: "CustomConnectorOauthProviderAdapterInput",
+    domain: "connectors",
+    schema: customConnectorOAuthProviderAdapterSchema,
+    direction: "input",
+    reusableInput: true,
+  },
+  {
+    name: "CustomConnectorOauthTokenEndpointAuthMethodInput",
+    domain: "connectors",
+    schema: customConnectorOAuthTokenEndpointAuthMethodSchema,
+    direction: "input",
+    reusableInput: true,
+  },
+  {
+    name: "CustomConnectorOauthPkceMethodInput",
+    domain: "connectors",
+    schema: customConnectorOAuthPkceMethodSchema,
+    direction: "input",
+    reusableInput: true,
+  },
+  {
+    name: "CustomConnectorOauthConfigInput",
+    domain: "connectors",
+    schema: customConnectorOAuthConfigInputSchema,
+    direction: "input",
+    reusableInput: true,
+  },
+  {
+    name: "CustomConnectorCreateRequest",
+    domain: "connectors",
+    schema: customConnectorsContract.create.body,
+    direction: "input",
+  },
+  {
+    name: "CustomConnectorUpdateRequest",
+    domain: "connectors",
+    schema: customConnectorByIdContract.update.body,
+    direction: "input",
+  },
+  {
+    name: "CustomConnectorShareRequest",
+    domain: "connectors",
+    schema: customConnectorByIdContract.share.body,
+    direction: "input",
   },
   {
     name: "CustomConnectorOauthStartRequest",
@@ -1304,56 +1716,102 @@ const customConnectorTypeBindings: readonly KotlinTypeBinding[] = [
 export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   ...customConnectorTypeBindings,
   {
+    domain: "browser",
     name: "BrowserUserActionResponse",
     schema: browserUserActionsContract.get.responses[200],
     direction: "output",
   },
   {
+    domain: "browser",
     name: "BrowserUserActionEmptyRequest",
     schema: browserUserActionsContract.preflight.body,
     direction: "input",
   },
   {
+    domain: "browser",
     name: "BrowserUserActionFileUploadPrepareRequest",
     schema: browserUserActionsContract.prepareFileUpload.body,
     direction: "input",
   },
   {
+    domain: "browser",
     name: "BrowserUserActionFileUploadPrepareResponse",
     schema: browserUserActionsContract.prepareFileUpload.responses[200],
     direction: "output",
   },
   {
+    domain: "browser",
     name: "BrowserUserActionApplyRequest",
     schema: browserUserActionsContract.apply.body,
     direction: "input",
   },
   {
+    domain: "banking",
     name: "BankingWorkspaceStatus",
     schema: bankingWorkspaceContract.accessRequestStatus.responses[200],
     direction: "output",
   },
   {
+    domain: "banking",
     name: "CreateBankingConnectSessionRequest",
     schema: bankingWorkspaceContract.createConnectSession.body,
     direction: "input",
   },
   {
+    domain: "banking",
     name: "BankingConnectSession",
     schema: bankingWorkspaceContract.createConnectSession.responses[200],
     direction: "output",
   },
   {
+    domain: "banking",
     name: "SaveBankingGrantRequest",
     schema: bankingWorkspaceContract.saveGrant.body,
     direction: "input",
   },
   {
+    domain: "banking",
     name: "RevokeBankingGrantRequest",
     schema: bankingWorkspaceContract.revokeGrant.body,
     direction: "input",
   },
   {
+    domain: "connectors",
+    name: "McpToolConfirmationPayload",
+    schema: toolConfirmationPayloadSchema,
+    representation: "raw-object",
+    direction: "output",
+  },
+  {
+    domain: "connectors",
+    name: "McpToolCallback",
+    schema: mcpConnectorsContract.answerToolForm.responses[200],
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    domain: "connectors",
+    name: "McpToolConfirmation",
+    schema: mcpConnectorsContract.toolForm.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "connectors",
+    name: "McpToolAnswerContent",
+    schema:
+      mcpConnectorsContract.answerToolForm.body.shape.answer.options[0].shape
+        .content,
+    representation: "raw-object",
+    direction: "input",
+  },
+  {
+    domain: "connectors",
+    name: "McpToolAnswerRequest",
+    schema: mcpConnectorsContract.answerToolForm.body,
+    direction: "input",
+  },
+  {
+    domain: "browser",
     name: "BrowserSessionResponse",
     schema: browserContract.get.responses[200],
     readSchema: browserContract.get.responses[200]
@@ -1375,11 +1833,26 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    domain: "mail",
     name: "MailDraftBatch",
     schema: mailContract.getBatch.responses[200],
     direction: "output",
   },
   {
+    domain: "mail",
+    name: "MailReviewDraft",
+    schema: mailReviewDraftSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    domain: "mail",
+    name: "MailReviewItem",
+    schema: mailReviewItemSchema,
+    direction: "output",
+  },
+  {
+    domain: "mail",
     name: "MailDraftResponseMailDraft",
     schema: mailDraftSchema,
     readSchema: mailDraftSchema.options[0]
@@ -1416,6 +1889,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     reusableOutput: true,
   },
   {
+    domain: "mail",
     name: "MailDraftResponse",
     schema: mailContract.getDraft.responses[200],
     readSchema: mailContract.getDraft.responses[200].omit({
@@ -1424,11 +1898,13 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    domain: "mail",
     name: "SendMailDraftsRequest",
     schema: mailContract.sendDrafts.body,
     direction: "input",
   },
   {
+    domain: "mail",
     name: "SendMailDraftsResponse",
     schema: mailContract.sendDrafts.responses[200],
     readSchema: mailContract.sendDrafts.responses[200].extend({
@@ -1439,16 +1915,19 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    domain: "browser",
     name: "BrowserAuthorizationRequest",
     schema: browserAuthorizationRequestsContract.get.responses[200],
     direction: "output",
   },
   {
+    domain: "browser",
     name: "ApplyBrowserAuthorizationRequest",
     schema: browserAuthorizationRequestsContract.apply.body,
     direction: "input",
   },
   {
+    domain: "browser",
     name: "BrowserAuthorizationResult",
     schema: browserAuthorizationRequestsContract.apply.responses[200],
     direction: "output",
@@ -1527,25 +2006,37 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    domain: "workflows",
     name: "ConnectedConnectors",
     schema: connectedConnectorsContract.list.responses[200],
     direction: "output",
   },
   {
+    domain: "workflows",
     name: "WorkflowSummary",
     schema: workflowSummarySchema,
     direction: "output",
     reusableOutput: true,
   },
   {
+    domain: "workflows",
     name: "WorkflowAutomationRuleOrigin",
     schema: workflowScheduleAutomationSummarySchema.shape.official.unwrap(),
     direction: "output",
     reusableOutput: true,
   },
   {
+    domain: "workflows",
+    name: "ChatWorkflow",
+    schema: chatWorkflowSchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    domain: "workflows",
     name: "WorkflowAutomation",
     schema: workflowAutomationsContract.enable.responses[200],
+    readSchema: automationReadSchema,
     direction: "output",
     reusableOutput: true,
     unionFields: [
@@ -1555,54 +2046,78 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
       "nextRunAt",
       "lastRunAt",
       "official",
+      "workflow",
     ],
   },
   {
+    domain: "workflows",
+    name: "ChatWorkflowAutomations",
+    schema: workflowAutomationsContract.listForChatThread.responses[200],
+    readSchema: array(workflowAutomationSummarySchema),
+    direction: "output",
+  },
+  {
+    domain: "workflows",
+    name: "WorkflowRunResponse",
+    schema: workflowAutomationsContract.run.responses[201],
+    direction: "output",
+  },
+  {
+    domain: "workflows",
     name: "Workflows",
     schema: workflowsCollectionContract.list.responses[200],
     direction: "output",
   },
   {
+    domain: "workflows",
     name: "ComposerWorkflows",
     schema: workflowsCollectionContract.composer.responses[200],
     direction: "output",
   },
   {
+    domain: "workflows",
     name: "RecentComposerWorkflows",
     schema: workflowsCollectionContract.recent.responses[200],
     direction: "output",
   },
   {
+    domain: "workflows",
     name: "RecordComposerWorkflowUseRequest",
     schema: workflowsCollectionContract.recordRecentUse.body,
     direction: "input",
   },
   {
+    domain: "workflows",
     name: "RecordedComposerWorkflowUse",
     schema: workflowsCollectionContract.recordRecentUse.responses[200],
     direction: "output",
   },
   {
+    domain: "workflows",
     name: "WorkflowDetail",
     schema: workflowsDetailContract.get.responses[200],
     direction: "output",
   },
   {
+    domain: "workflows",
     name: "UpdateWorkflowRequest",
     schema: workflowsDetailContract.update.body,
     direction: "input",
   },
   {
+    domain: "workflows",
     name: "WorkspaceWorkflowAutomations",
     schema: workflowAutomationsContract.listWorkspace.responses[200],
     direction: "output",
   },
   {
+    domain: "workflows",
     name: "CreateWorkflowAutomationRequest",
     schema: workflowAutomationsContract.create.body,
     direction: "input",
   },
   {
+    domain: "workflows",
     name: "UpdateWorkflowAutomationRequest",
     schema: workflowAutomationsContract.update.body,
     direction: "input",
@@ -1740,6 +2255,11 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     representation: "raw-object",
   },
   {
+    name: "DraftReceipt",
+    schema: composerDraftContract.sync.responses[200],
+    direction: "output",
+  },
+  {
     name: "SaveWorkspaceDraft",
     schema: composerDraftContract.patch.body,
     direction: "input",
@@ -1750,6 +2270,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "input",
   },
   {
+    domain: "settings",
     name: "UserModels",
     schema: modelsV2Contract.list.responses[200],
     readSchema: v2ModelsResponseSchema.extend({
@@ -1769,6 +2290,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    domain: "settings",
     name: "DefaultModelPreference",
     schema: userModelPreferenceContract.update.responses[200],
     readSchema: userModelPreferenceContract.update.responses[200]
@@ -1781,46 +2303,55 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    domain: "settings",
     name: "UpdateDefaultModelPreference",
     schema: userModelPreferenceContract.update.body,
     direction: "input",
   },
   {
+    domain: "settings",
     name: "UpdateImageModelPreference",
     schema: imageModelPreferenceSchema,
     direction: "input",
   },
   {
+    domain: "settings",
     name: "PaidToolPreferences",
     schema: paidToolsContract.get.responses[200],
     direction: "output",
   },
   {
+    domain: "settings",
     name: "UpdatePaidTool",
     schema: paidToolsContract.update.body,
     direction: "input",
   },
   {
+    domain: "settings",
     name: "PaidToolUpdate",
     schema: paidToolsContract.update.responses[200],
     direction: "output",
   },
   {
+    domain: "settings",
     name: "EmailSubscription",
     schema: emailSubscriptionContract.get.responses[200],
     direction: "output",
   },
   {
+    domain: "settings",
     name: "UpdateEmailSubscriptionRequest",
     schema: emailSubscriptionContract.update.body,
     direction: "input",
   },
   {
+    domain: "settings",
     name: "EmailSubscriptionUpdate",
     schema: emailSubscriptionContract.update.responses[200],
     direction: "output",
   },
   {
+    domain: "settings",
     name: "FeatureSwitches",
     schema: featureSwitchesContract.get.responses[200],
     readSchema: featureSwitchesContract.get.responses[200].pick({
@@ -1829,51 +2360,61 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    domain: "settings",
     name: "EnabledFeatureSwitches",
     schema: featureSwitchesContract.enabled.responses[200],
     direction: "output",
   },
   {
+    domain: "settings",
     name: "LabFeatureSwitches",
     schema: featureSwitchesContract.lab.responses[200],
     direction: "output",
   },
   {
+    domain: "settings",
     name: "UpdateFeatureSwitchesRequest",
     schema: featureSwitchesContract.update.body,
     direction: "input",
   },
   {
+    domain: "settings",
     name: "DeletedFeatureSwitches",
     schema: featureSwitchesContract.delete.responses[200],
     direction: "output",
   },
   {
+    domain: "settings",
     name: "MorningBriefPreference",
     schema: morningBriefPreferenceContract.get.responses[200],
     direction: "output",
   },
   {
+    domain: "settings",
     name: "SetMorningBriefPreference",
     schema: morningBriefPreferenceContract.update.body,
     direction: "input",
   },
   {
+    domain: "settings",
     name: "ProactiveSuggestionsPreference",
     schema: proactiveSuggestionsContract.get.responses[200],
     direction: "output",
   },
   {
+    domain: "settings",
     name: "SetProactiveSuggestionsPreference",
     schema: proactiveSuggestionsContract.updateWithFeed.body,
     direction: "input",
   },
   {
+    domain: "settings",
     name: "ForYouSources",
     schema: feedContract.sources.responses[200],
     direction: "output",
   },
   {
+    domain: "settings",
     name: "UpdateForYouSources",
     schema: feedContract.updateSources.body,
     direction: "input",
@@ -1958,6 +2499,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    domain: "settings",
     name: "RecoverySubscriptionsSubscriptionsItem",
     schema: personalSubscriptionsContract.get.responses[200],
     direction: "output",
@@ -1965,11 +2507,13 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     reusableOutput: true,
   },
   {
+    domain: "settings",
     name: "RecoverySubscriptions",
     schema: thirdPartySubscriptionsMainContract.list.responses[200],
     direction: "output",
   },
   {
+    domain: "settings",
     name: "RecoveryBilling",
     schema: billingStatusContract.get.responses[200],
     direction: "output",
@@ -1995,26 +2539,37 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    domain: "settings",
     name: "UsagePackCredits",
     schema: billingUsagePackCreditsContract.get.responses[200],
-    readSchema: billingUsagePackCreditsContract.get.responses[200].pick({
-      totalCredits: true,
-      purchasedCredits: true,
-      bonusCredits: true,
-    }),
     direction: "output",
   },
   {
+    domain: "settings",
     name: "UsageSubscriptionTokens",
     schema: usageSubscriptionTokensContract.get.responses[200],
     direction: "output",
   },
   {
+    domain: "settings",
+    name: "UsageRecord",
+    schema: usageRecordContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "settings",
+    name: "UsageMembers",
+    schema: usageMembersContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "settings",
     name: "ActivateModelAccountRequest",
     schema: personalModelProviderAccountsByIdContract.activate.body,
     direction: "input",
   },
   {
+    domain: "settings",
     name: "ActivatedModelAccount",
     schema: personalModelProviderAccountsByIdContract.activate.responses[200],
     readSchema:
@@ -2025,12 +2580,14 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    domain: "settings",
     name: "ResetSubscriptionRequest",
     schema:
       personalModelProviderAccountsByIdContract.resetSubscriptionUsage.body,
     direction: "input",
   },
   {
+    domain: "settings",
     name: "ResetSubscriptionResult",
     schema:
       personalModelProviderAccountsByIdContract.resetSubscriptionUsage
@@ -2038,6 +2595,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    domain: "common",
     name: "SessionOutputDelta",
     schema: sessionOutputDeltaSchema,
     direction: "output",
@@ -2140,9 +2698,39 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    name: "RemoteDeviceReleases",
+    domain: "remote-devices",
+    schema: remoteDevicesContract.releases.responses[200],
+    direction: "output",
+  },
+  {
+    name: "UpdateRemoteDeviceRequest",
+    domain: "remote-devices",
+    schema: remoteDevicesContract.update.body,
+    direction: "input",
+  },
+  {
+    name: "RenameRemoteDeviceRequest",
+    domain: "remote-devices",
+    schema: remoteDevicesContract.rename.body,
+    direction: "input",
+  },
+  {
+    name: "SetRemoteDeviceSharingRequest",
+    domain: "remote-devices",
+    schema: remoteDevicesContract.setSharing.body,
+    direction: "input",
+  },
+  {
     name: "ApproveRemoteConnectionRequest",
     domain: "remote-devices",
     schema: remoteDevicesContract.approveConnection.body,
+    direction: "input",
+  },
+  {
+    name: "ApproveRemoteBatchRequest",
+    domain: "remote-devices",
+    schema: remoteDevicesContract.approveBatch.body,
     direction: "input",
   },
   {
@@ -2158,16 +2746,45 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    name: "ComputerUseHostStatus",
+    domain: "remote-devices",
+    schema: computerUseHostsContract.get.responses[200],
+    readSchema: computerUseHostsContract.get.responses[200].pick({
+      id: true,
+      displayName: true,
+      appVersion: true,
+      osVersion: true,
+      status: true,
+      lastSeenAt: true,
+    }),
+    direction: "output",
+  },
+  {
+    name: "OrgMembers",
+    schema: orgMembersContract.members.responses[200],
+    readSchema: orgMembersContract.members.responses[200].pick({
+      members: true,
+    }),
+    direction: "output",
+  },
+  {
+    name: "RunsQueue",
+    schema: runsQueueContract.getQueue.responses[200],
+    direction: "output",
+  },
+  {
     name: "OnboardingStatus",
     schema: onboardingStatusContract.getStatus.responses[200],
     direction: "output",
   },
   {
+    domain: "settings",
     name: "PersonalInstructions",
     schema: instructionsContract.get.responses[200],
     direction: "output",
   },
   {
+    domain: "settings",
     name: "UpdateInstructionsRequest",
     schema: instructionsContract.update.body,
     direction: "input",
@@ -2183,16 +2800,19 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    domain: "settings",
     name: "UserPreferences",
     schema: userPreferencesContract.get.responses[200],
     direction: "output",
   },
   {
+    domain: "settings",
     name: "InitializePreferencesRequest",
     schema: userPreferencesContract.initialize.body,
     direction: "input",
   },
   {
+    domain: "settings",
     name: "UpdatePreferencesRequest",
     schema: userPreferencesContract.update.body,
     direction: "input",

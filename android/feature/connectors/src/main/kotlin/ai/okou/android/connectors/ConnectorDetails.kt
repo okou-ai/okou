@@ -8,13 +8,22 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.OkouFormActions
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetFeedbackPlacement
+import ai.okou.android.ShareLinkChoice
+import ai.okou.android.ShareLinkNote
+import ai.okou.android.ShareLinkScopeChoices
+import ai.okou.android.ShareLinkTextInset
 import ai.okou.android.WorkspaceDetailMaxContentWidth
+import ai.okou.android.WorkspaceDetailTopBar
+import ai.okou.android.WorkspaceMenu
+import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R
 import ai.okou.android.isShortWindowHeight
@@ -39,12 +48,15 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,6 +66,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -68,7 +81,15 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 private enum class ConnectorPanel {
     Account,
     Authorize,
+    NameAccount,
+    Share,
 }
+
+private data class CustomShareSession(
+    val connectorId: String,
+    val connectorName: String,
+    val initialMode: CustomConnectorAccessMode,
+)
 
 @Composable
 fun ConnectorDetails(
@@ -81,7 +102,11 @@ fun ConnectorDetails(
     startupRecovery: (@Composable () -> Unit)? = null,
     scroll: ScrollState = rememberScrollState(),
     permissionsFocus: FocusRequester = remember { FocusRequester() },
+    moreFocus: FocusRequester = remember { FocusRequester() },
     onOpenPermissions: () -> Unit = {},
+    onEditCustom: () -> Unit = {},
+    onBack: (() -> Unit)? = null,
+    onCustomDeleted: (() -> Unit)? = null,
 ) {
     val detail = state.detail.data
     val detailFailure = state.detail.failure
@@ -94,45 +119,68 @@ fun ConnectorDetails(
             detailFailure == null &&
             startupRecovery == null &&
             rememberContentPresentationSkeleton(state.detail.startedAt, preparing = model == null)
-    if (model == null || entry == null && (detailFailure != null || startupRecovery != null)) {
-        val pane = Modifier.widthIn(max = WorkspaceDetailMaxContentWidth)
-        Box(
-            Modifier.fillMaxSize().testTag("connector-detail"),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            val body = pane.fillMaxWidth().padding(horizontal = inset)
-            when {
-                detailFailure != null ->
-                    ConnectorReadFailureContent(
-                        detailFailure,
-                        R.string.connector_load_failed,
-                        if (detailUnavailable) body
-                        else pane.fillMaxHeight().padding(horizontal = inset),
-                        failureTitle = R.string.connector_load_failed_title,
-                    )
-                startupRecovery != null && !wide -> Box(body) { startupRecovery() }
-                showSkeleton -> ConnectorDetailSkeleton(body.padding(top = topPadding))
+    if (model == null) {
+        Column(Modifier.fillMaxSize()) {
+            if (!wide && onBack != null) {
+                WorkspaceDetailTopBar(
+                    title = stringResource(R.string.connector_title),
+                    onBack = onBack,
+                )
             }
+            ConnectorDetailEmptyBody(
+                detailFailure = detailFailure,
+                detailUnavailable = detailUnavailable,
+                wide = wide,
+                inset = inset,
+                topPadding = topPadding,
+                startupRecovery = startupRecovery,
+                showSkeleton = showSkeleton,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
         }
         return
     }
     val accountContent = state.selectedAccountContent
     val accounts = accountContent.orEmpty()
     val hasAccountContent = accountContent != null
-    val showsAddAccount = hasAccountContent && detail?.methods?.isNotEmpty() == true
+    val showsAddAccount =
+        hasAccountContent &&
+            (detail?.customDefinition != null || detail?.methods?.isNotEmpty() == true)
     val policyState by model.memberPolicies.state.collectAsStateWithLifecycle()
-    val policyFailure = policyState.policyFailures.firstOrNull { it.value.slug == state.slug }
+    val policyFailure = policyState.policyFailures.firstOrNull { it.value.target == state.target }
     val policyFailureErrors: @Composable (SnackbarHostState) -> List<PaneFeedbackError?> =
         { snackbar ->
             val shown = rememberShownPolicyFailures(model.memberPolicies::dismissPolicyFailure)
             listOf(connectorPolicyFailureError(policyFailure, snackbar, shown))
         }
-    val renameEditor = model.renameEditor?.takeIf { it.target.slug == state.slug }
-    var panel by remember {
-        mutableStateOf(if (renameEditor != null) ConnectorPanel.Account else null)
+    val renameEditor = model.renameEditor?.takeIf { it.target.target == state.target }
+    val manualRenameEditor = renameEditor?.takeIf { !it.postConnect }
+    val postConnectNamingEditor = renameEditor?.takeIf { it.postConnect }
+    val customAuthState by model.customAuthorization.state.collectAsStateWithLifecycle()
+    val activeCustomAuth = customAuthState?.takeIf {
+        ConnectorTarget.Custom(it.connector.id) == state.target
     }
-    var accountId by remember { mutableStateOf(renameEditor?.accountId) }
+    var panel by remember {
+        mutableStateOf(
+            when {
+                postConnectNamingEditor != null -> ConnectorPanel.NameAccount
+                manualRenameEditor != null -> ConnectorPanel.Account
+                activeCustomAuth != null -> ConnectorPanel.Authorize
+                else -> null
+            },
+        )
+    }
+    var accountId by remember {
+        mutableStateOf(renameEditor?.accountId ?: activeCustomAuth?.connectionId)
+    }
+    var awaitingCustomAuth by remember { mutableStateOf(false) }
+    var shareSession by remember { mutableStateOf<CustomShareSession?>(null) }
+    var shareDraftMode by
+        remember(shareSession) { mutableStateOf<CustomConnectorAccessMode?>(null) }
+    var deleteSessionName by remember { mutableStateOf<String?>(null) }
+    var menuDismissToken by remember { mutableIntStateOf(0) }
     var restoreAccountFocus by remember { mutableStateOf(false) }
+    var restoreMoreFocus by remember { mutableStateOf(false) }
     var restoreActionFocus by remember { mutableStateOf<FocusRequester?>(null) }
     val accountFocus = remember { FocusRequester() }
     val addFocus = remember { FocusRequester() }
@@ -141,35 +189,98 @@ fun ConnectorDetails(
     val disconnectFocus = remember { FocusRequester() }
     val account = accounts.find { it.id == accountId }
     val displayedAccount = account?.let { saved ->
-        val slug = state.slug ?: return@let saved
-        saved.copy(policy = policyState.displayedPolicy(slug, saved.id, saved.policy))
+        val target = state.target ?: return@let saved
+        saved.copy(policy = policyState.displayedPolicy(target, saved.id, saved.policy))
     }
     val disconnectImpact = state.impact?.takeIf { it.accountId == accountId }
-    val action = state.action?.takeIf { it.target.slug == state.slug }
-    val busy = action?.busy == true
+    val action = state.action?.takeIf { it.target.target == state.target }
+    val busy =
+        action?.busy == true ||
+            activeCustomAuth?.busy == true ||
+            activeCustomAuth?.reconciling == true ||
+            activeCustomAuth?.authorizedConnectionId != null
     val canModify = actionsEnabled && state.canChangeAccounts
+    val customDefinition =
+        detail?.customDefinition
+            ?: (state.target as? ConnectorTarget.Custom)?.let { state.userCustomByTarget?.get(it) }
+    val canEditCustom =
+        customDefinition?.canEdit == true &&
+            !customDefinition.integrationManaged &&
+            !detailUnavailable
+    val canManageCustom = customDefinition?.access?.owner == true && !detailUnavailable
+    val showsMoreCustom = canEditCustom || canManageCustom
+    val confirmingDelete = deleteSessionName != null
+    val showsProactiveReconnect =
+        displayedAccount != null &&
+            displayedAccount.status == ConnectorAccountStatus.Connected &&
+            (customDefinition != null ||
+                detail?.methods?.any { it.id == displayedAccount.authMethod } == true)
     val color = MaterialTheme.colorScheme
     val unnamedAccount = stringResource(R.string.connector_account)
 
     fun dismissPanel() {
-        if (busy) return
+        if (busy || !model.customAuthorization.canDismiss) return
         val previous = panel
+        awaitingCustomAuth = false
+        shareSession = null
         if (disconnectImpact != null) model.clearImpact()
         model.dismissAction()
+        model.closeCustomAuthorization()
         panel =
             if (previous == ConnectorPanel.Authorize && account != null) ConnectorPanel.Account
             else null
         if (panel == ConnectorPanel.Account) restoreActionFocus = primaryAccountFocus
         if (panel == null) {
-            if (account != null) restoreAccountFocus = true
-            else if (showsAddAccount && state.accounts.data != null) addFocus.requestFocus()
+            when {
+                previous == ConnectorPanel.Share -> restoreMoreFocus = true
+                account != null -> restoreAccountFocus = true
+                showsAddAccount && state.accounts.data != null -> addFocus.requestFocus()
+            }
         }
+    }
+
+    fun openEditCustom() {
+        val definition = customDefinition ?: return
+        if (!definition.canEdit || definition.integrationManaged || !actionsEnabled || busy) return
+        menuDismissToken++
+        model.dismissAction()
+        onEditCustom()
+    }
+
+    fun openShareSheet() {
+        val definition = customDefinition ?: return
+        val mode = definition.access?.takeIf { it.owner }?.mode ?: return
+        if (!actionsEnabled || busy) return
+        menuDismissToken++
+        model.dismissAction()
+        shareSession = CustomShareSession(definition.id, definition.displayName, mode)
+        shareDraftMode = null
+        panel = ConnectorPanel.Share
+    }
+
+    fun openDeleteDialog() {
+        val definition = customDefinition ?: return
+        if (definition.access?.owner != true || !actionsEnabled || busy) return
+        menuDismissToken++
+        model.dismissAction()
+        deleteSessionName = definition.displayName
     }
 
     fun returnFromRename(editor: ConnectorRenameEditor) {
         model.closeRename(editor)
         model.dismissAction()
         restoreActionFocus = renameFocus
+    }
+
+    fun closePostConnectNaming(editor: ConnectorRenameEditor) {
+        model.closeRename(editor)
+        model.dismissAction()
+        panel = null
+        if (account != null) {
+            restoreAccountFocus = true
+        } else if (showsAddAccount && state.accounts.data != null) {
+            addFocus.requestFocus()
+        }
     }
 
     val confirmingDisconnect = disconnectImpact != null
@@ -197,10 +308,55 @@ fun ConnectorDetails(
             panel = ConnectorPanel.Authorize
         }
     }
+    LaunchedEffect(activeCustomAuth?.connector?.id, activeCustomAuth?.connectionId) {
+        if (activeCustomAuth != null) {
+            awaitingCustomAuth = false
+            if (panel == null) {
+                accountId = activeCustomAuth.connectionId
+                panel = ConnectorPanel.Authorize
+            }
+        }
+    }
+    LaunchedWhenInteractive(awaitingCustomAuth, customDefinition, accountId, account) {
+        if (awaitingCustomAuth && customDefinition != null) {
+            awaitingCustomAuth = false
+            if (accountId == null || account != null) {
+                model.openCustomAuthorization(
+                    connectionId = accountId,
+                    addingAccount = accountId == null && accounts.isNotEmpty(),
+                    proactiveReconnect =
+                        accountId != null &&
+                            displayedAccount?.status != ConnectorAccountStatus.Reauthorize,
+                )
+            }
+        }
+    }
+    LaunchedWhenInteractive(restoreMoreFocus, panel, confirmingDelete, showsMoreCustom) {
+        if (!restoreMoreFocus || panel != null || confirmingDelete) return@LaunchedWhenInteractive
+        restoreMoreFocus = false
+        if (showsMoreCustom) moreFocus.requestFocus()
+    }
+
+    LaunchedWhenInteractive(panel, postConnectNamingEditor, busy) {
+        if (panel == ConnectorPanel.NameAccount && postConnectNamingEditor == null) {
+            if (!busy) model.dismissAction()
+            panel = null
+            accountId = null
+            if (showsAddAccount && state.accounts.data != null) {
+                addFocus.requestFocus()
+            }
+        }
+    }
 
     val confirmedAccount = account?.takeIf { state.accounts.data != null }
     val confirmedAccountLabel = confirmedAccount?.label()
-    LaunchedWhenInteractive(action?.result, action?.busy, confirmedAccountLabel) {
+    val confirmedAccountDisplayName = confirmedAccount?.let { it.displayName.orEmpty() }
+    LaunchedWhenInteractive(
+        action?.result,
+        action?.busy,
+        confirmedAccountLabel,
+        confirmedAccountDisplayName,
+    ) {
         if (action == null || action.busy) return@LaunchedWhenInteractive
         when (action.result) {
             ConnectorResult.Disconnected -> {
@@ -215,10 +371,20 @@ fun ConnectorDetails(
             ConnectorResult.Renamed -> {
                 if (renameEditor != null && renameEditor.target == action.target) {
                     if (renameEditor.matchesSubmitted) {
-                        returnFromRename(renameEditor)
+                        if (renameEditor.postConnect) {
+                            closePostConnectNaming(renameEditor)
+                        } else {
+                            returnFromRename(renameEditor)
+                        }
                     } else {
                         // A newer edit typed during the write can match the prior baseline.
-                        confirmedAccountLabel?.let { renameEditor.receive(it, readOnly = true) }
+                        val baseline =
+                            if (renameEditor.postConnect) {
+                                confirmedAccountDisplayName
+                            } else {
+                                confirmedAccountLabel
+                            }
+                        baseline?.let { renameEditor.receive(it, readOnly = true) }
                         renameEditor.submitted = null
                         model.dismissAction()
                     }
@@ -227,177 +393,326 @@ fun ConnectorDetails(
                 }
             }
             ConnectorResult.Authorized -> {
+                awaitingCustomAuth = false
                 if (panel == ConnectorPanel.Authorize) {
                     if (account != null) {
                         panel = ConnectorPanel.Account
                         restoreActionFocus = primaryAccountFocus
                     } else {
-                        panel = null
-                        if (showsAddAccount) addFocus.requestFocus()
+                        val newConnectionId = action.target.connectionId
+                        if (
+                            action.addedAccount &&
+                                newConnectionId != null &&
+                                model.openPostConnectNaming(newConnectionId)
+                        ) {
+                            accountId = newConnectionId
+                            panel = ConnectorPanel.NameAccount
+                        } else {
+                            panel = null
+                            if (showsAddAccount) addFocus.requestFocus()
+                        }
                     }
                 }
                 model.dismissAction()
+            }
+            ConnectorResult.CustomShared -> {
+                if (panel == ConnectorPanel.Share) {
+                    panel = null
+                    shareSession = null
+                    restoreMoreFocus = true
+                }
+                model.dismissAction()
+            }
+            ConnectorResult.CustomDeleted -> {
+                deleteSessionName = null
+                if (panel == ConnectorPanel.Share) {
+                    panel = null
+                    shareSession = null
+                }
+                model.dismissAction()
+                (onCustomDeleted ?: onBack)?.invoke()
             }
             null -> Unit
         }
     }
 
-    Box(
-        Modifier.fillMaxSize(),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        Column(
-            Modifier.widthIn(max = WorkspaceDetailMaxContentWidth)
-                .fillMaxWidth()
-                .verticalScroll(scroll)
-                .padding(horizontal = inset)
-                .padding(top = topPadding, bottom = 24.dp)
-                .testTag("connector-detail"),
-        ) {
-            if (entry != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    ConnectorIcon(entry.icon)
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            entry.name,
-                            style =
-                                MaterialTheme.typography.headlineSmall.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                            modifier = Modifier.semantics { heading() },
-                        )
-                        if (entry.description.isNotBlank()) {
-                            Text(
-                                entry.description,
-                                style = connectorBodyType(),
-                                color = color.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-                ConnectorSectionDivider()
-                Text(
-                    stringResource(R.string.connector_accounts),
-                    style = connectorBodyType().copy(fontWeight = FontWeight.SemiBold),
-                    modifier = Modifier.semantics { heading() },
-                )
-                Spacer(Modifier.height(8.dp))
-                for (saved in accounts) {
-                    val target = saved.id == accountId
-                    ConnectorAccountRow(
-                        saved,
-                        if (target) Modifier.focusRequester(accountFocus) else Modifier,
-                    ) {
-                        model.dismissAction()
-                        accountId = saved.id
-                        panel = ConnectorPanel.Account
-                    }
-                }
-                LaunchedWhenInteractive(restoreAccountFocus, account?.id) {
-                    if (restoreAccountFocus && account != null) {
-                        restoreAccountFocus = false
-                        accountFocus.requestFocus()
-                    }
-                }
+    val earlyEmptyBody =
+        entry == null &&
+            panel != ConnectorPanel.Share &&
+            !confirmingDelete &&
+            (detailFailure != null || startupRecovery != null)
 
-                if (detailUnavailable) {
-                    ContentReadFeedback(R.string.connector_load_failed)
-                } else if (!hasAccountContent) {
-                    when (state.accounts.failure) {
-                        ConnectorReadFailure.Unavailable ->
-                            ContentReadFeedback(
-                                UiR.string.connector_accounts_failed,
-                                Modifier.fillMaxWidth(),
+    Column(Modifier.fillMaxSize()) {
+        if (!wide && onBack != null) {
+            WorkspaceDetailTopBar(
+                title = stringResource(R.string.connector_title),
+                onBack = onBack,
+                backEnabled = !busy,
+                actions =
+                    if (!showsMoreCustom || earlyEmptyBody) null
+                    else
+                        ({
+                            CustomConnectorOverflowMenu(
+                                enabled = actionsEnabled && !busy && state.canChangeDefinition,
+                                dismissToken = menuDismissToken,
+                                focusRequester = moreFocus,
+                                canEdit = canEditCustom,
+                                canManage = canManageCustom,
+                                onEdit = ::openEditCustom,
+                                onShare = ::openShareSheet,
+                                onDelete = ::openDeleteDialog,
                             )
-                        else -> {
-                            val bodyHeight = if (isShortWindowHeight()) 160.dp else 208.dp
-                            Box(
-                                Modifier.fillMaxWidth().heightIn(min = bodyHeight),
-                                propagateMinConstraints = true,
+                        }),
+            )
+        }
+        if (earlyEmptyBody) {
+            ConnectorDetailEmptyBody(
+                detailFailure = detailFailure,
+                detailUnavailable = detailUnavailable,
+                wide = wide,
+                inset = inset,
+                topPadding = topPadding,
+                startupRecovery = startupRecovery,
+                showSkeleton = showSkeleton,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            )
+        } else {
+            Box(
+                Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                Column(
+                    Modifier.widthIn(max = WorkspaceDetailMaxContentWidth)
+                        .fillMaxWidth()
+                        .verticalScroll(scroll)
+                        .padding(horizontal = inset)
+                        .padding(top = topPadding, bottom = 24.dp)
+                        .testTag("connector-detail"),
+                ) {
+                    if (entry != null) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            ConnectorVisualIcon(entry.visual)
+                            Column(
+                                Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                if (state.accounts.failure == null) {
-                                    ConnectorSkeleton(
-                                        stringResource(R.string.connector_loading_accounts),
-                                        rows = 1,
-                                        visible =
-                                            rememberContentReadSkeleton(state.accounts.startedAt),
-                                    )
-                                } else {
-                                    ContentReadFailure(
-                                        UiR.string.chat_list_first_load_failed,
-                                        Modifier.fillMaxWidth(),
-                                        failureLayout = ContentIllustrationLayout.Section,
+                                Text(
+                                    entry.name,
+                                    style =
+                                        MaterialTheme.typography.headlineSmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                    modifier = Modifier.semantics { heading() },
+                                )
+                                if (entry.isCustom) {
+                                    customConnectorSubtitle(entry)?.let { subtitle ->
+                                        Text(
+                                            subtitle,
+                                            style = connectorBodyType(),
+                                            color = color.onSurfaceVariant,
+                                        )
+                                    }
+                                    entry.customAccess?.let { access ->
+                                        Text(
+                                            customConnectorAccessLabel(access),
+                                            style = connectorFeedbackType(),
+                                            color = color.onSurfaceVariant,
+                                        )
+                                    }
+                                } else if (entry.description.isNotBlank()) {
+                                    Text(
+                                        entry.description,
+                                        style = connectorBodyType(),
+                                        color = color.onSurfaceVariant,
                                     )
                                 }
                             }
+                            if (wide && showsMoreCustom) {
+                                CustomConnectorOverflowMenu(
+                                    enabled = actionsEnabled && !busy && state.canChangeDefinition,
+                                    dismissToken = menuDismissToken,
+                                    focusRequester = moreFocus,
+                                    canEdit = canEditCustom,
+                                    canManage = canManageCustom,
+                                    onEdit = ::openEditCustom,
+                                    onShare = ::openShareSheet,
+                                    onDelete = ::openDeleteDialog,
+                                )
+                            }
                         }
-                    }
-                }
-                if (detail != null && hasAccountContent) {
-                    if (accounts.isNotEmpty() || !showsAddAccount) Spacer(Modifier.height(8.dp))
-                    if (showsAddAccount) {
-                        val label =
-                            if (accounts.isEmpty()) R.string.connector_connect
-                            else R.string.connector_add
-                        ConnectorButton(
-                            stringResource(label),
-                            onClick = {
-                                model.dismissAction()
-                                accountId = null
-                                panel = ConnectorPanel.Authorize
-                            },
-                            modifier = Modifier.focusRequester(addFocus),
-                            enabled = canModify,
-                            treatment =
-                                if (accounts.isEmpty()) ConnectorButtonTreatment.Primary
-                                else ConnectorButtonTreatment.Outline,
-                        )
-                    } else if (accounts.isEmpty()) {
+                        ConnectorSectionDivider()
                         Text(
-                            stringResource(R.string.connector_no_method),
-                            style = connectorFeedbackType(),
-                            color = color.onSurfaceVariant,
+                            stringResource(R.string.connector_accounts),
+                            style = connectorBodyType().copy(fontWeight = FontWeight.SemiBold),
+                            modifier = Modifier.semantics { heading() },
                         )
+                        Spacer(Modifier.height(8.dp))
+                        for (saved in accounts) {
+                            val target = saved.id == accountId
+                            ConnectorAccountRow(
+                                saved,
+                                if (target) Modifier.focusRequester(accountFocus) else Modifier,
+                            ) {
+                                model.dismissAction()
+                                accountId = saved.id
+                                panel = ConnectorPanel.Account
+                            }
+                        }
+                        LaunchedWhenInteractive(restoreAccountFocus, account?.id) {
+                            if (restoreAccountFocus && account != null) {
+                                restoreAccountFocus = false
+                                accountFocus.requestFocus()
+                            }
+                        }
+
+                        if (detailUnavailable) {
+                            ContentReadFeedback(R.string.connector_load_failed)
+                        } else if (!hasAccountContent) {
+                            when (state.accounts.failure) {
+                                ConnectorReadFailure.Unavailable ->
+                                    ContentReadFeedback(
+                                        UiR.string.connector_accounts_failed,
+                                        Modifier.fillMaxWidth(),
+                                    )
+                                else -> {
+                                    val bodyHeight = if (isShortWindowHeight()) 160.dp else 208.dp
+                                    Box(
+                                        Modifier.fillMaxWidth().heightIn(min = bodyHeight),
+                                        propagateMinConstraints = true,
+                                    ) {
+                                        if (state.accounts.failure == null) {
+                                            ConnectorSkeleton(
+                                                stringResource(R.string.connector_loading_accounts),
+                                                rows = 1,
+                                                visible =
+                                                    rememberContentReadSkeleton(
+                                                        state.accounts.startedAt,
+                                                    ),
+                                            )
+                                        } else {
+                                            ContentReadFailure(
+                                                UiR.string.chat_list_first_load_failed,
+                                                Modifier.fillMaxWidth(),
+                                                failureLayout = ContentIllustrationLayout.Section,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (detail != null && hasAccountContent) {
+                            if (accounts.isNotEmpty() || !showsAddAccount)
+                                Spacer(Modifier.height(8.dp))
+                            if (showsAddAccount) {
+                                val label =
+                                    if (accounts.isEmpty()) R.string.connector_connect
+                                    else R.string.connector_add
+                                OkouActionButton(
+                                    stringResource(label),
+                                    onClick = {
+                                        model.dismissAction()
+                                        accountId = null
+                                        if (entry.isCustom) {
+                                            if (customDefinition != null) {
+                                                model.openCustomAuthorization(
+                                                    connectionId = null,
+                                                    addingAccount = accounts.isNotEmpty(),
+                                                    proactiveReconnect = false,
+                                                )
+                                            } else {
+                                                awaitingCustomAuth = true
+                                            }
+                                        }
+                                        panel = ConnectorPanel.Authorize
+                                    },
+                                    modifier = Modifier.focusRequester(addFocus),
+                                    enabled = canModify,
+                                    treatment =
+                                        if (accounts.isEmpty()) OkouActionTreatment.Primary
+                                        else OkouActionTreatment.Outline,
+                                )
+                            } else if (accounts.isEmpty()) {
+                                Text(
+                                    stringResource(R.string.connector_no_method),
+                                    style = connectorFeedbackType(),
+                                    color = color.onSurfaceVariant,
+                                )
+                            }
+                        }
+                        if (detail?.hasPermissions == true) {
+                            ConnectorSectionDivider()
+                            ConnectorNavigationRow(
+                                onClick = onOpenPermissions,
+                                modifier = Modifier.focusRequester(permissionsFocus),
+                                enabled = actionsEnabled,
+                            ) {
+                                Text(stringResource(R.string.connector_permissions))
+                            }
+                        }
+                        if (panel == null && !confirmingDelete) ConnectorActionFeedback(action)
+                    } else if (showSkeleton) {
+                        ConnectorDetailSkeleton()
                     }
                 }
-                if (detail?.hasPermissions == true) {
-                    ConnectorSectionDivider()
-                    ConnectorNavigationRow(
-                        onClick = onOpenPermissions,
-                        modifier = Modifier.focusRequester(permissionsFocus),
-                        enabled = actionsEnabled,
-                    ) {
-                        Text(stringResource(R.string.connector_permissions))
-                    }
+                if (panel == null && renameEditor == null && !confirmingDelete && entry != null) {
+                    ConnectorReadFeedbackHost(
+                        serviceNotices,
+                        announcements,
+                        Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+                        extraErrors = policyFailureErrors,
+                    )
                 }
-                if (panel == null) ConnectorActionFeedback(action)
-            } else if (showSkeleton) {
-                ConnectorDetailSkeleton()
             }
-        }
-        if (panel == null && renameEditor == null && entry != null) {
-            ConnectorReadFeedbackHost(
-                serviceNotices,
-                announcements,
-                Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
-                extraErrors = policyFailureErrors,
-            )
         }
     }
 
-    if (renameEditor != null) {
+    if (manualRenameEditor != null) {
         ConnectorRenameSheet(
-            renameEditor,
+            manualRenameEditor,
             confirmedLabel = confirmedAccountLabel,
             canModify = canModify && confirmedAccount != null,
-            action = action?.takeIf { it.target == renameEditor.target },
-            save = { model.submitRename(renameEditor, it) },
-            cancel = { if (!busy) returnFromRename(renameEditor) },
+            action = action?.takeIf { it.target == manualRenameEditor.target },
+            save = { model.submitRename(manualRenameEditor, it) },
+            cancel = { if (!busy) returnFromRename(manualRenameEditor) },
             readFeedback =
                 rememberConnectorReadFeedback(accountNotice, announcements, policyFailureErrors),
         )
+    } else if (panel == ConnectorPanel.Share && shareSession != null) {
+        val session = checkNotNull(shareSession)
+        val confirmedMode = customDefinition?.access?.mode ?: session.initialMode
+        val selectedMode = shareDraftMode ?: confirmedMode
+        CustomConnectorShareSheet(
+            connectorName = customDefinition?.displayName ?: session.connectorName,
+            confirmedMode = confirmedMode,
+            selectedMode = selectedMode,
+            canManage = canManageCustom,
+            canSubmit = actionsEnabled && state.canChangeDefinition,
+            unavailable = detailUnavailable,
+            action = action?.takeIf { it.target.connectionId == null },
+            readFeedback =
+                rememberConnectorReadFeedback(
+                    if (detail == null) listOfNotNull(accountNotice) else serviceNotices,
+                    announcements,
+                    policyFailureErrors,
+                ),
+            onSelectMode = { next ->
+                if (
+                    action?.problem != null &&
+                        action.problem != ConnectorProblem.ConnectorUnavailable
+                ) {
+                    model.dismissAction()
+                }
+                shareDraftMode = next
+            },
+            onSave = { model.shareCustomConnector(session.connectorId, selectedMode) },
+            onCancel = ::dismissPanel,
+        )
     } else if (panel != null && entry != null) {
-        if (accountId != null && account == null) {
+        if (panel != ConnectorPanel.NameAccount && accountId != null && account == null) {
             SettingsSheet(
                 entry.name,
                 ::dismissPanel,
@@ -449,6 +764,7 @@ fun ConnectorDetails(
                             ConnectorAccountActions(
                                 displayedAccount,
                                 canModify,
+                                showProactiveReconnect = showsProactiveReconnect,
                                 action?.takeIf {
                                     !confirmingDisconnect &&
                                         it.target.connectionId == displayedAccount.id
@@ -463,6 +779,19 @@ fun ConnectorDetails(
                                 },
                                 reauthorize = {
                                     model.dismissAction()
+                                    if (entry.isCustom) {
+                                        if (customDefinition != null) {
+                                            model.openCustomAuthorization(
+                                                connectionId = displayedAccount.id,
+                                                addingAccount = false,
+                                                proactiveReconnect =
+                                                    displayedAccount.status !=
+                                                        ConnectorAccountStatus.Reauthorize,
+                                            )
+                                        } else {
+                                            awaitingCustomAuth = true
+                                        }
+                                    }
                                     panel = ConnectorPanel.Authorize
                                 },
                                 disconnect = {
@@ -481,7 +810,8 @@ fun ConnectorDetails(
                                 restoreActionFocus = null
                                 if (
                                     target === primaryAccountFocus &&
-                                        !displayedAccount.status.needsAttention
+                                        !displayedAccount.status.needsAttention &&
+                                        !showsProactiveReconnect
                                 ) {
                                     renameFocus.requestFocus()
                                 } else {
@@ -490,27 +820,141 @@ fun ConnectorDetails(
                             }
                         }
                     }
-                ConnectorPanel.Authorize ->
-                    ConnectorAuthorizationSheet(
-                        model = model,
-                        service = entry.name,
-                        detail = state.detail,
-                        account = account,
-                        addingAccount = accounts.isNotEmpty(),
-                        canModify = canModify,
-                        action = action,
-                        cancel = ::dismissPanel,
-                        readFeedback =
-                            rememberConnectorReadFeedback(
-                                if (detail == null) listOfNotNull(accountNotice)
-                                else serviceNotices,
-                                announcements,
-                                policyFailureErrors,
-                            ),
-                    )
+                ConnectorPanel.Authorize,
+                ConnectorPanel.NameAccount -> {
+                    val sheetNotices =
+                        if (panel == ConnectorPanel.NameAccount || detail == null) {
+                            listOfNotNull(accountNotice)
+                        } else {
+                            serviceNotices
+                        }
+                    val sheetReadFeedback =
+                        rememberConnectorReadFeedback(
+                            sheetNotices,
+                            announcements,
+                            policyFailureErrors,
+                        )
+                    val spec =
+                        when {
+                            panel == ConnectorPanel.NameAccount -> {
+                                val editor = postConnectNamingEditor
+                                if (editor != null) {
+                                    rememberConnectorAccountNamingSheetSpec(
+                                        editor = editor,
+                                        connectorName = entry.name,
+                                        identity = account?.identity,
+                                        confirmedDisplayName = confirmedAccountDisplayName,
+                                        canModify = canModify && confirmedAccount != null,
+                                        action = action?.takeIf { it.target == editor.target },
+                                        save = { model.submitRename(editor, it) },
+                                        skip = { if (!busy) closePostConnectNaming(editor) },
+                                        onRemoteNamed = { closePostConnectNaming(editor) },
+                                        readFeedback = sheetReadFeedback,
+                                    )
+                                } else null
+                            }
+                            entry.isCustom && activeCustomAuth != null ->
+                                rememberCustomConnectorAuthorizationSheetSpec(
+                                    authorization = model.customAuthorization,
+                                    state = activeCustomAuth,
+                                    cancel = ::dismissPanel,
+                                    readFeedback = sheetReadFeedback,
+                                )
+                            entry.isCustom -> {
+                                val completingCustomAuth =
+                                    action?.result == ConnectorResult.Authorized
+                                val loadingDismissible = !busy && !completingCustomAuth
+                                val titleAction =
+                                    when {
+                                        account == null && accounts.isNotEmpty() ->
+                                            R.string.connector_add
+                                        account == null -> R.string.connector_connect
+                                        account.status == ConnectorAccountStatus.Reauthorize ->
+                                            R.string.connector_reauthorize
+                                        else -> UiR.string.okou_action_reconnect
+                                    }
+                                ConnectorSheetSpec(
+                                    title =
+                                        stringResource(
+                                            UiR.string.artifact_metadata,
+                                            stringResource(titleAction),
+                                            entry.name,
+                                        ),
+                                    onDismiss = ::dismissPanel,
+                                    contentKey = "custom-loading:${entry.target.wireKey}",
+                                    dismissible = loadingDismissible,
+                                    feedback =
+                                        SettingsSheetFeedback(
+                                            sheetReadFeedback,
+                                            SettingsSheetFeedbackPlacement.OutsidePanel,
+                                            manageTimeout = false,
+                                        ),
+                                    actions = {
+                                        OkouActionButton(
+                                            stringResource(UiR.string.settings_cancel),
+                                            ::dismissPanel,
+                                            enabled = loadingDismissible,
+                                            treatment = OkouActionTreatment.Outline,
+                                        )
+                                    },
+                                ) {
+                                    ConnectorAuthorizationAccount(account?.label())
+                                    if (detailFailure != null) {
+                                        ConnectorStatusBanner(
+                                            R.string.connector_load_failed,
+                                            error = true,
+                                        )
+                                    } else if (
+                                        !completingCustomAuth &&
+                                            rememberContentReadSkeleton(state.detail.startedAt)
+                                    ) {
+                                        ConnectorSkeleton(
+                                            stringResource(R.string.connector_loading),
+                                            rows = 1,
+                                            visible = true,
+                                        )
+                                    }
+                                }
+                            }
+                            else ->
+                                rememberBuiltinConnectorAuthorizationSheetSpec(
+                                    model = model,
+                                    service = entry.name,
+                                    detail = state.detail,
+                                    account = account,
+                                    addingAccount = accounts.isNotEmpty(),
+                                    canModify = canModify,
+                                    action = action,
+                                    cancel = ::dismissPanel,
+                                    readFeedback = sheetReadFeedback,
+                                )
+                        }
+                    if (spec != null) {
+                        ConnectorSheetHost(spec)
+                    }
+                }
+                ConnectorPanel.Share,
                 null -> Unit
             }
         }
+    }
+
+    if (deleteSessionName != null) {
+        val connectorName = customDefinition?.displayName ?: checkNotNull(deleteSessionName)
+        CustomConnectorDeleteDialog(
+            connectorName = connectorName,
+            canDelete = actionsEnabled && canManageCustom && state.canChangeDefinition,
+            unavailable = detailUnavailable,
+            action = action?.takeIf { it.target.connectionId == null },
+            confirm = { customDefinition?.let { model.deleteCustomConnector(it.id) } },
+            cancel = {
+                if (!busy) {
+                    deleteSessionName = null
+                    model.dismissAction()
+                    restoreMoreFocus = true
+                }
+            },
+        )
     }
 
     if (disconnectImpact != null && account != null) {
@@ -528,6 +972,257 @@ fun ConnectorDetails(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun ConnectorDetailEmptyBody(
+    detailFailure: ConnectorReadFailure?,
+    detailUnavailable: Boolean,
+    wide: Boolean,
+    inset: androidx.compose.ui.unit.Dp,
+    topPadding: androidx.compose.ui.unit.Dp,
+    startupRecovery: (@Composable () -> Unit)?,
+    showSkeleton: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val pane = Modifier.widthIn(max = WorkspaceDetailMaxContentWidth)
+    Box(
+        modifier.testTag("connector-detail"),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        val body = pane.fillMaxWidth().padding(horizontal = inset)
+        when {
+            detailFailure != null ->
+                ConnectorReadFailureContent(
+                    detailFailure,
+                    R.string.connector_load_failed,
+                    if (detailUnavailable) body
+                    else pane.fillMaxHeight().padding(horizontal = inset),
+                    failureTitle = R.string.connector_load_failed_title,
+                )
+            startupRecovery != null && !wide -> Box(body) { startupRecovery() }
+            showSkeleton -> ConnectorDetailSkeleton(body.padding(top = topPadding))
+        }
+    }
+}
+
+@Composable
+private fun CustomConnectorOverflowMenu(
+    enabled: Boolean,
+    dismissToken: Int,
+    focusRequester: FocusRequester,
+    canEdit: Boolean,
+    canManage: Boolean,
+    onEdit: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit,
+) {
+    Box {
+        SettingsMenuTrigger(
+            enabled = enabled,
+            dismissToken = dismissToken,
+            menu = { expanded, dismiss ->
+                WorkspaceMenu(
+                    expanded = expanded,
+                    items =
+                        if (!expanded) emptyList()
+                        else
+                            buildList {
+                                if (canEdit) {
+                                    add(
+                                        WorkspaceMenuItem(
+                                            label = stringResource(UiR.string.okou_action_edit),
+                                            onClick = {
+                                                dismiss()
+                                                onEdit()
+                                            },
+                                        ),
+                                    )
+                                }
+                                if (canManage) {
+                                    add(
+                                        WorkspaceMenuItem(
+                                            label = stringResource(R.string.connector_custom_share),
+                                            onClick = {
+                                                dismiss()
+                                                onShare()
+                                            },
+                                        ),
+                                    )
+                                    add(
+                                        WorkspaceMenuItem(
+                                            label = stringResource(UiR.string.okou_action_delete),
+                                            destructive = true,
+                                            onClick = {
+                                                dismiss()
+                                                onDelete()
+                                            },
+                                        ),
+                                    )
+                                }
+                            },
+                    close = dismiss,
+                )
+            },
+        ) { trigger, open ->
+            IconButton(
+                onClick = open,
+                modifier = trigger.focusRequester(focusRequester).testTag("connector-more-actions"),
+                enabled = enabled,
+            ) {
+                Icon(
+                    painterResource(UiR.drawable.okou_ic_more_horiz),
+                    stringResource(UiR.string.chat_more_actions),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CustomConnectorShareSheet(
+    connectorName: String,
+    confirmedMode: CustomConnectorAccessMode,
+    selectedMode: CustomConnectorAccessMode,
+    canManage: Boolean,
+    canSubmit: Boolean,
+    unavailable: Boolean,
+    action: ConnectorAction?,
+    readFeedback: SnackbarHostState,
+    onSelectMode: (CustomConnectorAccessMode) -> Unit,
+    onSave: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val saving = action?.busy == true
+    val saveLabel = stringResource(UiR.string.instructions_save)
+    val savingLabel = stringResource(UiR.string.settings_saving)
+    val showRevokeNotice =
+        confirmedMode != CustomConnectorAccessMode.Private &&
+            selectedMode == CustomConnectorAccessMode.Private
+    val problem = action?.problem?.takeUnless { saving }
+    val errorMessage =
+        when {
+            problem == ConnectorProblem.ConnectorUnavailable || (!saving && unavailable) ->
+                stringResource(R.string.connector_custom_unavailable)
+            problem == ConnectorProblem.Network -> stringResource(R.string.connector_network_failed)
+            problem != null -> stringResource(R.string.connector_custom_share_failed)
+            else -> null
+        }
+    SettingsSheet(
+        title = stringResource(R.string.connector_custom_share_title, connectorName),
+        onDismiss = onCancel,
+        modifier = Modifier.testTag("connector-share-sheet"),
+        pinActions = true,
+        animateSize = true,
+        fullScreenInShortWindow = true,
+        dismissible = !saving,
+        feedback =
+            SettingsSheetFeedback(
+                readFeedback,
+                SettingsSheetFeedbackPlacement.OutsidePanel,
+                manageTimeout = false,
+            ),
+        actions = {
+            Column(
+                Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (errorMessage != null) {
+                    Text(
+                        errorMessage,
+                        modifier =
+                            Modifier.padding(horizontal = ShareLinkTextInset).semantics {
+                                liveRegion = LiveRegionMode.Polite
+                            },
+                        style = connectorFeedbackType(),
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                OkouFormActions(
+                    cancelLabel = stringResource(UiR.string.settings_cancel),
+                    confirmLabel = if (saving) savingLabel else saveLabel,
+                    cancel = onCancel,
+                    confirm = onSave,
+                    confirmEnabled =
+                        canManage && canSubmit && !saving && selectedMode != confirmedMode,
+                    cancelEnabled = !saving,
+                    confirmLayoutLabels = listOf(saveLabel, savingLabel),
+                    confirmPending = saving,
+                )
+            }
+        },
+    ) {
+        ShareLinkNote(stringResource(R.string.connector_custom_share_help))
+        ShareLinkScopeChoices(
+            heading = UiR.string.okou_access_who_can_access,
+            choices =
+                listOf(
+                    ShareLinkChoice(
+                        CustomConnectorAccessMode.Private,
+                        UiR.string.okou_access_only_me,
+                        stringResource(R.string.connector_custom_share_private_description),
+                    ),
+                    ShareLinkChoice(
+                        CustomConnectorAccessMode.Viewer,
+                        R.string.connector_custom_access_viewer,
+                        stringResource(R.string.connector_custom_share_viewer_description),
+                    ),
+                    ShareLinkChoice(
+                        CustomConnectorAccessMode.Editor,
+                        R.string.connector_custom_access_editor,
+                        stringResource(R.string.connector_custom_share_editor_description),
+                    ),
+                ),
+            selected = selectedMode,
+            enabled = canManage && !saving,
+            onSelect = onSelectMode,
+        )
+        if (showRevokeNotice) {
+            ShareLinkNote(
+                stringResource(R.string.connector_custom_share_revoke),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+    }
+}
+
+@Composable
+private fun CustomConnectorDeleteDialog(
+    connectorName: String,
+    canDelete: Boolean,
+    unavailable: Boolean,
+    action: ConnectorAction?,
+    confirm: () -> Unit,
+    cancel: () -> Unit,
+) {
+    val deleting = action?.busy == true
+    val problem = action?.problem?.takeUnless { deleting }
+    OkouConfirmationDialog(
+        title = stringResource(R.string.connector_custom_delete_title, connectorName),
+        confirm = stringResource(UiR.string.okou_action_delete),
+        onDismiss = cancel,
+        onConfirm = confirm,
+        confirmEnabled = canDelete && !deleting,
+        dismissEnabled = !deleting,
+        destructive = true,
+        pendingConfirmLabel = stringResource(UiR.string.okou_action_deleting),
+        confirmPending = deleting,
+        actionStatus = {
+            val statusRes =
+                when {
+                    problem == ConnectorProblem.ConnectorUnavailable ||
+                        (!deleting && unavailable) -> R.string.connector_custom_unavailable
+                    problem == ConnectorProblem.Network -> R.string.connector_network_failed
+                    problem != null -> R.string.connector_custom_delete_failed
+                    else -> null
+                }
+            if (statusRes != null) {
+                ConnectorStatusBanner(statusRes, error = true)
+            }
+        },
+    ) {
+        Text(stringResource(R.string.connector_custom_delete_copy))
     }
 }
 
@@ -593,9 +1288,20 @@ private fun ConnectorSectionDivider() {
 }
 
 @Composable
+private fun customConnectorAccessLabel(access: CustomConnectorAccess): String =
+    stringResource(
+        when (access.mode) {
+            CustomConnectorAccessMode.Private -> UiR.string.okou_access_only_me
+            CustomConnectorAccessMode.Viewer -> R.string.connector_custom_access_viewer
+            CustomConnectorAccessMode.Editor -> R.string.connector_custom_access_editor
+        },
+    )
+
+@Composable
 private fun ConnectorAccountActions(
     account: ConnectorSavedAccount,
     canModify: Boolean,
+    showProactiveReconnect: Boolean,
     action: ConnectorAction?,
     onPolicy: (ConnectorAccountPolicyChoice) -> Unit,
     renameFocus: FocusRequester,
@@ -623,9 +1329,13 @@ private fun ConnectorAccountActions(
         if (account.status.needsAttention) {
             ConnectorAccountAction(
                 stringResource(
-                    if (account.status == ConnectorAccountStatus.UpdatePermissions)
-                        R.string.connector_update_permissions
-                    else R.string.connector_reauthorize,
+                    when (account.status) {
+                        ConnectorAccountStatus.UpdatePermissions ->
+                            R.string.connector_update_permissions
+                        ConnectorAccountStatus.SetupIncomplete,
+                        ConnectorAccountStatus.SetupUnavailable -> UiR.string.okou_action_reconnect
+                        else -> R.string.connector_reauthorize
+                    },
                 ),
                 enabled = canModify,
                 modifier = Modifier.focusRequester(primaryAccountFocus),
@@ -649,6 +1359,14 @@ private fun ConnectorAccountActions(
         if (account.policy != null || account.status.needsAttention) {
             HorizontalDivider(Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
         }
+        if (showProactiveReconnect) {
+            ConnectorAccountAction(
+                stringResource(UiR.string.okou_action_reconnect),
+                modifier = Modifier.focusRequester(primaryAccountFocus),
+                enabled = canModify,
+                onClick = reauthorize,
+            )
+        }
         ConnectorAccountAction(
             stringResource(R.string.connector_rename),
             modifier = Modifier.focusRequester(renameFocus),
@@ -669,11 +1387,11 @@ private fun ConnectorAccountActions(
 @Composable
 fun ConnectorCloseAction(close: () -> Unit, enabled: Boolean = true) {
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
-        ConnectorButton(
+        OkouActionButton(
             stringResource(UiR.string.updates_close),
             close,
             enabled = enabled,
-            treatment = ConnectorButtonTreatment.Text,
+            treatment = OkouActionTreatment.Text,
         )
     }
 }
@@ -718,7 +1436,7 @@ private fun ConnectorDisconnectDialog(
         confirmEnabled = canModify && count != null,
         dismissEnabled = action?.busy != true,
         destructive = true,
-        pendingConfirmLabel = stringResource(R.string.connector_submitting),
+        pendingConfirmLabel = stringResource(UiR.string.okou_action_submitting),
         confirmPending = action?.busy == true,
         actionStatus = { ConnectorActionFeedback(action?.takeUnless { it.busy }) },
     ) {
@@ -760,17 +1478,17 @@ internal fun ConnectorActionFeedback(action: ConnectorAction?) {
             if (
                 action.reconciling ||
                     action.authorization is ConnectorAuthorization.Browser ||
+                    action.authorization is ConnectorAuthorization.NativeApp ||
+                    action.authorization is ConnectorAuthorization.GoogleNativeVerification ||
                     action.authorization is ConnectorAuthorization.DeviceVerification
             )
                 R.string.connector_working
-            else R.string.connector_submitting,
+            else UiR.string.okou_action_submitting,
         )
     else if (action?.problem != null)
         ConnectorStatusBanner(
             connectorActionProblemMessage(action.problem),
-            error =
-                action.problem == ConnectorProblem.Failed ||
-                    action.problem == ConnectorProblem.Network,
+            error = action.problem.isError,
         )
 }
 
@@ -778,6 +1496,7 @@ internal fun connectorActionProblemMessage(problem: ConnectorProblem) =
     when (problem) {
         ConnectorProblem.Failed -> R.string.connector_change_failed
         ConnectorProblem.Network -> R.string.connector_network_failed
+        ConnectorProblem.ConnectorUnavailable -> R.string.connector_custom_unavailable
         ConnectorProblem.BrowserUnavailable -> UiR.string.browser_unavailable
         ConnectorProblem.AuthorizationIncomplete -> R.string.connector_incomplete
         ConnectorProblem.DeviceAuthorizationDenied -> R.string.connector_device_denied
@@ -786,6 +1505,26 @@ internal fun connectorActionProblemMessage(problem: ConnectorProblem) =
         ConnectorProblem.AuthorizationUnconfirmed -> R.string.connector_authorization_unconfirmed
         ConnectorProblem.VerificationPending -> R.string.connector_verify_pending
         ConnectorProblem.VerificationNetwork -> R.string.connector_verify_network
+        ConnectorProblem.AutomaticOAuthAuthenticationResponseInvalid ->
+            R.string.connector_custom_automatic_oauth_auth_response_invalid
+        ConnectorProblem.AutomaticOAuthDiscoveryInvalid ->
+            R.string.connector_custom_automatic_oauth_discovery_invalid
+        ConnectorProblem.AutomaticOAuthAuthorizationUnsupported ->
+            R.string.connector_custom_automatic_oauth_authorization_unsupported
+        ConnectorProblem.AutomaticOAuthClientRegistrationUnavailable ->
+            R.string.connector_custom_automatic_oauth_registration_unavailable
+        ConnectorProblem.AutomaticOAuthClientRegistrationRejected ->
+            R.string.connector_custom_automatic_oauth_registration_rejected
+        ConnectorProblem.AutomaticOAuthClientRegistrationInvalid ->
+            R.string.connector_custom_automatic_oauth_registration_invalid
+        ConnectorProblem.AutomaticOAuthClientRegistrationConflict ->
+            R.string.connector_custom_automatic_oauth_registration_conflict
+        ConnectorProblem.AutomaticOAuthUnsafeUrl ->
+            R.string.connector_custom_automatic_oauth_unsafe_url
+        ConnectorProblem.AutomaticOAuthProviderUnavailable ->
+            R.string.connector_custom_automatic_oauth_provider_unavailable
+        ConnectorProblem.AutomaticOAuthBindingChanged ->
+            R.string.connector_custom_automatic_oauth_binding_changed
     }
 
 @Composable
@@ -807,14 +1546,3 @@ internal fun ConnectorProgress(label: Int) {
 @Composable
 fun ConnectorSavedAccount.label() =
     displayName ?: identity ?: stringResource(R.string.connector_account)
-
-typealias ConnectorButtonTreatment = OkouActionTreatment
-
-@Composable
-fun ConnectorButton(
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    treatment: ConnectorButtonTreatment = ConnectorButtonTreatment.Primary,
-) = OkouActionButton(label, onClick, modifier, enabled, treatment)

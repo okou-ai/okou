@@ -85,7 +85,7 @@ export function createWorkspaceToolsFixture(context: TestContext) {
             context,
             actor,
             [{ userId: actor.userId, usd: 20 }],
-            { tier: "team" },
+            { tier: "team", stripeTransport: "http" },
           );
           await bdd.requestReadOrg(actor, [200]);
           return;

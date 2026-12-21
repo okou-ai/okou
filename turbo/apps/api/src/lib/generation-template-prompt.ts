@@ -1,3 +1,4 @@
+import { findBrandGuide } from "@okouai/core/brand-guide-templates";
 import { findSocialImage } from "@okouai/core/social-image-templates";
 import { findDocumentTemplateItem } from "@okouai/core/document-template-items";
 import type { GenerationTemplateRequest } from "@okouai/api-contracts/contracts/chat-threads";
@@ -18,7 +19,6 @@ import { findWorkflowTemplateItem } from "@okouai/core/workflow-template-items";
 import {
   isUserPresentationTemplateId,
   parseUserPresentationTemplateId,
-  userPresentationTemplateDirectory,
 } from "@okouai/core/presentation-template-selection";
 import {
   presentationImageInstructions,
@@ -29,9 +29,6 @@ import { artifactPreviewInstructions } from "@okouai/core/artifact-preview-instr
 import type { PresentationOutputFormat } from "@okouai/core/presentation-output-format";
 import { websiteImageInstructions } from "@okouai/core/website-generation-instructions";
 import { generationTemplateKind } from "@okouai/core/generation-template-kind";
-import { userTemplateDirectory } from "@okouai/core/user-template-selection";
-import type { MountedUserTemplate } from "../signals/services/user-template-data.service";
-
 interface PresentationGenerationTemplateInput {
   readonly type: "presentation";
   readonly selection: {
@@ -110,27 +107,8 @@ type GenerationTemplateGuidanceResult =
   | { readonly status: "resolved"; readonly render: () => string }
   | Extract<GenerationTemplatePromptResult, { readonly status: "invalid" }>;
 
-/**
- * What a caller must tell the prompt builder about the run it is building for.
- *
- * `mountedUserPresentationTemplateIds` is the set of private template row ids
- * whose packages that run will actually carry. Guidance for a private template
- * is emitted only for an id in this set, so a prompt can never name a package
- * the run does not mount. Callers that cannot mount anything — a prompt
- * steered into an already-running run, whose volumes were fixed at creation —
- * leave it empty and lose the guidance rather than point at nothing.
- */
 interface GenerationTemplatePromptOptions {
   readonly includeManagedImageInstructions?: boolean;
-  readonly mountedUserPresentationTemplateIds?: readonly string[];
-  /**
-   * The custom templates this run will carry, each with the kind its row says
-   * it is. Same rule as the presentation ids above: guidance is emitted only
-   * for a template the run mounts. The kind comes from the row rather than the
-   * selection, so a caller cannot ask for a document's instructions and be
-   * handed a deck's package.
-   */
-  readonly mountedUserTemplates?: readonly MountedUserTemplate[];
 }
 
 export function buildGenerationTemplatePrompt(
@@ -144,6 +122,16 @@ export function buildGenerationTemplatePrompt(
   return guidance.status === "invalid"
     ? guidance
     : { status: "resolved", prompt: guidance.render() };
+}
+
+export function usesManagedImageInstructions(
+  templates: readonly LiveGenerationTemplate[],
+) {
+  return templates.some(({ type }) => {
+    return (
+      type === "presentation" || type === "website" || type === "illustration"
+    );
+  });
 }
 
 function resolveGenerationTemplateGuidance(
@@ -180,15 +168,22 @@ function resolveGenerationTemplateGuidance(
     );
   }
   if (generationTemplate.type === "custom") {
-    return buildCustomGenerationTemplatePrompt(
-      generationTemplate,
-      options.mountedUserTemplates ?? [],
-    );
+    return {
+      status: "resolved",
+      render: () => {
+        return [
+          ...templateFraming("an artifact"),
+          pullTemplateInstruction(
+            generationTemplate.selection.userTemplateId,
+            false,
+          ),
+        ].join("\n");
+      },
+    };
   }
 
   return buildPresentationGenerationTemplatePrompt(
     generationTemplate,
-    options.mountedUserPresentationTemplateIds ?? [],
     imageGenerationEnabled,
   );
 }
@@ -307,67 +302,12 @@ function buildWorkflowGenerationTemplatePrompt(
   };
 }
 
-/**
- * Guidance for a template the member's organization compiled itself.
- *
- * The package's own `SKILL.md` is the authority for how to use it, because
- * each reverse skill writes the one for what it produced: a deck's describes a
- * visual language, a document's names `reference.docx` and the pandoc
- * invocation that consumes it, an illustration's carries the locked frame and
- * the prompt template its dials fill in. So this prompt restates none of them
- * — it says where the package is and what the run is expected to come back
- * with.
- *
- * What the run is expected to come back with is the one thing SKILL.md cannot
- * settle, because it differs by kind and the framing sentence is built before
- * the package is read. Every kind names its own here rather than one being
- * what the others fall through to.
- */
-function customTemplateArtifactNoun(kind: MountedUserTemplate["kind"]): string {
-  switch (kind) {
-    case "presentation": {
-      return "a presentation";
-    }
-    case "document": {
-      return "a document";
-    }
-    case "illustration": {
-      return "an illustration";
-    }
-  }
-}
-
-function buildCustomGenerationTemplatePrompt(
-  generationTemplate: CustomGenerationTemplateInput,
-  mountedUserTemplates: readonly MountedUserTemplate[],
-): GenerationTemplateGuidanceResult {
-  const { userTemplateId } = generationTemplate.selection;
-  const mounted = mountedUserTemplates.find((candidate) => {
-    return candidate.templateId === userTemplateId;
-  });
-  // The guidance is worth nothing without the package it tells the agent to
-  // read, so it is emitted only for a row this run actually mounts.
-  if (!mounted) {
-    return { status: "invalid", message: "Custom template not found" };
-  }
-  const directory = userTemplateDirectory(userTemplateId);
-  return {
-    status: "resolved",
-    render: () => {
-      return [
-        ...templateFraming(customTemplateArtifactNoun(mounted.kind)),
-        `Selected custom template: one this workspace compiled from its own file, mounted at ./${directory}.`,
-        "",
-        `- Read ./${directory}/SKILL.md fully and follow only the files and assets it names for content, visual style, and content QA.`,
-        "- Do not substitute a house style, a built-in template, or your own defaults for what it specifies.",
-      ].join("\n");
-    },
-  };
+function pullTemplateInstruction(id: string, presentation: boolean): string {
+  return `Run \`okou template pull ${id}${presentation ? " --presentation" : ""}\` before using this template. Read the returned SKILL.md fully and follow its files and assets. If unavailable, report it and do not substitute another template.`;
 }
 
 function buildPresentationGenerationTemplatePrompt(
   generationTemplate: PresentationGenerationTemplateInput,
-  mountedUserPresentationTemplateIds: readonly string[],
   imageGenerationEnabled: boolean,
 ): GenerationTemplateGuidanceResult {
   const { templateId } = generationTemplate.selection;
@@ -375,11 +315,6 @@ function buildPresentationGenerationTemplatePrompt(
     const rowId = parseUserPresentationTemplateId(templateId);
     if (rowId === undefined) {
       return { status: "invalid", message: "Malformed presentation template" };
-    }
-    // The guidance is worth nothing without the package it tells the agent to
-    // read, so it is emitted only for a row this run actually mounts.
-    if (!mountedUserPresentationTemplateIds.includes(rowId)) {
-      return { status: "invalid", message: "Presentation template not found" };
     }
     return buildUserPresentationTemplatePrompt(rowId, imageGenerationEnabled);
   }
@@ -422,10 +357,7 @@ function buildUserPresentationTemplatePrompt(
     render: () => {
       return [
         ...templateFraming("a presentation"),
-        `Selected presentation template: the user's own imported deck, mounted at ./${userPresentationTemplateDirectory(rowId)}.`,
-        "",
-        "To produce the presentation:",
-        `- Read ./${userPresentationTemplateDirectory(rowId)}/SKILL.md fully and follow only the files and assets it names.`,
+        pullTemplateInstruction(rowId, true),
         "- Author the finished deck directly as semantic HTML, CSS, and SVG for this request's content.",
         "- Do not produce slide JSON, read a `tokens.json`, call a layout-id API, or run a template-specific JSON-to-HTML renderer first. None of those exist for this package; the guidance describes a visual language, not a renderer.",
         "- Lay out live rows, columns, and text flow with CSS Grid or Flexbox. Absolute positioning is for backgrounds, fixed chrome, decoration, and intentional overlays.",
@@ -581,6 +513,32 @@ function buildIllustrationGenerationTemplatePrompt(
   generationTemplate: IllustrationGenerationTemplateInput,
   imageGenerationEnabled: boolean,
 ): GenerationTemplateGuidanceResult {
+  const guide = findBrandGuide(
+    generationTemplate.selection.illustrationStyleId,
+  );
+  if (guide) {
+    return {
+      status: "resolved",
+      render: () => {
+        return [
+          ...templateFraming("a six-page brand guide"),
+          `- Art direction: ${guide.direction}. Suggested palette: ${guide.palette}.`,
+          "- Start from the user's logo. If none is available in the brief or attachments, ask for one before producing the guide unless the user requests a new mark or a sample.",
+          "- Preserve the supplied logo's proportions, lettering and colors. Composite the original artwork for precise reproduction. Use the same identity on all pages. Adapt the palette and application to the user's industry.",
+          "- Produce six separate 1600x900 images in order: visual overview, logo and clear space, color palette with hex values, typography hierarchy, supporting graphics or interface elements, and a real-world or software application.",
+          "- Use these ordered references for layout and finish only. Replace all example names, logos and claims with the user's content. Keep copy in the user's language.",
+          ...guide.pages.map((url, index) => {
+            return `  ${index + 1}. ${url}`;
+          }),
+          ...(imageGenerationEnabled
+            ? [
+                "- For generated imagery use okou generate image with the corresponding page reference via --image-url. Check the final logo, text and colors across all six exports before delivering them.",
+              ]
+            : []),
+        ].join("\n");
+      },
+    };
+  }
   const social = findSocialImage(
     generationTemplate.selection.illustrationStyleId,
   );

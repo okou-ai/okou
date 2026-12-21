@@ -10,11 +10,8 @@ import {
 } from "../template-guidance-bundle";
 
 describe("template guidance bundles", () => {
-  it("reads the exact canonical PAX fixture consumed by the native Guest", async () => {
-    const directory = new URL(
-      "../../../../../crates/guest-storage-apply/tests/fixtures/",
-      import.meta.url,
-    );
+  it("reads an existing v1 template with a long PAX path and binary content", async () => {
+    const directory = new URL("./fixtures/", import.meta.url);
     const archive = await readFile(
       new URL("template-guidance-v1.tar.gz", directory),
     );

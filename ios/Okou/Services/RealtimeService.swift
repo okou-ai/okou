@@ -85,7 +85,7 @@ final class RealtimeService {
   }
 
   private var channelNames: [String] {
-    ["user-org:\(userID):\(workspaceID)", "user:\(userID)"]
+    ["user-org:\(userID):\(workspaceID)", "user-org:\(userID):\(workspaceID):member"]
   }
 
   private var presenceChannel: String { "user-org-foreground:\(userID):\(workspaceID)" }

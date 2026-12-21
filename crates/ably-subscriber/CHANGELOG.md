@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.3.0](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.2.1...ably-subscriber-v2.3.0) (2026-12-20)
+
+
+### Features
+
+* connect sandbox services through run-owned thread nodes ([#58002](https://github.com/okou-ai/okou/issues/58002)) ([99e338e](https://github.com/okou-ai/okou/commit/99e338ebcffa77a1daaa6a29f7ff26d1d6743abe))
+
 ## [2.2.1](https://github.com/okou-ai/okou/compare/ably-subscriber-v2.2.0...ably-subscriber-v2.2.1) (2026-12-14)
 
 

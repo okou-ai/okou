@@ -33,7 +33,6 @@ import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.TrustedPlatformUrls
 import android.content.Context
 import android.graphics.Bitmap
-import android.webkit.MimeTypeMap
 import coil3.memory.MemoryCache
 import java.io.File
 import java.io.OutputStream
@@ -131,7 +130,8 @@ data class ArtifactInfo(
             if (
                 item.kind == ArtifactKind.Image ||
                     item.kind == ArtifactKind.Pdf ||
-                    item.kind == ArtifactKind.Zip
+                    item.kind == ArtifactKind.Zip ||
+                    item.kind == ArtifactKind.Database
             )
                 resolvedAccess?.fileId ?: (resource as? ArtifactResource.File)?.fileId
             else null
@@ -178,25 +178,45 @@ sealed interface ArtifactContent {
 
     data class Pdf(val source: ArtifactPdfFile, val prepared: Boolean = false) : ArtifactContent
 
-    data object PreparedZip : ArtifactContent
+    data object PreparedFile : ArtifactContent
 
-    data class LocalZip(val file: java.io.File, val index: ZipArchiveIndex) : ArtifactContent
+    sealed interface FilePreview : ArtifactContent
+
+    sealed interface ReadyFile : FilePreview {
+        val file: File
+        val source: PinnedDiskFile?
+        val prepared: Boolean
+    }
 
     data class Zip(
-        val source: ArtifactZipFile,
+        override val file: File,
         val index: ZipArchiveIndex,
-        val prepared: Boolean = false,
-    ) : ArtifactContent
+        override val source: PinnedDiskFile? = null,
+        override val prepared: Boolean = false,
+    ) : ReadyFile
 
-    data object ZipEmpty : ArtifactContent
+    data object ZipEmpty : FilePreview
 
-    data object ZipOversized : ArtifactContent
+    data object ZipOversized : FilePreview
 
-    data object ZipTooManyEntries : ArtifactContent
+    data object ZipTooManyEntries : FilePreview
 
-    data object ZipUnsafe : ArtifactContent
+    data object ZipUnsafe : FilePreview
 
-    data object ZipInvalid : ArtifactContent
+    data object ZipInvalid : FilePreview
+
+    data class Sqlite(
+        override val file: File,
+        val index: SqliteDatabaseIndex,
+        override val source: PinnedDiskFile? = null,
+        override val prepared: Boolean = false,
+    ) : ReadyFile
+
+    data object SqliteEmpty : FilePreview
+
+    data object SqliteOversized : FilePreview
+
+    data object SqliteInvalid : FilePreview
 
     data class WebsiteCover(val image: Image?) : ArtifactContent {
         val bitmap: Bitmap?
@@ -219,7 +239,7 @@ sealed interface ArtifactContent {
         val stream: MediaStream = MediaStream(url, video, cacheKey, posterUrl)
     }
 
-    data object Unsupported : ArtifactContent
+    data object Unsupported : FilePreview
 }
 
 val ArtifactContent.previewBitmap: Bitmap?
@@ -239,6 +259,7 @@ data class ArtifactAccess(
     val previewOnly: Boolean = false,
     val linkSource: ArtifactLinkSource.File? = null,
     val fileId: String? = null,
+    val artifactId: String? = null,
     val version: String? = if (fileId != null && url != null) imageVersion(fileId, url) else null,
     // Set only for immutable /api/web/file-url uploads; live /artifacts references follow edits
     // while keeping the original target.id.
@@ -265,6 +286,9 @@ data class ArtifactAccess(
 
     val isZip: Boolean
         get() = archiveFormat != null
+
+    val isSqlite: Boolean
+        get() = url != null && isSqliteCandidate(type, name)
 }
 
 data class ChatUploadGrant(
@@ -299,6 +323,9 @@ class ArtifactService(
 
     fun createZipExtractDir(layerId: Long): File =
         (context().applicationContext as ArtifactMediaHost).createZipExtractDir(layerId)
+
+    fun deleteZipExtractDirs(dirs: List<File>) =
+        (context().applicationContext as ArtifactMediaHost).deleteZipExtractDirs(dirs)
 
     // Only visuals uploaded in this session may render before server authorization confirms access.
     private val sessionUploadedVisuals = linkedMapOf<String, String>()
@@ -563,6 +590,7 @@ class ArtifactService(
                     resolved.artifactId?.let(ArtifactLinkSource::File)
                 else null,
             fileId = resolved.target.id,
+            artifactId = resolved.artifactId?.takeIf { it.isNotBlank() },
             sizeBytes = file.sizeBytes,
         )
     }
@@ -685,25 +713,19 @@ class ArtifactService(
                 val rawText =
                     decodeBoundedUtf8Text(downloaded.bytes, downloaded.truncated)
                         ?: return ArtifactContent.Unsupported
-                val format = artifactDocumentFormat(type, access.name)
-                val totalBytes = downloaded.totalBytes ?: access.sizeBytes
                 val prepared =
-                    withContext(Dispatchers.Default) {
-                        prepareArtifactDocumentText(
-                            format = format,
-                            rawText = rawText,
-                            byteTruncated = downloaded.truncated,
-                            previewBytes = downloaded.bytes.size.toLong(),
-                            totalBytes = totalBytes,
-                        )
-                    }
-                val document =
-                    if (format == ArtifactDocumentFormat.Markdown) {
-                        withContext(Dispatchers.Default) { parseMarkdown(prepared.text) }
-                    } else null
+                    prepareArtifactDocumentPreview(
+                        contentType = type,
+                        filename = access.name,
+                        rawText = rawText,
+                        byteTruncated = downloaded.truncated,
+                        previewBytes = downloaded.bytes.size.toLong(),
+                        totalBytes = downloaded.totalBytes ?: access.sizeBytes,
+                        parseMarkdown = parseMarkdown,
+                    )
                 ArtifactContent.Text(
                     text = prepared.text,
-                    markdown = document,
+                    markdown = prepared.markdown,
                     structured = prepared.structured,
                     truncation = prepared.truncation,
                 )
@@ -762,9 +784,11 @@ class ArtifactService(
                 resolvedType == "application/pdf" ||
                 (resolvedType != null &&
                     detectArchiveFormat(resolvedType, reference.filename) != null) ||
+                (resolvedType != null && isSqliteCandidate(resolvedType, reference.filename)) ||
                 externalVideoMimeType(url) != null ||
                 url.pathSegments.lastOrNull()?.fileExtension() == "pdf" ||
-                url.pathSegments.lastOrNull()?.let(::archiveFormatForFilename) != null
+                url.pathSegments.lastOrNull()?.let(::archiveFormatForFilename) != null ||
+                url.pathSegments.lastOrNull()?.let(::sqliteMimeTypeForFilename) != null
         ) {
             return ArtifactThumbnailRead(version)
         }
@@ -862,7 +886,6 @@ class ArtifactService(
                     source,
                     info.item.title,
                     info.resolvedAccess.version,
-                    isGif = isGifMediaType(info.resolvedAccess.type, info.item.title),
                 ),
             )
             return bitmap
@@ -916,7 +939,6 @@ class ArtifactService(
                 displayName,
                 version,
                 isVideo = isVideo,
-                isGif = resolvedType == "image/gif",
             )
         val cover =
             try {
@@ -1119,7 +1141,8 @@ class ArtifactService(
                     it == ArtifactKind.Image ||
                         it == ArtifactKind.Video ||
                         it == ArtifactKind.Pdf ||
-                        it == ArtifactKind.Zip
+                        it == ArtifactKind.Zip ||
+                        it == ArtifactKind.Database
                 }
             if (fullViewportMedia && error.forbiddenOrMissing) throw ChatAttachmentAccessLost(error)
             throw error
@@ -1168,7 +1191,7 @@ private val thumbnailImageTypes =
         "image/svg+xml",
         "image/webp",
     )
-const val MAX_TEXT_BYTES = 256L * 1024
+const val MAX_TEXT_BYTES = MAX_ARTIFACT_TEXT_BYTES
 private val codeMimeLanguages =
     mapOf(
         "application/xml" to "xml",
@@ -1215,56 +1238,6 @@ private val codeMimeLanguages =
         "text/x-makefile" to "makefile",
         "text/x-dockerfile" to "dockerfile",
     )
-private val codeExtensionLanguages =
-    mapOf(
-        "xml" to "xml",
-        "yaml" to "yaml",
-        "yml" to "yaml",
-        "toml" to "toml",
-        "ini" to "ini",
-        "cfg" to "cfg",
-        "conf" to "conf",
-        "properties" to "properties",
-        "env" to "env",
-        "css" to "css",
-        "scss" to "scss",
-        "js" to "js",
-        "mjs" to "js",
-        "cjs" to "js",
-        "jsx" to "jsx",
-        "ts" to "ts",
-        "tsx" to "tsx",
-        "kt" to "kt",
-        "kts" to "kt",
-        "gradle" to "gradle",
-        "java" to "java",
-        "py" to "py",
-        "rb" to "rb",
-        "rs" to "rs",
-        "go" to "go",
-        "c" to "c",
-        "h" to "c",
-        "cpp" to "cpp",
-        "hpp" to "cpp",
-        "cc" to "cpp",
-        "cxx" to "cpp",
-        "cs" to "cs",
-        "swift" to "swift",
-        "sh" to "sh",
-        "bash" to "bash",
-        "zsh" to "zsh",
-        "sql" to "sql",
-        "diff" to "diff",
-        "patch" to "diff",
-        "mk" to "makefile",
-    )
-private val extensionlessCodeLanguages =
-    mapOf(
-        "dockerfile" to "dockerfile",
-        "makefile" to "makefile",
-    )
-private val extensionlessDocumentNames =
-    extensionlessCodeLanguages.keys + setOf("readme", "license", "licence", "changelog", "authors")
 private val documentTypes =
     setOf(
         "text/plain",
@@ -1276,30 +1249,6 @@ private val documentTypes =
         "application/json",
         "text/json",
     ) + codeMimeLanguages.keys
-private val documentExtensionTypes = buildMap {
-    put("txt", "text/plain")
-    put("log", "text/plain")
-    put("md", "text/markdown")
-    put("markdown", "text/markdown")
-    put("csv", "text/csv")
-    put("tsv", "text/tab-separated-values")
-    put("json", "application/json")
-    for (ext in codeExtensionLanguages.keys) {
-        put(
-            ext,
-            when (ext) {
-                "xml" -> "application/xml"
-                "yaml",
-                "yml" -> "text/yaml"
-                "css" -> "text/css"
-                "js",
-                "mjs",
-                "cjs" -> "text/javascript"
-                else -> "text/plain"
-            },
-        )
-    }
-}
 private val markdownExtensions = setOf("md", "markdown")
 
 sealed interface ArtifactDocumentFormat {
@@ -1342,8 +1291,8 @@ fun artifactDocumentFormat(contentType: String, filename: String): ArtifactDocum
                 extension == "tsv" -> ArtifactDocumentFormat.Tsv
                 extension == "json" -> ArtifactDocumentFormat.Json
                 extension == "html" || extension == "htm" -> ArtifactDocumentFormat.Code("html")
-                extension in codeExtensionLanguages ->
-                    ArtifactDocumentFormat.Code(codeExtensionLanguages.getValue(extension))
+                extension in documentCodeExtensionLanguages ->
+                    ArtifactDocumentFormat.Code(documentCodeExtensionLanguages.getValue(extension))
                 extension.isEmpty() && baseName in extensionlessCodeLanguages ->
                     ArtifactDocumentFormat.Code(extensionlessCodeLanguages.getValue(baseName))
                 else -> ArtifactDocumentFormat.PlainText
@@ -1360,40 +1309,10 @@ fun artifactHttpsUrl(value: String): HttpUrl? =
 
 fun parseArtifactTimestamp(value: String): Long = parseApiTimestampMillis(value)
 
-private val mediaExtensionTypes =
-    mapOf(
-        "png" to "image/png",
-        "jpg" to "image/jpeg",
-        "jpeg" to "image/jpeg",
-        "webp" to "image/webp",
-        "gif" to "image/gif",
-        "avif" to "image/avif",
-        "bmp" to "image/bmp",
-        "heic" to "image/heic",
-        "heif" to "image/heif",
-        "svg" to "image/svg+xml",
-        "mp4" to "video/mp4",
-        "m4v" to "video/mp4",
-        "webm" to "video/webm",
-        "mov" to "video/quicktime",
-        "mkv" to "video/x-matroska",
-        "3gp" to "video/3gpp",
-        "mp3" to "audio/mpeg",
-        "m4a" to "audio/mp4",
-        "wav" to "audio/wav",
-        "ogg" to "audio/ogg",
-        "aac" to "audio/aac",
-        "flac" to "audio/flac",
-        "opus" to "audio/opus",
-        "pdf" to "application/pdf",
-        "zip" to "application/zip",
-        "tar" to "application/x-tar",
-        "tgz" to "application/gzip",
-    )
-
 fun externalVideoMimeType(url: HttpUrl): String? {
     val ext = url.pathSegments.lastOrNull()?.fileExtension().orEmpty()
-    return mediaExtensionTypes[ext]?.takeIf { it.startsWith("video/") }
+    if (ext.isEmpty()) return null
+    return artifactFileType("", ext).takeIf { it.startsWith("video/") }
 }
 
 private fun String.basename(): String = substringAfterLast('/').substringAfterLast('\\')
@@ -1410,11 +1329,13 @@ private fun HttpUrl.filenameWithExtension(): String? =
 
 fun artifactFileTypeForFilename(contentType: String, filename: String): String {
     val normalizedType = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
-    if (
-        (normalizedType == "application/octet-stream" || normalizedType.isEmpty()) &&
-            archiveFormatForFilename(filename) == ArchiveFormat.TarGz
-    ) {
-        return "application/gzip"
+    if (normalizedType == "application/octet-stream" || normalizedType.isEmpty()) {
+        archiveMimeTypeForFilename(filename)?.let {
+            return it
+        }
+        sqliteMimeTypeForFilename(filename)?.let {
+            return it
+        }
     }
     val extension = filename.fileExtension()
     val resolved = artifactFileType(contentType, extension)
@@ -1431,13 +1352,12 @@ fun artifactFileTypeForFilename(contentType: String, filename: String): String {
 fun artifactFileType(contentType: String, extension: String): String {
     val type = contentType.substringBefore(';').trim().lowercase(Locale.ROOT)
     if (type != "application/octet-stream" && type.isNotEmpty()) return type
-    return mediaExtensionTypes[extension]
-        ?: documentExtensionTypes[extension]
-        ?: runCatching { MimeTypeMap.getSingleton()?.getMimeTypeFromExtension(extension) }
-            .getOrNull()
-            ?.takeIf {
-                it.startsWith("image/") || it.startsWith("video/") || it.startsWith("audio/")
-            }
+    val ext = extension.lowercase(Locale.ROOT)
+    if (ext == "pdf") return "application/pdf"
+    if (ext == "sqlite" || ext == "sqlite3" || ext == "db") return "application/vnd.sqlite3"
+    return supplementalMediaMimeTypeForExtension(ext)
+        ?: documentExtensionMimeTypes[ext]
+        ?: platformMediaMimeTypeFromOs(ext)
         ?: type
 }
 
@@ -1450,6 +1370,7 @@ fun fileArtifactKind(contentType: String, filename: String): ArtifactKind {
         type.startsWith("audio/") -> ArtifactKind.Audio
         type == "application/pdf" -> ArtifactKind.Pdf
         detectArchiveFormat(type, filename) != null -> ArtifactKind.Zip
+        isSqliteCandidate(type, filename) -> ArtifactKind.Database
         extension == "pptx" -> ArtifactKind.PresentationFile
         else -> ArtifactKind.File
     }

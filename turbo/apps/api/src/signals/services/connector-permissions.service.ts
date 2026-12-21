@@ -320,7 +320,7 @@ export const publishConnectorPermissionChanges$ = command(
       { scope: owner, targets: [owner.target] },
       signal,
     );
-    await publishConnectorPermissionUpdatedSafely(owner.userId);
+    await publishConnectorPermissionUpdatedSafely(owner);
     signal.throwIfAborted();
   },
 );

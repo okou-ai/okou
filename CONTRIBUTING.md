@@ -162,7 +162,7 @@ settings in [the scripts template](scripts/.env.local.tpl).
 1. Stop any existing local stack. From `turbo/`, run `pnpm dev`.
    This exposes the development API through a named Cloudflare tunnel to
    Caddy on loopback port 3043. Startup requires the Stripe CLI with a
-   sandbox key, the workspace Clerk CLI and the local Pipe Worker. The API
+   sandbox key and the workspace Clerk CLI. The API
    uses the Stripe listener's signing secret for this session.
 2. Once per checkout, register the URL from `turbo/.dev-clerk-webhook-url`
    in the shared Clerk development instance. Keep the generated relay token
@@ -189,8 +189,7 @@ delivery's HTTP status. A listening relay alone does not confirm delivery.
 For a Clerk 401, check the endpoint's signing secret. Shared organizations
 can receive member limit updates from multiple checkouts with different plans.
 
-The tunnel routes `/v1/nodes/*` and `/v1/pipes/*` to the local Pipe Worker
-on loopback port 8788. Restart the stack to rebuild the Worker. fal callbacks
+fal callbacks
 use this tunnel while browser OAuth keeps its local origin. The public tunnel
 blocks `/api/cron/*`. Only usage processing, chat search projection and image
 reconciliation run locally on their `apps/api/vercel.json` schedules.

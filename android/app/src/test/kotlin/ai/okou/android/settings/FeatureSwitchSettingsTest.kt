@@ -3,8 +3,6 @@ package ai.okou.android.settings
 import ai.okou.android.ChatListApiFixture
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.generated.FeatureSwitches
-import ai.okou.android.api.generated.LabFeatureSwitches
 import ai.okou.android.auth.WorkspaceSession
 import java.net.SocketTimeoutException
 import kotlin.time.Duration.Companion.minutes
@@ -34,7 +32,7 @@ class FeatureSwitchSettingsTest {
                 clock = clock,
                 serviceFactory = { api ->
                     object : WorkspaceSession by api.service {
-                        override suspend fun labFeatureSwitches(): LabFeatureSwitches {
+                        override suspend fun labFeatureSwitches(): LabFeatureSwitchCatalog {
                             if (++reads == 3) {
                                 entered.complete(Unit)
                                 release.await()
@@ -108,7 +106,7 @@ class FeatureSwitchSettingsTest {
                     object : WorkspaceSession by api.service {
                         override suspend fun updateFeatureSwitches(
                             switches: Map<String, Boolean>,
-                        ): FeatureSwitches {
+                        ): EffectiveFeatureSwitches {
                             entered.complete(Unit)
                             release.await()
                             return api.service.updateFeatureSwitches(switches)
@@ -204,7 +202,7 @@ class FeatureSwitchSettingsTest {
             notices = notices,
             effective = effective,
         ) { api, fixture, model ->
-            fixture.featureWriteStatus = 403
+            fixture.featureWriteStatus = 400
             model.toggle("futureFeature", false)
             model.state.first {
                 it.pending == null && SettingsNotice.FeatureSwitchSaveFailed in notices
@@ -231,7 +229,7 @@ class FeatureSwitchSettingsTest {
                 loadInitial = false,
                 serviceFactory = { api ->
                     object : WorkspaceSession by api.service {
-                        override suspend fun labFeatureSwitches(): LabFeatureSwitches {
+                        override suspend fun labFeatureSwitches(): LabFeatureSwitchCatalog {
                             val response = api.service.labFeatureSwitches()
                             entered.complete(Unit)
                             release.await()
@@ -264,7 +262,7 @@ class FeatureSwitchSettingsTest {
                     object : WorkspaceSession by api.service {
                         override suspend fun updateFeatureSwitches(
                             switches: Map<String, Boolean>,
-                        ): FeatureSwitches {
+                        ): EffectiveFeatureSwitches {
                             val response = api.service.updateFeatureSwitches(switches)
                             entered.complete(Unit)
                             release.await()
@@ -282,6 +280,25 @@ class FeatureSwitchSettingsTest {
                 assertFalse(effective.last().getValue("futureFeature"))
                 assertTrue("futureFeature" in api.service.featureSwitches().enabled)
             }
+        }
+    }
+
+    @Test
+    fun write403EvictsCatalogAndPreventsStaleReentryRetention() = runTest {
+        val notices = mutableListOf<SettingsNotice>()
+        withFeatureSwitches(
+            enabled = listOf("_debug", "futureFeature"),
+            notices = notices,
+        ) { _, fixture, model ->
+            fixture.featureWriteStatus = 403
+            model.toggle("futureFeature", false)
+            val evicted =
+                model.state.first {
+                    it.pending == null && SettingsNotice.FeatureSwitchSaveFailed in notices
+                }
+            assertNull(evicted.catalog.value)
+            assertTrue(evicted.catalog.unavailable)
+            assertEquals(1, fixture.labReads.get())
         }
     }
 

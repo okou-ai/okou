@@ -1020,7 +1020,11 @@ test("home keeps newer panel progress after dismissal when a completion event is
   });
   expect(entry).toHaveTextContent("2/4");
   completed = 3;
-  context.mocks.ably.trigger(GET_STARTED_REWARDS_CHANGED_EVENT, {});
+  context.mocks.ably.triggerOnChannel(
+    "org:org_workshop",
+    GET_STARTED_REWARDS_CHANGED_EVENT,
+    {},
+  );
   await waitFor(() => {
     expect(entry).toHaveTextContent("3/4");
   });

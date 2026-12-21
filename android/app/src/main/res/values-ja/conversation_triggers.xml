@@ -23,5 +23,4 @@
     <string name="conversation_fork_title">チャットを分岐</string>
     <string name="conversation_fork_from">「%1$s」から分岐</string>
     <string name="conversation_fork_created">新しいチャットを作成しました</string>
-    <string name="conversation_fork_open">開く</string>
 </resources>

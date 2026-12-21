@@ -5,7 +5,9 @@ import ai.okou.android.OkouOutlinedTextField
 import ai.okou.android.R
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.browser.R as BrowserR
 import ai.okou.android.okouAnimateContentSize
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.selection.selectableGroup
@@ -18,6 +20,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.error
 import androidx.compose.ui.semantics.semantics
@@ -43,6 +47,7 @@ internal fun ElicitationActionField(
     change: (JsonElement?) -> Unit,
     toggleOption: (String, Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    focusRequester: FocusRequester? = null,
 ) {
     val title = field.title ?: key
     val label =
@@ -53,8 +58,19 @@ internal fun ElicitationActionField(
         kind is ElicitationFieldKind.SingleChoice && kind.options.size > ElicitationRadioLimit
     val inlineSupport = text == null && !outlinedChoice
     val inlineIssue = issueText.takeIf { inlineSupport }
+    val focusModifier = focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier
+    val hasInnerFocusTarget =
+        when (kind) {
+            is ElicitationFieldKind.SingleChoice -> outlinedChoice || kind.options.isNotEmpty()
+            is ElicitationFieldKind.MultipleChoice -> kind.options.isNotEmpty()
+            ElicitationFieldKind.BooleanValue,
+            is ElicitationFieldKind.Number,
+            is ElicitationFieldKind.Text -> true
+        }
+    val containerFocus =
+        if (!hasInnerFocusTarget && focusRequester != null) focusModifier.focusable() else Modifier
     Column(
-        modifier.okouAnimateContentSize(enabled = inlineSupport).semantics {
+        modifier.then(containerFocus).okouAnimateContentSize(enabled = inlineSupport).semantics {
             inlineIssue?.let { error(it) }
         },
         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -67,6 +83,7 @@ internal fun ElicitationActionField(
                     (value as? JsonPrimitive)?.content,
                     enabled,
                     issueText,
+                    if (hasInnerFocusTarget) focusModifier else Modifier,
                 ) {
                     change(JsonPrimitive(it))
                 }
@@ -74,16 +91,25 @@ internal fun ElicitationActionField(
             is ElicitationFieldKind.MultipleChoice -> {
                 ElicitationFieldLabel(label)
                 val selected = (value as? JsonArray).orEmpty()
-                for (option in kind.options) {
+                for ((index, option) in kind.options.withIndex()) {
                     val optionValue = JsonPrimitive(option.value)
-                    ConversationFieldCheckbox(option.label, optionValue in selected, enabled) {
-                        checked ->
+                    ConversationFieldCheckbox(
+                        option.label,
+                        optionValue in selected,
+                        enabled,
+                        modifier = if (index == 0) focusModifier else Modifier,
+                    ) { checked ->
                         toggleOption(option.value, checked)
                     }
                 }
             }
             ElicitationFieldKind.BooleanValue ->
-                ConversationFieldCheckbox(label, value == JsonPrimitive(true), enabled) {
+                ConversationFieldCheckbox(
+                    label,
+                    value == JsonPrimitive(true),
+                    enabled,
+                    modifier = focusModifier,
+                ) {
                     change(JsonPrimitive(it))
                 }
             is ElicitationFieldKind.Number,
@@ -95,6 +121,7 @@ internal fun ElicitationActionField(
                     (kind as? ElicitationFieldKind.Text)?.format,
                     enabled,
                     issueText,
+                    focusModifier,
                 )
                 if (
                     kind is ElicitationFieldKind.Text &&
@@ -144,13 +171,21 @@ private fun ElicitationSingleChoice(
     value: String?,
     enabled: Boolean,
     issue: String?,
+    modifier: Modifier,
     select: (String) -> Unit,
 ) {
     if (options.size <= ElicitationRadioLimit) {
+        val focusValue =
+            options.firstOrNull { it.value == value }?.value ?: options.firstOrNull()?.value
         ElicitationFieldLabel(label)
         Column(Modifier.selectableGroup()) {
             for (option in options) {
-                ConversationFieldRadio(option.label, option.value == value, enabled) {
+                ConversationFieldRadio(
+                    option.label,
+                    option.value == value,
+                    enabled,
+                    modifier = if (option.value == focusValue) modifier else Modifier,
+                ) {
                     select(option.value)
                 }
             }
@@ -163,6 +198,7 @@ private fun ElicitationSingleChoice(
         value = selected?.label ?: stringResource(R.string.elicitation_select),
         enabled = enabled,
         issue = issue,
+        modifier = modifier,
     ) { close ->
         options.map { option ->
             WorkspaceMenuItem(
@@ -184,6 +220,7 @@ private fun ElicitationTextField(
     format: ElicitationStringFormat?,
     enabled: Boolean,
     issue: String?,
+    modifier: Modifier,
 ) {
     val keyboard =
         when (format) {
@@ -193,7 +230,8 @@ private fun ElicitationTextField(
         }
     val hint =
         when (format) {
-            ElicitationStringFormat.Date -> stringResource(R.string.browser_input_date_format)
+            ElicitationStringFormat.Date ->
+                stringResource(BrowserR.string.browser_input_date_format)
             ElicitationStringFormat.DateTime ->
                 stringResource(R.string.elicitation_date_time_format)
             else -> null
@@ -201,6 +239,7 @@ private fun ElicitationTextField(
     OkouOutlinedTextField(
         state = state,
         label = label,
+        modifier = modifier,
         enabled = enabled,
         placeholder = hint?.let { { Text(it) } },
         supportingText = issue,
@@ -244,7 +283,7 @@ private fun ElicitationDateTimeActions(
 private fun elicitationIssueText(issue: ElicitationIssue): String {
     val label =
         when (issue.code) {
-            ElicitationIssueCode.Required -> R.string.elicitation_required
+            ElicitationIssueCode.Required -> UiR.string.okou_field_required
             ElicitationIssueCode.InvalidInteger -> R.string.elicitation_invalid_integer
             ElicitationIssueCode.InvalidNumber -> R.string.elicitation_invalid_number
             ElicitationIssueCode.NumberTooSmall -> R.string.elicitation_min_number

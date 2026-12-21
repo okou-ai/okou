@@ -20,12 +20,21 @@ import org.junit.Test
 
 internal class ElicitationTestComposer : ChatComposerService by TestChatComposerService() {
     val writes = mutableListOf<SendRequestVariant1>()
+    val observations = mutableListOf<Pair<String, String>>()
     var send: suspend () -> Unit = {}
+    var observe: suspend (String, String) -> InputObservation = { threadId, eventId ->
+        InputObservation(threadId, eventId, null)
+    }
 
     override suspend fun sendInput(request: SendRequestVariant1): AcceptedInput {
         writes += request
         send()
         return AcceptedInput(checkNotNull(request.threadId))
+    }
+
+    override suspend fun observeInput(threadId: String, eventId: String): InputObservation {
+        observations += threadId to eventId
+        return observe(threadId, eventId)
     }
 }
 
@@ -47,8 +56,13 @@ class ElicitationActionModelTest {
     ) {
         fun runCurrent() = scope.runCurrent()
 
-        fun openForm(r: ElicitationActionRequest = form) {
+        fun activateReady(r: ElicitationActionRequest) {
             model.activate(r)
+            scope.runCurrent()
+        }
+
+        fun openForm(r: ElicitationActionRequest = form) {
+            activateReady(r)
             assertTrue(model.open(r))
         }
 
@@ -158,7 +172,7 @@ class ElicitationActionModelTest {
     fun confirmationAndDeclineUseTheOriginalEventIdsAndRejectConcurrentDuplicateActions() {
         runWithModel {
             val complete = holdSend()
-            model.activate(confirmation)
+            activateReady(confirmation)
             submit(confirmation)
             model.decline(confirmation)
             submit(confirmation.copy(encodedPayload = "another-link"))
@@ -171,7 +185,7 @@ class ElicitationActionModelTest {
             assertEquals(Sent, entry(confirmation))
         }
         runWithModel {
-            model.activate(form)
+            activateReady(form)
             decline(form)
             assertPromptContains(""""action":"decline"}""")
             assertEquals(Sent, entry())
@@ -239,7 +253,7 @@ class ElicitationActionModelTest {
     fun unauthorizedSendReportsSessionFailureAndRemainsRespondable() {
         val failures = mutableListOf<ApiFailure>()
         runWithModel({ failures += it }) {
-            model.activate(confirmation)
+            activateReady(confirmation)
             api.send = { throw ApiFailure.Http(401, null, null, null) }
             decline()
             assertEquals(1, failures.size)
@@ -272,7 +286,7 @@ class ElicitationActionModelTest {
 
     @Test
     fun revokedReceiptDuringWriteSuppressesAcceptedRefreshCallback() = runWithModel {
-        model.activate(confirmation)
+        activateReady(confirmation)
         val sendGate = holdSend()
         submit(confirmation)
         recordReceipt(delivery = FollowupDelivery.Revoked)
@@ -328,13 +342,13 @@ class ElicitationActionModelTest {
                 """"env":{"type":"string","title":"Environment","enum":["dev","staging","prod"]}""",
                 """"env"""",
             )
-        model.activate(inlineChoice)
+        activateReady(inlineChoice)
         model.selectInlineChoice(inlineChoice, JsonPrimitive("staging"))
         val expected = mapOf("env" to JsonPrimitive("staging"))
         assertEquals(expected, model.currentCard(inlineChoice).inlineDraft)
         // Scrolling offscreen and returning retains the model-owned selection.
         model.deactivate(inlineChoice)
-        model.activate(inlineChoice)
+        activateReady(inlineChoice)
         assertEquals(expected, card(inlineChoice).inlineDraft)
 
         submit(inlineChoice)

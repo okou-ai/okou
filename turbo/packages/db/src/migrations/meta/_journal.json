@@ -5055,6 +5055,83 @@
       "when": 1797593907805,
       "tag": "1800_live_thread_activity",
       "breakpoints": true
+    },
+    {
+      "idx": 1801,
+      "version": "7",
+      "when": 1797604487854,
+      "tag": "1801_allow_shared_project_folders",
+      "breakpoints": true
+    },
+    {
+      "idx": 1802,
+      "version": "7",
+      "when": 1797608031113,
+      "tag": "1802_remote_member_versions",
+      "breakpoints": true
+    },
+    {
+      "idx": 1803,
+      "version": "7",
+      "when": 1797609867702,
+      "tag": "1803_chat_instant",
+      "breakpoints": true
+    },
+    {
+      "idx": 1804,
+      "version": "7",
+      "when": 1797611467226,
+      "tag": "1804_realtime_drafts",
+      "breakpoints": true
+    },
+    {
+      "idx": 1805,
+      "version": "7",
+      "when": 1797645533437,
+      "tag": "1805_remote_approval_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 1806,
+      "version": "7",
+      "when": 1797685533269,
+      "tag": "1806_retire_chat_instant",
+      "breakpoints": true
+    },
+    {
+      "idx": 1807,
+      "version": "7",
+      "when": 1797732162306,
+      "tag": "1807_iroh_relay_scopes",
+      "breakpoints": true
+    },
+    {
+      "idx": 1808,
+      "version": "7",
+      "when": 1797736746929,
+      "tag": "1808_iroh_relay_hostnames",
+      "breakpoints": true
+    },
+    {
+      "idx": 1809,
+      "version": "7",
+      "when": 1797743317990,
+      "tag": "1809_iroh_public_ipv4",
+      "breakpoints": true
+    },
+    {
+      "idx": 1810,
+      "version": "7",
+      "when": 1797754247201,
+      "tag": "1810_iroh_relay_regions",
+      "breakpoints": true
+    },
+    {
+      "idx": 1811,
+      "version": "7",
+      "when": 1797770264350,
+      "tag": "1811_active_run_iroh_transport",
+      "breakpoints": true
     }
   ]
 }

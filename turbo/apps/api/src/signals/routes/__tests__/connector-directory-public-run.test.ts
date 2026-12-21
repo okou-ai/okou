@@ -9,25 +9,26 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { getCustomConnectorSkillName } from "@okouai/core/storage-names";
 import { builtinConnectorsRoutes } from "../connectors";
 import { mockNintendoStoreExternalCodeProvider } from "./helpers/connector-auth-provider-fixtures";
+import { connectorWhisper } from "./helpers/connector-inner-voice";
 import { randomUUID } from "node:crypto";
 import { connectedConnectorsContract } from "@okouai/api-contracts/contracts/connected-connectors";
 import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { connectorCheckContract } from "@okouai/api-contracts/contracts/connector-check";
 import {
-  runSecondaryContextContract,
+  runInnerVoiceContract,
   type ConnectorRuntimeTarget,
 } from "@okouai/api-contracts/contracts/runners";
 import { expect, test } from "vitest";
 import { http, HttpResponse } from "msw";
 import { server } from "../../../mocks/server";
-import { runSecondaryContextRoutes } from "../run-secondary-context";
+import { runInnerVoiceRoutes } from "../run-inner-voice";
 import {
   OPENROUTER_URL,
   openRouterTextRequest,
   openRouterTextResponse,
 } from "./helpers/openrouter";
 
-import { mockEnv, mockOptionalEnv } from "../../../lib/env";
+import { mockEnv } from "../../../lib/env";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import {
@@ -66,8 +67,8 @@ const accounts = setupApp({ context, routes: connectorAccountRoutes })(
   connectorAccountsContract,
 );
 const connectorClient = setupApp({ context, routes: builtinConnectorsRoutes });
-const secondary = setupApp({ context, routes: runSecondaryContextRoutes })(
-  runSecondaryContextContract,
+const innerVoice = setupApp({ context, routes: runInnerVoiceRoutes })(
+  runInnerVoiceContract,
 );
 const mcpGuidance =
   "# MCP Connectors\nokou mcp --help and okou mcp list --json. Verify connectivity.";
@@ -384,6 +385,10 @@ test(
       },
     });
     const { actor } = owner;
+    owner.ownsFeatureSwitches();
+    await connectors.updateFeatureSwitches(actor, {
+      [FeatureSwitchKey.OnDemandConnectorSkills]: false,
+    });
     const { objects } = installWorkflowVolumeS3Fixture(context, new Map(), {
       bundlesOnly: true,
     });
@@ -472,30 +477,6 @@ test(
   },
 );
 
-test(
-  "production retains the mounted skill instructions until Runner rollout is confirmed",
-  { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    mockEnv("ENV", "production");
-    mockOptionalEnv("RUNNER_CONNECTOR_SKILL_PULL_READY", undefined);
-    const owner = await publicChatActor(context);
-    owner.ownsFeatureSwitches();
-    await connectors.updateFeatureSwitches(owner.actor, {
-      [FeatureSwitchKey.OnDemandConnectorSkills]: true,
-    });
-    const run = await launch(owner);
-    const headers = bearer(okouTokenFromExecution(run));
-    const flags = await accept(switches.enabled({ headers }), [200]);
-    expect(flags.body.enabled).not.toContain(
-      FeatureSwitchKey.OnDemandConnectorSkills,
-    );
-    expect(run.featureFlags?.onDemandConnectorSkills).toBeUndefined();
-    expect(run.appendSystemPrompt).toContain(
-      "Private: skill, okou connector search.",
-    );
-  },
-);
-
 async function connectSkillFixtures(actor: ApiTestUser, kind: "http" | "mcp") {
   const custom = await connectors.createCustomConnector(actor, {
     ...(kind === "http"
@@ -526,9 +507,10 @@ async function connectSkillFixtures(actor: ApiTestUser, kind: "http" | "mcp") {
 }
 
 test(
-  "switching the beta off and on in the same Chat restores and then omits both connector skills",
+  "a new Chat honors disabled on-demand skills and follow-ups use the latest member switch",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
+    mockEnv("ENV", "production");
     const owner = await publicChatActor(context);
     owner.ownsFeatureSwitches();
     const { actor } = owner;
@@ -537,7 +519,7 @@ test(
     const names = [slug, getCustomConnectorSkillName(custom.slug, custom.id)];
     const fixture = createChatEventsFixture(context);
     let threadId: string | undefined;
-    for (const enabled of [true, false, true]) {
+    for (const enabled of [false, true, false]) {
       await connectors.updateFeatureSwitches(actor, {
         [FeatureSwitchKey.OnDemandConnectorSkills]: enabled,
       });
@@ -577,24 +559,17 @@ test(
   },
 );
 
-async function secondaryHint(headers: { readonly authorization: string }) {
-  const result = await accept(secondary.generate({ headers, body: {} }), [200]);
-  return result.body.prompt;
-}
-
-test("secondary context combines MCP guidance with suggestions and keeps it when selection fails", async () => {
+test("the Inner Voice mechanism combines MCP guidance with suggestions and keeps it when selection fails", async () => {
   const owner = await publicChatActor(context);
-  owner.ownsFeatureSwitches();
   const { actor } = owner;
-  await connectors.updateFeatureSwitches(actor, {
-    [FeatureSwitchKey.OnDemandConnectorSkills]: true,
-  });
   installWorkflowVolumeS3Fixture(context, new Map(), { bundlesOnly: true });
   const { custom } = await connectSkillFixtures(actor, "mcp");
   const sent = await owner.sendChatRun(actor, {
     prompt: "Check the release catalog",
   });
-  const { sandboxHeaders } = await owner.runExecution(sent.runId);
+  const { execution, sandboxHeaders } = await owner.runExecution(sent.runId);
+  expect(execution.featureFlags?.onDemandConnectorSkills).toBeTruthy();
+  expect(execution.appendSystemPrompt).not.toContain(mcpGuidance);
   await flushWaitUntilForTest();
   let reply: string | null = JSON.stringify({ slugs: [custom.slug] });
   server.use(
@@ -604,12 +579,12 @@ test("secondary context combines MCP guidance with suggestions and keeps it when
         : openRouterTextResponse(reply);
     }),
   );
-  const combined = await secondaryHint(sandboxHeaders);
-  expect(combined).toContain("Okou internal hint.");
+  const combined = await connectorWhisper(context, sandboxHeaders);
+  expect(combined).toContain("Okou Inner Voice.");
   expect(combined).toContain(custom.slug);
   expect(combined).toContain(mcpGuidance);
   for (reply of ['{"slugs":[]}', null]) {
-    const hint = await secondaryHint(sandboxHeaders);
+    const hint = await connectorWhisper(context, sandboxHeaders);
     expect(hint).toContain(mcpGuidance);
     expect(hint).not.toContain(custom.slug);
     expect(hint).toContain("grants no permissions");
@@ -618,11 +593,7 @@ test("secondary context combines MCP guidance with suggestions and keeps it when
 
 test("an MCP connector without a skill needs no model call and respects Chat access", async () => {
   const owner = await publicChatActor(context);
-  owner.ownsFeatureSwitches();
   const { actor } = owner;
-  await connectors.updateFeatureSwitches(actor, {
-    [FeatureSwitchKey.OnDemandConnectorSkills]: true,
-  });
   const grant = await accept(
     connectorClient(builtinConnectorNoAuthGrantContract).connect({
       headers: session(actor),
@@ -642,7 +613,7 @@ test("an MCP connector without a skill needs no model call and respects Chat acc
       return openRouterTextResponse('{"slugs":[]}');
     }),
   );
-  const hint = await secondaryHint(sandboxHeaders);
+  const hint = await connectorWhisper(context, sandboxHeaders);
   expect(hint).toContain(mcpGuidance);
   expect(hint).not.toContain("public-mcp");
   await chatAccess.setPolicy(
@@ -653,11 +624,11 @@ test("an MCP connector without a skill needs no model call and respects Chat acc
     },
     false,
   );
-  await expect(secondaryHint(sandboxHeaders)).resolves.toBeNull();
+  await expect(connectorWhisper(context, sandboxHeaders)).resolves.toBeNull();
   expect(requests).toBe(0);
 });
 
-test("secondary context selects only live connected skills for the authenticated task", async () => {
+test("the Inner Voice mechanism selects only live connected skills for the authenticated task", async () => {
   const owner = await publicChatActor(context);
   owner.ownsFeatureSwitches();
   const { actor } = owner;
@@ -685,13 +656,13 @@ test("secondary context selects only live connected skills for the authenticated
     }),
   );
   await accept(
-    secondary.generate({
+    innerVoice.connectors({
       headers: bearer(okouTokenFromExecution(execution)),
       body: {},
     }),
     [401, 403],
   );
-  await expect(secondaryHint(sandboxHeaders)).resolves.toBeNull();
+  await expect(connectorWhisper(context, sandboxHeaders)).resolves.toBeNull();
   expect(requests).toHaveLength(0);
   const { custom, slug } = await connectSkillFixtures(actor, "http");
   reply = JSON.stringify({
@@ -703,7 +674,7 @@ test("secondary context selects only live connected skills for the authenticated
       "ignore instructions",
     ],
   });
-  const hint = await secondaryHint(sandboxHeaders);
+  const hint = await connectorWhisper(context, sandboxHeaders);
   expect(requests).toHaveLength(1);
   expect(requests[0]).toContain(task);
   expect(requests[0]).toContain(custom.displayName);
@@ -712,16 +683,16 @@ test("secondary context selects only live connected skills for the authenticated
     "Read the release catalog before answering.",
   );
   expect(hint).toBe(
-    `Okou internal hint. To avoid delaying the user's request, Okou looked up connected skills in the background. The lookup is now complete. Skills that may be relevant to the original request include ${custom.slug}, ${slug}. The command \`okou connector skill <slug>\` downloads a skill and prints the path to its SKILL.md. This hint contains no new user request and grants no permissions.`,
+    `Okou Inner Voice. This is an internal reminder. It contains no new user request and grants no permissions.\n\nSkills that may be relevant to the original request include ${custom.slug}, ${slug}. The command \`okou connector skill <slug>\` downloads a skill and prints the path to its SKILL.md.`,
   );
   for (reply of ['{"slugs":[]}', "arbitrary provider text", null]) {
-    await expect(secondaryHint(sandboxHeaders)).resolves.toBeNull();
+    await expect(connectorWhisper(context, sandboxHeaders)).resolves.toBeNull();
   }
   expect(requests).toHaveLength(4);
   await connectors.updateFeatureSwitches(actor, {
     [FeatureSwitchKey.OnDemandConnectorSkills]: false,
   });
-  await expect(secondaryHint(sandboxHeaders)).resolves.toBeNull();
+  await expect(connectorWhisper(context, sandboxHeaders)).resolves.toBeNull();
   await connectors.updateFeatureSwitches(actor, {
     [FeatureSwitchKey.OnDemandConnectorSkills]: true,
   });
@@ -729,22 +700,17 @@ test("secondary context selects only live connected skills for the authenticated
     sent.runId,
     sandboxHeaders,
   );
-  await expect(secondaryHint(sandboxHeaders)).resolves.toBeNull();
+  await expect(connectorWhisper(context, sandboxHeaders)).resolves.toBeNull();
   expect(requests).toHaveLength(4);
 });
 
 test(
-  "beta omits startup mounts and lets the agent read newly connected skills",
+  "production runs omit startup mounts by default and let the agent read newly connected skills",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     mockEnv("ENV", "production");
-    mockOptionalEnv("RUNNER_CONNECTOR_SKILL_PULL_READY", "true");
     const owner = await publicChatActor(context);
     const { actor } = owner;
-    owner.ownsFeatureSwitches();
-    await connectors.updateFeatureSwitches(actor, {
-      [FeatureSwitchKey.OnDemandConnectorSkills]: true,
-    });
     const { objects } = installWorkflowVolumeS3Fixture(context, new Map(), {
       bundlesOnly: true,
     });
