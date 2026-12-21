@@ -55,7 +55,9 @@
         <item quantity="many">Se eliminarán %1$d archivos adjuntos del borrador antes de enviarlo:</item>
         <item quantity="other">Se eliminarán %1$d archivos adjuntos del borrador antes de enviarlo:</item>
     </plurals>
-    <string name="elicitation_title">Acción requerida</string>
+    <string name="elicitation_grant_title">¿Permitir que %1$s use %2$s?</string>
+    <string name="elicitation_grant_scope">Se aplica a todas tus cuentas y chats de este espacio de trabajo y a todas las rutas con este nombre de herramienta.</string>
+    <string name="elicitation_allow">Permitir y continuar</string>
     <string name="elicitation_answer">Responder</string>
     <string name="elicitation_decline">Rechazar</string>
     <string name="elicitation_decline_answer">Rechazar responder</string>
@@ -79,7 +81,6 @@
     <string name="elicitation_min_length">Debe tener al menos %1$s caracteres.</string>
     <string name="elicitation_min_number">Debe ser al menos %1$s.</string>
     <string name="elicitation_select_at_least_one">Selecciona al menos una opción.</string>
-    <string name="elicitation_view_details">Ver detalles</string>
     <string name="elicitation_load_failed">No se pudo cargar esta solicitud.</string>
     <string name="elicitation_notify_approval">Enviar la aprobación guardada al chat</string>
     <string name="elicitation_notify_refusal">Enviar el rechazo guardado al chat</string>

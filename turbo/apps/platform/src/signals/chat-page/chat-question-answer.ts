@@ -141,7 +141,7 @@ function readTextReceipt(
   text: string,
 ): ChatQuestionAnswer | undefined {
   const json = /```json\n([^\n]+)\n```$/u.exec(text)?.[1];
-  if (!json) {
+  if (!json || "confirmation" in payload) {
     return;
   }
   const parsed = receiptSchema.safeParse(jsonParseOr<unknown>(json, null));

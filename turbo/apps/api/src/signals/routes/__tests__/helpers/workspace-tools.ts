@@ -316,6 +316,7 @@ export function createWorkspaceToolsFixture(context: TestContext) {
       const body = {
         ...query,
         token: form.body.token,
+        grant: form.body.payload.grant,
         answer: { action: "accept" as const, content },
       };
       const saved = await accept(api.answerToolForm({ headers, body }), [200]);

@@ -231,10 +231,10 @@ private struct MessageRenderUnitView: View {
         ChatCardSummary(
           title: String(localized: "Loading request…"), icon: "file-text",
           subtitle: nil, status: nil, showsDisclosure: false)
-      } else if let url = form?.memberConfirmationURL, message.approvals != nil {
+      } else if let form, let url = form.memberConfirmationURL, message.approvals != nil {
         Link(destination: url) {
           ChatCardSummary(
-            title: String(localized: "Action required"), icon: "file-text",
+            title: form.title ?? String(localized: "Review and answer this form"), icon: "file-text",
             subtitle: String(localized: "Open in browser"), status: nil, showsDisclosure: true)
         }
       } else if let form, let store = message.approvals?.elicitation(form) {

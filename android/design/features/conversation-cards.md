@@ -261,19 +261,24 @@ offer `Continue` for any missing follow-up.
 
 ## MCP form elicitation requests
 
-Show title, optional source, and message. Requests requiring member
-confirmation (`confirmation == "member"`) start as `Action required` with
-`View details` (never rendering untrusted URL fields and making zero reads on
-mount, short-circuiting already-answered transcript receipts). Tapping
-`View details` loads the authoritative form from
-`GET /api/mcp-connectors/tools/form` (`Checking request…` while loading,
-`Couldn’t load this request.` on retryable load failure, `Action unavailable`
-on `404`), shows optional server `toolContext` above the message, requires
-native reverification only for `source == "okou"` accept actions, persists the
-answer via `POST /api/mcp-connectors/tools/answer` before sending the returned
-callback message to chat, and reconciles ambiguous or conflicting responses to
-offer `Send saved approval to chat` / `Send saved refusal to chat` without
-re-submitting. Otherwise (and for loaded member confirmation forms):
+Show the supplied title, if any, and the source and message. Member cards
+load the signed-in user's form automatically on activation. Duplicate cards
+share the read and a known transcript receipt skips it. Show the delayed
+skeleton during loading, `Try again` for a failed read and `Action unavailable`
+for expired or mismatched requests.
+
+- **Tool grants** show the connector and tool name, workspace scope and
+  duration selector immediately. Never display arguments or account IDs.
+  Enable `Allow and continue` and `Decline` only after the saved target matches.
+  Only an explicit grant runs native reverification.
+- **Service confirmations** take their question, context and choices from
+  the authenticated response. They never grant tool access.
+
+Save member decisions before sending the server callback to Chat. Recover
+an interrupted notification with `Send saved approval to chat` or
+`Send saved refusal to chat` without re-submitting the answer.
+
+Ordinary and provider forms use these controls.
 
 - **No fields:** `Submit` and `Decline` on the card.
 - **Single required choice (`<= 4` options):** Labeled native radio rows on the
@@ -292,7 +297,7 @@ re-submitting. Otherwise (and for loaded member confirmation forms):
   realtime resync (showing the `250ms` skeleton while loading, resolving `404`
   to `Action unavailable`, settling recorded dispositions, and surfacing a
   non-error supporting note while keeping controls usable on transient read
-  failures; member confirmation cards keep zero reads on mount). Accepting or
+  failures). Member cards skip this input-status request. Accepting or
   declining an eligible chat question (non-member with fields, excluding Google
   Workspace `decision` / `approval_choice` approvals) sends the compatible
   two-part `Okou question answer v1:` (`additional_info` + plain-text fallback)
@@ -403,7 +408,7 @@ in chat before sending.`), and a primary filled `Choose file` button:
   overlay locking, firewall batch review, banking selection/revocation, Cloud
   Browser input color/file/secure fields, MCP inline vs. sheet forms,
   non-member input-status reconciliation, structured `Okou question answer v1:`
-  Q&A user bubbles, and native member confirmation (preview-before-load,
+  Q&A user bubbles, and native member confirmation (automatic loading,
   reverification, saved decision recovery), Options switcher/preview/`{{variable}}`
   highlighting/prefill/reconciliation, Gmail attachment picker recognition, link
   non-interference, composer picker launch, and disabled states, presentation

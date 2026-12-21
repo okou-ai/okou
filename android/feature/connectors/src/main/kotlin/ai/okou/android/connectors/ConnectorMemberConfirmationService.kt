@@ -9,12 +9,15 @@ import ai.okou.android.api.generated.connectors.McpToolAnswerRequestAnswerVarian
 import ai.okou.android.api.generated.connectors.McpToolAnswerRequestAnswerVariant1Action
 import ai.okou.android.api.generated.connectors.McpToolAnswerRequestAnswerVariant2
 import ai.okou.android.api.generated.connectors.McpToolAnswerRequestAnswerVariant2Action
+import ai.okou.android.api.generated.connectors.McpToolAnswerRequestGrant
 import ai.okou.android.api.generated.connectors.McpToolCallback
 import ai.okou.android.api.generated.connectors.McpToolConfirmationVariant1
 import ai.okou.android.api.generated.connectors.McpToolConfirmationVariant1Source
 import ai.okou.android.api.generated.connectors.McpToolConfirmationVariant2
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+
+data class MemberToolGrant(val slug: String, val toolName: String)
 
 enum class MemberConfirmationSource {
     Okou,
@@ -67,7 +70,12 @@ internal constructor(
         val form = transport.read(service) { mcpToolForm(it, requestId, threadId) }
         return when (form) {
             is McpToolConfirmationVariant1 -> {
-                if (form.token.isBlank()) throw ApiFailure.IncompatibleResponse()
+                if (
+                    form.token.isBlank() ||
+                        (form.source == McpToolConfirmationVariant1Source.OKOU) !=
+                            ("grant" in form.payload)
+                )
+                    throw ApiFailure.IncompatibleResponse()
                 val source =
                     when (form.source) {
                         McpToolConfirmationVariant1Source.OKOU -> MemberConfirmationSource.Okou
@@ -94,6 +102,7 @@ internal constructor(
         requestId: String,
         token: String,
         answer: MemberConfirmationAnswer,
+        grant: MemberToolGrant? = null,
     ): MemberConfirmationCallback {
         val body =
             McpToolAnswerRequest(
@@ -101,6 +110,7 @@ internal constructor(
                 threadId = threadId,
                 token = token,
                 answer = answer.toWireAnswer(),
+                grant = grant?.let { McpToolAnswerRequestGrant(it.slug, it.toolName) },
             )
         return transport.write(service) { answerMcpToolForm(it, body) }.toCallback()
     }

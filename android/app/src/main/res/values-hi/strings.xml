@@ -54,7 +54,9 @@
         <item quantity="one">भेजने से पहले ड्राफ़्ट से %1$d अटैचमेंट हटाया जाएगा:</item>
         <item quantity="other">भेजने से पहले ड्राफ़्ट से %1$d अटैचमेंट हटाए जाएँगे:</item>
     </plurals>
-    <string name="elicitation_title">कार्रवाई आवश्यक है</string>
+    <string name="elicitation_grant_title">%1$s को %2$s इस्तेमाल करने दें?</string>
+    <string name="elicitation_grant_scope">इस वर्कस्पेस में आपके सभी खातों और चैट के साथ-साथ इस टूल नाम वाले सभी रूट पर लागू होगा।</string>
+    <string name="elicitation_allow">अनुमति दें और जारी रखें</string>
     <string name="elicitation_answer">उत्तर दें</string>
     <string name="elicitation_decline">अस्वीकार करें</string>
     <string name="elicitation_decline_answer">जवाब देने से मना करें</string>
@@ -78,7 +80,6 @@
     <string name="elicitation_min_length">कम से कम %1$s वर्ण होने चाहिए।</string>
     <string name="elicitation_min_number">कम से कम %1$s होना चाहिए।</string>
     <string name="elicitation_select_at_least_one">कम से कम एक विकल्प चुनें।</string>
-    <string name="elicitation_view_details">विवरण देखें</string>
     <string name="elicitation_load_failed">यह अनुरोध लोड नहीं हो सका।</string>
     <string name="elicitation_notify_approval">सेव की गई मंज़ूरी चैट में भेजें</string>
     <string name="elicitation_notify_refusal">सेव की गई अस्वीकृति चैट में भेजें</string>

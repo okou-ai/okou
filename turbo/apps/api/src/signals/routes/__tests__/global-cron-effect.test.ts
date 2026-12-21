@@ -3281,7 +3281,11 @@ describe("Connector tool catalog promotion", () => {
       throw new Error("Expected a permission request");
     }
     const query = { threadId, requestId: result.body.requestId };
-    for (const { requestId, actionUrl } of [atLimit.body, result.body]) {
+    const grant = { slug: invoke.slug, toolName: invoke.toolName };
+    for (const { requestId, actionUrl, source } of [
+      atLimit.body,
+      result.body,
+    ]) {
       const parsed = parseElicitationActionUrlParts(
         new URL(actionUrl),
         actionUrl,
@@ -3290,8 +3294,7 @@ describe("Connector tool catalog promotion", () => {
       expect(parsed?.payload).toStrictEqual({
         v: 1,
         confirmation: "member",
-        message: "Review this connector request in Okou.",
-        requestedSchema: { type: "object", properties: {} },
+        ...(source === "okou" ? { grant } : {}),
       });
     }
     const form = await accept(api.toolForm({ headers, query }), [200]);
@@ -3299,11 +3302,45 @@ describe("Connector tool catalog promotion", () => {
       throw new Error("Expected an unanswered tool request");
     }
     expect(form.body.source).toBe("okou");
-    const body = { ...query, token: form.body.token };
+    expect(form.body.payload.grant).toStrictEqual(grant);
+    expect(form.body.payload.message).toContain("all your accounts and chats");
+    expect(JSON.stringify(form.body.payload)).not.toContain("review");
+    expect(JSON.stringify(form.body.payload)).not.toContain(
+      invoke.connectionId,
+    );
+    expect(form.body.payload.toolContext).toBeUndefined();
+    const body = { ...query, token: form.body.token, grant };
     const approval = {
       ...body,
       answer: { action: "accept" as const, content: { duration: "always" } },
     };
+    // Another tool can have exactly the same duration options.
+    for (const other of [
+      undefined,
+      { ...grant, slug: "drive" },
+      { ...grant, toolName: "create_label" },
+    ]) {
+      await accept(
+        api.answerToolForm({ headers, body: { ...approval, grant: other } }),
+        [409],
+      );
+    }
+    await accept(
+      api.answerToolForm({
+        headers,
+        body: {
+          threadId,
+          requestId: atLimit.body.requestId,
+          token: questionForm.body.token,
+          grant,
+          answer: {
+            action: "accept",
+            content: { approval_choice: "ALLOW_ONCE" },
+          },
+        },
+      }),
+      [409],
+    );
     // Both the member session and the matching one-time token are required.
     await accept(api.answerToolForm({ headers: agent, body: approval }), [403]);
     await accept(
@@ -3397,6 +3434,7 @@ describe("Connector tool catalog promotion", () => {
           body: {
             ...query,
             token,
+            grant: form.body.payload.grant,
             answer: { action: "accept", content: { duration } },
           },
         });

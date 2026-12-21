@@ -53,7 +53,9 @@
     <plurals name="composer_skip_attachments_message">
         <item quantity="other">繼續傳送會從這次草稿移除以下 %1$d 個附件：</item>
     </plurals>
-    <string name="elicitation_title">需要操作</string>
+    <string name="elicitation_grant_title">允許 %1$s 使用 %2$s？</string>
+    <string name="elicitation_grant_scope">適用於此工作區中你的所有帳號和聊天，包括所有使用此工具名稱的呼叫路徑。</string>
+    <string name="elicitation_allow">允許並繼續</string>
     <string name="elicitation_answer">回答</string>
     <string name="elicitation_decline">拒絕</string>
     <string name="elicitation_decline_answer">拒絕回答</string>
@@ -77,7 +79,6 @@
     <string name="elicitation_min_length">至少需要 %1$s 個字元。</string>
     <string name="elicitation_min_number">不可小於 %1$s。</string>
     <string name="elicitation_select_at_least_one">請至少選擇一項。</string>
-    <string name="elicitation_view_details">檢視詳情</string>
     <string name="elicitation_load_failed">無法載入此請求。</string>
     <string name="elicitation_notify_approval">將已儲存的同意決定傳送至對話</string>
     <string name="elicitation_notify_refusal">將已儲存的拒絕決定傳送至對話</string>

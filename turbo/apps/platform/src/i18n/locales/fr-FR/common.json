@@ -1863,11 +1863,11 @@
     },
     "documentTitle": "Discussion",
     "elicitation": {
+      "allowAndContinue": "Autoriser et continuer",
       "cancelRequest": "Annuler la demande",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "Refuser",
       "declineAnswer": "Refuser de répondre",
-      "defaultTitle": "Action requise",
       "gmail": {
         "name": "Gmail",
         "policyReason": "Votre organisation exige une autorisation avant qu’Okou puisse lire ces e-mails.",
@@ -1876,7 +1876,10 @@
         "reviewRequest": "Examiner cette demande Gmail",
         "searchEmails": "Rechercher dans vos e-mails"
       },
+      "grantScope": "S’applique à tous vos comptes et chats de cet espace de travail et à toutes les routes portant ce nom d’outil.",
+      "grantTitle": "Autoriser {{slug}} à utiliser {{toolName}} ?",
       "loadFailed": "Impossible de charger cette demande.",
+      "loading": "Chargement de la demande…",
       "nextQuestion": "Question suivante",
       "no": "Non",
       "notifyApproval": "Envoyer l’accord enregistré dans la discussion",
