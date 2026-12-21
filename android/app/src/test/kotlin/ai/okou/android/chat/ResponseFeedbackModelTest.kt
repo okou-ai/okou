@@ -1,13 +1,10 @@
 package ai.okou.android.chat
 
-import ai.okou.android.CHAT_IN_PROJECT
-import ai.okou.android.CHAT_PERSONAL
-import ai.okou.android.HISTORY_RUN
 import ai.okou.android.R
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ChatResponseFeedbackRating as Rating
 import ai.okou.android.api.generated.ChatResponseFeedbackRequest
-import ai.okou.android.historyEventWire
+import ai.okou.android.api.generated.ChatResponseFeedbackRequestReasonsItem as Reason
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -16,196 +13,261 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
-internal class ResponseFeedbackModelTest : ConversationHistoryTestFixture() {
-    private val prompt =
-        """{"userMessage":{"version":1,"parts":[{"type":"text","text":"Prompt"}]}}"""
+internal class ResponseFeedbackModelTest {
+    private class Service : ResponseFeedbackService {
+        var saved = emptyMap<String, Rating>()
+        var read: suspend () -> Map<String, Rating> = { saved }
+        var beforeWrite: suspend () -> Unit = {}
+        val requests = mutableListOf<String>()
 
-    private class Service(private val allowLateRead: Boolean = false) : ResponseFeedbackService {
-        val list = CompletableDeferred<Map<String, Rating>>()
-        val saves = mutableListOf<String>()
-        val denied = ApiFailure.Http(403, null, null, null)
-        var reject = false
-
-        override suspend fun ratings(threadId: String) =
-            if (allowLateRead) withContext(NonCancellable) { list.await() } else list.await()
+        override suspend fun ratings(threadId: String): Map<String, Rating> {
+            requests += "GET"
+            return read()
+        }
 
         override suspend fun save(
             threadId: String,
             runId: String,
             request: ChatResponseFeedbackRequest,
         ): Rating {
-            saves += runId
-            return Rating.UP
+            requests += "PUT"
+            beforeWrite()
+            val rating = Rating.valueOf(request.rating.name)
+            saved = saved + (runId to rating)
+            return rating
         }
 
         override suspend fun remove(threadId: String, runId: String) {
-            if (reject) throw denied
+            requests += "DELETE"
+            beforeWrite()
+            saved = saved - runId
         }
     }
 
-    private fun history(vararg runs: String, id: String = CHAT_PERSONAL) =
-        ConversationUiState(
-            thread = thread(id),
-            transcript =
-                HistoryTranscript(
-                    emptyList(),
-                    HistoryExecution.Completed,
-                    0,
-                    responseRunIds = runs.toSet(),
-                ),
-            confirmation = HistoryConfirmation(1, 1, HistoryCursor("event", 1), null),
-        )
+    private val service = Service()
+    private val failures = mutableListOf<Exception>()
 
     @Test
-    fun newRunsAreIndependentOfColdReadAndLateResultsCannotRevertSaveOrRemoval() = runTest {
-        val service = Service()
-        val failures = mutableListOf<Exception>()
-        val owner = ResponseFeedbackModel(service, this, { true }) { failures.add(it) }
-        owner.historyChanged(history("old"))
-        owner.load(CHAT_PERSONAL)
+    fun firstAndLaterRepliesWaitForOneReadAndThenUseTheRestoredVote() = runTest {
+        val owner = ResponseFeedbackModel(service, this, { true }, failures::add)
+        owner.historyChanged("chat", emptySet())
+        owner.load("chat")
         runCurrent()
-        owner.historyChanged(history("old", "like", "undo"))
-        assertFalse(owner.state.value.canRate("old"))
-        owner.rate("like", Rating.UP)
-        owner.rate("like", Rating.UP)
-        runCurrent()
-        owner.rate("undo", Rating.UP)
-        runCurrent()
-        owner.rate("undo", Rating.UP)
-        runCurrent()
-        service.list.complete(mapOf("old" to Rating.DOWN, "undo" to Rating.UP))
-        runCurrent()
-        assertEquals(listOf("like", "undo"), service.saves)
-        assertEquals(mapOf("like" to Rating.UP, "old" to Rating.DOWN), owner.state.value.ratings)
-        assertTrue(owner.state.value.canRate("old"))
+        assertTrue(service.requests.isEmpty())
+        owner.endVisit()
 
-        service.reject = true
-        owner.rate("old", Rating.DOWN)
+        val result = CompletableDeferred<Map<String, Rating>>()
+        service.read = { result.await() }
+        owner.historyChanged("chat", setOf("first"))
+        owner.load("chat")
         runCurrent()
-        assertEquals(listOf(service.denied), failures)
-        assertEquals(Rating.DOWN, owner.state.value.ratings["old"])
-        assertNotNull(owner.state.value.failure)
-        assertNull(owner.state.value.pending)
+        owner.historyChanged("chat", setOf("first", "new"))
+        owner.rate("first", Rating.UP)
+        owner.rate("new", Rating.DOWN)
+        assertFalse(owner.state.value.canRate)
+        assertNull(owner.state.value.draft)
+        result.complete(mapOf("new" to Rating.DOWN))
+        runCurrent()
+        owner.load("chat")
+        owner.rate("new", Rating.DOWN)
+        runCurrent()
+        assertEquals(listOf("GET", "DELETE"), service.requests)
+        assertNull(owner.state.value.draft)
+        assertTrue(owner.state.value.ratings.isEmpty())
+        assertTrue(owner.state.value.canRate)
     }
 
     @Test
-    fun firstCatchUpUnlocksLocalRepliesButNotALocalSteerAfterAnOlderAnswer() = runTest {
-        val service = Service()
-        val owner = ResponseFeedbackModel(service, this, { true }, { throw it })
-        val rows =
-            listOf(
-                row("first", 1),
-                row("steer", 2, type = "input.prompt", payload = prompt),
-                row("second", 3),
-                HistoryEvent.decode(
-                    historyEventWire(
-                        "local",
-                        4,
-                        type = "input.prompt",
-                        payload = prompt,
-                        run = null,
-                    ),
-                ),
-                HistoryEvent.decode(
-                    historyEventWire(
-                        "claimed",
-                        5,
-                        type = "input.prompt",
-                        payload = prompt,
-                        run = "new",
-                        revoke = "local",
-                    ),
-                ),
-                HistoryEvent.decode(historyEventWire("reply", 6, run = "new")),
-            )
-        val checkpoint = HistoryCheckpoint(CHAT_PERSONAL, rows, HistoryCursor("reply", 6))
-        val firstSync = history().copy(transcript = projectHistory(checkpoint))
-        owner.localInputIds = { setOf("local", "steer") }
-        owner.historyChanged(firstSync, rows)
-        owner.load(CHAT_PERSONAL)
+    fun reopeningTheSameChatReplacesEvenANonCancellableRead() = runTest {
+        val owner = ResponseFeedbackModel(service, this, { true }, failures::add)
+        val old = CompletableDeferred<Map<String, Rating>>()
+        service.read = { withContext(NonCancellable) { old.await() } }
+        owner.historyChanged("chat", setOf("reply"))
+        owner.load("chat")
         runCurrent()
-        assertFalse(owner.state.value.canRate(HISTORY_RUN))
-        owner.rate("new", Rating.UP)
+        owner.endVisit()
+        service.read = { mapOf("reply" to Rating.DOWN) }
+        owner.load("chat")
         runCurrent()
-        assertEquals(listOf("new"), service.saves)
-        service.list.complete(mapOf(HISTORY_RUN to Rating.DOWN))
+        val reopened = owner.state.value
+        old.complete(mapOf("reply" to Rating.UP))
         runCurrent()
-        assertEquals(
-            mapOf("new" to Rating.UP, HISTORY_RUN to Rating.DOWN),
-            owner.state.value.ratings,
-        )
+        assertEquals(Rating.DOWN, reopened.ratings["reply"])
+        assertTrue(reopened.canRate)
+        assertEquals(reopened, owner.state.value)
     }
 
     @Test
-    fun cachedInputReconciledBeforeFirstSyncStillIdentifiesANewReplyWhenRatingsFail() = runTest {
-        val service = Service()
-        val failures = mutableListOf<Exception>()
-        val owner = ResponseFeedbackModel(service, this, { true }) { failures.add(it) }
-        val input = row("local", 1, type = "input.prompt", payload = prompt)
-        val cached = HistoryCheckpoint(CHAT_PERSONAL, listOf(input), HistoryCursor("local", 1))
-        owner.localInputIds = { setOf("local") }
-        owner.historyChanged(
-            history().copy(transcript = projectHistory(cached), confirmation = null),
-            cached.rows,
-        )
-        owner.localInputIds = { emptySet() }
-        owner.historyChanged(history(HISTORY_RUN), listOf(input, row("reply", 2)))
-        owner.load(CHAT_PERSONAL)
+    fun failedRefreshKeepsTheLastSelectionButLocksAllRepliesUntilReopened() = runTest {
+        val owner = ResponseFeedbackModel(service, this, { true }, failures::add)
+        service.saved = mapOf("old" to Rating.UP)
+        owner.historyChanged("chat", setOf("old"))
+        owner.load("chat")
+        runCurrent()
+        owner.endVisit()
+        assertFalse(owner.state.value.canRate)
         val error = ApiFailure.Http(400, null, null, null)
-        service.list.completeExceptionally(error)
+        service.read = { throw error }
+        owner.load("chat")
         runCurrent()
+        owner.historyChanged("chat", setOf("old", "new"))
+        owner.rate("old", Rating.UP)
+        owner.rate("new", Rating.DOWN)
+        assertNull(owner.state.value.draft)
+        assertEquals(service.saved, owner.state.value.ratings)
+        assertFalse(owner.state.value.canRate)
+        assertEquals(R.string.response_feedback_load_failed, owner.state.value.failure?.value)
         assertEquals(listOf(error), failures)
-        assertFalse(owner.state.value.loaded)
-        owner.rate(HISTORY_RUN, Rating.DOWN)
-        assertEquals(HISTORY_RUN, owner.state.value.draft?.runId)
+
+        owner.endVisit()
+        service.read = { emptyMap() }
+        owner.load("chat")
+        runCurrent()
+        assertEquals(listOf("GET", "GET", "GET"), service.requests)
+        assertNull(owner.state.value.failure)
+        assertTrue(owner.state.value.ratings.isEmpty())
+        assertTrue(owner.state.value.canRate)
     }
 
     @Test
-    fun lateListCannotDismissFailedRemovalOnANewReply() = runTest {
-        val service = Service()
-        val failures = mutableListOf<Exception>()
-        val owner = ResponseFeedbackModel(service, this, { true }) { failures.add(it) }
-        owner.historyChanged(history("old"))
-        owner.load(CHAT_PERSONAL)
+    fun reopeningWaitsForEachPendingVoteAndRemovalBeforeRefreshing() = runTest {
+        val owner = ResponseFeedbackModel(service, this, { true }, failures::add)
+        owner.historyChanged("chat", setOf("reply"))
+        owner.load("chat")
         runCurrent()
-        owner.historyChanged(history("old", "new"))
-        owner.rate("new", Rating.UP)
+        for (expected in listOf(Rating.UP, null)) {
+            val release = CompletableDeferred<Unit>()
+            service.beforeWrite = { release.await() }
+            owner.rate("reply", Rating.UP)
+            runCurrent()
+            owner.endVisit()
+            owner.load("chat")
+            runCurrent()
+            assertFalse(owner.state.value.canRate)
+            owner.rate("reply", Rating.UP)
+            release.complete(Unit)
+            runCurrent()
+            assertTrue(owner.state.value.canRate)
+            assertEquals(expected, owner.state.value.ratings["reply"])
+        }
+        assertEquals(listOf("GET", "PUT", "GET", "DELETE", "GET"), service.requests)
+    }
+
+    @Test
+    fun anotherChatCanLoadWhileTheOriginalChatWaitsForItsSave() = runTest {
+        val owner = ResponseFeedbackModel(service, this, { true }, failures::add)
+        owner.historyChanged("chat", setOf("reply"))
+        owner.load("chat")
         runCurrent()
-        service.reject = true
-        owner.rate("new", Rating.UP)
+        val release = CompletableDeferred<Unit>()
+        service.beforeWrite = { release.await() }
+        owner.rate("reply", Rating.UP)
         runCurrent()
-        val notice = owner.state.value.failure
-        assertEquals(listOf(service.denied), failures)
-        assertEquals(R.string.response_feedback_save_failed, notice?.value)
-        service.list.complete(emptyMap())
+        owner.endVisit()
+        owner.historyChanged("other", setOf("another"))
+        owner.load("other")
         runCurrent()
-        assertEquals(notice, owner.state.value.failure)
-        assertEquals(Rating.UP, owner.state.value.ratings["new"])
-        owner.dismissFailure(checkNotNull(notice))
+        assertTrue(owner.state.value.canRate)
+        assertTrue(owner.state.value.ratings.isEmpty())
+
+        owner.endVisit()
+        owner.historyChanged("chat", setOf("reply"))
+        owner.load("chat")
+        runCurrent()
+        assertFalse(owner.state.value.canRate)
+        release.complete(Unit)
+        runCurrent()
+        assertEquals(Rating.UP, owner.state.value.ratings["reply"])
+        assertTrue(owner.state.value.canRate)
+        assertEquals(listOf("GET", "PUT", "GET", "GET"), service.requests)
+    }
+
+    @Test
+    fun aSaveCompletingOnAnotherChatCannotChangeItsSelectionOrDismissItsDraft() = runTest {
+        val owner = ResponseFeedbackModel(service, this, { true }, failures::add)
+        owner.historyChanged("chat", setOf("reply"))
+        owner.load("chat")
+        runCurrent()
+        val release = CompletableDeferred<Unit>()
+        service.beforeWrite = { release.await() }
+        owner.rate("reply", Rating.UP)
+        runCurrent()
+        owner.endVisit()
+        owner.historyChanged("other", setOf("another"))
+        owner.load("other")
+        runCurrent()
+        owner.rate("another", Rating.DOWN)
+        release.complete(Unit)
+        runCurrent()
+        assertEquals(Rating.UP, service.saved["reply"])
+        assertTrue(owner.state.value.ratings.isEmpty())
+        assertEquals("another", owner.state.value.draft?.runId)
+    }
+
+    @Test
+    fun rejectedRemovalKeepsTheConfirmedVoteAndReportsTheFailureInThisVisit() = runTest {
+        val owner = ResponseFeedbackModel(service, this, { true }, failures::add)
+        service.saved = mapOf("reply" to Rating.DOWN)
+        owner.historyChanged("chat", setOf("reply"))
+        owner.load("chat")
+        runCurrent()
+        val denied = ApiFailure.Http(403, null, null, null)
+        service.beforeWrite = { throw denied }
+        owner.rate("reply", Rating.DOWN)
+        runCurrent()
+        assertEquals(listOf(denied), failures)
+        assertEquals(Rating.DOWN, owner.state.value.ratings["reply"])
+        assertTrue(owner.state.value.canRate)
+        assertEquals(R.string.response_feedback_save_failed, owner.state.value.failure?.value)
+        owner.endVisit()
         assertNull(owner.state.value.failure)
     }
 
     @Test
-    fun switchedOrEvictedHistoryCannotPublishAnOldRead() = runTest {
-        val service = Service(allowLateRead = true)
-        val owner = ResponseFeedbackModel(service, this, { true }, { throw it })
-        owner.historyChanged(history("old"))
-        owner.load(CHAT_PERSONAL)
+    fun draftStaysEditableButCannotSubmitDuringRefresh() = runTest {
+        val owner = ResponseFeedbackModel(service, this, { true }, failures::add)
+        owner.historyChanged("chat", setOf("reply"))
+        owner.load("chat")
         runCurrent()
-        owner.historyChanged(history("new", id = CHAT_IN_PROJECT))
-        service.list.complete(mapOf("old" to Rating.DOWN))
+        owner.rate("reply", Rating.DOWN)
+        owner.toggle(Reason.SLOW)
+        owner.endVisit()
+        val result = CompletableDeferred<Map<String, Rating>>()
+        service.read = { result.await() }
+        owner.load("chat")
         runCurrent()
-        assertFalse(owner.state.value.loaded)
-        assertTrue(owner.state.value.ratings.isEmpty())
-        owner.historyChanged(
-            history("new", id = CHAT_IN_PROJECT).copy(phase = HistoryPhase.Missing),
-        )
-        assertNull(owner.state.value.threadId)
+        owner.toggle(Reason.OTHER)
+        owner.submit()
+        runCurrent()
+        assertEquals(setOf(Reason.SLOW, Reason.OTHER), owner.state.value.draft?.reasons)
+        assertEquals(listOf("GET", "GET"), service.requests)
+        result.complete(emptyMap())
+        runCurrent()
+        owner.submit()
+        runCurrent()
+        assertEquals(Rating.DOWN, owner.state.value.ratings["reply"])
+        assertNull(owner.state.value.draft)
+    }
+
+    @Test
+    fun switchingOrEvictingHistoryRetiresThePreviousOwner() = runTest {
+        val owner = ResponseFeedbackModel(service, this, { true }, failures::add)
+        val old = CompletableDeferred<Map<String, Rating>>()
+        service.read = { withContext(NonCancellable) { old.await() } }
+        owner.historyChanged("chat", setOf("old"))
+        owner.load("chat")
+        runCurrent()
+        owner.historyChanged("other", setOf("new"))
+        old.completeExceptionally(ApiFailure.Http(403, null, null, null))
+        runCurrent()
+        assertTrue(failures.isEmpty())
+        assertEquals(ResponseFeedbackState(threadId = "other"), owner.state.value)
+        owner.historyChanged(null, emptySet())
+        assertEquals(ResponseFeedbackState(), owner.state.value)
     }
 }

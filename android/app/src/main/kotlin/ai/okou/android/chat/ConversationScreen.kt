@@ -605,11 +605,12 @@ internal fun ConversationRoute(
                     ratingModel,
                     visit,
                     enabled =
-                        visit != null &&
+                        ratingModel != null &&
+                            visit != null &&
                             !transcript?.responseRunIds.isNullOrEmpty() &&
                             shareVisit == null,
                 ) {
-                    ratingModel?.load(threadId)
+                    visit?.showResponseFeedback()
                 }
                 val usageStore = model.runUsage
                 val terminatedRuns =
@@ -1688,13 +1689,8 @@ internal fun ConversationRoute(
                 if (selectedUsage != null) {
                     ConversationUsagePanel(selectedUsage, onDismiss = { usageSelection = null })
                 }
-                if (
-                    interactive &&
-                        shareVisit == null &&
-                        ratingModel != null &&
-                        ratings?.draft != null
-                ) {
-                    ResponseFeedbackSheet(ratings.draft, ratings.pending != null, ratingModel)
+                if (interactive && shareVisit == null && ratingModel != null && ratings != null) {
+                    ResponseFeedbackSheet(ratings, ratingModel)
                 }
                 val overlayState = actionCards?.overlayState?.collectAsStateWithLifecycle()?.value
                 val activeMail = overlayState?.activeMailReview?.takeIf { it.threadId == threadId }

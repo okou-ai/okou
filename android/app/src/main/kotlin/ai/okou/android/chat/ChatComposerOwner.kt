@@ -207,9 +207,6 @@ internal class ChatComposerOwner(
                 draftSynchronizer.synchronize(connection, target, refresh = true)
         }
         connection.chatList?.onAcceptedChatMissing = { acknowledge(connection, it) }
-        connection.history?.responseFeedback?.localInputIds = { threadId ->
-            mutable.value.messagesFor(threadId).mapTo(mutableSetOf()) { it.eventId }
-        }
         val journal = mutable.value.journal
         if (journal == null) restoreJournal()
         else {
@@ -223,7 +220,6 @@ internal class ChatComposerOwner(
     fun detach(connection: Connection): Boolean {
         connection.chatList?.onDraftChanged = null
         connection.chatList?.onAcceptedChatMissing = null
-        connection.history?.responseFeedback?.localInputIds = null
         val retiredUploads = attachmentUploads.retire(connection)
         val retiredDrafts = draftSynchronizer.retire(connection)
         if (contextConnection === connection) {

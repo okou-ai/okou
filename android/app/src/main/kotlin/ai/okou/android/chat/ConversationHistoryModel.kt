@@ -123,7 +123,10 @@ class ConversationHistoryModel(
     fun observe(threadId: String): StateFlow<ConversationUiState> = observed.observe(threadId)
 
     private fun publish(next: ConversationUiState) {
-        responseFeedback?.historyChanged(next, confirmed?.history?.checkpoint?.rows.orEmpty())
+        responseFeedback?.historyChanged(
+            next.thread?.id?.takeUnless { next.phase == HistoryPhase.Missing },
+            next.transcript?.responseRunIds.orEmpty(),
+        )
         mutable.value = next
         next.thread?.id?.let { observed.publish(it, next) }
         output.reconcile()
@@ -417,6 +420,7 @@ class ConversationHistoryModel(
                 markRead,
                 { projectRead(threadId, it) },
                 readQueues,
+                responseFeedback = responseFeedback,
                 cachedFollowup = { key -> cachedFollowup(threadId, generation, key) },
                 rememberFollowup = { result -> rememberFollowup(threadId, result) },
                 currentCachedConfirmation = {

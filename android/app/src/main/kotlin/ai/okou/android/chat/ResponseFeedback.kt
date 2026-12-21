@@ -86,7 +86,7 @@ internal fun ReplyFeedbackButtons(feedback: ReplyFeedback, active: Boolean) {
             IconToggleButton(
                 checked = checked,
                 onCheckedChange = { model.rate(runId, rating) },
-                enabled = active && state.canRate(runId),
+                enabled = active && state.canRate,
                 modifier =
                     Modifier.size(IconButtonDefaults.extraSmallContainerSize())
                         .then(if (up) Modifier else Modifier.focusRequester(downFocus))
@@ -138,10 +138,11 @@ private val Reason.label: Int
 
 @Composable
 internal fun ResponseFeedbackSheet(
-    draft: FeedbackDraft,
-    pending: Boolean,
+    state: ResponseFeedbackState,
     model: ResponseFeedbackModel,
 ) {
+    val draft = state.draft ?: return
+    val pending = state.pending != null
     val submit = stringResource(R.string.response_feedback_submit)
     val submitting = stringResource(UiR.string.okou_action_submitting)
     SettingsSheet(
@@ -168,7 +169,7 @@ internal fun ResponseFeedbackSheet(
                     confirmLabel = if (pending) submitting else submit,
                     cancel = model::dismiss,
                     confirm = model::submit,
-                    confirmEnabled = !pending,
+                    confirmEnabled = state.canRate,
                     cancelEnabled = !pending,
                     confirmLayoutLabels = listOf(submit, submitting),
                     confirmPending = pending,

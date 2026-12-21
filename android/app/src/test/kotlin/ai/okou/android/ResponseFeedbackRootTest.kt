@@ -102,6 +102,39 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun reopeningWhileRatingsAreLoadingRestoresTheCurrentVoteBeforeTheOldReadFinishes() {
+        val firstRead = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        app.fixture.interceptCommandPath(path, "GET") {
+            firstRead.countDown()
+            check(release.await(15, TimeUnit.SECONDS))
+            jsonResponse("""{"feedback":[]}""")
+        }
+        releaseLatches(release) {
+            open()
+            waitUntilMainIdle { firstRead.count == 0L }
+            compose.onNode(bad).assertIsNotEnabled()
+            back()
+            val row = hasTestTag("chat_$CHAT_PERSONAL")
+            compose.waitUntilExactlyOneExists(row, 10_000)
+            app.fixture.interceptCommandPath(path, "GET") {
+                jsonResponse(
+                    """{"feedback":[{"runId":"$HISTORY_RUN","rating":"down","reasons":["slow"],"comment":"Too slow"}]}""",
+                )
+            }
+            compose.onNode(row).performClick()
+            compose.waitUntilExactlyOneExists(bad and isOn() and isEnabled(), 10_000)
+        }
+        app.fixture.interceptCommandPath("$path/$HISTORY_RUN", "DELETE") {
+            MockResponse().setResponseCode(204)
+        }
+        compose.onNode(bad).performClick()
+        compose.waitUntilExactlyOneExists(bad and isOff() and isEnabled(), 10_000)
+        compose.onNode(sheet).assertDoesNotExist()
+        assertTrue(writes.isEmpty())
+    }
+
+    @Test
     fun reopeningTheSameChatDoesNotRepeatAnEarlierRatingFailure() {
         open(rejectFirst = true)
         compose.waitUntilExactlyOneExists(good and isOff() and isEnabled(), 10_000)

@@ -373,14 +373,17 @@ An additional instruction can move the controls to a new reply without
 changing the rating or closing an open form. A status alone does not move
 them. Keep feedback private and outside shared conversations.
 
-Read ratings together for the open conversation. Keep the controls in place
-and disable them while their history is unknown. New replies can be rated
-without waiting for older ratings. This includes a reply to a message sent
-here even when it arrives in the first history sync. Adding an instruction
-after a run has already replied keeps its original rating.
-A failed read shows `Couldn’t load feedback.` in a Snackbar. Reopening the
-chat refreshes ratings. Dismiss feedback Snackbars on leaving the conversation
-and do not replay them on return.
+Read ratings together once per visit when the conversation has a saved reply.
+Keep the controls in place and any confirmed selections visible. Disable both
+toggles on every reply, including new arrivals, and disable form submission
+until this visit's read succeeds. Reading ratings never blocks the conversation.
+If the read fails, show `Couldn’t load feedback.` in a Snackbar.
+
+Leaving ends the read and dismisses feedback Snackbars. Reopening the chat
+starts a fresh read after any pending save or removal for that chat settles.
+Pending writes do not block other chats. Keep an open form's input across
+a refresh and allow editing and cancellation while waiting for ratings.
+Only a pending submission freezes the form.
 
 - `Good response` saves immediately. Selecting the checked rating again
   removes it. Switching to good clears the previous reasons and comment.
@@ -495,6 +498,8 @@ state when no rules deliver here.
 
 - Verify rating placement through live replies and additional instructions,
   cancellation, replacement, removal, failed saves, and share selection.
+  Reopen the same chat during a read and during a write. Check that only
+  the new visit's read enables feedback, including on newly arrived replies.
   Check that reasons and actions remain reachable with the keyboard and large text.
 
 - Check that a paused, never-run rule appears in Automations without any

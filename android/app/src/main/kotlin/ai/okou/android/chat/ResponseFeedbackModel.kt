@@ -13,11 +13,13 @@ import ai.okou.android.api.targetUnavailable
 import androidx.compose.foundation.text.input.TextFieldState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
 interface ResponseFeedbackService {
@@ -60,13 +62,12 @@ internal data class ResponseFeedbackState(
     val threadId: String? = null,
     val ratings: Map<String, Rating> = emptyMap(),
     val loaded: Boolean = false,
-    val initialRuns: Set<String>? = null,
     val pending: Pair<String, Rating>? = null,
     val draft: FeedbackDraft? = null,
     val failure: FeedbackReceipt<Int>? = null,
 ) {
-    fun canRate(runId: String) =
-        pending == null && (loaded || initialRuns?.contains(runId) == false)
+    val canRate: Boolean
+        get() = loaded && pending == null
 }
 
 /** Selected history owns feedback. Lazy rows and display turns can change under an open editor. */
@@ -80,93 +81,53 @@ internal class ResponseFeedbackModel(
     val state = mutable.asStateFlow()
     private var runs = emptySet<String>()
     private var read: Job? = null
-    private var write: Job? = null
-    private val changedDuringRead = mutableSetOf<String>()
-    var localInputIds: ((String) -> Set<String>)? = null
-    private val initialInputs = mutableSetOf<String>()
+    // Only outstanding writes outlive selection. Other chats can load independently.
+    private val writes = mutableMapOf<String, Job>()
 
-    fun historyChanged(history: ConversationUiState, rows: List<HistoryEvent> = emptyList()) {
-        val thread = history.thread?.id?.takeUnless { history.phase == HistoryPhase.Missing }
-        if (mutable.value.threadId != thread) {
-            close()
-            mutable.value = ResponseFeedbackState(threadId = thread)
+    fun historyChanged(threadId: String?, responseRunIds: Set<String>) {
+        if (mutable.value.threadId != threadId) {
+            read?.cancel()
+            read = null
+            if (threadId == null) writes[mutable.value.threadId]?.cancel()
+            mutable.value = ResponseFeedbackState(threadId = threadId)
         }
-        if (thread == null) return
-        val transcript = history.transcript ?: return
-        runs = transcript.responseRunIds
-        val current = mutable.value
-        if (current.initialRuns != null) return
-        // The composer reconciles pending messages and receipts as soon as we publish history,
-        // including cached pages. Only the first server catch-up establishes the baseline.
-        initialInputs.addAll(localInputIds?.invoke(thread).orEmpty())
-        if (history.confirmation == null) return
-        mutable.value = current.copy(initialRuns = historicalRuns(rows))
-        initialInputs.clear()
+        runs = responseRunIds
     }
 
-    private fun historicalRuns(rows: List<HistoryEvent>): Set<String> {
-        if (initialInputs.isEmpty() || runs.isEmpty()) return runs
-        val answered = mutableSetOf<String>()
-        val local = mutableSetOf<String>()
-        for (row in rows) {
-            val run = row.runId ?: continue
-            // A local steer after a saved reply must not unlock an unknown rating.
-            if (run in answered) continue
-            when (row.type) {
-                "output.message" -> if (!row.content.isNullOrBlank()) answered.add(run)
-                "input.prompt" ->
-                    if (row.id in initialInputs || row.revokesId in initialInputs) local.add(run)
-            }
-        }
-        return runs - local
-    }
-
+    /** A visit reads once, after any action still settling from the preceding visit. */
     fun load(threadId: String) {
-        if (mutable.value.threadId != threadId || read?.isActive == true || !authorized()) return
-        changedDuringRead.clear()
+        if (mutable.value.threadId != threadId || runs.isEmpty() || read != null || !authorized())
+            return
         read = scope.launch {
+            writes[threadId]?.join()
             try {
                 val ratings = readWithBoundedRetry(authorized) { service.ratings(threadId) }
                 ensureActive()
-                if (!authorized()) return@launch
-                val current = mutable.value
-                // A removal during the read must win just as a new rating does.
-                val merged = ratings.toMutableMap()
-                for (id in changedDuringRead) {
-                    val rating = current.ratings[id]
-                    if (rating == null) merged.remove(id) else merged[id] = rating
-                }
-                // The read may predate a failed action on a new reply.
-                mutable.value =
-                    current.copy(
-                        ratings = merged,
-                        loaded = true,
-                        failure =
-                            current.failure?.takeUnless {
-                                it.value == R.string.response_feedback_load_failed
-                            },
-                    )
+                if (authorized())
+                    mutable.value = mutable.value.copy(ratings = ratings, loaded = true)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 if (!isActive || !authorized()) return@launch
                 onFailure(error)
                 val failure = FeedbackReceipt(R.string.response_feedback_load_failed)
-                if (error is ApiFailure && error.targetUnavailable()) {
-                    write?.cancel()
-                    mutable.value = ResponseFeedbackState(threadId = threadId, failure = failure)
-                } else {
-                    val current = mutable.value
-                    if (current.failure == null) mutable.value = current.copy(failure = failure)
-                }
+                mutable.value =
+                    if (error is ApiFailure && error.targetUnavailable())
+                        ResponseFeedbackState(threadId = threadId, failure = failure)
+                    else mutable.value.copy(failure = failure)
             }
         }
     }
 
+    fun endVisit() {
+        read?.cancel()
+        read = null
+        mutable.value = mutable.value.copy(loaded = false, failure = null)
+    }
+
     fun rate(runId: String, rating: Rating) {
         val current = mutable.value
-        if (!authorized() || runId !in runs || !current.canRate(runId) || current.draft != null)
-            return
+        if (!authorized() || runId !in runs || !current.canRate || current.draft != null) return
         when {
             current.ratings[runId] == rating -> save(runId, rating, null)
             rating == Rating.DOWN -> mutable.value = current.copy(draft = FeedbackDraft(runId))
@@ -197,7 +158,7 @@ internal class ResponseFeedbackModel(
     fun submit() {
         val current = mutable.value
         val draft = current.draft ?: return
-        if (!authorized() || !current.canRate(draft.runId)) return
+        if (!authorized() || !current.canRate) return
         save(
             draft.runId,
             Rating.DOWN,
@@ -218,7 +179,8 @@ internal class ResponseFeedbackModel(
                 failure = null,
                 draft = current.draft?.copy(failed = false),
             )
-        write = scope.launch {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            writes[threadId] = coroutineContext.job
             try {
                 val saved =
                     if (request == null) {
@@ -226,8 +188,7 @@ internal class ResponseFeedbackModel(
                         null
                     } else service.save(threadId, runId, request)
                 ensureActive()
-                if (!authorized()) return@launch
-                if (read?.isActive == true) changedDuringRead.add(runId)
+                if (!authorized() || mutable.value.threadId != threadId) return@launch
                 val latest = mutable.value
                 mutable.value =
                     latest.copy(
@@ -243,15 +204,18 @@ internal class ResponseFeedbackModel(
                 if (!isActive || !authorized()) return@launch
                 onFailure(error)
                 val latest = mutable.value
+                if (latest.threadId != threadId) return@launch
                 mutable.value =
                     latest.copy(
                         pending = null,
                         draft = latest.draft?.copy(failed = true),
                         failure =
-                            if (latest.draft == null)
+                            if (latest.loaded && latest.draft == null)
                                 FeedbackReceipt(R.string.response_feedback_save_failed)
                             else null,
                     )
+            } finally {
+                writes.remove(threadId)
             }
         }
     }
@@ -261,11 +225,7 @@ internal class ResponseFeedbackModel(
     }
 
     fun close() {
-        read?.cancel()
-        write?.cancel()
-        runs = emptySet()
-        initialInputs.clear()
-        changedDuringRead.clear()
-        mutable.value = ResponseFeedbackState()
+        historyChanged(null, emptySet())
+        writes.values.toList().forEach { it.cancel() }
     }
 }
