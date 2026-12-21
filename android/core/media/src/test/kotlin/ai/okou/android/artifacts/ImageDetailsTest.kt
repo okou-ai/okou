@@ -4,6 +4,7 @@ import ai.okou.android.core.media.R
 import android.graphics.Bitmap
 import androidx.exifinterface.media.ExifInterface
 import java.io.File
+import java.io.RandomAccessFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -103,6 +104,52 @@ class ImageDetailsTest {
             setAttribute(ExifInterface.TAG_GPS_LATITUDE_REF, "W")
             setAltitude(100.0)
             setAttribute(ExifInterface.TAG_GPS_ALTITUDE_REF, "3")
+        }
+        val groups = details(file)
+        assertEquals(2, groups.size)
+        assertEquals(
+            listOf(ImageDetail(R.string.image_details_camera, "Camera 1")),
+            groups.last().rows,
+        )
+    }
+
+    @Test
+    fun invalidGpsComponentsDoNotBecomePlausibleLocationsOrHideOtherMetadata() {
+        val file = photo {
+            setLatLong(12.1, -121.5)
+            setAltitude(0.0)
+            setAttribute(ExifInterface.TAG_MODEL, "Camera 1")
+        }
+        fun location() = details(file).single { it.title == R.string.image_details_location }.rows
+        assertEquals(listOf("12.1000° N", "121.5000° W", "0 m"), location().map { it.value })
+        for (latitude in listOf("31/1,99/1,0/1", "31/1,0/1,121/2")) {
+            ExifInterface(file).apply {
+                setAttribute(ExifInterface.TAG_GPS_LATITUDE, latitude)
+                saveAttributes()
+            }
+            assertEquals(listOf(ImageDetail(R.string.image_details_altitude, "0 m")), location())
+        }
+    }
+
+    @Test
+    fun zeroDenominatorsAreNotReportedAsZeroMeasurements() {
+        val file = photo {
+            setLatLong(31.25, -121.5)
+            setAltitude(0.0)
+            setAttribute(ExifInterface.TAG_EXPOSURE_BIAS_VALUE, "0/1")
+            setAttribute(ExifInterface.TAG_MODEL, "Camera 1")
+        }
+        // Corrupt the stored denominators directly. The AndroidX writer normalizes them to 1.
+        val exif = ExifInterface(file)
+        RandomAccessFile(file, "rw").use { output ->
+            fun clearDenominator(tag: String, component: Int = 0) {
+                val offset = checkNotNull(exif.getAttributeRange(tag))[0]
+                output.seek(offset + component * 8 + 4)
+                output.writeInt(0)
+            }
+            clearDenominator(ExifInterface.TAG_GPS_LONGITUDE, 1)
+            clearDenominator(ExifInterface.TAG_GPS_ALTITUDE)
+            clearDenominator(ExifInterface.TAG_EXPOSURE_BIAS_VALUE)
         }
         val groups = details(file)
         assertEquals(2, groups.size)

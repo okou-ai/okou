@@ -330,19 +330,19 @@ internal class ArtifactImageGalleryRootTest : ArtifactCatalogRootTestFixture() {
                 chatEventWire(id, sequence, kind = "sort_touched", extra = ",\"hidden\":$hidden")
             remote.add(sequence to wire)
             compose.runOnIdle { ready.chats.refresh() }
-            waitIdle {
-                ready.chats.uiState.value.threads.any {
-                    it.id == CHAT_PERSONAL && it.hidden != true
-                } != hidden
-            }
         }
         setSourceHidden(24, true)
+        waitGone(hasContentDescription("Back to artifact preview"))
         val image = hasTestTag("artifact_image_transform") and hasContentDescription(opened.title)
         waitExists(image)
         waitExists(actions)
         node(image).assertIsFocused()
+        node(actions).performClick()
+        awaitText("Image details")
+        text("View source conversation").assertDoesNotExist()
         setSourceHidden(25, false)
-        waitExists(actions)
+        awaitText("View source conversation")
+        closeArtifactActions()
         node(image).assertIsFocused()
         pageTo(fixture.image.title, Key.DirectionLeft)
     }

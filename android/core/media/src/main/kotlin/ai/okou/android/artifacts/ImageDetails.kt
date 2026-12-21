@@ -9,6 +9,7 @@ import androidx.annotation.WorkerThread
 import androidx.exifinterface.media.ExifInterface
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.text.NumberFormat
 import java.time.DateTimeException
 import java.time.LocalDateTime
@@ -166,17 +167,36 @@ private fun ExifInterface.captureTime(locale: Locale): String? {
     }
 }
 
-// ExifInterface 1.4.2 logs the raw coordinates when getLatLong fails to parse them.
-// Check the two hemisphere tags and the three unsigned rationals per coordinate first.
+// ExifInterface maps a zero denominator to 0/1. Where zero is meaningful, check the
+// original pairs of 32-bit integers first. Zero has the same bytes in either byte order.
+private fun ExifInterface.hasNonzeroDenominators(tag: String, count: Int): Boolean {
+    val bytes = getAttributeBytes(tag) ?: return false
+    if (bytes.size != count * 8) return false
+    val buffer = ByteBuffer.wrap(bytes)
+    return (0 until count).all { buffer.getInt(it * 8 + 4) != 0 }
+}
+
+private fun ExifInterface.validDms(tag: String): Boolean {
+    if (!hasNonzeroDenominators(tag, 3)) return false
+    val parts = getAttribute(tag)?.split(',') ?: return false
+    if (parts.size != 3) return false
+    for ((index, part) in parts.withIndex()) {
+        val numerator = part.substringBefore('/').toLongOrNull() ?: return false
+        val denominator = part.substringAfter('/', "").toLongOrNull() ?: return false
+        if (numerator < 0 || denominator <= 0) return false
+        if (index == 1 && numerator >= 60 * denominator) return false
+        // AndroidX setLatLong can round the last fraction of a minute to exactly 60 seconds.
+        if (index == 2 && numerator > 60 * denominator) return false
+    }
+    return true
+}
+
+// ExifInterface 1.4.2 logs raw coordinates on parse failure and accepts overflowing minutes.
 private fun ExifInterface.coordinates(): DoubleArray? {
     val ns = getAttribute(ExifInterface.TAG_GPS_LATITUDE_REF)
     val ew = getAttribute(ExifInterface.TAG_GPS_LONGITUDE_REF)
     if ((ns != "N" && ns != "S") || (ew != "E" && ew != "W")) return null
-    val dms = Regex("""(\d+/\d+,){2}\d+/\d+""")
-    if (
-        !dms.matches(getAttribute(ExifInterface.TAG_GPS_LATITUDE) ?: return null) ||
-            !dms.matches(getAttribute(ExifInterface.TAG_GPS_LONGITUDE) ?: return null)
-    )
+    if (!validDms(ExifInterface.TAG_GPS_LATITUDE) || !validDms(ExifInterface.TAG_GPS_LONGITUDE))
         return null
     return latLong
 }
@@ -228,7 +248,10 @@ private fun ExifInterface.sections(context: Context, locale: Locale): List<Image
                 field(R.string.image_details_equivalent, decimal.format(it) + " mm")
             }
             val compensation = getAttributeDouble(ExifInterface.TAG_EXPOSURE_BIAS_VALUE, Double.NaN)
-            if (compensation.isFinite()) {
+            if (
+                compensation.isFinite() &&
+                    hasNonzeroDenominators(ExifInterface.TAG_EXPOSURE_BIAS_VALUE, 1)
+            ) {
                 val sign = if (compensation > 0) "+" else ""
                 field(R.string.image_details_ev, sign + decimal.format(compensation) + " EV")
             }
@@ -279,6 +302,7 @@ private fun ExifInterface.sections(context: Context, locale: Locale): List<Image
             val altitude = getAltitude(Double.NaN)
             if (
                 altitude.isFinite() &&
+                    hasNonzeroDenominators(ExifInterface.TAG_GPS_ALTITUDE, 1) &&
                     getAttributeInt(ExifInterface.TAG_GPS_ALTITUDE_REF, -1) in 0..1
             )
                 field(R.string.image_details_altitude, decimal.format(altitude) + " m")
