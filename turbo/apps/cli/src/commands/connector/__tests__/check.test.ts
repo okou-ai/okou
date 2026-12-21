@@ -221,6 +221,116 @@ function failure(status: number) {
 
 describe("Run identity and Chat allowance", () => {
   it.each(["text", "JSON"])(
+    "reports the matching Run account and Chat access in one request in %s",
+    async (format) => {
+      const { selected, selectedAccount, inventories, inspections } =
+        await admitted(cli, { reason: "credential_expired" });
+      const includes: (string | null)[] = [];
+      cli.use(
+        http.post(endpoint, ({ request }) => {
+          includes.push(
+            new URL(request.url).searchParams.get("includeRunAccount"),
+          );
+          return HttpResponse.json({
+            ...environment,
+            allowedChatAccount: selectedAccount,
+          });
+        }),
+      );
+      if (format === "text") {
+        const out = await text(...byName);
+        expect(out).toContain(selected);
+        expect(out).toContain("credential_expired");
+        expect(out).toContain("has an allowed account");
+      } else {
+        const out = await json(...byName);
+        expect(out).toMatchObject({
+          allowedInChat: true,
+          account: {
+            state: "available",
+            connectionId: selected,
+            metadata: selectedAccount,
+          },
+        });
+        expect(out).toHaveProperty("diagnostic", environment);
+      }
+      expect(includes).toEqual(["true"]);
+      expect(inventories).toEqual([]);
+      expect(inspections).toEqual([]);
+    },
+  );
+
+  it("inspects the admitted account after a Chat switch and uses the live allowance", async () => {
+    const { selected, other, selectedAccount, inventories, inspections } =
+      await admitted(cli);
+    diagnose(cli, {
+      ...route,
+      allowedChatAccount: {
+        ...selectedAccount,
+        connectionId: other,
+        displayName: "Switched",
+      },
+    });
+    expect(await json(...byUrl)).toMatchObject({
+      allowedInChat: true,
+      account: {
+        state: "available",
+        connectionId: selected,
+        metadata: selectedAccount,
+      },
+    });
+    expect(inventories).toEqual([]);
+    expect(inspections).toEqual([
+      { selections: [{ target, connectionId: selected }] },
+    ]);
+  });
+
+  it("resolves a case-insensitive builtin slug by detail and avoids both follow-ups", async () => {
+    const { selectedAccount, inventories, inspections } = await admitted(cli);
+    catalog(cli, "slack");
+    const calls = diagnose(cli, {
+      ...route,
+      allowedChatAccount: selectedAccount,
+    });
+    expect(await json(...byUrl, "--connector", "builtin:SLACK")).toMatchObject({
+      allowedInChat: true,
+      diagnostic: route,
+    });
+    expect(calls).toEqual([{ mode: "url", method: "GET", url, target }]);
+    expect(inventories).toEqual([]);
+    expect(inspections).toEqual([]);
+  });
+
+  it("resolves a label colliding with a static catalog route by name", async () => {
+    cli.use(
+      http.get(origin + "/api/connector-catalog", () => {
+        return HttpResponse.json({
+          connectors: [{ slug: "slack", label: "status" }],
+        });
+      }),
+    );
+    const calls = diagnose(cli, { outcome: "no-match", scope: "catalog" });
+    await rejected(...byUrl, "--connector", "builtin:status");
+    expect(calls).toEqual([{ mode: "url", method: "GET", url, target }]);
+  });
+
+  it("propagates a failed detail read before any list or diagnostic request", async () => {
+    cli.use(
+      http.get(origin + "/api/connector-catalog/slack", () => {
+        return HttpResponse.json(
+          {
+            error: { code: "FORBIDDEN", message: "Access denied" },
+          },
+          { status: 403 },
+        );
+      }),
+    );
+    expect(await rejected(...byUrl, "--connector", "slack")).toContain(
+      "403: Access denied",
+    );
+  });
+
+  it.each(["text", "JSON"])(
     "separates the selected ID from another allowed account in %s",
     async (format) => {
       const { selected, other, inspections } = await admitted(cli);

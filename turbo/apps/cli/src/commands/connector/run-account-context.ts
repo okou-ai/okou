@@ -26,6 +26,7 @@ import {
   type ConnectorCatalogItem,
 } from "../../lib/api/domains/connectors";
 import {
+  getAllowedChatConnectorTargetKeys,
   handleUnavailableRunChatAccess,
   listRunConnectorAccounts,
 } from "../../lib/api/domains/run-connector-accounts";
@@ -247,18 +248,20 @@ function accountState(
 
 async function enrichTargets(
   targets: readonly RunConnectorAccountTarget[],
+  known?: RunConnectorAccountMetadata,
 ): Promise<ReadonlyMap<string, RunConnectorAccountMetadata>> {
-  const selections = targets.flatMap((target) => {
-    return target.connectionId
-      ? [
-          {
-            target: projectionTarget(target),
-            connectionId: target.connectionId,
-          },
-        ]
-      : [];
-  });
   const metadata = new Map<string, RunConnectorAccountMetadata>();
+  if (known) metadata.set(metadataKey(known.target, known.connectionId), known);
+  const selections = targets.flatMap((target) => {
+    const projected = projectionTarget(target);
+    if (
+      !target.connectionId ||
+      metadata.has(metadataKey(projected, target.connectionId))
+    ) {
+      return [];
+    }
+    return [{ target: projected, connectionId: target.connectionId }];
+  });
   for (
     let offset = 0;
     offset < selections.length;
@@ -319,6 +322,7 @@ export function isRunBoundConnectorContext(): boolean {
 
 export async function resolveRunConnectorAccountLookups(
   targets: readonly ConnectorAccountTarget[],
+  known?: RunConnectorAccountMetadata,
 ): Promise<readonly RunConnectorAccountLookup[]> {
   const projection = await readProjection();
   if (projection.state === "unavailable") {
@@ -341,11 +345,39 @@ export async function resolveRunConnectorAccountLookups(
     const projected = projectedByTarget.get(connectorAccountTargetKey(target));
     return projected ? [projected] : [];
   });
-  const metadata = await enrichTargets(projectedTargets);
+  const metadata = await enrichTargets(projectedTargets, known);
   return targets.map((target) => {
     const projected = projectedByTarget.get(connectorAccountTargetKey(target));
     return accountState(projected, metadata);
   });
+}
+
+/** The current Chat selection proves access, but only an exact ID can describe the Run account. */
+export async function runCheckAccount(
+  target: ConnectorAccountTarget,
+  outcome: "resolved" | "target-unavailable",
+  selected?: RunConnectorAccountMetadata,
+) {
+  const key = connectorAccountTargetKey(target);
+  if (selected && connectorAccountTargetKey(selected.target) === key) {
+    const [account] = await resolveRunConnectorAccountLookups(
+      [target],
+      selected,
+    );
+    if (!account) throw new Error("Missing run account lookup for connector");
+    return { account, allowedInChat: true };
+  }
+
+  const inventory = listRunConnectorAccounts();
+  const access = getAllowedChatConnectorTargetKeys(inventory);
+  const [[account], allowed] = await Promise.all([
+    resolveRunConnectorActionLookups([target], inventory),
+    outcome === "target-unavailable"
+      ? access.catch(handleUnavailableRunChatAccess)
+      : access,
+  ]);
+  if (!account) throw new Error("Missing run account lookup for connector");
+  return { account, allowedInChat: allowed?.has(key) ?? null };
 }
 
 /** A Chat selection can need reauthorization before it is ever admitted into a Run. */

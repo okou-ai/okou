@@ -145,15 +145,10 @@ type ConnectorCheckTimeline =
       readonly state: StoredRuntimeState;
       readonly snapshot: ConnectorRuntimeSnapshot;
     }
-  | {
-      readonly kind: "run";
-      readonly state: RunDiagnosticState;
-      readonly snapshot:
-        | Pick<ConnectorRuntimeSnapshot, "connectors" | "catalogIdentity">
-        | undefined;
-    };
+  | Awaited<ReturnType<typeof runDiagnosticTimeline$.write>>;
 
 interface ResolveConnectorCheckArgs {
+  readonly includeRunAccount: boolean;
   readonly request: ConnectorCheckRequestBody;
   readonly orgId: string;
   readonly userId: string;
@@ -1412,6 +1407,10 @@ function resolvedUrlDiagnostic(
     outcome: "resolved",
     mode: "url",
     connector: identity,
+    allowedChatAccount:
+      timeline.kind === "run" && identity.target.kind === "builtin"
+        ? timeline.allowedChatAccount?.(identity.target.connectorSlug)
+        : undefined,
     environmentNames: environmentSelection.environmentNames,
     run: runStatus(timeline, config),
     method: parsed.method,
@@ -1610,7 +1609,10 @@ const runDiagnosticTimeline$ = command(
   async (
     { set },
     registration: RunDiagnosticRegistration,
-    args: Pick<ResolveConnectorCheckArgs, "request" | "orgId" | "userId">,
+    args: Pick<
+      ResolveConnectorCheckArgs,
+      "request" | "orgId" | "userId" | "includeRunAccount"
+    >,
     options: {
       readonly workspaceMcpOnly: boolean;
       readonly environment?: {
@@ -1629,7 +1631,11 @@ const runDiagnosticTimeline$ = command(
           );
         })
       : runtimeTargetsForRequest(registration, args.request);
-    const { runtimes, builtinCatalogSelection: snapshot } = await set(
+    const {
+      runtimes,
+      builtinCatalogSelection: snapshot,
+      allowedChatAccount,
+    } = await set(
       resolveConnectorRuntimeDiagnosticTargets$,
       {
         scope: {
@@ -1641,6 +1647,7 @@ const runDiagnosticTimeline$ = command(
       },
       {
         workspaceMcpOnly: options.workspaceMcpOnly,
+        includeRunAccount: args.includeRunAccount,
         builtinCatalogSelection: environment?.snapshot,
       },
     );
@@ -1653,7 +1660,7 @@ const runDiagnosticTimeline$ = command(
       serverFirewalls: snapshot?.serverFirewalls,
     });
     signal.throwIfAborted();
-    return { kind: "run" as const, state, snapshot };
+    return { kind: "run" as const, state, snapshot, allowedChatAccount };
   },
 );
 
@@ -1699,6 +1706,7 @@ const resolveEnvironmentMode$ = command(
     return {
       outcome: "resolved",
       mode: "environment",
+      allowedChatAccount: timeline?.allowedChatAccount?.(connectorSlug),
       connector: builtinTargetIdentity(
         connectorSlug,
         {

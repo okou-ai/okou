@@ -13,7 +13,11 @@ import {
 import { authHeadersSchema, initContract } from "./base";
 import { connectorSlugSchema } from "./connector-identity";
 import { apiErrorSchema } from "./errors";
-import { connectorRuntimeTargetSchema } from "./runners";
+import { connectorAccountInspectionAvailableSchema } from "./connector-accounts";
+import {
+  connectorRuntimeBuiltinTargetSchema,
+  connectorRuntimeTargetSchema,
+} from "./runners";
 import {
   AWS_PREDICATE_VALUE_RE,
   AWS_QUERY_KEY_RE,
@@ -303,7 +307,15 @@ const connectorCheckPermissionResultSchema = discriminatedUnion("kind", [
   connectorCheckUnknownEndpointSchema,
 ]);
 
+// Only the enabled Chat selection. The Run may have admitted another account.
+const allowedChatAccountSchema =
+  connectorAccountInspectionAvailableSchema.extend({
+    target: connectorRuntimeBuiltinTargetSchema,
+  });
+export type ConnectorCheckChatAccount = zInfer<typeof allowedChatAccountSchema>;
+
 const connectorCheckResolvedUrlSchema = object({
+  allowedChatAccount: allowedChatAccountSchema.optional(),
   outcome: literal("resolved"),
   mode: literal("url"),
   connector: connectorCheckIdentitySchema,
@@ -316,6 +328,7 @@ const connectorCheckResolvedUrlSchema = object({
 }).strict();
 
 const connectorCheckResolvedEnvironmentSchema = object({
+  allowedChatAccount: allowedChatAccountSchema.optional(),
   outcome: literal("resolved"),
   mode: literal("environment"),
   connector: connectorCheckIdentitySchema,
@@ -412,6 +425,8 @@ export const connectorCheckContract = c.router({
     method: "POST",
     path: "/api/connectors/diagnostics/check",
     headers: authHeadersSchema,
+    // Older CLI readers strictly validate the original response.
+    query: object({ includeRunAccount: literal("true").optional() }),
     body: connectorCheckRequestBodySchema,
     responses: {
       200: connectorCheckDiagnosticResultSchema,

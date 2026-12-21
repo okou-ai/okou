@@ -79,8 +79,17 @@ export function parseReconnectReason(
   return parsed.success ? parsed.data : null;
 }
 
+type BuiltinAccountStatusRow = Pick<
+  StoredConnectorConnectionRow,
+  | "automaticAuthType"
+  | "storageVersion"
+  | "needsReconnect"
+  | "reconnectReason"
+  | "tokenExpiresAt"
+>;
+
 export function builtinAccountCredential(
-  row: StoredConnectorConnectionRow,
+  row: BuiltinAccountStatusRow,
   runtimeMethod: ConnectorRuntimeMethod | undefined,
   now: Date,
 ) {
@@ -116,7 +125,7 @@ export function builtinAccountCredential(
   return { credential, storageCompatible };
 }
 export function builtinAccountStatus(
-  row: StoredConnectorConnectionRow,
+  row: BuiltinAccountStatusRow,
   runtimeMethod: ConnectorRuntimeMethod | undefined,
   now: Date,
   present: ReadonlySet<string>,

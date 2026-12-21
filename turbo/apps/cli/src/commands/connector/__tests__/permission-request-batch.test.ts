@@ -10,8 +10,8 @@ import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { server } from "../../../mocks/server";
 import {
-  catalogItem,
-  stubConnectorCatalog,
+  catalogStatusItem,
+  stubConnectorCatalogDetail,
 } from "../../__tests__/helpers/connector-catalog";
 import { permissionRequestCommand } from "../permission-request";
 
@@ -37,10 +37,10 @@ function diagnostics(
 ) {
   let index = 0;
   server.use(
-    stubConnectorCatalog(
+    stubConnectorCatalogDetail(
       [
-        catalogItem({ connectorSlug: "slack", label: "Slack" }),
-        catalogItem({ connectorSlug: "gmail", label: "Gmail" }),
+        catalogStatusItem({ connectorSlug: "slack", label: "Slack" }),
+        catalogStatusItem({ connectorSlug: "gmail", label: "Gmail" }),
       ],
       "https://app.okou.ai",
     ),
