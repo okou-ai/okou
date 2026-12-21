@@ -155,7 +155,7 @@ impl NodeConfig {
         let mut name = [override_name, self.host_name.as_deref()]
             .into_iter()
             .flatten()
-            .map(str::trim)
+            .map(|name| name.trim_matches(is_host_name_whitespace))
             .find(|name| !name.is_empty())
             .map(str::to_owned)
             .unwrap_or_else(default_host_name);
@@ -165,7 +165,7 @@ impl NodeConfig {
             units += ch.len_utf16();
             if units > 253 {
                 name.truncate(offset);
-                name.truncate(name.trim_end().len());
+                name.truncate(name.trim_end_matches(is_host_name_whitespace).len());
                 break;
             }
         }
@@ -321,6 +321,11 @@ pub fn home_dir() -> io::Result<PathBuf> {
     ))
 }
 
+// JavaScript's trim() also strips a byte order mark at either end.
+fn is_host_name_whitespace(ch: char) -> bool {
+    ch.is_whitespace() || ch == '\u{feff}'
+}
+
 pub fn default_host_name() -> String {
     let mut buf = [0u8; 256];
     // SAFETY: gethostname writes at most buf.len() bytes into buf.
@@ -330,7 +335,7 @@ pub fn default_host_name() -> String {
         if let Some(slice) = buf.get(..len)
             && let Ok(name) = std::str::from_utf8(slice)
         {
-            let trimmed = name.trim();
+            let trimmed = name.trim_matches(is_host_name_whitespace);
             if !trimmed.is_empty() {
                 return trimmed.to_string();
             }

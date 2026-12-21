@@ -58,11 +58,12 @@ fn registration_uses_a_bounded_name_without_changing_enrollment() {
         assert!(!out.status.success(), "registration was denied");
         registration.assert_calls(1);
     };
-    run("  ", &saved);
+    run(" \u{feff} ", &saved);
     let boundary = format!("{}🚀", "a".repeat(251));
-    run(&format!(" {boundary} "), &boundary);
+    run(&format!(" \u{feff}{boundary} "), &boundary);
     let prefix = "b".repeat(252);
     run(&format!("{prefix}🚀x"), &prefix);
+    run(&format!("\u{feff}{}desk", " ".repeat(252)), "desk");
     assert_eq!(
         okou_node::config::NodeConfig::load_or_default(&path).unwrap(),
         config
