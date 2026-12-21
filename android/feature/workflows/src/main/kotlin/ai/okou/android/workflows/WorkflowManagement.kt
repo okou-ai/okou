@@ -595,6 +595,9 @@ internal fun WorkflowEditor(
                                     workflowValidation(
                                         256,
                                         stringResource(UiR.string.okou_field_required),
+                                        invalidMessage =
+                                            stringResource(R.string.workflow_invalid_path),
+                                        accepts = ::validWorkflowPath,
                                     ),
                             )
                         else Text(draft.path)
@@ -613,8 +616,8 @@ internal fun WorkflowEditor(
                                 stringResource(R.string.workflow_file_limit),
                                 small = true,
                             )
-                            if (!validWorkflowPath(draft.path))
-                                WorkflowNotice(R.string.workflow_invalid_path)
+                            if (detail.completeFiles() == null)
+                                WorkflowNotice(R.string.workflow_files_missing)
                         }
                     }
                     is WorkflowEditSession.Instructions -> {
@@ -1006,6 +1009,8 @@ private fun WorkflowScheduleFields(
                         validation =
                             workflowValidation(
                                 requiredMessage = stringResource(UiR.string.okou_field_required),
+                                invalidMessage = stringResource(R.string.workflow_duration_error),
+                                accepts = { fields.copy(interval = it).intervalSeconds != null },
                             ),
                         numeric = true,
                     )
@@ -1024,8 +1029,6 @@ private fun WorkflowScheduleFields(
                     ) { index ->
                         edit { it.copy(intervalUnit = IntervalUnit.entries[index]) }
                     }
-                    if (fields.intervalSeconds == null)
-                        WorkflowNotice(R.string.workflow_duration_error)
                     WorkflowSecondary(stringResource(R.string.workflow_interval_help), small = true)
                 }
                 else ->
@@ -1302,12 +1305,15 @@ internal data class WorkflowValidation(
     val lengthMessage: String?,
     val requiredMessage: String?,
     val trim: Boolean,
+    val invalidMessage: String?,
+    val accepts: (String) -> Boolean,
 ) {
     fun error(input: CharSequence): String? {
         val value = if (trim) input.trim() else input
         return when {
             requiredMessage != null && value.isBlank() -> requiredMessage
             limit != null && value.length > limit -> lengthMessage
+            invalidMessage != null && !accepts(value.toString()) -> invalidMessage
             else -> null
         }
     }
@@ -1318,6 +1324,8 @@ private fun workflowValidation(
     limit: Int? = null,
     requiredMessage: String? = null,
     trim: Boolean = false,
+    invalidMessage: String? = null,
+    accepts: (String) -> Boolean = { true },
 ): WorkflowValidation {
     val locale = LocalConfiguration.current.locales[0]
     val lengthMessage =
@@ -1327,7 +1335,7 @@ private fun workflowValidation(
             val formatted = remember(number, limit) { number.format(limit) }
             stringResource(R.string.workflow_field_too_long, formatted)
         }
-    return WorkflowValidation(limit, lengthMessage, requiredMessage, trim)
+    return WorkflowValidation(limit, lengthMessage, requiredMessage, trim, invalidMessage, accepts)
 }
 
 private class WorkflowFieldFocus(
@@ -1408,7 +1416,12 @@ private fun WorkflowField(
             },
         enabled = enabled,
         supportingText = errorMessage,
-        supportingReferences = listOfNotNull(validation.lengthMessage, validation.requiredMessage),
+        supportingReferences =
+            listOfNotNull(
+                validation.lengthMessage,
+                validation.requiredMessage,
+                validation.invalidMessage,
+            ),
         isError = errorMessage != null,
         minInputHeight = baseHeight,
         inputTransformation = transformation,

@@ -7,8 +7,11 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
 import okhttp3.mockwebserver.SocketPolicy
@@ -65,6 +68,7 @@ internal class WorkflowApiFixture(
         else
             "Review launch copy and product notes.\nCheck the website, email, and community assets."
     @Volatile var releaseTitle = if (chinese) "发布检查流程" else "Release checklist"
+    @Volatile var releaseFiles: Map<String, String> = emptyMap()
     @Volatile var releaseInCatalog = true
     val sharedTitle = if (chinese) "发布后跟进" else "Release follow-up"
     private val feedbackTitle = if (chinese) "客户反馈汇总" else "Customer feedback"
@@ -120,8 +124,23 @@ internal class WorkflowApiFixture(
                     body["displayName"]?.jsonPrimitive?.content?.let { releaseTitle = it }
                     body["description"]?.jsonPrimitive?.content?.let { releasePurpose = it }
                     body["instruction"]?.jsonPrimitive?.content?.let { instruction = it }
+                    body["files"]?.jsonArray?.let { rows ->
+                        releaseFiles = rows.associate {
+                            val file = it.jsonObject
+                            file.getValue("path").jsonPrimitive.content to
+                                file.getValue("content").jsonPrimitive.content
+                        }
+                    }
                 }
-                jsonResponse(detail(release(), instruction, "[${releaseRules().joinToString()}]"))
+                jsonResponse(
+                    detail(
+                        release(),
+                        instruction,
+                        "[${releaseRules().joinToString()}]",
+                        releaseFiles,
+                        request.method == "GET",
+                    ),
+                )
             }
             "/api/workflows/$WORKFLOW_SHARED/access" ->
                 jsonResponse(
@@ -285,9 +304,26 @@ internal class WorkflowApiFixture(
     ) =
         """{"id":"$id","name":"$name","displayName":"$title","description":"$purpose","visibility":"$visibility","ownerUserId":"$owner","createdAt":"$CHAT_DATE","canManage":$manage,"canPublish":$manage,"official":$official,"shadowedBy":null,"importSource":null}"""
 
-    private fun detail(summary: String, instruction: String, automations: String) =
-        summary.dropLast(1) +
-            ""","createdByUserId":"user-a","updatedByUserId":"user-a","updatedAt":"$CHAT_DATE","instruction":${Json.encodeToString(instruction)},"files":[],"recap":null,"fileContents":[],"automations":$automations}"""
+    private fun detail(
+        summary: String,
+        instruction: String,
+        automations: String,
+        files: Map<String, String> = emptyMap(),
+        includeContents: Boolean = true,
+    ): String {
+        val metadata = files.map { (path, content) ->
+            buildJsonObject {
+                put("path", path)
+                put("size", content.encodeToByteArray().size)
+            }
+        }
+        val bodies =
+            if (includeContents)
+                files.map { (path, content) -> mapOf("path" to path, "content" to content) }
+            else null
+        return summary.dropLast(1) +
+            ""","createdByUserId":"user-a","updatedByUserId":"user-a","updatedAt":"$CHAT_DATE","instruction":${Json.encodeToString(instruction)},"files":${Json.encodeToString(metadata)},"recap":null,"fileContents":${Json.encodeToString(bodies)},"automations":$automations}"""
+    }
 
     private fun schedule(
         id: String = "weekday",

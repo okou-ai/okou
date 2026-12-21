@@ -58,7 +58,9 @@ Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
   replace a path with confirmation, or confirm removal. Accept UTF-8 text,
   up to 500 files and 5 MiB total. Reserve the root `SKILL.md`.
   Require complete, current file contents for changes. Keep unsaved text
-  under the same discard and failure rules as instructions.
+  under the same discard and failure rules as instructions. If the file
+  disappears while being edited, keep modified text as an unsaved addition.
+  Saving an addition at an existing path always asks before replacing it.
 
 ## Import skills
 

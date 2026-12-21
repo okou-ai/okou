@@ -268,7 +268,9 @@ internal fun WorkflowEdit.updateConfirmed(
     return when (this) {
         is WorkflowEdit.File -> {
             if (original == null) return this
-            val content = detail.fileContents?.find { it.path == path }?.content ?: return null
+            val content = detail.fileContents?.find { it.path == path }?.content
+            // A concurrently removed file becomes an unsaved addition only if the user has edits.
+            if (content == null) return if (keepInput && !readOnly) copy(original = null) else null
             copy(original = content, text = if (keepInput) text else content)
         }
         is WorkflowEdit.Instructions -> {

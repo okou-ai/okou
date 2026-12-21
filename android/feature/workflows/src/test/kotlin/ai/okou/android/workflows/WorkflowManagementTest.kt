@@ -122,6 +122,23 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun fileDraftSurvivesAnIncompleteReadAndAConcurrentRemoval() {
+        val draft = WorkflowEdit.File("notes.txt", "unsaved", "one")
+        val session = WorkflowEditSession.File(draft)
+        val missing =
+            testWorkflowDetail()
+                .copy(files = listOf(WorkflowDetailFilesItem(draft.path, 3.0)), fileContents = null)
+        assertTrue(session.receiveConfirmed(missing))
+        assertEquals(draft, session.draft)
+        assertFalse(missing.canEdit(session.draft))
+        val deleted = missing.copy(files = emptyList(), fileContents = emptyList())
+        assertTrue(session.receiveConfirmed(deleted))
+        assertEquals(draft.copy(original = null), session.draft)
+        assertTrue(session.draft.canSave)
+        assertFalse(session.receiveConfirmed(deleted, contentEditable = false))
+    }
+
+    @Test
     fun fileChangesRequireCompleteContentsAndKeepOtherFiles() {
         val file = WorkflowDetailFileContentsItem("src/example.txt", "one")
         val sibling = WorkflowDetailFileContentsItem("README.md", "newer")

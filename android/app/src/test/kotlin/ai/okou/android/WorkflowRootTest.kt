@@ -1286,27 +1286,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
     qualifiers = "en-rUS-w412dp-h840dp",
     application = WorkflowRootApplication::class,
 )
-internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
-    @Test
-    fun closingInstructionsEditorReturnsKeyboardFocusToItsAction() = withHardwareKeyboard {
-        openWorkflowDetail()
-        val edit = text("Edit instructions")
-        edit.pressEnter()
-        text("Cancel").pressEnter()
-        edit.assertIsFocused().press(Key.Enter)
-        val field = desc("Workflow instructions")
-        val draft = "Prepare the release.\n![Checklist](<https://example.test/checklist.png>)"
-        field.performTextReplacement(draft)
-        text("Cancel").pressEnter()
-        text(discardMessage()).assertIsDisplayed()
-        text("Keep editing").pressEnter()
-        field.assertTextContains(draft)
-        text("Cancel").pressEnter()
-        text("Discard").pressEnter()
-        edit.assertIsFocused()
-        tag("workflow_detail_title").assertTextContains(app.fixture.releaseTitle)
-    }
-
+internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
     @Test
     fun directoryOpensTheImportDialogWithoutCreatingASession() {
         openHubWithCatalog(waitLabel = "Release checklist")
@@ -1316,6 +1296,24 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         text("Close").performClick()
         text("Copy instructions").assertDoesNotExist()
         tag("workflow_create").assertIsEnabled()
+    }
+
+    @Test
+    fun editingOneAttachmentKeepsTheOthersAndPublishesTheConfirmedText() {
+        val path = "docs/checks.md"
+        app.fixture.releaseFiles = mapOf(path to "Review the notes", "template.txt" to "Summary")
+        openWorkflowDetail()
+        text(path).performScrollTo().performClick()
+        val field = desc("File content")
+        field.assertTextContains("Review the notes").performTextReplacement("Review the changes")
+        tag("workflow_save").assertIsEnabled().performClick()
+        waitForTag("workflow_detail_title")
+        assertEquals(
+            mapOf(path to "Review the changes", "template.txt" to "Summary"),
+            app.fixture.releaseFiles,
+        )
+        text(path).performScrollTo().performClick()
+        field.assertTextContains("Review the changes")
     }
 
     @Test
@@ -1347,6 +1345,34 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
         tag("workflow_save").assertIsNotEnabled()
         text("Match all incoming mail").performScrollTo().performClick()
         tag("workflow_save").assertIsEnabled()
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(
+    sdk = [35],
+    qualifiers = "en-rUS-w412dp-h840dp",
+    application = WorkflowRootApplication::class,
+)
+internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
+    @Test
+    fun closingInstructionsEditorReturnsKeyboardFocusToItsAction() = withHardwareKeyboard {
+        openWorkflowDetail()
+        val edit = text("Edit instructions")
+        edit.pressEnter()
+        text("Cancel").pressEnter()
+        edit.assertIsFocused().press(Key.Enter)
+        val field = desc("Workflow instructions")
+        val draft = "Prepare the release.\n![Checklist](<https://example.test/checklist.png>)"
+        field.performTextReplacement(draft)
+        text("Cancel").pressEnter()
+        text(discardMessage()).assertIsDisplayed()
+        text("Keep editing").pressEnter()
+        field.assertTextContains(draft)
+        text("Cancel").pressEnter()
+        text("Discard").pressEnter()
+        edit.assertIsFocused()
+        tag("workflow_detail_title").assertTextContains(app.fixture.releaseTitle)
     }
 
     @Test

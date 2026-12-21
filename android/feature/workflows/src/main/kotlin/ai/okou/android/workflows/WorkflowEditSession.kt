@@ -72,6 +72,8 @@ internal sealed class WorkflowEditSession {
         override fun receiveConfirmed(detail: WorkflowDetail, contentEditable: Boolean): Boolean =
             Snapshot.withMutableSnapshot {
                 val current = draft
+                if (contentEditable && current.changed && detail.completeFiles() == null)
+                    return@withMutableSnapshot true
                 val keep = !canAdoptConfirmedForm(current.changed, path, content)
                 val latest =
                     current.updateConfirmed(detail, keep, contentEditable) as? WorkflowEdit.File

@@ -59,6 +59,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -483,7 +484,7 @@ private fun WorkflowCatalogHeaderRow(
         )
     FlowRow(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        horizontalArrangement = Arrangement.End,
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         WorkspaceSearchGroupHeading(
@@ -492,6 +493,8 @@ private fun WorkflowCatalogHeaderRow(
             topPadding = 0.dp,
             bottomPadding = 0.dp,
         )
+        // Keep the heading at the start and trailing actions at the end, even on a wrapped line.
+        Spacer(Modifier.weight(1f))
         if (onImport != null) {
             OkouActionButton(
                 label = stringResource(R.string.workflow_import),
@@ -1403,18 +1406,22 @@ private fun WorkflowDetailHeader(
 ) {
     val colors = MaterialTheme.colorScheme
     Column(Modifier.padding(bottom = 20.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                workflowDisplayTitle(detail.name, detail.displayName),
-                Modifier.weight(1f).semantics { heading() }.testTag("workflow_detail_title"),
-                style =
-                    MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-            )
+        Row(Modifier.fillMaxWidth()) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    workflowDisplayTitle(detail.name, detail.displayName),
+                    Modifier.semantics { heading() }.testTag("workflow_detail_title"),
+                    style =
+                        MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                )
+                detail.description
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { Text(it, Modifier.padding(top = 8.dp), style = workflowBodyStyle()) }
+            }
             if (detail.canManage) WorkflowOwnerActions(model, state, detail, enabled)
         }
-        detail.description
-            ?.takeIf { it.isNotBlank() }
-            ?.let { Text(it, Modifier.padding(top = 8.dp), style = workflowBodyStyle()) }
         FlowRow(
             Modifier.padding(top = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
