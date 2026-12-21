@@ -520,7 +520,6 @@ async fn cross_device_interrupted_transfer_keeps_source_and_old_commit_or_comple
         write_image(&active, b"new-home", SIZE);
         let promotion = lease
             .into_promotion_context(HomeImagePromotionRequest {
-                session_source: None,
                 run_id,
                 sandbox_id,
                 terminal_status: HomeCacheTerminalStatus::Success,
@@ -590,7 +589,6 @@ async fn cross_device_sparse_publication_preserves_shape_and_transfer_ownership(
     write_image(&active, b"sparse-home", SIZE);
     let promotion = lease
         .into_promotion_context(HomeImagePromotionRequest {
-            session_source: None,
             run_id,
             sandbox_id,
             terminal_status: HomeCacheTerminalStatus::Success,

@@ -15,16 +15,6 @@ pub const SESSION_BACKUP_MAX_EXTRACTED_BYTES: u64 = 256 * 1024 * 1024;
 /// R2 single-PutObject limit, shared by the archive writer and reader.
 pub const SESSION_BACKUP_MAX_COMPRESSED_BYTES: u64 = 5 * 1024 * 1024 * 1024 - 5 * 1024 * 1024;
 
-/// Private tmpfs observation shared by Guest recovery and the Home publisher.
-pub const SESSION_OBSERVATION_NAME: &str = ".okou-current-session";
-/// Path used by the Host to read the Guest's terminal observation.
-#[must_use]
-pub fn session_observation_path() -> String {
-    format!("/dev/shm/{SESSION_OBSERVATION_NAME}")
-}
-/// The observation contains one Run ID and native identity, never history.
-pub const SESSION_OBSERVATION_MAX_BYTES: usize = 4096;
-
 /// Native file identity for a specific CLI execution. Contains no history bytes.
 #[derive(Clone, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
@@ -53,16 +43,6 @@ impl std::fmt::Debug for SessionSource {
 }
 
 impl SessionSource {
-    /// Decode only this Run's observation, even in a reused Guest.
-    #[must_use]
-    pub fn observed(run_id: &str, bytes: &[u8]) -> Option<Self> {
-        if bytes.len() > SESSION_OBSERVATION_MAX_BYTES {
-            return None;
-        }
-        let (producer, source): (String, Self) = serde_json::from_slice(bytes).ok()?;
-        (producer == run_id && source.is_valid()).then_some(source)
-    }
-
     /// Screen untrusted identities before retaining them. Archive export also
     /// validates the actual file and its contents against this identity.
     #[must_use]

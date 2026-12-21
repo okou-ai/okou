@@ -218,7 +218,6 @@ pub(in super::super) async fn seed_idle_pool_with_home_promotion(
     drop(file);
     let promotion = lease
         .into_promotion_context(HomeImagePromotionRequest {
-            session_source: None,
             run_id,
             sandbox_id,
             terminal_status: HomeCacheTerminalStatus::Success,

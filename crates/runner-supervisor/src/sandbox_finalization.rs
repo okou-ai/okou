@@ -11,9 +11,6 @@ use std::time::{Duration, Instant};
 
 use chrono::SecondsFormat;
 use futures_util::FutureExt;
-use guest_contracts::session_source::{
-    SESSION_OBSERVATION_MAX_BYTES, SessionSource, session_observation_path,
-};
 use sandbox::{
     Sandbox, SandboxFactory, SandboxFinalExecParkHandoffPoint, SandboxFinalExecParkObserver,
     SandboxFinalExecParkStage, SandboxFinalExecParkSubstage, SandboxFinalExecParkSubstageOutcome,
@@ -518,20 +515,6 @@ async fn finalize_sandbox_for_completion_observed(
     .await
 }
 
-// Read the existing tmpfs observation before the Guest can be parked or
-// destroyed. A stale observation cannot stand in for a missing current one.
-async fn observed_session_source(sandbox: &dyn Sandbox, run_id: RunId) -> Option<SessionSource> {
-    let path = session_observation_path();
-    let bytes = tokio::time::timeout(
-        Duration::from_millis(250),
-        sandbox.read_file(&path, SESSION_OBSERVATION_MAX_BYTES as u64),
-    )
-    .await
-    .ok()?
-    .ok()??;
-    SessionSource::observed(&run_id.to_string(), &bytes)
-}
-
 async fn finalize_sandbox_for_completion_inner(
     sandbox: Option<Box<dyn Sandbox>>,
     active_lease: ActiveBudgetLease,
@@ -581,15 +564,6 @@ async fn finalize_sandbox_for_completion_inner(
         #[cfg(any(test, feature = "test-support"))]
         test_hooks: &test_hooks,
     };
-    let session_source = if home_image
-        .as_ref()
-        .is_some_and(HomeImageLease::tracks_session_source)
-        && !cancel.is_hard_cancelled()
-    {
-        observed_session_source(sandbox.as_ref(), run_id).await
-    } else {
-        None
-    };
     let cancelled = cancel.is_cancelled();
     let hard_cancelled = cancel.is_hard_cancelled();
     if hard_cancelled {
@@ -614,7 +588,6 @@ async fn finalize_sandbox_for_completion_inner(
         .map(str::to_owned);
     let home_promotion = home_image.and_then(|home_image| {
         home_image.into_promotion_context(HomeImagePromotionRequest {
-            session_source,
             run_id,
             sandbox_id,
             terminal_status,

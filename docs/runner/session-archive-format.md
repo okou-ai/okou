@@ -157,12 +157,15 @@ for rollout and rollback.
 
 ## 7. Pressure eviction
 
-Each official Runner reads at most 4 KiB of Guest observation data with a
-250 ms deadline before parking or destroying a Sandbox. It checks the Run ID
-and validates the native identity, including Pi's canonical file. Only the
-optional `sessionSource` hint enters local v4 `metadata.json`. Older readers
-ignore it. Missing, stale or malformed observations leave normal Home reuse
-and physical collection intact. Run completion performs no archive or R2 I/O.
+The Guest keeps the current Run's native Session identity in its existing
+`/dev/shm/.okou-current-session` recovery record. Parking and direct Sandbox
+handoff need no extra Guest call. When saving a Home image, the existing
+`prepare-for-cache` helper reads at most 4 KiB, checks the Run ID and returns
+the validated identity in its private cleanup report. The official Runner
+records only the optional `sessionSource` hint in local v4 `metadata.json`
+alongside the image. Pi also needs its exact filename. Older readers ignore
+the hint. Missing, stale or malformed observations leave Home reuse and
+physical collection intact. Run completion performs no archive or R2 I/O.
 
 The Supervisor uses the existing pressure and count policies. Dry runs
 never export. A collector carries one victim between turns and attempts
@@ -170,10 +173,14 @@ at most four backups per pass. If all four fail or conflict, the process
 remembers the first deferred generation. The next background pass resumes
 there if it still appears in the freshly ranked inventory. Foreground demand
 always starts at the top of the ranking. One try-only writer lock per shared cache
-limits extraction and transfer across overlapping processes. The collector
-and entry locks are released before extraction. A pinned image descriptor
-anchors the read, and a changed inode or path invalidates the private copy.
-The pin is released before transfer. Scratch admission requires four times
+limits extraction and transfer across overlapping processes. GC releases
+the collector and entry locks after selecting the victim. Opening the image
+read-only, extraction, compression, grant and PUT checks, and transfer use
+neither lock. A pinned image descriptor anchors the read, and a changed
+inode or path invalidates the private copy. Checkout revokes the metadata
+before moving the image. GC reacquires both locks to check the exact commit
+and live pressure before deletion. The pin is released before transfer.
+Scratch admission requires four times
 the raw file ceiling plus 1 GiB for staging and compression. The next
 writer clears any private scratch left by an interrupted process.
 

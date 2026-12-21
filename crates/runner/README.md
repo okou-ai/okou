@@ -32,9 +32,10 @@ and Home without another download.
 
 Every official Runner automatically backs up eligible Sessions during
 [pressure eviction](../../docs/runner/session-archive-format.md#7-pressure-eviction),
-even when `sessionRestore` is off. Run completion records only the Guest's
-native Session identity. Local queues have no upload authority. A sudden
-loss of a host can still lose its latest Session.
+even when `sessionRestore` is off. Home image publication records the native
+Session identity from the existing Guest cache preparation report. Parking
+or handing off a Sandbox needs no extra RPC. Local queues have no upload
+authority. A sudden loss of a host can still lose its latest Session.
 
 Before deployment, verify that compatible readers are available and the
 user-storage bucket is private. Confirm its 90-day expiry rule for

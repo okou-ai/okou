@@ -45,6 +45,54 @@ fn entry(cache: &HomeImageCache) -> CacheEntryPaths {
 }
 
 #[tokio::test]
+async fn parked_home_uses_the_terminal_report_without_a_separate_guest_read() {
+    use crate::home_promotion::prepare_home_image_from_parked_sandbox;
+    use crate::home_promotion::test_support::{HomePromotionFixture, TEST_HOME_IMAGE_SIZE_BYTES};
+    use guest_contracts::home_cache_history::TerminalHomeCachePreparationReport;
+    use sandbox::{ExecResult, Sandbox};
+    use sandbox_mock::{MockSandbox, MockSandboxOverrides};
+
+    let server = MockServer::start();
+    for (source, valid) in [
+        (SessionSource::ClaudeCode(CLAUDE_ID.into()), true),
+        (SessionSource::Codex("invalid".into()), false),
+    ] {
+        let fixture = Fixture::new().await;
+        let cache = collector(&fixture.cache, server.base_url());
+        let home =
+            HomePromotionFixture::new_with_cache(Arc::new(fixture.dir), cache.clone(), THREAD)
+                .await;
+        let report = TerminalHomeCachePreparationReport {
+            cleanup: crate::idle_reuse_preparation::healthy_reuse_preparation_report(),
+            session_source: Some(source.clone()),
+        };
+        let overrides = Arc::new(MockSandboxOverrides::new());
+        overrides.add_exec_result_matcher(
+            "prepare-for-cache",
+            ExecResult::new(0, serde_json::to_vec(&report).unwrap(), vec![]),
+        );
+        let mut sandbox = MockSandbox::with_overrides(home.sandbox_id.to_string(), overrides);
+        let prepared =
+            prepare_home_image_from_parked_sandbox(&mut sandbox, Some(home.promotion), "test")
+                .await
+                .unwrap();
+        assert!(sandbox.read_file_calls().is_empty());
+        sandbox.stop().await.unwrap();
+        assert!(prepared.publish().await);
+        let key = cache.scoped_cache_key(PROFILE, THREAD, TEST_HOME_IMAGE_SIZE_BYTES);
+        let metadata = metadata::MetadataReader::Single
+            .read(&cache.entry_paths(&key).metadata())
+            .await
+            .unwrap();
+        assert_eq!(metadata.session_source, valid.then_some(source));
+        let lease = cache
+            .prepare(prepare_req(THREAD, TEST_HOME_IMAGE_SIZE_BYTES))
+            .await;
+        assert_eq!(lease.result(), HomeCacheCheckoutResult::Hit);
+    }
+}
+
+#[tokio::test]
 async fn only_real_pressure_on_an_eligible_v4_home_can_request_a_grant() {
     let mut fixture = Fixture::new().await;
     let server = MockServer::start();
@@ -171,6 +219,29 @@ async fn takeover_uses_collector_generation_and_exact_cold_producer_for_conditio
 }
 
 #[tokio::test]
+async fn backup_never_repairs_image_permissions_outside_the_entry_lock() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = Fixture::new().await;
+    let producer = promote_real_ext4(&fixture, THREAD, "private").await;
+    let server = MockServer::start();
+    let grants = server.mock(|when, then| {
+        when.path(ROUTE);
+        then.status(200).json_body(json!({"action":"exists"}));
+    });
+    let cache = collector(&fixture.cache, server.base_url());
+    let image = entry(&cache).image(&producer.to_string()).unwrap();
+    fs::set_permissions(&image, fs::Permissions::from_mode(0o400)).unwrap();
+    space(&cache, 65);
+    cache.probe_home_cache_pressure().await.unwrap();
+    assert_eq!(
+        fs::metadata(image).unwrap().permissions().mode() & 0o777,
+        0o400
+    );
+    grants.assert_calls(0);
+}
+
+#[tokio::test]
 async fn failure_backs_off_until_actual_reserve_demand_requires_eviction() {
     let fixture = Fixture::new().await;
     promote_real_ext4(&fixture, THREAD, "outage").await;
@@ -196,6 +267,7 @@ async fn grant_wait_holds_neither_lock_and_commit_never_overrides_changed_author
     enum Change {
         Checkout,
         Replaced,
+        ChangedSource,
         Relieved,
         Drained,
         Urgent,
@@ -204,6 +276,7 @@ async fn grant_wait_holds_neither_lock_and_commit_never_overrides_changed_author
     for change in [
         Change::Checkout,
         Change::Replaced,
+        Change::ChangedSource,
         Change::Relieved,
         Change::Drained,
         Change::Urgent,
@@ -249,6 +322,12 @@ async fn grant_wait_holds_neither_lock_and_commit_never_overrides_changed_author
                 promote_real_ext4_at(&fixture, THREAD, "new", 1).await;
                 space(&cache, 65);
             }
+            Change::ChangedSource => {
+                let mut metadata: Value =
+                    serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+                metadata["sessionSource"] = json!({"ClaudeCode":"different-session"});
+                fs::write(&path, serde_json::to_vec(&metadata).unwrap()).unwrap();
+            }
             Change::Relieved => space(&cache, 140),
             Change::Drained => mode.send(RunnerMode::Draining).unwrap(),
             Change::Urgent => {
@@ -272,7 +351,7 @@ async fn grant_wait_holds_neither_lock_and_commit_never_overrides_changed_author
                     .image_generation,
                 old.to_string()
             ),
-            Change::Relieved | Change::Drained => assert!(path.exists()),
+            Change::ChangedSource | Change::Relieved | Change::Drained => assert!(path.exists()),
             Change::Urgent | Change::None => assert!(!path.exists()),
         }
         assert_eq!(

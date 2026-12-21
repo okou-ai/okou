@@ -230,6 +230,15 @@ impl HomeImageCache {
             };
             outcome.victim_attempts += 1;
             let completed = continuation.completed.take();
+            let reserve = self.pressure_thresholds(stats).reserve_bytes;
+            let mut unprotected = match completed.as_ref().map(|(_, result)| result) {
+                None | Some(BackupResult::Committed) => false,
+                Some(BackupResult::Failed) if available < reserve => true,
+                // No deletion is possible. Leave the entry lock to checkout.
+                Some(BackupResult::Failed | BackupResult::Conflict | BackupResult::Skipped) => {
+                    continue;
+                }
+            };
             let Ok(runner_host::lock::TryLock::Acquired(_entry)) =
                 runner_host::lock::try_acquire_or_busy(self.entry_lock_path(&candidate.cache_key))
                     .await
@@ -245,20 +254,11 @@ impl HomeImageCache {
                 authority_changed = true;
                 continue;
             }
-            let reserve = self.pressure_thresholds(stats).reserve_bytes;
-            let mut unprotected = false;
             if !dry_run && let Some(policy) = &self.session_backup {
-                if let Some((job, result)) = completed {
-                    if !job.still_current(self).await {
+                if let Some((job, _)) = completed {
+                    if !job.matches_commit(self, &current.cache_key, &metadata) {
                         authority_changed = true;
                         continue;
-                    }
-                    match result {
-                        BackupResult::Committed => {}
-                        BackupResult::Failed if available < reserve => unprotected = true,
-                        BackupResult::Failed | BackupResult::Conflict | BackupResult::Skipped => {
-                            continue;
-                        }
                     }
                 } else if let Some(job) = BackupJob::select(self, &current, &metadata) {
                     if matches!(target(), GcTarget::Urgent(_)) {

@@ -135,8 +135,6 @@ impl std::fmt::Display for HomeImagePromotionIdentityMismatch {
     }
 }
 pub struct HomeImagePromotionRequest {
-    /// Native identity observed for this Run, without any history bytes.
-    pub session_source: Option<guest_contracts::session_source::SessionSource>,
     pub run_id: RunId,
     pub sandbox_id: sandbox::SandboxId,
     pub terminal_status: HomeCacheTerminalStatus,

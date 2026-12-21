@@ -60,7 +60,6 @@ pub async fn exercise(
     } = context;
     let promotion = home
         .into_promotion_context(HomeImagePromotionRequest {
-            session_source: None,
             run_id,
             sandbox_id,
             terminal_status: HomeCacheTerminalStatus::Success,

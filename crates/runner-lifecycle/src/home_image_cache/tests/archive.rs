@@ -89,9 +89,8 @@ async fn promote_real_ext4_at(
         EXT4_SIZE,
         prompt_body,
     );
-    let ctx = lease
+    let mut ctx = lease
         .into_promotion_context(HomeImagePromotionRequest {
-            session_source: Some(SessionSource::ClaudeCode(CLAUDE_ID.to_owned())),
             run_id,
             sandbox_id,
             terminal_status: HomeCacheTerminalStatus::Success,
@@ -99,6 +98,7 @@ async fn promote_real_ext4_at(
             storage_fingerprints: StorageFingerprints::default(),
         })
         .unwrap();
+    ctx.session_source = Some(SessionSource::ClaudeCode(CLAUDE_ID.to_owned()));
     assert_eq!(
         ctx.promote().await.unwrap(),
         HomeImagePromotionOutcome::Promoted

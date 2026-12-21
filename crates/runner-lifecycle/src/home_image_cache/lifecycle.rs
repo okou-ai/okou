@@ -93,7 +93,7 @@ pub struct HomeImagePromotionContext {
     consumed_cache_hit: bool,
     terminal_status: HomeCacheTerminalStatus,
     completed_at: String,
-    session_source: Option<SessionSource>,
+    pub(super) session_source: Option<SessionSource>,
     storage_fingerprints: StorageFingerprints,
     publication: Arc<tokio::sync::Mutex<publication::PublicationProgress>>,
 }
@@ -1470,11 +1470,6 @@ impl HomeImageLease {
         &self.working_dir
     }
 
-    /// Capture a native Session identity only for a publishable Home with a writer.
-    pub fn tracks_session_source(&self) -> bool {
-        self.cache.session_backup.is_some() && self.promotion_target().is_some()
-    }
-
     /// Physical key already established by the owning lease, for confirmed
     /// publication updates to the advisory in-memory inventory.
     pub fn cache_key(&self) -> Option<&str> {
@@ -1600,7 +1595,6 @@ impl HomeImageLease {
         storage_fingerprints: &StorageFingerprints,
     ) -> LifecycleResult<bool> {
         let Some(context) = self.into_promotion_context(HomeImagePromotionRequest {
-            session_source: None,
             run_id,
             sandbox_id: sandbox::SandboxId::new_v4(),
             terminal_status,
@@ -1646,7 +1640,6 @@ impl HomeImageLease {
         request: HomeImagePromotionRequest,
     ) -> Option<HomeImagePromotionContext> {
         let HomeImagePromotionRequest {
-            session_source,
             run_id,
             sandbox_id,
             terminal_status,
@@ -1706,7 +1699,7 @@ impl HomeImageLease {
             terminal_status,
             completed_at,
             storage_fingerprints,
-            session_source,
+            session_source: None,
             publication: Arc::new(tokio::sync::Mutex::new(
                 publication::PublicationProgress::default(),
             )),
@@ -1770,6 +1763,11 @@ impl HomeImagePromotionContext {
             space_reserve: super::HOME_IMAGE_SPACE_RESERVE,
             seed_image: None,
         }
+    }
+
+    pub(crate) fn record_session_source(&mut self, source: Option<SessionSource>) {
+        self.session_source =
+            source.filter(|s| self.cache.session_backup.is_some() && s.is_valid());
     }
 
     pub(crate) fn clear_storage_after_replacement(&mut self) {

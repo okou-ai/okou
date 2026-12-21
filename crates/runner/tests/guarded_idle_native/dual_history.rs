@@ -142,7 +142,6 @@ pub async fn exercise(setup: Setup<'_>) -> TestResult<()> {
     let promotion = prepared
         .home
         .into_promotion_context(HomeImagePromotionRequest {
-            session_source: None,
             run_id: original,
             sandbox_id: id,
             terminal_status: if nonzero {
@@ -459,7 +458,6 @@ impl Histories {
         let promotion = prepared
             .home
             .into_promotion_context(HomeImagePromotionRequest {
-                session_source: None,
                 run_id: run,
                 sandbox_id: history.id,
                 terminal_status: HomeCacheTerminalStatus::Success,

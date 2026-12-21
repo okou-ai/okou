@@ -18,6 +18,7 @@ pub fn add_healthy_cache_preparation_matcher(overrides: &sandbox_mock::MockSandb
         stdout: serde_json::to_vec(
             &guest_contracts::home_cache_history::TerminalHomeCachePreparationReport {
                 cleanup: crate::idle_reuse_preparation::healthy_reuse_preparation_report(),
+                session_source: None,
             },
         )
         .unwrap(),
@@ -116,7 +117,6 @@ impl HomePromotionFixture {
             .unwrap();
         let promotion = home_image
             .into_promotion_context(HomeImagePromotionRequest {
-                session_source: None,
                 run_id,
                 sandbox_id,
                 terminal_status,
@@ -168,7 +168,6 @@ impl HomePromotionFixture {
         assert_eq!(home_image.result(), HomeCacheCheckoutResult::Hit);
         let promotion = home_image
             .into_promotion_context(HomeImagePromotionRequest {
-                session_source: None,
                 run_id,
                 sandbox_id,
                 terminal_status: HomeCacheTerminalStatus::Success,

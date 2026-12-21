@@ -122,25 +122,25 @@ impl BackupJob {
         })
     }
 
-    /// The metadata commit must still name exactly the observed source. A
-    /// checkout revokes it before moving an image into a writable Guest.
-    pub(super) async fn still_current(&self, cache: &HomeImageCache) -> bool {
-        MetadataReader::Recheck
-            .read(&cache.home_image_cache_metadata(&self.key))
-            .await
-            .is_ok_and(|m| m == self.metadata)
-            && cache
-                .metadata_matches_current_image(&self.key, &self.metadata)
-                .await
+    /// GC has already checked the image against these bytes under the entry lock.
+    pub(super) fn matches_commit(&self, cache: &HomeImageCache, key: &str, bytes: &[u8]) -> bool {
+        self.key == key
+            && parse_home_cache_metadata(bytes, &cache.home_image_cache_metadata(key), &mut MetadataReader::Recheck)
+                .is_ok_and(|m| m == self.metadata)
     }
 
+    /// These checks only decide whether to continue read-only work. Checkout
+    /// revokes metadata before making the image writable. Only the final,
+    /// locked GC turn can authorize removal.
     async fn revalidate(&self, cache: &HomeImageCache) -> bool {
-        let Ok(TryLock::Acquired(_entry)) =
-            try_acquire_or_busy(cache.entry_lock_path(&self.key)).await
-        else {
-            return false;
-        };
-        self.still_current(cache).await && cache.background_gc.is_active()
+        cache
+            .metadata_matches_current_image(&self.key, &self.metadata)
+            .await
+            && MetadataReader::Recheck
+                .read(&cache.home_image_cache_metadata(&self.key))
+                .await
+                .is_ok_and(|m| m == self.metadata)
+            && cache.background_gc.is_active()
     }
 
     pub(super) async fn run(&self, cache: &HomeImageCache) -> BackupResult {
@@ -210,23 +210,15 @@ impl BackupJob {
         let Some(image) = paths.image(&self.metadata.image_generation) else {
             return BackupResult::Skipped;
         };
-        let pin = {
-            let Ok(TryLock::Acquired(_entry)) =
-                try_acquire_or_busy(cache.entry_lock_path(&self.key)).await
-            else {
-                return BackupResult::Skipped;
-            };
-            if !self.still_current(cache).await || !cache.background_gc.is_active() {
-                return BackupResult::Skipped;
-            }
-            let Ok(pin) = PinnedImage::open(&image, self.metadata.current_image.len) else {
-                return BackupResult::Failed;
-            };
-            if pin.identity() != self.metadata.current_image {
-                return BackupResult::Skipped;
-            }
-            pin
+        if !self.revalidate(cache).await {
+            return BackupResult::Skipped;
+        }
+        let Ok(pin) = PinnedImage::open_for_backup(&image, self.metadata.current_image.len) else {
+            return BackupResult::Failed;
         };
+        if pin.identity() != self.metadata.current_image {
+            return BackupResult::Skipped;
+        }
         #[cfg(test)]
         if let Some(gate) = &cache.backup_pinned_test_gate {
             gate.enter_and_wait().await;

@@ -358,7 +358,6 @@ fn test_promotion_context(
 ) -> HomeImagePromotionContext {
     lease
         .into_promotion_context(HomeImagePromotionRequest {
-            session_source: None,
             run_id,
             sandbox_id,
             terminal_status,
@@ -388,40 +387,6 @@ async fn sandbox_with_overrides(
         .await
         .expect("create sandbox with overrides");
     (factory, sandbox)
-}
-
-#[tokio::test]
-async fn terminal_observation_accepts_only_this_runs_bounded_native_identity() {
-    let id = RunId::new_v4();
-    let sandbox = MockSandbox::new("session-source");
-    let source = SessionSource::ClaudeCode("session-1".into());
-    sandbox.push_read_file_result(Ok(Some(serde_json::to_vec(&(id, &source)).unwrap())));
-    assert_eq!(
-        observed_session_source(&sandbox, id).await,
-        Some(source.clone())
-    );
-    let reads = sandbox.read_file_calls();
-    assert_eq!(reads[0].path, "/dev/shm/.okou-current-session");
-    assert_eq!(reads[0].max_bytes, 4096);
-    for observation in [
-        Some(serde_json::to_vec(&(RunId::new_v4(), source)).unwrap()),
-        Some(serde_json::to_vec(&(id, SessionSource::Codex("invalid".into()))).unwrap()),
-        Some(
-            serde_json::to_vec(&(
-                id,
-                SessionSource::Pi {
-                    id: "pi".into(),
-                    file: "/tmp/history.jsonl".into(),
-                },
-            ))
-            .unwrap(),
-        ),
-        Some(vec![b'x'; 4097]),
-        None,
-    ] {
-        sandbox.push_read_file_result(Ok(observation));
-        assert!(observed_session_source(&sandbox, id).await.is_none());
-    }
 }
 
 #[tokio::test]
@@ -743,7 +708,11 @@ async fn full_home_retirement_replaces_only_after_copy_and_drops_old_storage_hin
             "prepare-for-cache",
             ExecResult::new(
                 0,
-                serde_json::to_vec(&TerminalHomeCachePreparationReport { cleanup }).unwrap(),
+                serde_json::to_vec(&TerminalHomeCachePreparationReport {
+                    cleanup,
+                    session_source: None,
+                })
+                .unwrap(),
                 vec![],
             ),
         );
