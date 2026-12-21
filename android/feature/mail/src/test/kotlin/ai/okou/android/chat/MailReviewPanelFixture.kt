@@ -489,6 +489,7 @@ abstract class MailReviewPanelFixture {
         var batchReadGate: CompletableDeferred<Unit>? = null
         var switchGate: CompletableDeferred<Unit>? = null
         var switchFailure: ApiFailure? = null
+        var reviewedGmail = false
         var switchReads = 0
         var includeUnavailable = true
         var showConversation by mutableStateOf(true)
@@ -510,6 +511,7 @@ abstract class MailReviewPanelFixture {
                     buildSet {
                         if (batchEnabled) add("mailBatchSend")
                         if (bounceEnabled) add("mailBounceStatus")
+                        if (reviewedGmail) add("_googleOAuthRemediation")
                     }
                 })
                 .also { owners.put("switches", it) }
@@ -588,6 +590,13 @@ abstract class MailReviewPanelFixture {
                 }
             }
         }
+
+        var onReviewed: suspend (String, String, GmailAnswer?) -> GmailSendResult = { _, _, _ ->
+            error("Unexpected Gmail review")
+        }
+
+        override suspend fun sendReviewed(id: String, messageId: String, answer: GmailAnswer?) =
+            onReviewed(id, messageId, answer)
 
         override suspend fun send(id: String): MailDraft {
             sends += id
