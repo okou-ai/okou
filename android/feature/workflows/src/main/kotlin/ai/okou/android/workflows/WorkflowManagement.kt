@@ -114,9 +114,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import java.text.DateFormatSymbols
 import java.text.NumberFormat
-import java.time.DateTimeException
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -302,28 +302,32 @@ internal fun WorkflowRuleContent(
         Modifier.fillMaxWidth().padding(vertical = 12.dp).testTag("workflow_rule_${rule.id}"),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        val title = ruleTitle(rule)
+        val scheduleZoneId = ruleScheduleZone(rule)
+        val zone = remember(scheduleZoneId, timezone) { scheduleZone(scheduleZoneId ?: timezone) }
+        val title = ruleTitle(rule, zone)
         Text(
             title,
             Modifier.semantics { heading() },
             style = workflowBodyStyle(),
             fontWeight = FontWeight.SemiBold,
         )
-        val scheduleZone = ruleScheduleZone(rule)
         val once =
             (rule as? WorkflowAutomationVariant1)?.schedule
                 as? WorkflowAutomationVariant1ScheduleVariant3
         val nextRunAt = rule.nextRunAt?.takeIf { rule.enabled }
         // A repeated wall time can name two different runs. Use the same offset for
         // the row, its accessible action and the destructive confirmation.
-        val zoneLabel = scheduleZone?.let { zone ->
+        val zoneLabel = scheduleZoneId?.let { id ->
             val reference = once?.atTime ?: nextRunAt
-            timezoneLabel(zone, remember(reference) { reference?.let(::workflowTimeMillis) })
+            timezoneLabel(
+                zone?.id ?: id,
+                remember(reference) { reference?.let(::workflowTimeMillis) },
+            )
         }
         val nextRun = nextRunAt?.let {
             stringResource(
                 R.string.workflow_next_run,
-                workflowTimestamp(it, scheduleZone ?: timezone),
+                workflowTimestamp(it, zone),
             )
         }
         if (zoneLabel != null) {
@@ -340,7 +344,7 @@ internal fun WorkflowRuleContent(
                 WorkflowSecondary(
                     stringResource(
                         R.string.workflow_last_run,
-                        workflowTimestamp(it, scheduleZone ?: timezone),
+                        workflowTimestamp(it, zone),
                     ),
                     small = true,
                 )
@@ -396,7 +400,7 @@ internal fun WorkflowEditorAction(
 }
 
 @Composable
-private fun ruleTitle(rule: WorkflowAutomation): String =
+private fun ruleTitle(rule: WorkflowAutomation, zone: ZoneId?): String =
     when (rule) {
         is WorkflowAutomationVariant1 -> {
             val preset =
@@ -409,7 +413,7 @@ private fun ruleTitle(rule: WorkflowAutomation): String =
                 is WorkflowAutomationVariant1ScheduleVariant3 ->
                     stringResource(R.string.workflow_once) +
                         " · " +
-                        workflowTimestamp(schedule.atTime, schedule.timezone)
+                        workflowTimestamp(schedule.atTime, zone)
                 is WorkflowAutomationVariant1ScheduleVariant2 ->
                     stringResource(R.string.workflow_interval_summary, schedule.intervalSeconds)
             }
@@ -458,22 +462,19 @@ private fun workflowTimeMillis(time: String): Long? =
     }
 
 @Composable
-private fun workflowTimestamp(time: String, timezone: String): String {
+private fun workflowTimestamp(time: String, zone: ZoneId?): String {
+    // Keep the offset in the source timestamp when the device lacks this zone.
+    if (zone == null) return time
     val context = LocalContext.current
     val locale = LocalConfiguration.current.locales[0]
     val revision = rememberSystemTimeFormatRevision()
-    return remember(context, time, timezone, locale, revision) {
-        try {
-            formatShortDateTime(
-                context,
-                locale,
-                workflowTimeMillis(time) ?: return@remember time,
-                TimeZone.getTimeZone(scheduleZone(timezone)),
-            )
-        } catch (_: DateTimeException) {
-            // Keep the offset in the source timestamp when the device lacks this zone.
-            time
-        }
+    return remember(context, time, zone, locale, revision) {
+        formatShortDateTime(
+            context,
+            locale,
+            workflowTimeMillis(time) ?: return@remember time,
+            TimeZone.getTimeZone(zone),
+        )
     }
 }
 
@@ -498,12 +499,8 @@ internal fun WorkflowEditor(
     val activeRule = editor as? WorkflowEdit.Rule
     val schedule = activeRule?.value
     val invalidOnce =
-        if (
-            schedule?.trigger == EditableTrigger.Schedule &&
-                schedule.frequency == RuleFrequency.Once &&
-                schedule.date != null
-        ) {
-            val deadline = schedule.onceInstant?.toKotlinInstant()
+        if (schedule?.once != null && schedule.date != null) {
+            val deadline = schedule.once.instant?.toKotlinInstant()
             deadline == null || deadline <= rememberExpiryClock(listOf(deadline), now)
         } else false
     val available = !state.writing && detail.canEdit(editor, state.contentEditable)
@@ -1087,15 +1084,14 @@ private fun WorkflowScheduleFields(
                     fields.timezone,
                     enabled,
                     fieldFocus,
-                    if (fields.frequency == RuleFrequency.Once) fields.onceInstant?.toEpochMilli()
-                    else null,
+                    fields.once?.instant?.toEpochMilli(),
                 ) { timezone ->
-                    if (timezone != fields.timezone)
-                        edit { it.copy(timezone = timezone, offset = null) }
+                    edit { it.copy(timezone = timezone, offset = null) }
                 }
-            if (fields.frequency == RuleFrequency.Once && fields.offsets.size > 1) {
+            val offsets = fields.once?.offsets.orEmpty()
+            if (offsets.size > 1) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    fields.offsets.forEach { offset ->
+                    offsets.forEach { offset ->
                         OkouFilterChip(
                             selected = offset == fields.offset,
                             enabled = enabled,
@@ -1563,19 +1559,20 @@ private fun WorkflowTimezone(
     pick: (String) -> Unit,
 ) {
     val title = stringResource(UiR.string.settings_timezone)
+    val selected = remember(current) { scheduleZone(current)?.id ?: current }
     Box {
         SettingsTrigger(
             enabled = enabled,
             content = { dismiss ->
-                TimezoneSelectionSheet(current, title, dismiss, atMillis) { timezone ->
+                TimezoneSelectionSheet(selected, title, dismiss, atMillis) { timezone ->
                     fieldFocus.rememberControl(WorkflowRuleControl.Timezone)
-                    pick(timezone)
+                    if (timezone != selected) pick(timezone)
                 }
             },
         ) { trigger, open ->
             OkouOutlinedSelectionField(
                 title,
-                timezoneLabel(current, atMillis),
+                timezoneLabel(selected, atMillis),
                 trigger
                     .workflowRuleControlFocus(WorkflowRuleControl.Timezone, fieldFocus)
                     .testTag("workflow_timezone"),

@@ -106,7 +106,9 @@ system-managed rules stay read-only).
     plus server-confirmed next run once enabled. Use the UTC offset at that
     run or, for Once, at the scheduled instant even while paused. Include the
     Once zone and offset in the action label and deletion confirmation so
-    the two occurrences of a repeated hour are distinguishable.
+    the two occurrences of a repeated hour are distinguishable. Resolve
+    zone IDs case-insensitively for both the row and the picker. Preserve
+    the stored spelling when the user confirms the same zone.
   - *Chat run finished:* Full watched chat ID, matching run outcomes
     (completed/failed/canceled by default), and optional output pattern
     (distinct from rule enabled/paused status).
@@ -155,7 +157,9 @@ repeated times. Once a valid instant is selected, use it as the reference
 for the zone field and picker. Confirming an unchanged date, time or zone
 preserves the chosen offset and any seconds in the original timestamp.
 Retain hidden frequency-specific edits while switching frequencies, comparing
-only canonical submitted values of the active frequency for `Save` eligibility.
+only the submitted schedule for `Save` eligibility. Switching from a preset
+to its identical custom cron or changing interval units without changing
+the duration leaves Save disabled. Preserve the active input on refresh.
 
 ## Verification
 

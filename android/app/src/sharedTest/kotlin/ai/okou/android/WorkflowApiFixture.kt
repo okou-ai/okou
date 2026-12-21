@@ -327,7 +327,7 @@ internal class WorkflowApiFixture(
 
     fun useRepeatedHourRules() {
         fun once(id: String, at: String) =
-            """{"id":"$id","ownerUserId":"user-a","enabled":false,"chatThreadId":"$CHAT_PERSONAL","nextRunAt":null,"lastRunAt":null,"official":null,"kind":"schedule","schedule":{"type":"once","atTime":"$at","timezone":"Europe/London"},"scheduleSummary":"Once at 01:15"}"""
+            """{"id":"$id","ownerUserId":"user-a","enabled":false,"chatThreadId":"$CHAT_PERSONAL","nextRunAt":null,"lastRunAt":null,"official":null,"kind":"schedule","schedule":{"type":"once","atTime":"$at","timezone":"europe/london"},"scheduleSummary":"Once at 01:15"}"""
         additionalRules =
             listOf(
                 once("first", "2030-10-27T00:15:23.456Z"),

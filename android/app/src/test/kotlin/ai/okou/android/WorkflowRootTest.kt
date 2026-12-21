@@ -1297,7 +1297,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
 )
 internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
     @Test
-    fun repeatedHourRulesKeepTheirOwnOffsetInTheListConfirmationAndEditor() {
+    fun repeatedHourRulesWithLowercaseZoneKeepOffsetsInListConfirmationAndEditor() {
         app.fixture.useRepeatedHourRules()
         openAutomations()
         val first = "London (UTC+1)"

@@ -236,9 +236,12 @@ internal sealed interface WorkflowEdit {
                             original.allMail != value.allMail
                 }
 
+        // Equivalent input can still be an active edit during a background refresh.
         val hasRawInputChange: Boolean
             get() =
                 changed ||
+                    (value.trigger == EditableTrigger.Schedule &&
+                        original.frequency != value.frequency) ||
                     (value.trigger.source == RuleSource.Calendar &&
                         original.calendarId != value.calendarId)
 
@@ -368,23 +371,17 @@ internal data class RuleFields(
     val trimmedCalendarId: String
         get() = calendarId.trim()
 
+    val once =
+        if (trigger == EditableTrigger.Schedule && frequency == RuleFrequency.Once) OnceTime(this)
+        else null
+    private val schedule = if (trigger == EditableTrigger.Schedule) submittedSchedule() else null
+
     val valid
         get() =
             when (trigger) {
                 EditableTrigger.Schedule ->
-                    ruleTime.matches(time) &&
-                        timezone.isNotBlank() &&
-                        when (frequency) {
-                            RuleFrequency.Weekdays,
-                            RuleFrequency.Daily -> true
-                            RuleFrequency.Weekly ->
-                                weeklyDays.isNotEmpty() && weeklyDays.all { it in 1..7 }
-                            RuleFrequency.Monthly -> monthDay != null && monthDay in 1..31
-                            RuleFrequency.Custom ->
-                                expression.isNotBlank() && expression.length <= 100
-                            RuleFrequency.Interval -> intervalSeconds != null
-                            RuleFrequency.Once -> onceInstant?.isAfter(Instant.now()) == true
-                        }
+                    schedule != null &&
+                        (once == null || once.instant?.isAfter(Instant.now()) == true)
                 EditableTrigger.Gmail ->
                     if (allMail) subject.isEmpty() && conditions.isEmpty()
                     else
@@ -399,40 +396,14 @@ internal data class RuleFields(
                     trimmedCalendarId.length in 1..WORKFLOW_CALENDAR_ID_LIMIT
             }
 
-    fun sameSchedule(other: RuleFields): Boolean {
-        if (frequency != other.frequency) return false
-        if (frequency != RuleFrequency.Interval && timezone != other.timezone) return false
-        return when (frequency) {
-            RuleFrequency.Interval -> intervalSeconds == other.intervalSeconds
-            RuleFrequency.Custom -> expression == other.expression
-            RuleFrequency.Once ->
-                date == other.date && time == other.time && onceInstant == other.onceInstant
-            RuleFrequency.Weekly -> time == other.time && weeklyDays == other.weeklyDays
-            RuleFrequency.Monthly -> time == other.time && monthDay == other.monthDay
-            RuleFrequency.Daily,
-            RuleFrequency.Weekdays -> time == other.time
-        }
-    }
-
-    fun cron(): String {
-        val (hour, minute) = time.split(":").map(String::toInt)
-        return when (frequency) {
-            RuleFrequency.Weekdays -> "$minute $hour * * 1-5"
-            RuleFrequency.Daily -> "$minute $hour * * *"
-            RuleFrequency.Weekly ->
-                "$minute $hour * * ${weeklyDays.sorted().joinToString(",") { (it % 7).toString() }}"
-            RuleFrequency.Monthly -> "$minute $hour ${checkNotNull(monthDay)} * *"
-            RuleFrequency.Custom -> expression
-            RuleFrequency.Interval,
-            RuleFrequency.Once -> error("Not a recurring calendar rule")
-        }
-    }
+    fun sameSchedule(other: RuleFields): Boolean =
+        if (schedule == null) this == other else schedule == other.schedule
 
     fun createRequest(): CreateWorkflowAutomationRequest =
         when (trigger) {
             EditableTrigger.Schedule ->
                 CreateWorkflowAutomationRequestVariant1(
-                    schedule = createSchedule(),
+                    schedule = checkNotNull(schedule).forCreation(),
                     enabled = false,
                 )
             EditableTrigger.Gmail ->
@@ -487,7 +458,7 @@ internal data class RuleFields(
         when (trigger) {
             EditableTrigger.Schedule ->
                 UpdateWorkflowAutomationRequestVariant1(
-                    updateSchedule(),
+                    checkNotNull(schedule),
                 )
             EditableTrigger.Gmail ->
                 UpdateWorkflowAutomationRequestVariant2(
@@ -531,7 +502,6 @@ internal data class RuleFields(
         }
 }
 
-private val ruleTime = Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 private val cronWhitespace = Regex("\\s+")
 
 internal fun WorkflowAutomationVariant1ScheduleVariant1.calendarPreset(): RuleFields? {

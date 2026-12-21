@@ -20,10 +20,8 @@ import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1Schedul
 import ai.okou.android.api.generated.workflows.WorkflowAutomationVariant1ScheduleVariant3
 import java.time.DateTimeException
 import java.time.Instant
-import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
-import java.time.ZoneOffset
 import java.time.format.DateTimeFormatterBuilder
 import java.util.Locale
 
@@ -32,7 +30,12 @@ import java.util.Locale
 private val scheduleZoneParser =
     DateTimeFormatterBuilder().parseCaseInsensitive().appendZoneId().toFormatter(Locale.ROOT)
 
-internal fun scheduleZone(id: String): ZoneId = scheduleZoneParser.parse(id, ZoneId::from)
+internal fun scheduleZone(id: String): ZoneId? =
+    try {
+        scheduleZoneParser.parse(id, ZoneId::from)
+    } catch (_: DateTimeException) {
+        null
+    }
 
 internal enum class IntervalUnit(val seconds: Long) {
     Seconds(1),
@@ -48,25 +51,18 @@ internal val RuleFields.intervalSeconds: Long?
             ?.let { it * intervalUnit.seconds }
             ?.takeIf { it <= Int.MAX_VALUE }
 
-private val RuleFields.localDateTime: LocalDateTime?
-    get() = date?.atTime(LocalTime.parse(time))?.plusNanos(subMinuteNanos)
+private val ruleTime = Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 
-internal val RuleFields.offsets: List<ZoneOffset>
-    get() {
-        val local = localDateTime ?: return emptyList()
-        return try {
-            scheduleZone(timezone).rules.getValidOffsets(local)
-        } catch (_: DateTimeException) {
-            emptyList()
-        }
-    }
-
-internal val RuleFields.onceInstant: Instant?
-    get() {
-        val choices = offsets
-        val chosen = choices.singleOrNull() ?: offset?.takeIf { it in choices } ?: return null
-        return localDateTime?.toInstant(chosen)
-    }
+internal class OnceTime(fields: RuleFields) {
+    private val local =
+        fields.date
+            ?.takeIf { ruleTime.matches(fields.time) }
+            ?.atTime(LocalTime.parse(fields.time))
+            ?.plusNanos(fields.subMinuteNanos)
+    val offsets = local?.let { scheduleZone(fields.timezone)?.rules?.getValidOffsets(it) }.orEmpty()
+    private val chosen = offsets.singleOrNull() ?: fields.offset?.takeIf { it in offsets }
+    val instant = chosen?.let { local?.toInstant(it) }
+}
 
 internal fun WorkflowAutomationVariant1Schedule.scheduleFields(defaultZone: String): RuleFields? =
     when (this) {
@@ -88,58 +84,80 @@ internal fun WorkflowAutomationVariant1Schedule.scheduleFields(defaultZone: Stri
         }
         is WorkflowAutomationVariant1ScheduleVariant3 ->
             try {
-                val local = Instant.parse(atTime).atZone(scheduleZone(timezone))
-                RuleFields(
-                    timezone = timezone,
-                    frequency = RuleFrequency.Once,
-                    date = local.toLocalDate(),
-                    time = local.toLocalTime().withSecond(0).withNano(0).toString(),
-                    offset = local.offset,
-                    subMinuteNanos = local.second * 1_000_000_000L + local.nano,
-                )
+                scheduleZone(timezone)?.let { zone ->
+                    val local = Instant.parse(atTime).atZone(zone)
+                    RuleFields(
+                        timezone = timezone,
+                        frequency = RuleFrequency.Once,
+                        date = local.toLocalDate(),
+                        time = local.toLocalTime().withSecond(0).withNano(0).toString(),
+                        offset = local.offset,
+                        subMinuteNanos = local.second * 1_000_000_000L + local.nano,
+                    )
+                }
             } catch (_: DateTimeException) {
                 null
             }
     }
 
-internal fun RuleFields.createSchedule(): CreateWorkflowAutomationRequestVariant1Schedule =
-    when (frequency) {
-        RuleFrequency.Interval ->
+// Compare the same schedule we submit. A partially filled preset has no request yet.
+internal fun RuleFields.submittedSchedule(): UpdateWorkflowAutomationRequestVariant1Schedule? {
+    if (frequency == RuleFrequency.Interval) {
+        return UpdateWorkflowAutomationRequestVariant1ScheduleVariant2(
+            UpdateWorkflowAutomationRequestVariant1ScheduleVariant2Type.LOOP,
+            intervalSeconds ?: return null,
+        )
+    }
+    if (timezone.isBlank()) return null
+    if (frequency == RuleFrequency.Once) {
+        return UpdateWorkflowAutomationRequestVariant1ScheduleVariant3(
+            UpdateWorkflowAutomationRequestVariant1ScheduleVariant3Type.ONCE,
+            once?.instant?.toString() ?: return null,
+            timezone,
+        )
+    }
+    return UpdateWorkflowAutomationRequestVariant1ScheduleVariant1(
+        UpdateWorkflowAutomationRequestVariant1ScheduleVariant1Type.CRON,
+        cronExpression() ?: return null,
+        timezone,
+    )
+}
+
+private fun RuleFields.cronExpression(): String? {
+    if (frequency == RuleFrequency.Custom)
+        return expression.takeIf { it.isNotBlank() && it.length <= 100 }
+    if (!ruleTime.matches(time)) return null
+    val (hour, minute) = time.split(":").map(String::toInt)
+    return when (frequency) {
+        RuleFrequency.Weekdays -> "$minute $hour * * 1-5"
+        RuleFrequency.Daily -> "$minute $hour * * *"
+        RuleFrequency.Weekly -> {
+            if (weeklyDays.isEmpty() || weeklyDays.any { it !in 1..7 }) return null
+            "$minute $hour * * ${weeklyDays.sorted().joinToString(",") { (it % 7).toString() }}"
+        }
+        RuleFrequency.Monthly -> monthDay?.takeIf { it in 1..31 }?.let { "$minute $hour $it * *" }
+        else -> null
+    }
+}
+
+internal fun UpdateWorkflowAutomationRequestVariant1Schedule.forCreation():
+    CreateWorkflowAutomationRequestVariant1Schedule =
+    when (this) {
+        is UpdateWorkflowAutomationRequestVariant1ScheduleVariant2 ->
             CreateWorkflowAutomationRequestVariant1ScheduleVariant2(
                 CreateWorkflowAutomationRequestVariant1ScheduleVariant2Type.LOOP,
-                checkNotNull(intervalSeconds),
+                intervalSeconds,
             )
-        RuleFrequency.Once ->
+        is UpdateWorkflowAutomationRequestVariant1ScheduleVariant3 ->
             CreateWorkflowAutomationRequestVariant1ScheduleVariant3(
                 CreateWorkflowAutomationRequestVariant1ScheduleVariant3Type.ONCE,
-                checkNotNull(onceInstant).toString(),
+                atTime,
                 timezone,
             )
-        else ->
+        is UpdateWorkflowAutomationRequestVariant1ScheduleVariant1 ->
             CreateWorkflowAutomationRequestVariant1ScheduleVariant1(
                 CreateWorkflowAutomationRequestVariant1ScheduleVariant1Type.CRON,
-                cron(),
-                timezone,
-            )
-    }
-
-internal fun RuleFields.updateSchedule(): UpdateWorkflowAutomationRequestVariant1Schedule =
-    when (frequency) {
-        RuleFrequency.Interval ->
-            UpdateWorkflowAutomationRequestVariant1ScheduleVariant2(
-                UpdateWorkflowAutomationRequestVariant1ScheduleVariant2Type.LOOP,
-                checkNotNull(intervalSeconds),
-            )
-        RuleFrequency.Once ->
-            UpdateWorkflowAutomationRequestVariant1ScheduleVariant3(
-                UpdateWorkflowAutomationRequestVariant1ScheduleVariant3Type.ONCE,
-                checkNotNull(onceInstant).toString(),
-                timezone,
-            )
-        else ->
-            UpdateWorkflowAutomationRequestVariant1ScheduleVariant1(
-                UpdateWorkflowAutomationRequestVariant1ScheduleVariant1Type.CRON,
-                cron(),
+                cronExpression,
                 timezone,
             )
     }

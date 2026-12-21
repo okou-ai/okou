@@ -364,7 +364,10 @@ class WorkflowServiceTest {
             assertNull(expression, storedSchedule(expression).calendarPreset())
             val custom = checkNotNull(storedSchedule(expression).scheduleFields("UTC"))
             assertEquals(RuleFrequency.Custom, custom.frequency)
-            assertEquals(expression, custom.cron())
+            assertEquals(
+                Json.encodeToJsonElement(storedSchedule(expression)),
+                Json.encodeToJsonElement(custom.updateRequest()).jsonObject["schedule"],
+            )
             assertEquals("Asia/Kathmandu", custom.timezone)
         }
     }
@@ -400,7 +403,7 @@ class WorkflowServiceTest {
 
     @Test
     fun onceRejectsGapsAndRoundTripsBothRepeatedInstantsWithSeconds() {
-        val zone = "America/New_York"
+        val zone = "america/new_york"
         val gap =
             RuleFields(
                 timezone = zone,
@@ -408,13 +411,16 @@ class WorkflowServiceTest {
                 date = LocalDate.of(2030, 3, 10),
                 time = "02:15",
             )
-        assertNull(gap.onceInstant)
+        assertNull(gap.once?.instant)
         val london =
             gap.copy(timezone = "Europe/London", date = LocalDate.of(2030, 10, 27), time = "01:15")
-        assertEquals(listOf("UTC+1", "UTC+0"), london.offsets.map(::timezoneOffsetLabel))
+        assertEquals(
+            listOf("UTC+1", "UTC+0"),
+            checkNotNull(london.once).offsets.map(::timezoneOffsetLabel),
+        )
         val shanghai = gap.copy(timezone = "asia/shanghai")
-        assertEquals(Instant.parse("2030-03-09T18:15:00Z"), shanghai.onceInstant)
-        assertNull(shanghai.copy(timezone = "Unknown/Region").onceInstant)
+        assertEquals(Instant.parse("2030-03-09T18:15:00Z"), shanghai.once?.instant)
+        assertNull(shanghai.copy(timezone = "Unknown/Region").once?.instant)
         for (at in listOf("2030-11-03T05:30:25.123Z", "2030-11-03T06:30:25.123Z")) {
             val schedule =
                 WorkflowAutomationVariant1ScheduleVariant3(
@@ -424,8 +430,8 @@ class WorkflowServiceTest {
                 )
             val fields = checkNotNull(schedule.scheduleFields("UTC"))
             assertEquals("01:30", fields.time)
-            assertNull(fields.copy(offset = null).onceInstant)
-            assertEquals(Instant.parse(at), fields.onceInstant)
+            assertNull(fields.copy(offset = null).once?.instant)
+            assertEquals(Instant.parse(at), fields.once?.instant)
             assertEquals(
                 Json.encodeToJsonElement(schedule),
                 Json.encodeToJsonElement(fields.updateRequest()).jsonObject["schedule"],
@@ -453,6 +459,25 @@ class WorkflowServiceTest {
         assertFalse(blank.copy(conditions = mapOf(threadCondition to listOf(" "))).valid)
         assertTrue(blank.copy(allMail = true).valid)
         assertNull(blank.copy(allMail = true).updateMatch())
+    }
+
+    @Test
+    fun switchingToTheSameSubmittedCronDoesNotEnableSave() {
+        for (cron in listOf("0 9 * * 1-5", "15 7 * * *", "5 23 31 * *", "20 17 * * 1,3")) {
+            val preset = checkNotNull(storedSchedule(cron).calendarPreset())
+            val custom = preset.copy(frequency = RuleFrequency.Custom, expression = cron)
+            val edit = WorkflowEdit.Rule("existing", preset, custom)
+            assertEquals(preset.updateRequest(), custom.updateRequest())
+            assertEquals(preset.createRequest(), custom.createRequest())
+            assertFalse(edit.changed)
+            assertFalse(edit.canSave)
+            assertTrue(edit.hasRawInputChange)
+            assertTrue(edit.copy(value = custom.copy(timezone = "UTC")).canSave)
+            assertTrue(edit.copy(value = custom.copy(expression = "0 12 * * *")).canSave)
+            val blank = edit.copy(value = custom.copy(expression = ""))
+            assertTrue(blank.changed)
+            assertFalse(blank.canSave)
+        }
     }
 
     @Test
