@@ -1298,6 +1298,8 @@ function BrowserRecoveryActions({
     <>
       {controls.canReload ? (
         <Button
+          // A press on another recovery action must not finish as a reload.
+          key="reload"
           type="button"
           variant="neutral"
           size="sm"

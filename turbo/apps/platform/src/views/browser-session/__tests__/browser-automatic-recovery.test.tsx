@@ -401,6 +401,23 @@ test("browser-automatic-recovery-072 Retry live image restores the local stream 
   expect(live.cdp.connections()).toBe(1);
   expect(live.errors.reports).toStrictEqual(reported);
 });
+test("browser-automatic-recovery-076 Releasing Retry live image after a crash leaves Reload waiting for a new click", async () => {
+  const live = await online();
+  await exhaust(live);
+  const user = userEvent.setup();
+  const retry = screen.getByText("Retry live image", { selector: "button" });
+  expect(retry).toBeEnabled();
+  await user.pointer({ target: retry, keys: "[MouseLeft>]" });
+  live.cdp.crash(primary.targetId, "session");
+  await user.pointer({
+    target: await screen.findByText("Reload", { selector: "button" }),
+    keys: "[/MouseLeft]",
+  });
+  const reload = screen.getByText("Reload", { selector: "button" });
+  expect(reload).toBeEnabled();
+  await user.click(reload);
+  await expectStreamingAt(primary.url);
+});
 test("browser-automatic-recovery-073 An empty reconnected window offers New tab and excludes Foreign", async () => {
   const live = await online();
   live.cdp.event("Target.targetDestroyed", { targetId: primary.targetId });
