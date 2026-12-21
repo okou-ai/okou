@@ -4,34 +4,49 @@ import OSLog
 
 extension ChatSync {
   struct ThreadListState {
-    var snapshot: [ThreadProjection]
+    let snapshot: [ThreadProjection]
     var snapshotData: Data
     var snapshotCursor: ChatCacheCursor
-    var events: [ThreadEvent]
+    var events: [ThreadEvent] {
+      didSet { cachedProjection = nil }
+    }
     var newEvents: [ChatCacheEvent]
     var cursor: ChatCacheCursor
     var replaced: Bool
     var cursorFromServerSnapshot: Bool
     var recoveredExpiredCursor = false
 
-    var threads: [ChatThread] {
-      ChatThreadReplay.sidebarOrder(
+    struct Projection {
+      let threads: [ChatThread]
+      let ids: Set<String>
+    }
+
+    // A replacement snapshot or a competing durable read creates a fresh state.
+    // Only the event tail can change the replay within this state.
+    fileprivate var cachedProjection: Projection?
+
+    mutating func projection() -> Projection {
+      if let cachedProjection { return cachedProjection }
+      let threads = ChatThreadReplay.sidebarOrder(
         ChatThreadReplay.replay(snapshot: snapshot.map(\.thread), events: events.map(\.change)))
+      let result = Projection(threads: threads, ids: Set(threads.map(\.id)))
+      cachedProjection = result
+      return result
     }
 
     var deletedThreadIDs: Set<String> {
       Set(events.lazy.filter { $0.kind == .deleted }.map(\.chatThreadId))
     }
 
-    func list(
+    mutating func list(
       previouslyListed: Set<String> = [], observedEvents: Set<String>? = nil,
       deleted: Set<String>? = nil,
       unavailable: Set<String>, persisted: Bool
     ) -> ThreadList {
-      let current = threads
-      let currentIDs = Set(current.map(\.id))
+      let current = projection()
+      let currentIDs = current.ids
       return ThreadList(
-        threads: current.filter { !unavailable.contains($0.id) },
+        threads: current.threads.filter { !unavailable.contains($0.id) },
         eventIDs: observedEvents ?? Set(events.map(\.id)),
         deletedThreadIDs: (deleted ?? deletedThreadIDs).subtracting(currentIDs).union(unavailable),
         removedThreadIDs: previouslyListed.subtracting(currentIDs),
@@ -205,14 +220,15 @@ extension ChatSync {
 
   /// A competing app/extension write wins even if a reset made its cursor smaller.
   func persistThreadList(
-    _ state: ThreadListState, startingAt baseline: ChatCacheCursor, previouslyListed: Set<String>,
+    _ state: inout ThreadListState, startingAt baseline: ChatCacheCursor,
+    previouslyListed: Set<String>,
     deletions: Set<String>
   )
     async throws -> Bool
   {
     guard let cache else { return false }
     if state.replaced {
-      let listed = Set(state.threads.map(\.id))
+      let listed = state.projection().ids
       return try await cache.replaceThreadList(
         snapshot: state.snapshotData, cursor: state.snapshotCursor, events: state.newEvents,
         startingAt: baseline, afterExpiry: state.recoveredExpiredCursor,
