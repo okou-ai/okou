@@ -1,21 +1,23 @@
 package ai.okou.android.chat
 
 import ai.okou.android.OkouCircularProgressIndicator
-import ai.okou.android.OkouFormFooter
 import ai.okou.android.R
 import ai.okou.android.SettingsChoicePanel
 import ai.okou.android.SettingsChoiceRow
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.keyboardReadingScroll
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -24,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -122,22 +125,27 @@ internal fun ChatStatusSheet(
                     )
                 }
             }
-            OkouFormFooter(
-                statusLabels = emptyList(),
-                modifier = Modifier.padding(horizontal = 16.dp),
-                status = {
-                    // Keep the retry target in place across localized error messages.
-                    Text(
-                        stringResource(R.string.chat_status_failed),
-                        if (failed) Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                        else Modifier.clearAndSetSemantics {}.alpha(0f),
-                        color = MaterialTheme.colorScheme.error,
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                },
-            )
+            StatusFeedback(failed)
         }
     }
+}
+
+@Composable
+private fun StatusFeedback(failed: Boolean) {
+    val style = MaterialTheme.typography.bodyMedium
+    val twoLines = with(LocalDensity.current) { style.lineHeight.toDp() * 2 }
+    // Reserve the same height without leaving a focusable scroll area below the choices.
+    val feedback = Modifier.fillMaxWidth().padding(horizontal = 16.dp).heightIn(max = twoLines)
+    Text(
+        stringResource(R.string.chat_status_failed),
+        if (failed) {
+            feedback.keyboardReadingScroll(rememberScrollState()).semantics {
+                liveRegion = LiveRegionMode.Polite
+            }
+        } else feedback.clearAndSetSemantics {}.alpha(0f),
+        color = MaterialTheme.colorScheme.error,
+        style = style,
+    )
 }
 
 @Composable

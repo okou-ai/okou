@@ -77,6 +77,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 internal const val MENU_TEST_DATE = "2026-12-06T00:00:00.000Z"
 internal const val MENU_CHAT_A = "11111111-1111-4111-8111-111111111111"
@@ -1077,6 +1078,38 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         text("Clear status").assertDoesNotExist()
         text("Watching").assertIsDisplayed().performClick()
         assertEquals("👀", chosen)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "en-rUS-w320dp-h400dp")
+    fun onlyVisibleChatStatusErrorsTakeKeyboardFocusAtLargeFontSize() = withTouchModeDisabled {
+        withTestFontScale(2f) {
+            val failed = mutableStateOf(false)
+            compose.setContent {
+                OkouTheme {
+                    ChatStatusSheet(
+                        title = "🚀",
+                        enabled = true,
+                        pending = null,
+                        failed = failed.value,
+                        dismiss = {},
+                        select = {},
+                    )
+                }
+            }
+            val last = text("Shipped")
+            val bounds = last.assertIsFocused().displayedBounds()
+            last.performKeyInput { pressKey(Key.DirectionDown) }
+            last.assertIsFocused()
+
+            failed.setOnIdle(true)
+            assertEquals(bounds, last.displayedBounds())
+            last.performKeyInput { pressKey(Key.DirectionDown) }
+            text("Couldn’t confirm the change to chat status.")
+                .assertIsDisplayed()
+                .assertIsFocused()
+        }
     }
 
     @Test

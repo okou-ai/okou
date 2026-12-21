@@ -160,7 +160,9 @@ every frame, no center dot, distinct from the solid `8dp` unread dot):
   dismissal and repeat actions. Close on confirmation. On failure, show
   `Couldn’t confirm the change to chat status.` once in the reserved feedback
   space and let the user retry against the latest title. Keep the error
-  visible in the open panel if resizing hides the originating pane.
+  visible in the open panel if resizing hides the originating pane. Allow
+  keyboard scrolling for long errors. The reserved space takes no focus
+  while the message is hidden.
 
 ## New chat action and list bottom
 
