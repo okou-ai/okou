@@ -12,7 +12,7 @@ final class ChatSidebarRows {
 
     init(_ thread: ChatThread) {
       isWorking = thread.indicator == .active
-      isUnread = !thread.isMuted && thread.indicator == .unread
+      isUnread = ChatListContents.isUnread(thread)
       isMuted = thread.isMuted
       isPinned = thread.pinnedAt != nil
     }

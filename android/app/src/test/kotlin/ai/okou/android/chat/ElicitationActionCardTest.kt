@@ -3,12 +3,14 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
+import ai.okou.android.RecordingChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.resolvePalette
 import ai.okou.android.withKeyboardInput
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -16,8 +18,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -49,6 +54,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
 import java.io.IOException
@@ -68,7 +74,7 @@ class ElicitationActionCardTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val store = ViewModelStore()
-    private val api = ElicitationTestComposer()
+    private val api = RecordingChatComposerService()
     private val inSheet = hasAnyAncestor(hasTestTag("elicitation-action-sheet"))
     private val inCard = hasAnyAncestor(hasTestTag("elicitation-action-card"))
     private val politeLiveRegion =
@@ -564,6 +570,152 @@ class ElicitationActionCardTest {
         }
     }
 
+    @Test
+    fun nonMemberCardShowsCheckingSkeletonThenUnavailableOn404() {
+        val gate = CompletableDeferred<InputObservation>()
+        api.observe = { _, _ -> gate.await() }
+        val form =
+            elicitationFixtureRequest(
+                """"env":{"type":"string","title":"Environment","enum":["dev","prod"]}""",
+                """"env"""",
+            )
+
+        render { ElicitationActionCard(form) }
+        compose.waitUntilAtLeastOneExists(hasTestTag("elicitation-action-loading"), 5_000)
+        compose.onNodeWithText("Submit").assertDoesNotExist()
+
+        gate.completeExceptionally(ApiFailure.Http(404, null, null, null))
+        await("Action unavailable")
+        compose.onNodeWithText("Action unavailable").assertIsDisplayed()
+    }
+
+    @Test
+    fun nonMemberCardShowsNonErrorReadFailureNoteWhileKeepingSubmitInteractive() {
+        api.observe = { _, _ -> throw ApiFailure.Network(IOException("offline")) }
+        val form =
+            elicitationFixtureRequest(
+                """"env":{"type":"string","title":"Environment","enum":["dev","prod"]}""",
+                """"env"""",
+            )
+
+        render { ElicitationActionCard(form) }
+        await("Couldn’t check this request. You can still submit.")
+        compose.onNodeWithText("prod").performClick()
+        compose.onNodeWithText("Submit").assertIsEnabled().performClick()
+        await("Response submitted")
+        compose.runOnIdle { assertEquals(1, api.writes.size) }
+    }
+
+    @Test
+    fun userMessageBlocksRendersStructuredQuestionAnswersInLightAndDarkAndShare() {
+        val qa =
+            HistoryQuestionAnswer(
+                elicitationId = ElicitationTestId,
+                items =
+                    listOf(
+                        HistoryQuestionAnswerItem(
+                            key = "env",
+                            question = "Target environment",
+                            answers = listOf("Staging"),
+                        ),
+                        HistoryQuestionAnswerItem(
+                            key = "tags",
+                            question = "Included areas",
+                            answers = listOf("API", "Mobile"),
+                        ),
+                    ),
+            )
+        val block =
+            HistoryBlock(
+                kind = HistoryBlockKind.QuestionAnswer,
+                text = formatQuestionAnswerText(qa.items),
+                questionAnswer = qa,
+            )
+        val message =
+            HistoryMessage(
+                id = ElicitationTestId,
+                runId = "22222222-2222-4222-8222-222222222222",
+                role = HistoryRole.User,
+                blocks = listOf(block),
+                sourceSeqId = 1,
+            )
+
+        var renderShare by mutableStateOf(false)
+        compose.setContent {
+            if (!renderShare) {
+                OkouTheme(dark = true) {
+                    UserMessageBlocks(
+                        blocks = listOf(block),
+                        style = MaterialTheme.typography.bodyLarge,
+                        foreground = MaterialTheme.colorScheme.onSurface,
+                        mutedForeground = MaterialTheme.colorScheme.onSurfaceVariant,
+                        quoteBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                        trigger = null,
+                    )
+                }
+            } else {
+                OkouTheme(dark = false) { ConversationShareMessage(message = message) }
+            }
+        }
+        compose.onNodeWithTag("user_question_answer").assertIsDisplayed()
+        compose.onNodeWithText("Target environment").assertIsDisplayed()
+        compose.onNodeWithText("Staging").assertIsDisplayed()
+        compose.onNodeWithText("Included areas").assertIsDisplayed()
+        compose.onNodeWithText("API\nMobile").assertIsDisplayed()
+
+        // Share preview renders the same structured block cleanly in light mode.
+        compose.runOnUiThread { renderShare = true }
+        compose.onNodeWithTag("user_question_answer").assertIsDisplayed()
+        compose.onNodeWithText("Target environment").assertIsDisplayed()
+        compose.onNodeWithText("API\nMobile").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h640dp")
+    fun questionAnswerAndReadFailureCardRemainReadableAtCompact320dpAnd200PercentFontScale() {
+        api.observe = { _, _ -> throw ApiFailure.Network(IOException("offline")) }
+        val form =
+            elicitationFixtureRequest(
+                """"env":{"type":"string","title":"Environment","enum":["dev","prod"]}""",
+                """"env"""",
+            )
+        val qa =
+            HistoryQuestionAnswer(
+                elicitationId = ElicitationTestId,
+                items =
+                    listOf(
+                        HistoryQuestionAnswerItem(
+                            key = "deploy",
+                            question = "Deployment region",
+                            answers = listOf("us-east-1"),
+                        ),
+                    ),
+            )
+        val block =
+            HistoryBlock(
+                kind = HistoryBlockKind.QuestionAnswer,
+                text = formatQuestionAnswerText(qa.items),
+                questionAnswer = qa,
+            )
+        render(fontScale = 2f) {
+            Column {
+                ElicitationActionCard(form)
+                UserMessageBlocks(
+                    blocks = listOf(block),
+                    style = MaterialTheme.typography.bodyLarge,
+                    foreground = MaterialTheme.colorScheme.onSurface,
+                    mutedForeground = MaterialTheme.colorScheme.onSurfaceVariant,
+                    quoteBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    trigger = null,
+                )
+            }
+        }
+        await("Couldn’t check this request. You can still submit.")
+        compose.onNodeWithTag("user_question_answer").assertIsDisplayed()
+        compose.onNodeWithText("Deployment region").assertIsDisplayed()
+        compose.onNodeWithText("us-east-1").assertIsDisplayed()
+    }
+
     private fun openSheet() {
         await("Answer")
         compose.onNodeWithText("Answer").performClick()
@@ -572,6 +724,7 @@ class ElicitationActionCardTest {
 
     private fun render(
         history: MutableStateFlow<ConversationUiState> = MutableStateFlow(ConversationUiState()),
+        fontScale: Float = 1f,
         content: @Composable () -> Unit,
     ) {
         val cards = ConversationActionCards.forTesting { scope ->
@@ -588,11 +741,24 @@ class ElicitationActionCardTest {
         }
         store.put("cards", cards)
         compose.setContent {
-            OkouTheme(dark = false) {
-                CompositionLocalProvider(LocalConversationActionCards provides cards) {
+            val body: @Composable () -> Unit = {
+                OkouTheme(dark = false) {
                     content()
                     ConversationCardOverlayHost(cards)
                 }
+            }
+            if (fontScale != 1f) {
+                val density = LocalDensity.current
+                CompositionLocalProvider(
+                    LocalDensity provides Density(density.density, fontScale),
+                    LocalConversationActionCards provides cards,
+                    content = body,
+                )
+            } else {
+                CompositionLocalProvider(
+                    LocalConversationActionCards provides cards,
+                    content = body,
+                )
             }
         }
     }

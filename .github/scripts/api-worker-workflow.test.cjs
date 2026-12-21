@@ -222,6 +222,45 @@ test("production release requires a verified API Worker before reporting success
   };
   const worker = byId("api-worker-deploy");
   const verify = byId("api-worker-verify");
+  const cronCheck = byId("check-vercel-crons");
+  assert.ok(
+    productionSteps.indexOf(byId("deploy")) <
+      productionSteps.indexOf(cronCheck),
+  );
+  assert.ok(
+    productionSteps.indexOf(cronCheck) < productionSteps.indexOf(worker),
+  );
+  const checkSchedules = (definitions) =>
+    spawnSync(
+      "bash",
+      [
+        "-c",
+        `
+      curl() {
+        [[ "$*" != *"$VERCEL_TOKEN"* ]] || return 1
+        read -r header || return 1
+        [[ "$header" == "Authorization: Bearer $VERCEL_TOKEN" ]] || return 1
+        printf '%s\n' "$PROJECT_RESPONSE"
+      }
+      ${field(cronCheck, "run", 8)}
+    `,
+      ],
+      {
+        env: {
+          PATH: process.env.PATH,
+          VERCEL_TOKEN: "fixture-vercel-secret",
+          PROJECT: "api",
+          TEAM: "team",
+          PROJECT_RESPONSE: JSON.stringify({
+            id: "api",
+            accountId: "team",
+            crons: { definitions },
+          }),
+        },
+      },
+    ).status;
+  assert.equal(checkSchedules([]), 0);
+  assert.equal(checkSchedules([{ path: "/api/cron/process-usage-events" }]), 1);
   const migrations = byId("production-migrations");
   assert.match(
     field(migrations, "run", 8),
@@ -255,7 +294,7 @@ test("production release requires a verified API Worker before reporting success
   );
   assert.doesNotMatch(production, /^    continue-on-error: (?!false\s*$)/m);
   assert.doesNotMatch(byId("deploy"), /^        continue-on-error: true/m);
-  for (const step of [byId("api-worker-checks"), worker, verify]) {
+  for (const step of [byId("api-worker-checks"), cronCheck, worker, verify]) {
     assert.doesNotMatch(step, /^        (continue-on-error|if):/m);
   }
   assert.equal(

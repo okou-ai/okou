@@ -11,8 +11,10 @@ import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.displayUnreadAt
 import ai.okou.android.chat.isUnread
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.push.NotificationDestination
 import ai.okou.android.settings.DefaultModelPreference
 import ai.okou.android.settings.UserModelCatalog
+import ai.okou.android.share.IncomingShare
 import android.content.Intent
 import android.os.Looper
 import android.view.ViewConfiguration
@@ -62,9 +64,6 @@ import androidx.compose.ui.test.isSelectable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
@@ -86,6 +85,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -483,7 +483,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
     }
 }
 
-internal abstract class ChatListRootTestFixture {
+internal abstract class ChatListRootTestFixture : MainActivityComposeFixture {
     protected val animationScale = mutableFloatStateOf(1f)
     private val motion =
         object : MotionDurationScale {
@@ -491,7 +491,8 @@ internal abstract class ChatListRootTestFixture {
                 get() = animationScale.floatValue
         }
 
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>(ComposeUiTestConfig(motion))
+    @get:Rule
+    override val compose = createAndroidComposeRule<MainActivity>(ComposeUiTestConfig(motion))
     private var chatJob: Job? = null
 
     internal val chatApp: ChatListApplication
@@ -521,7 +522,7 @@ internal abstract class ChatListRootTestFixture {
 
     @Before
     fun retainActualOwnerForTeardown() {
-        compose.onNodeWithContentDescription("Chats").assertExists()
+        desc("Chats").assertExists()
         compose.runOnIdle { chatJob = sessionReady().chats.viewModelScope.coroutineContext[Job] }
     }
 
@@ -555,7 +556,7 @@ internal abstract class ChatListRootTestFixture {
         val project = hasText("Research")
         val before = if (expanded) SemanticsActions.Expand else SemanticsActions.Collapse
         val after = if (expanded) SemanticsActions.Collapse else SemanticsActions.Expand
-        compose.onNodeWithTag("chat_list").performScrollToNode(project)
+        tag("chat_list").performScrollToNode(project)
         compose.onNode(project.and(SemanticsMatcher.keyIsDefined(before))).performClick()
         compose.waitUntil(10_000) {
             compose
@@ -701,38 +702,9 @@ internal inline fun ChatListRootTestFixture.withKeyboardMode(
 internal inline fun ChatListRootTestFixture.withManualClock(block: () -> Unit) =
     compose.runWithManualClock(block)
 
-internal fun ChatListRootTestFixture.tag(tag: String, useUnmergedTree: Boolean = false) =
-    compose.onNodeWithTag(tag, useUnmergedTree = useUnmergedTree)
-
-internal fun ChatListRootTestFixture.text(
-    text: String,
-    substring: Boolean = false,
-    useUnmergedTree: Boolean = false,
-) = compose.onNodeWithText(text, substring = substring, useUnmergedTree = useUnmergedTree)
-
-internal fun ChatListRootTestFixture.desc(label: String, substring: Boolean = false) =
-    compose.onNodeWithContentDescription(label, substring = substring)
-
-private fun ChatListRootTestFixture.node(
-    matcher: SemanticsMatcher,
-    useUnmergedTree: Boolean = false,
-) = compose.onNode(matcher, useUnmergedTree = useUnmergedTree)
-
-private fun ChatListRootTestFixture.str(@StringRes id: Int, vararg args: Any) =
-    compose.activity.getString(id, *args)
-
 private fun ChatListRootTestFixture.text(@StringRes id: Int) = text(str(id))
 
 private fun ChatListRootTestFixture.desc(@StringRes id: Int) = desc(str(id))
-
-private fun ChatListRootTestFixture.advance(millis: Long) = compose.mainClock.advanceTimeBy(millis)
-
-private fun ChatListRootTestFixture.recreate() = compose.activityRule.scenario.recreate()
-
-private fun ChatListRootTestFixture.waitIdle(
-    timeoutMillis: Long = 10_000,
-    condition: () -> Boolean,
-) = waitFor(timeoutMillis) { compose.runOnIdle(condition) }
 
 private fun ChatListRootTestFixture.waitLatch(
     latch: CountDownLatch,
@@ -744,11 +716,6 @@ private fun ChatListRootTestFixture.waitText(
     substring: Boolean = false,
     timeoutMillis: Long = 10_000,
 ) = waitOne(hasText(text, substring = substring), timeoutMillis)
-
-private fun ChatListRootTestFixture.waitGone(
-    matcher: SemanticsMatcher,
-    timeoutMillis: Long = 10_000,
-) = compose.waitUntilDoesNotExist(matcher, timeoutMillis)
 
 private fun ChatListRootTestFixture.openPersonalChat() {
     text("Personal chat").performClick()
@@ -838,14 +805,6 @@ internal fun ChatListRootTestFixture.waitOne(
     matcher: SemanticsMatcher,
     timeoutMillis: Long = 10_000,
 ) = compose.waitUntilExactlyOneExists(matcher, timeoutMillis)
-
-internal fun ChatListRootTestFixture.waitAny(
-    matcher: SemanticsMatcher,
-    timeoutMillis: Long = 10_000,
-) =
-    compose.waitUntil(timeoutMillis) {
-        compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
-    }
 
 internal fun ChatListRootTestFixture.waitAnyText(
     text: String,
@@ -1175,6 +1134,212 @@ internal class ChatListDraftRootTest : ChatListRootTestFixture() {
             editor.performTextInput("A local draft")
             glyph.assertExists()
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h780dp")
+    fun notificationForOpenChatExitsShareSelectionAndRevealsTheRun() {
+        val olderPrompt = "The notification target"
+        withShareConversation(
+            precedingPrompts = listOf(olderPrompt) + List(16) { "Later prompt ${it + 1}" },
+            keyboard = true,
+        ) {
+            val chatActions = desc("Chat actions").requestFocusAndAssert()
+            openShareSelection()
+            desc("Close").assertIsFocused()
+            text(olderPrompt).assertDoesNotExist()
+
+            tapNotification(CHAT_PERSONAL)
+
+            awaitRunAnchor()
+            text(olderPrompt).assertIsDisplayed()
+            text("Selected: 0").assertDoesNotExist()
+            text("Keep this draft").assertIsDisplayed()
+            chatActions.assertIsNotFocused()
+            assertNull(readySession().chats.shareVisit.value)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h780dp")
+    fun notificationForOpenChatClosesReplyShareWithoutReturningFocus() =
+        withShareConversation(keyboard = true) {
+            val shareReply = desc("Share reply").requestFocusAndAssert()
+            openReplyShare()
+            text("Only me").assertIsFocused()
+
+            tapNotification(CHAT_PERSONAL)
+
+            awaitRunAnchor()
+            tag("conversation_share_panel").assertDoesNotExist()
+            text("Keep this draft").assertIsDisplayed()
+            shareReply.assertIsNotFocused()
+            assertNull(readySession().chats.shareVisit.value)
+            openReplyShare()
+        }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h780dp")
+    fun openingReplyShareDuringNotificationLookupKeepsTheCurrentChat() = withShareConversation {
+        val destination = "aac21e05-9fce-4846-b127-bdcc18000001"
+        val started = CountDownLatch(1)
+        val resolve = CountDownLatch(1)
+        val events =
+            chatApp.fixture.rowEventTail {
+                started.countDown()
+                resolve.await()
+            }
+        events +=
+            24L to
+                chatEventWire(
+                    id = "aac21e05-9fce-4846-b127-bdcc18000002",
+                    seq = 24,
+                    thread = destination,
+                    title = "Notification destination",
+                )
+        releaseLatches(resolve) {
+            tapNotification(destination)
+            waitFor(5_000) { started.count == 0L }
+            assertEquals(destination, chatApp.notificationTaps.pending.value?.threadId)
+
+            openReplyShare()
+            resolve.countDown()
+            waitFor(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                readySession().chats.uiState.value.threads.any { it.id == destination }
+            }
+
+            tag("conversation_share_panel").assertIsDisplayed()
+            text("Personal chat").assertIsDisplayed()
+            assertEquals(CHAT_PERSONAL, readySession().chats.shareVisit.value?.threadId)
+            assertNull(chatApp.notificationTaps.pending.value)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h780dp")
+    fun notificationForAnotherChatExitsShareSelection() = withShareConversation {
+        openShareSelection()
+
+        tapNotification(CHAT_IN_PROJECT)
+
+        awaitRunAnchor()
+        text("Project chat").assertIsDisplayed()
+        text("Selected: 0").assertDoesNotExist()
+        assertNull(readySession().chats.shareVisit.value)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h780dp")
+    fun incomingSystemShareClosesReplyShareAndOpensTheNewChatDraft() = withShareConversation {
+        openReplyShare()
+
+        val sharedText = "Shared to a new chat"
+        compose.runOnIdle { chatApp.incomingShares.submit(IncomingShare(text = sharedText)) }
+
+        waitAnyText(sharedText)
+        tag("message_input").assertTextContains(sharedText)
+        tag("conversation_share_panel").assertDoesNotExist()
+        assertNull(readySession().chats.shareVisit.value)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun missingEmailAppShowsFeedbackInTheOriginatingConversation() {
+        val app = chatApp
+        app.fixture.historyReply = "Contact [Email support](mailto:support@example.org)."
+        startList()
+        openPersonalChat()
+        val reply = "Contact Email support."
+        waitText(reply)
+
+        val android = shadowOf(app)
+        android.checkActivities(true)
+        try {
+            text(reply).performFirstLinkClick()
+            val feedback =
+                hasText(str(UiR.string.mail_app_unavailable)) and inConversationFeedback()
+            waitOne(feedback)
+            node(feedback).assertIsDisplayed()
+        } finally {
+            android.checkActivities(false)
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp")
+    fun missingBrowserLeavesTheWalletCardInPlaceAndShowsConversationFeedback() {
+        val app = chatApp
+        app.fixture.historyReply =
+            "https://hooks.stripe.com/3d_secure_2/hosted/example?signature=a_"
+        startList()
+        openPersonalChat()
+        val label = str(R.string.handoff_wallet_open_link)
+        waitText(label)
+        val button = text(label).assertIsDisplayed()
+        val card = tag("conversation_handoff")
+        val cardHeight = card.bounds().height
+        val feedback = hasText(str(UiR.string.browser_unavailable)) and inConversationFeedback()
+
+        val android = shadowOf(app)
+        android.checkActivities(true)
+        try {
+            button.performClick()
+            waitOne(feedback)
+            node(feedback).assertIsDisplayed()
+            assertEquals(cardHeight, card.bounds().height)
+        } finally {
+            android.checkActivities(false)
+        }
+    }
+
+    private fun withShareConversation(
+        precedingPrompts: List<String>? = null,
+        keyboard: Boolean = false,
+        block: () -> Unit,
+    ) {
+        if (precedingPrompts == null) ConversationShareApiFixture(chatApp.fixture)
+        else ConversationShareApiFixture(chatApp.fixture, precedingPrompts = precedingPrompts)
+        val openAndRun = {
+            chatApp.responseGate.countDown()
+            waitAnyText("Personal chat")
+            openPersonalChat()
+            waitAnyText(SHARE_ANSWER)
+            waitAnyText("Keep this draft")
+            block()
+        }
+        if (keyboard) compose.withKeyboardInput(recreate = true, block = openAndRun)
+        else openAndRun()
+    }
+
+    private fun openShareSelection() {
+        openChatAction("Share conversation")
+        waitAnyText("Selected: 0")
+    }
+
+    private fun openReplyShare() {
+        desc("Share reply").performClick()
+        waitAnyText("Who can view")
+    }
+
+    private fun tapNotification(threadId: String) {
+        compose.runOnIdle {
+            chatApp.notificationTaps.submit(
+                NotificationDestination(
+                    userId = "user-a",
+                    workspaceId = "org-a",
+                    threadId = threadId,
+                    runId = HISTORY_RUN,
+                    notificationId = "share-routing-notification",
+                ),
+            )
+        }
+    }
+
+    private fun awaitRunAnchor() {
+        val anchor = hasTestTag("conversation_find_hit")
+        waitOne(anchor, 5_000)
+        node(anchor).assertIsDisplayed()
     }
 }
 

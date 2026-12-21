@@ -105,8 +105,8 @@ internal fun WorkflowRecapCard(
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
                             )
-                            if (!step.connectors.isNullOrEmpty())
-                                RecapLabels(step.connectors, compact = true)
+                            val connectors = step.connectors
+                            if (!connectors.isNullOrEmpty()) RecapLabels(connectors, compact = true)
                             step.description?.let {
                                 Text(
                                     it,

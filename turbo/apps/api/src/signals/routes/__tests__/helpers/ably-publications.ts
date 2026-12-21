@@ -79,12 +79,14 @@ function decodeAblyMessageData(
 
 export function captureAblyPublications(
   context: TestContext,
-  rejectFirst = false,
+  options: {
+    readonly onPublish?: (publication: CapturedAblyPublication) => void;
+    readonly reject?: boolean;
+  } = {},
 ) {
   mockEnv("ABLY_API_KEY", ABLY_TEST_PUBLISH_KEY);
   context.mocks.ably.useRealPublish.mockReturnValue(true);
   const publications: CapturedAblyPublication[] = [];
-  let reject = rejectFirst;
   server.use(
     http.post(
       "https://main.realtime.ably.net/channels/:channelName/messages",
@@ -92,8 +94,20 @@ export function captureAblyPublications(
         const messages = array(ablyMessageSchema).parse(
           decodeAblyMsgPack(await request.arrayBuffer()),
         );
-        if (reject) {
-          reject = false;
+        for (const message of messages) {
+          const publication = {
+            channel: String(params.channelName),
+            name: message.name,
+            ...(message.data === undefined
+              ? {}
+              : {
+                  data: decodeAblyMessageData(message.data, message.encoding),
+                }),
+          };
+          publications.push(publication);
+          options.onPublish?.(publication);
+        }
+        if (options.reject) {
           return HttpResponse.json(
             {
               error: {
@@ -104,17 +118,6 @@ export function captureAblyPublications(
             },
             { status: 400 },
           );
-        }
-        for (const message of messages) {
-          publications.push({
-            channel: String(params.channelName),
-            name: message.name,
-            ...(message.data === undefined
-              ? {}
-              : {
-                  data: decodeAblyMessageData(message.data, message.encoding),
-                }),
-          });
         }
         return HttpResponse.arrayBuffer(
           encodeAblyMsgPack({ serials: [null] }),

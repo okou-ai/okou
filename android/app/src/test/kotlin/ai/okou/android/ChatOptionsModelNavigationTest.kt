@@ -29,8 +29,6 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isFocused
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
@@ -417,16 +415,6 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
         )
     }
 
-    private fun tag(name: String) = compose.onNodeWithTag(name)
-
-    private fun text(label: String, useUnmergedTree: Boolean = false) =
-        compose.onNodeWithText(label, useUnmergedTree = useUnmergedTree)
-
     private fun modelPickerBack() =
-        compose.onNode(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("model-picker")))
-
-    private fun waitExists(matcher: SemanticsMatcher) =
-        compose.waitUntilExactlyOneExists(matcher, 8_000)
-
-    private fun waitGone(matcher: SemanticsMatcher) = compose.waitUntilDoesNotExist(matcher, 8_000)
+        node(hasContentDescription("Back") and hasAnyAncestor(hasTestTag("model-picker")))
 }

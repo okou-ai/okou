@@ -111,7 +111,7 @@ struct ChatSidebarView: View {
   /// animating title or live indicator updates.
   private var threadRowIDs: [[String]] {
     guard case .hasData(let contents) = presentation else { return [] }
-    return contents.projects.map(\.section.threadIDs) + [contents.chats.threadIDs]
+    return contents.threadRowIDs
   }
 
   var body: some View {
@@ -295,9 +295,10 @@ struct ChatSidebarView: View {
         .listRowBackground(Color.clear)
       }
       ForEach(contents.projects) { group in
-        projectRow(group)
-        if projectState.isExpanded(group.id) {
-          if group.section.isEmpty {
+        let section = group.expandedSection(in: projectState)
+        projectRow(group, expanded: section != nil)
+        if let section {
+          if section.isEmpty {
             Text("No chats yet")
               .font(.okou(.footnote)).foregroundStyle(OkouColor.mutedForeground)
               .listRowInsets(.horizontal, rowInset + projectIndent)
@@ -309,9 +310,9 @@ struct ChatSidebarView: View {
             }
           }
           // A project lists every chat it holds.
-          ForEach(group.section.threads) { thread in
+          ForEach(section.threads) { thread in
             threadRow(
-              thread, showsStatusColumn: group.section.showsStatusColumn,
+              thread, showsStatusColumn: section.showsStatusColumn,
               indentation: projectIndent, pinNeighbors: contents.pinNeighbors(of: thread.id))
           }
         }
@@ -406,9 +407,11 @@ struct ChatSidebarView: View {
     }
   }
 
-  private func projectRow(_ group: ChatSidebarPresentation.ProjectGroup) -> some View {
+  private func projectRow(_ group: ChatSidebarPresentation.ProjectGroup, expanded: Bool)
+    -> some View
+  {
     ChatSidebarProjectRow(
-      group: group, store: store, expanded: projectState.isExpanded(group.id),
+      group: group, store: store, expanded: expanded,
       isPending: projectState.pending.contains(group.id), needsUpgrade: actionStatus.needsUpgrade,
       isCreating: actionStatus.isCreating, rowInset: rowInset,
       statusColumn: statusColumn, close: close,
@@ -597,8 +600,8 @@ private struct ChatSidebarProjectRow: View {
     let project = group.project
     // An open project leaves unread and working to its chats' own marks. The folder shows one
     // badge, and unread wins.
-    let unread = !expanded && group.section.hasUnread
-    let working = !expanded && !unread && group.section.isWorking
+    let unread = !expanded && group.indicator == .unread
+    let working = !expanded && group.indicator == .active
     return Button {
       withAnimation(reduceMotion ? nil : OkouMotion.disclosure) {
         store.projects.toggle(project.id)

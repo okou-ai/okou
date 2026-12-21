@@ -14,6 +14,17 @@ requires version 3 and the expected endpoint ID. A missing capability, failed
 dial, rejected grant or expired authorization fails that operation. There is
 no protocol downgrade. Upgrade the API, host, Web, CLI and Guest together.
 
+Node advertises at most 16 unique direct socket addresses. When the list
+overflows on Linux, Node uses local interface and route information to prefer
+possible public mappings and default-route addresses. It omits addresses
+owned only by non-default veth links. If interface information is unavailable,
+Node takes the first 16 addresses in string order. Selection affects only the
+advertised hints. The endpoint keeps its existing sockets and relay settings.
+
+Standalone Node trims the resolved host name and limits it to 253 UTF-16
+code units at a character boundary, matching the API's display-name handling.
+This leaves the configured name and installation ID intact.
+
 Flow control, FIN, STOP_SENDING and RESET_STREAM belong to QUIC. A full stdin
 queue suspends reads until there is space. The local process and Guest socket
 adapters use local socket protocol 4. The adapter starts each data socket with
@@ -21,9 +32,8 @@ a unique 32-bit big-endian stream ID. A zero-length record signals FIN.
 To cancel even under backpressure, the CLI writes the ID to the existing
 control socket or child stdin. IDs and records stay on the local machine.
 
-A Thread-addressed Sandbox uses one iroh endpoint for the Run. A legacy
-Run-addressed Sandbox advertises an endpoint per publication and rotates
-its opaque lease ID. Both protocols require an endpoint-bound ticket.
+A Thread-addressed Sandbox uses one iroh endpoint per Run. Tickets bind
+the Thread, Run, endpoint, publication epoch and permitted target.
 
 ### Browser loopback adapter
 
@@ -248,13 +258,13 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | Field            | Meaning                                                                   |
 | ---------------- | ------------------------------------------------------------------------- |
 | `iss`            | Always `okou-api`                                                         |
-| `aud`            | Host ID or audience bound to a Sandbox publication                        |
+| `aud`            | Device host ID or Sandbox Thread ID                                       |
 | `sub`            | `<orgId>:<userId>`, suffixed with `:<access_exp>` for time-limited access |
 | `owner`          | Optional true for interactive sessions. Also adds `:owner` to `sub`.      |
 | `access_exp`     | Optional absolute grant deadline in Unix seconds                          |
 | `scope`          | One device service or one exact Sandbox target                            |
 | `iat`            | Issued-at, Unix seconds                                                   |
-| `exp`            | Expiry, Unix seconds; the API issues 5-minute tickets                     |
+| `exp`            | Expiry in Unix seconds, at most 60 seconds for Sandbox tickets            |
 | `jti`            | Unique ticket ID                                                          |
 | `eid`            | Authenticated endpoint ID                                                 |
 | `access_version` | Registration generation and applicable access counters for a device       |
@@ -630,21 +640,18 @@ dial an authorized endpoint. The Rust process owns the QUIC sessions.
 The Guest provides its ordinary Run token placeholder. The existing MITM
 proxy resolves it only for the bound API origin. No interactive login or
 long-lived node credential is involved. Only the Run's `OKOU_TOKEN` with `sandbox-node:publish`
-can register, rotate or release that node. No Desktop enrollment or device approval is needed.
+can register, refresh or withdraw that endpoint. No Desktop enrollment or device approval is needed.
 
-Only legacy Run publications register a lease. Neither browser sessions nor
+Neither browser sessions nor
 personal API tokens can connect to a registered loopback port, including
 `--agent-port`, even for the Run owner.
 
 ### Read-only agent context
 
-On the legacy path a turn-scoped publisher owns the agent lease. Independent TCP publishers
-can run alongside it. An explicit `--agent-port` competes for the agent slot. The exact offer marker `svc:agent:context` identifies
-the built-in producer. It opens no port. Browser sessions can claim only
-this marker. `POST /api/node-tunnel/sandbox/context` consumes it once after checking
-Run ownership, assignment, generation and lease. Its `svc:agent` ticket uses
-a separate audience bound to the Run, publisher and lease. Reconnection
-requires another authorized claim.
+The built-in producer publishes only `svc:agent:context` over a Unix socket.
+A separate publisher can offer a custom `svc:agent` on a loopback port.
+Only the built-in target accepts a browser ticket. Web checks the Thread ID
+and displayed Run ID on each connection before opening the stream.
 
 Each newline-delimited JSON frame carries the runtime name, token usage
 (`input`), window size (`window`) and visible UTF-8 byte counts by category
@@ -698,41 +705,9 @@ sends no messages, tool payloads or session files and stops with the turn.
 Category percentages measure shares of visible text bytes, independently
 of the runtime's token usage. They exclude hidden reasoning and images.
 
-### Connect two active Sandboxes
-
-Two active Runs of the same user in the same organization can connect
-using iroh. Use the identity reported by the publisher. The following
-examples describe legacy Run publications.
-
-1. In Run A, start a TCP service on `127.0.0.1:3000`. Keep
-   `okou remote publish --port 3000 --json` running. Its output identifies
-   the Run and its published targets. Registration confirms publication
-   only. The local listener is contacted when a stream opens.
-2. In Run B, run
-   `okou remote pipe 4000 --run-id <A> --remote-port 3000 --reason "Preview A"`.
-   Connect to `127.0.0.1:4000` in B. Each connection opens a QUIC stream.
-3. To reverse the direction, publish in B and use B's Run ID in A.
-   Stopping a publisher closes its sessions and leaves other publishers running.
-
-`POST /api/node-tunnel/sandbox/port` atomically checks both Runs and claims
-one pending offer for the exact published loopback port. The API issues a
-ticket scoped to that canonical TCP target and publisher. Reconnecting
-requires a new claim. The caller cannot
-choose a remote host, access the agent slot through this TCP claim or fall back to a device.
-
-For the agent slot, use
-`okou remote pipe 4000 --run-id <A> --service svc:agent --reason "Observe A"`.
-The caller needs `chat-event:write`. The context endpoint checks both active
-Runs, including the original admission receipt for a delegated caller. It
-accepts either the built-in read-only context or an explicitly published
-`--agent-port`. The latter uses the Guest's `sandbox:<runId>:<nodeId>`
-audience and carries the publisher's protocol. Both tickets authorize only
-`svc:agent`. A claim consumes one offer even when a browser and a peer race.
-No TCP port, host override or device approval grants agent access.
-
 ### Thread-addressed Sandbox nodes
 
-With `threadNodes` enabled, a Run with `sandbox-node:publish` and a signed
+A Run with `sandbox-node:publish` and a signed
 `nodeAssignment` can register its temporary endpoint via
 `POST /api/node-tunnel/v3/register`. Each eligible dispatch binds the Run
 token to the selected Runner ID and heartbeat generation. The Thread ID is
@@ -764,11 +739,10 @@ isolate built-in Context from custom agent publishers and enforce the current
 local publication before opening a stream. A ticket alone cannot publish
 a service or authorize a replacement publisher.
 
-The API captures the mode at admission. With `OKOU_THREAD_NODE=1`, the
-Guest's existing child owns one in-memory key and the device host's relay
+The Guest's existing child owns one in-memory key and the device host's relay
 and address watchers. It never starts a device loopback adapter. Only
 registration, changed hints or a relay credential rejection require a
-transport write. Local publish and withdrawal never call the lease API.
+transport write. Local publication and withdrawal require no API requests.
 
 The local control socket owns all targets in one atomic publication.
 A new publication rotates a random, endpoint-wide `epoch` in Ably presence.
@@ -781,7 +755,8 @@ stay bound to the original control socket. Closing it cancels those
 sessions and their forwarded streams. Reauthentication requires the
 current epoch and the original instance, principal and target.
 
-Use `okou remote publish --port 3000 --json` and then
+In the target Run, keep `okou remote publish --port 3000 --json` running.
+In the calling Run, use the returned Thread ID in
 `okou remote pipe 4000 --thread-id <thread-id> --remote-port 3000 --reason "Preview"`.
 New TCP connections share the session. A new stream near ticket expiry
 requests a fresh ticket on demand. A different Run or endpoint requires
@@ -789,20 +764,3 @@ a new pipe. With `--thread-id`, `--service svc:agent` addresses only a
 custom agent port. `--service svc:agent:context` selects the built-in
 Unix socket and permits only the single optional diagnostics selector
 in the viewer-to-publisher direction.
-
-Web rejects a response for a different Thread or displayed Run. During
-mixed operation a browser gets `409 LEGACY_CONTEXT` only when the active
-assignment still has an unclaimed built-in Context lease and no Thread
-transport. Only that response selects the Run claim on an enabled page.
-
-### Legacy assignment and lifecycle
-
-- `POST /api/node-tunnel/sandbox/offer` derives the Run and owner from the
-  agent token and checks that the Run is active and has a Runner. Each TCP port and the agent
-  slot have independent leases with one publisher each. The API verifies
-  a fresh signed endpoint proof before accepting a publication.
-- The publisher rotates idle offers after 40 seconds. Replacement requires
-  the previous lease ID, publisher instance and matching Runner assignment
-  and generation. An unreachable publisher loses its lease after 60 seconds.
-- `POST /api/node-tunnel/sandbox/release` removes the matching instance.
-  Run completion also deletes the registration.

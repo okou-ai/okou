@@ -10,10 +10,18 @@ import ai.okou.android.CONNECTOR_SLACK_ACCOUNT
 import ai.okou.android.ConnectorApiFixture
 import ai.okou.android.FixtureConnectorIcon
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.WorkspaceTokenProvider
+import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
+import ai.okou.android.withMockApiTransport
+import kotlin.time.Instant
 import kotlinx.coroutines.runBlocking
-import okhttp3.mockwebserver.MockResponse
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -168,142 +176,340 @@ class ConnectorServiceTest {
     @Test
     fun declinedReverificationStopsSensitiveWritesWhileDenySkipsReverify() = runBlocking {
         var reverifyCalls = 0
-        MockWebServer().use { server ->
-            server.start()
+        withMockApiTransport(tokens = { "workspace-token" }, version = "1.0.0") { server, transport
+            ->
             server.enqueue(
-                MockResponse()
-                    .setHeader("Content-Type", "application/json")
-                    .setBody(
-                        """{"connectionId":"$CONNECTOR_CALENDAR_PRIMARY","allowed":false,"enabled":false,"expiresAt":null}""",
-                    ),
+                jsonResponse(
+                    """{"connectionId":"$CONNECTOR_CALENDAR_PRIMARY","allowed":false,"enabled":false,"expiresAt":null}""",
+                ),
             )
             server.enqueue(
-                MockResponse()
-                    .setHeader("Content-Type", "application/json")
-                    .setBody(
-                        """{"target":{"kind":"builtin","connectorSlug":"$CONNECTOR_CALENDAR"},"grants":[{"permission":"calendar:write","action":"deny","expiresAt":null}]}""",
-                    ),
+                jsonResponse(
+                    """{"target":{"kind":"builtin","connectorSlug":"$CONNECTOR_CALENDAR"},"grants":[{"permission":"calendar:write","action":"deny","expiresAt":null}]}""",
+                ),
             )
-            ApiTransport(
-                    server.url("/"),
-                    { "workspace-token" },
-                    version = "1.0.0",
-                    allowLoopbackCleartext = true,
+            val service =
+                ConnectorService(transport) {
+                    reverifyCalls++
+                    throw IllegalArgumentException("cancelled")
+                }
+            val method =
+                ConnectorAuthMethod(
+                    id = "oauth",
+                    label = "OAuth",
+                    grantKind = ConnectorAuthGrantKind.AuthCode,
                 )
-                .use { transport ->
-                    val service =
-                        ConnectorService(transport) {
-                            reverifyCalls++
-                            throw IllegalArgumentException("cancelled")
-                        }
-                    val method =
-                        ConnectorAuthMethod(
-                            id = "oauth",
-                            label = "OAuth",
-                            grantKind = ConnectorAuthGrantKind.AuthCode,
-                        )
-                    val customId = "44444444-4444-4444-8444-444444444444"
-                    val blockedResults =
-                        listOf(
-                            runCatching {
-                                service.setAccountPolicy(
-                                    CONNECTOR_CALENDAR,
-                                    CONNECTOR_CALENDAR_PRIMARY,
-                                    ConnectorAccountPolicyChoice.AllowAlways,
-                                )
-                            },
-                            runCatching {
-                                service.start(
-                                    ConnectorAccountTarget(
-                                        ConnectorTarget.Builtin(CONNECTOR_CALENDAR),
-                                        null,
-                                    ),
-                                    method,
-                                    emptyMap(),
-                                )
-                            },
-                            runCatching { service.startCustomOAuth(customId, null) },
-                            runCatching {
-                                service.setCustomValues(
-                                    customId,
-                                    null,
-                                    listOf(
-                                        CustomConnectorFieldValue(
-                                            key = "api_key",
-                                            kind = CustomConnectorFieldKind.Secret,
-                                            value = "secret-value",
-                                        ),
-                                    ),
-                                )
-                            },
-                            runCatching {
-                                service.conversation.approve(
-                                    ConnectorMemberApprovalTarget(
-                                        CONNECTOR_CALENDAR,
-                                        custom = false,
-                                        CONNECTOR_CALENDAR_PRIMARY,
-                                    ),
-                                )
-                            },
-                            runCatching {
-                                service.firewall.save(
-                                    CONNECTOR_CALENDAR,
-                                    ConnectorFirewallSavePlan(
-                                        replace = true,
-                                        grants =
-                                            mapOf("calendar:write" to ConnectorFirewallChoice.Deny),
-                                    ),
-                                )
-                            },
-                            runCatching {
-                                service.firewall.save(
-                                    CONNECTOR_CALENDAR,
-                                    ConnectorFirewallSavePlan(
-                                        replace = false,
-                                        grants =
-                                            mapOf(
-                                                "calendar:write" to
-                                                    ConnectorFirewallChoice.AllowHour,
-                                            ),
-                                    ),
-                                )
-                            },
-                        )
-                    for (result in blockedResults) {
-                        assertEquals("cancelled", result.exceptionOrNull()?.message)
-                    }
-                    assertEquals(7, reverifyCalls)
-                    assertEquals(0, server.requestCount)
-
-                    val deniedPolicy =
+            val customId = "44444444-4444-4444-8444-444444444444"
+            val blockedResults =
+                listOf(
+                    runCatching {
                         service.setAccountPolicy(
                             CONNECTOR_CALENDAR,
                             CONNECTOR_CALENDAR_PRIMARY,
-                            ConnectorAccountPolicyChoice.Deny,
+                            ConnectorAccountPolicyChoice.AllowAlways,
                         )
-                    assertFalse(deniedPolicy.enabled)
-                    val deniedGrants =
+                    },
+                    runCatching {
+                        service.start(
+                            ConnectorAccountTarget(
+                                ConnectorTarget.Builtin(CONNECTOR_CALENDAR),
+                                null,
+                            ),
+                            method,
+                            emptyMap(),
+                        )
+                    },
+                    runCatching { service.startCustomOAuth(customId, null) },
+                    runCatching {
+                        service.setCustomValues(
+                            customId,
+                            null,
+                            listOf(
+                                CustomConnectorFieldValue(
+                                    key = "api_key",
+                                    kind = CustomConnectorFieldKind.Secret,
+                                    value = "secret-value",
+                                ),
+                            ),
+                        )
+                    },
+                    runCatching {
+                        service.conversation.approve(
+                            ConnectorMemberApprovalTarget(
+                                CONNECTOR_CALENDAR,
+                                custom = false,
+                                CONNECTOR_CALENDAR_PRIMARY,
+                            ),
+                        )
+                    },
+                    runCatching {
+                        service.firewall.save(
+                            CONNECTOR_CALENDAR,
+                            ConnectorFirewallSavePlan(
+                                replace = true,
+                                grants = mapOf("calendar:write" to ConnectorFirewallChoice.Deny),
+                            ),
+                        )
+                    },
+                    runCatching {
                         service.firewall.save(
                             CONNECTOR_CALENDAR,
                             ConnectorFirewallSavePlan(
                                 replace = false,
-                                grants = mapOf("calendar:write" to ConnectorFirewallChoice.Deny),
+                                grants =
+                                    mapOf(
+                                        "calendar:write" to ConnectorFirewallChoice.AllowHour,
+                                    ),
                             ),
                         )
-                    assertEquals(
-                        ConnectorFirewallPolicy.Deny,
-                        deniedGrants["calendar:write"]?.policy,
-                    )
-                    assertEquals(7, reverifyCalls)
-                    assertEquals(
-                        "/api/connector-account-access/$CONNECTOR_CALENDAR_PRIMARY/policy",
-                        server.requireRequest().requestUrl?.encodedPath,
-                    )
-                    assertEquals(
-                        "/api/connector-permissions",
-                        server.requireRequest().requestUrl?.encodedPath,
-                    )
-                }
+                    },
+                )
+            for (result in blockedResults) {
+                assertEquals("cancelled", result.exceptionOrNull()?.message)
+            }
+            assertEquals(7, reverifyCalls)
+            assertEquals(0, server.requestCount)
+
+            val deniedPolicy =
+                service.setAccountPolicy(
+                    CONNECTOR_CALENDAR,
+                    CONNECTOR_CALENDAR_PRIMARY,
+                    ConnectorAccountPolicyChoice.Deny,
+                )
+            assertFalse(deniedPolicy.enabled)
+            val deniedGrants =
+                service.firewall.save(
+                    CONNECTOR_CALENDAR,
+                    ConnectorFirewallSavePlan(
+                        replace = false,
+                        grants = mapOf("calendar:write" to ConnectorFirewallChoice.Deny),
+                    ),
+                )
+            assertEquals(ConnectorFirewallPolicy.Deny, deniedGrants["calendar:write"]?.policy)
+            assertEquals(7, reverifyCalls)
+            assertEquals(
+                "/api/connector-account-access/$CONNECTOR_CALENDAR_PRIMARY/policy",
+                server.requireRequest().requestUrl?.encodedPath,
+            )
+            assertEquals(
+                "/api/connector-permissions",
+                server.requireRequest().requestUrl?.encodedPath,
+            )
         }
     }
+
+    @Test
+    fun customAccountReviewAndApprovalUseTheExactAccountAndTarget() =
+        withConversation(
+            conversationAccount(conversationCustomId),
+            """[{"connectionId":"$conversationId","allowed":false,"enabled":false,"expiresAt":null}]""",
+            """{"connectionId":"$conversationId","allowed":true,"enabled":true,"expiresAt":"2099-01-01T00:00:00Z"}""",
+        ) { server, service ->
+            val request =
+                ConnectorMemberApprovalTarget(conversationCustomId, custom = true, conversationId)
+
+            assertEquals(
+                MemberApprovalReview(
+                    "Shared calendar",
+                    identity = "shared-calendar",
+                    reconnectRequired = true,
+                    enabled = false,
+                ),
+                service.memberApproval(request),
+            )
+            service.approve(request)
+
+            val accountRead = server.requireRequest()
+            assertEquals(
+                "/api/connector-accounts/$conversationId",
+                accountRead.requestUrl?.encodedPath,
+            )
+            assertEquals(
+                conversationCustomId,
+                accountRead.requestUrl?.queryParameter("customConnectorId"),
+            )
+            val policyRead = server.requireRequest()
+            assertEquals(
+                "/api/connector-account-access/policies",
+                policyRead.requestUrl?.encodedPath,
+            )
+            assertEquals(
+                conversationCustomId,
+                policyRead.requestUrl?.queryParameter("customConnectorId"),
+            )
+            val write = server.requireRequest()
+            assertEquals("POST", write.method)
+            assertEquals(
+                "/api/connector-account-access/$conversationId/approve",
+                write.requestUrl?.encodedPath,
+            )
+            assertEquals(
+                Json.parseToJsonElement(
+                    """{"target":{"kind":"custom","customConnectorId":"$conversationCustomId"}}""",
+                ),
+                Json.parseToJsonElement(write.body.readUtf8()),
+            )
+        }
+
+    @Test
+    fun accountFromAnotherConnectorIsRejectedBeforePolicyReview() =
+        withConversation(conversationAccount("55555555-5555-4555-8555-555555555555")) {
+            server,
+            service ->
+            val result = runCatching {
+                service.memberApproval(
+                    ConnectorMemberApprovalTarget(conversationCustomId, true, conversationId),
+                )
+            }
+            assertTrue(result.exceptionOrNull() is ApiFailure.IncompatibleResponse)
+            assertEquals(1, server.requestCount)
+        }
+
+    @Test
+    fun denyPatchesOnlyTheRequestedRuleAndOmitsExpiry() =
+        withConversation(
+            """{"target":{"kind":"builtin","connectorSlug":"github"},"grants":[{"permission":"repo:write","action":"deny","expiresAt":null}]}""",
+        ) { server, service ->
+            assertEquals(
+                mapOf(
+                    "repo:write" to ConnectorPermissionGrant(ConnectorFirewallPolicy.Deny, null),
+                ),
+                service.patch("github", listOf("repo:write"), false, PermissionDuration.Day),
+            )
+            val request = server.requireRequest()
+            assertEquals("PUT", request.method)
+            val body = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
+            assertEquals("patch", body.getValue("mode").jsonPrimitive.content)
+            assertEquals(
+                Json.parseToJsonElement("""{"permission":"repo:write","action":"deny"}"""),
+                body.getValue("grants").jsonArray.single(),
+            )
+        }
+
+    @Test
+    fun permissionReadsAndWritesUseTheServersActiveGrants() {
+        // The server clock is behind the device and the server still reports an active grant.
+        val active =
+            """{"target":{"kind":"builtin","connectorSlug":"github"},"grants":[{"permission":"repo:read","action":"allow","expiresAt":"2000-01-01T01:00:00Z"}]}"""
+        withConversation(active, active) { _, service ->
+            val observed = service.grants("github")
+            val saved = service.patch("github", listOf("repo:read"), true, PermissionDuration.Hour)
+            val expected =
+                mapOf(
+                    "repo:read" to
+                        ConnectorPermissionGrant(
+                            ConnectorFirewallPolicy.Allow,
+                            Instant.parse("2000-01-01T01:00:00Z"),
+                        ),
+                )
+            assertEquals(listOf(expected, expected), listOf(observed, saved))
+        }
+    }
+
+    @Test
+    fun unauthorizedFormReadCanRenewButAnAnswerIsNeverReplayed() = runTest {
+        val tokens =
+            object : WorkspaceTokenProvider {
+                private var session = "session"
+
+                override suspend fun token() = session
+
+                override suspend fun renew(rejectedToken: String) =
+                    "renewed-$rejectedToken".also { session = it }
+            }
+        val unauthorized = """{"error":{"code":"UNAUTHORIZED","message":"Unauthorized"}}"""
+        withMockApiTransport(tokens = tokens, version = "1.0.0") { server, transport ->
+            server.enqueue(jsonResponse(unauthorized).setResponseCode(401))
+            server.enqueue(
+                jsonResponse(
+                    """{"payload":$providerPayload,"source":"provider","token":"$confirmationToken"}""",
+                ),
+            )
+            server.enqueue(jsonResponse(unauthorized).setResponseCode(401))
+            server.enqueue(jsonResponse("""{"message":"Unexpected replay","refused":true}"""))
+
+            val service = ConnectorService(transport) {}.memberConfirmations
+            val form =
+                service.readForm(threadId, requestId) { it.getValue("message") }
+                    as MemberConfirmationForm.Pending
+            assertEquals(MemberConfirmationSource.Provider, form.source)
+            assertEquals(confirmationToken, form.token)
+            assertEquals(JsonPrimitive("private prompt"), form.payload)
+            assertFalse(form.toString().contains("private prompt"))
+            assertFalse(form.toString().contains(confirmationToken))
+            assertEquals("Bearer session", server.requireRequest().getHeader("Authorization"))
+            assertEquals(
+                "Bearer renewed-session",
+                server.requireRequest().getHeader("Authorization"),
+            )
+
+            val failure = runCatching {
+                service.answerForm(
+                    threadId,
+                    requestId,
+                    form.token,
+                    MemberConfirmationAnswer.Cancel,
+                )
+            }
+                .exceptionOrNull()
+            assertEquals(401, (failure as? ApiFailure.Http)?.status)
+            val post = server.requireRequest()
+            assertEquals("POST", post.method)
+            assertEquals("Bearer renewed-session", post.getHeader("Authorization"))
+            assertEquals(3, server.requestCount)
+        }
+    }
+
+    @Test
+    fun blankTokenOrCallbackMessageIsIncompatible() = runTest {
+        withMockApiTransport(tokens = { "session" }, version = "1.0.0") { server, transport ->
+            server.enqueue(
+                jsonResponse("""{"payload":$providerPayload,"source":"provider","token":" "}"""),
+            )
+            server.enqueue(
+                jsonResponse(
+                    """{"payload":$providerPayload,"callback":{"message":" ","refused":true}}""",
+                ),
+            )
+            val service = ConnectorService(transport) {}.memberConfirmations
+            repeat(2) {
+                val failure = runCatching {
+                    service.readForm(threadId, requestId) { Unit }
+                }
+                    .exceptionOrNull()
+                assertTrue(failure is ApiFailure.IncompatibleResponse)
+            }
+        }
+    }
+
+    private fun withConversation(
+        vararg bodies: String,
+        block: suspend (MockWebServer, ConnectorConversationService) -> Unit,
+    ) = runBlocking {
+        withMockApiTransport(tokens = { "workspace-token" }, version = "1.0.0") { server, transport
+            ->
+            bodies.forEach { server.enqueue(jsonResponse(it)) }
+            block(server, ConnectorService(transport) {}.conversation)
+        }
+    }
+
+    private fun conversationAccount(targetId: String) =
+        """{"missingRequiredFields":[],"configuredFieldKeys":[],"id":"$conversationId","target":{"kind":"custom","customConnectorId":"$targetId"},"authMethod":"manual","displayName":"Shared calendar","isDefault":false,"externalId":null,"externalUsername":"shared-calendar","externalEmail":null,"oauthScopes":null,"connectionStatus":"reconnect-required","reconnectReason":"authorization_expired_or_revoked","tokenExpiresAt":null,"createdAt":"2026-12-08T00:00:00Z","updatedAt":"2026-12-08T00:00:00Z"}"""
+
+    private val conversationId = "33333333-3333-4333-8333-333333333333"
+    private val conversationCustomId = "44444444-4444-4444-8444-444444444444"
+    private val threadId = "11111111-1111-4111-8111-111111111111"
+    private val requestId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    private val confirmationToken = "11111111-2222-4333-8444-555555555555"
+    private val providerPayload =
+        """
+        {
+          "v": 1,
+          "source": "google-drive",
+          "toolContext": "google-drive · share · drive · user@example.com",
+          "message": "private prompt",
+          "requestedSchema": {"type": "object", "properties": {}}
+        }
+        """
+            .trimIndent()
 }

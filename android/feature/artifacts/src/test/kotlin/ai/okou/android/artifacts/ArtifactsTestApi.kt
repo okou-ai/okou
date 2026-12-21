@@ -7,13 +7,17 @@ import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.chat.ConversationCodeSource
 import ai.okou.android.chat.ConversationCodeTarget
+import android.view.View
+import android.view.ViewGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.text.TextStyle
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
+import androidx.pdf.view.PdfView
 import java.io.Closeable
+import java.io.File
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -39,6 +43,7 @@ import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
 import okio.ByteString
 import okio.ByteString.Companion.encodeUtf8
+import org.junit.rules.TemporaryFolder
 import retrofit2.Response
 import retrofit2.http.GET
 import retrofit2.http.Header
@@ -47,6 +52,9 @@ import retrofit2.http.Query
 
 internal const val TEST_CHAT_PERSONAL = "11111111-1111-4111-8111-111111111111"
 internal const val TEST_CHAT_IN_PROJECT = "55555555-5555-4555-8555-555555555555"
+
+internal fun TemporaryFolder.tempPdf(name: String, content: String = "%PDF-1.7"): File =
+    newFile(name).apply { writeText(content) }
 
 internal fun artifactJsonResponse(body: String): MockResponse =
     MockResponse().setHeader("Content-Type", "application/json").setBody(body)
@@ -370,4 +378,15 @@ internal class ArtifactsTestClipboard : Clipboard {
         rejection?.let { throw it }
         entry = clipEntry
     }
+}
+
+internal fun findPdfView(view: View): PdfView? {
+    if (view is PdfView) return view
+    if (view is ViewGroup) {
+        for (index in 0 until view.childCount) {
+            val found = findPdfView(view.getChildAt(index))
+            if (found != null) return found
+        }
+    }
+    return null
 }

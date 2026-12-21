@@ -33,7 +33,7 @@ internal class ConversationUsageApiFixture(
                 historyEventWire(HISTORY_LAST_EVENT, 3, type = "run.completed", payload = "null"),
             ),
         )
-        fixture.commandResponse = { request ->
+        fixture.interceptCommand { request ->
             if (
                 request.method == "POST" &&
                     request.requestUrl?.encodedPath == "/api/chat-threads/$CHAT_PERSONAL/usage"

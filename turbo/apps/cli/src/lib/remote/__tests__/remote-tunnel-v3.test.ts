@@ -10,17 +10,11 @@ import { server } from "../../../mocks/server";
 import { testContext } from "../../../test/cli-context";
 import { deferred } from "../../../test-fixtures/ably-realtime";
 import { pingDaemon, requestDaemon, serveRemoteDaemon } from "../daemon";
-import {
-  openCliTunnel,
-  openSandboxTunnel,
-  openThreadTunnel,
-  type CliTunnel,
-} from "../tunnel";
+import { openCliTunnel, openThreadTunnel, type CliTunnel } from "../tunnel";
 
 const cli = testContext();
 const BASE_URL = "http://localhost:3000";
 const CONNECT_V3_URL = `${BASE_URL}/api/node-tunnel/v3/connect`;
-const SANDBOX_OPEN_URL = `${BASE_URL}/api/node-tunnel/sandbox/port`;
 const CONNECTION_ID = "11111111-1111-4111-8111-111111111111";
 const NODE_ID = "6f1c2b8e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
 const ENDPOINT_ID = "a".repeat(64);
@@ -414,55 +408,5 @@ describe("CLI Tunnel v3 native QUIC", () => {
     expect(session.reauth).toHaveBeenCalledWith("ticket-2");
     await expect(tunnel.beforeOpen?.()).rejects.toThrow("Thread node changed");
     expect(session.reauth).toHaveBeenCalledTimes(1);
-  });
-
-  it("uses native Tunnel v3 for Sandbox targets", async () => {
-    vi.stubEnv("OKOU_TOKEN", makeSandboxToken(SOURCE_RUN_ID));
-    const ticketExp = Math.floor(Date.now() / 1000) + 300;
-    server.use(
-      http.post(SANDBOX_OPEN_URL, () => {
-        return HttpResponse.json({
-          authorization: {
-            ticket: "sandbox-v3-ticket",
-            ticketExp,
-            nodeId: NODE_ID,
-          },
-          v3: {
-            target: {
-              nodeId: NODE_ID,
-              endpointId: ENDPOINT_ID,
-              relayUrls: ["https://wnam.relay.okou.site"],
-              relayToken: "okr1.sandbox-payload.sig",
-              directAddrs: ["127.0.0.1:41234"],
-            },
-          },
-        });
-      }),
-    );
-
-    const dialV3 = vi
-      .fn<IrohV3Dial>()
-      .mockResolvedValue(makeFakeSession([`tcp://127.0.0.1:8080`], "sandbox"));
-
-    tunnel = await openSandboxTunnel(TARGET_RUN_ID, 8080, { dialV3 });
-    expect(dialV3).toHaveBeenCalledTimes(1);
-    expect(dialV3).toHaveBeenCalledWith(
-      expect.objectContaining({
-        target: {
-          nodeId: NODE_ID,
-          endpointId: ENDPOINT_ID,
-          relayUrls: ["https://wnam.relay.okou.site"],
-          relayToken: "okr1.sandbox-payload.sig",
-          directAddrs: ["127.0.0.1:41234"],
-        },
-      }),
-    );
-
-    const failingDialV3 = vi
-      .fn<IrohV3Dial>()
-      .mockRejectedValue(new Error(`v3 sandbox dial failed ${randomUUID()}`));
-    await expect(
-      openSandboxTunnel(TARGET_RUN_ID, 8080, { dialV3: failingDialV3 }),
-    ).rejects.toThrow("v3 sandbox dial failed");
   });
 });

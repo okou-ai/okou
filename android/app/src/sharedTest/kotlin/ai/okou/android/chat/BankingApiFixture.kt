@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ComposerApiFixture
+import ai.okou.android.jsonBody
 import ai.okou.android.jsonResponse
 import java.io.Closeable
 import java.util.Locale
@@ -9,13 +10,11 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -168,19 +167,18 @@ internal class BankingApiFixture(simulateHistory: Boolean = true) : Closeable {
     val requests = CopyOnWriteArrayList<RecordedRequest>()
 
     init {
-        val previous = composer.chats.commandResponse
-        composer.chats.commandResponse = response@{ request ->
+        composer.chats.interceptCommand { request ->
             val path = request.requestUrl?.encodedPath.orEmpty()
-            if (!path.startsWith("/api/banking/")) return@response previous(request)
+            if (!path.startsWith("/api/banking/")) return@interceptCommand null
             requests += request
             if (request.method == "GET") {
                 beforeRead()
                 if (readStatus != 200)
-                    return@response jsonResponse(
+                    return@interceptCommand jsonResponse(
                             """{"error":{"code":"FORBIDDEN","message":"Unavailable"}}""",
                         )
                         .setResponseCode(readStatus)
-                return@response jsonResponse(status.toWireJson())
+                return@interceptCommand jsonResponse(status.toWireJson())
             }
             beforeWrite()
             if (mutationStatus == 200 || applyBeforeFailure) {
@@ -194,8 +192,7 @@ internal class BankingApiFixture(simulateHistory: Boolean = true) : Closeable {
                                     ),
                             )
                     path.endsWith("/grant") -> {
-                        val body =
-                            Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                        val body = request.jsonBody()
                         val accountIds =
                             body.getValue("accountIds").jsonArray.map { it.jsonPrimitive.content }
                         val purpose = body.getValue("purpose").jsonPrimitive.content
@@ -234,7 +231,7 @@ internal class BankingApiFixture(simulateHistory: Boolean = true) : Closeable {
                 }
             }
             if (mutationStatus != 200)
-                return@response jsonResponse(
+                return@interceptCommand jsonResponse(
                         if (mutationStatus == 403)
                             """{"error":{"code":"FORBIDDEN","message":"Banking is not enabled"}}"""
                         else """{"error":{"code":"REQUEST_FAILED","message":"Request failed"}}""",
@@ -249,18 +246,6 @@ internal class BankingApiFixture(simulateHistory: Boolean = true) : Closeable {
                         .toString(),
                 )
             else jsonResponse(status.toWireJson())
-        }
-    }
-
-    /** A service failure leaves the input uncertain, unlike an explicit 400 rejection. */
-    fun failFollowupWithUnavailable() {
-        val previous = composer.chats.commandResponse
-        composer.chats.commandResponse = { request ->
-            if (request.method == "POST" && request.requestUrl?.encodedPath == "/api/chat/events") {
-                composer.requests += request
-                jsonResponse("""{"error":{"code":"SERVICE_UNAVAILABLE","message":"Unavailable"}}""")
-                    .setResponseCode(503)
-            } else previous(request)
         }
     }
 

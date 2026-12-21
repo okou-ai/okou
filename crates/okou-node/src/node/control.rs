@@ -103,8 +103,8 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
 
     let mut installation_id = options.installation_id.clone();
 
-    let emit_iroh_transport = |rt: &IrohHost, install_id: &str| {
-        let reg = rt.registration(install_id);
+    let emit_iroh_transport = async |rt: &mut IrohHost, install_id: &str| {
+        let reg = rt.registration(install_id).await;
         serde_json::json!({
             "type": "irohTransport",
             "irohTransport": reg,
@@ -112,7 +112,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
     };
 
     if let Some(install_id) = installation_id.as_deref() {
-        let msg = emit_iroh_transport(&iroh_runtime, install_id);
+        let msg = emit_iroh_transport(&mut iroh_runtime, install_id).await;
         stdout
             .write_all(format!("{msg}\n").as_bytes())
             .await
@@ -136,7 +136,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                     }
                     HostEvent::AddressChanged => {
                         let Some(install_id) = installation_id.as_deref() else { continue };
-                        let msg = emit_iroh_transport(&iroh_runtime, install_id);
+                        let msg = emit_iroh_transport(&mut iroh_runtime, install_id).await;
                         stdout.write_all(format!("{msg}\n").as_bytes()).await.map_err(|e| e.to_string())?;
                     }
                 }
@@ -227,7 +227,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
                     }
                 }
                 if should_emit_transport && let Some(install_id) = installation_id.as_deref() {
-                    let msg = emit_iroh_transport(iroh_runtime, install_id);
+                    let msg = emit_iroh_transport(iroh_runtime, install_id).await;
                     stdout
                         .write_all(format!("{msg}\n").as_bytes())
                         .await
@@ -237,7 +237,7 @@ pub async fn run_desktop_node(options: NodeCommandOptions) -> Result<(), String>
             }
             ControlMessage::RefreshIrohTransport => {
                 if let Some(install_id) = installation_id.as_deref() {
-                    let msg = emit_iroh_transport(&iroh_runtime, install_id);
+                    let msg = emit_iroh_transport(&mut iroh_runtime, install_id).await;
                     stdout
                         .write_all(format!("{msg}\n").as_bytes())
                         .await

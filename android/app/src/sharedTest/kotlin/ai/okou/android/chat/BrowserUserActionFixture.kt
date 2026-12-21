@@ -102,11 +102,10 @@ internal class BrowserUserActionFixture(simulateHistory: Boolean = true) : Close
     }
 
     init {
-        val previous = composer.chats.commandResponse
-        composer.chats.commandResponse = handle@{ request ->
+        composer.chats.interceptCommand { request ->
             val path = request.requestUrl?.encodedPath.orEmpty()
             val base = "/api/browser/user-actions/${browserInputRequest.token}"
-            if (!path.startsWith(base)) return@handle previous(request)
+            if (!path.startsWith(base)) return@interceptCommand null
             requests += request
             when (path.removePrefix(base)) {
                 "" -> {

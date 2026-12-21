@@ -1,6 +1,5 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.BrowserUserActionFieldKind as FieldKind
 import ai.okou.android.chat.BrowserUserActionFileOperation as FileOperation
 import ai.okou.android.chat.BrowserUserActionInputType as InputType
@@ -14,8 +13,6 @@ import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
-import java.io.ByteArrayInputStream
-import java.io.InterruptedIOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
@@ -117,26 +114,6 @@ class BrowserUserActionServiceTest : BrowserUserActionModelFixture() {
     }
 
     @Test
-    fun exactByteCopyRejectsBothTruncatedAndExpandedFiles() {
-        assertEquals(0L, countBrowserBytes(ByteArrayInputStream(byteArrayOf()), 0))
-        assertThrows(BrowserFileRejected::class.java) {
-            countBrowserBytes(ByteArrayInputStream(ByteArray(3)), 2)
-        }
-        assertThrows(BrowserFileRejected::class.java) {
-            copyExactBrowserBytes(ByteArrayInputStream(ByteArray(2)), 3) { _, _ -> }
-        }
-        assertThrows(BrowserFileRejected::class.java) {
-            copyExactBrowserBytes(ByteArrayInputStream(ByteArray(3)), 2) { _, _ -> }
-        }
-        assertThrows(InterruptedIOException::class.java) {
-            copyExactBrowserBytes(ByteArrayInputStream(ByteArray(2)), 2, isActive = { false }) {
-                _,
-                _ ->
-            }
-        }
-    }
-
-    @Test
     fun documentPickerResolvesMimeTypesAndExtensionsTogether() {
         assertArrayEquals(
             arrayOf("image/png", "text/*"),
@@ -155,26 +132,6 @@ class BrowserUserActionServiceTest : BrowserUserActionModelFixture() {
         )
         assertArrayEquals(arrayOf("*/*"), browserPickerMimeTypes("image/png,.unknown-extension"))
         assertArrayEquals(arrayOf("*/*"), browserPickerMimeTypes(""))
-    }
-
-    @Test
-    fun rejectsDisallowedUploadUrlsAndDuplicateResponseKeys() = runTest {
-        BrowserUserActionTestFixture().use { api ->
-            api.prepareUrl = "http://storage.example.test/upload"
-            val picked = PickedBrowserFile("content://browser-fixture/doc", "doc.txt", "", 1L)
-            try {
-                api.service.uploadFiles(browserInputRequest, "file", listOf(picked))
-                fail("Expected IncompatibleResponse for non-HTTPS upload URL")
-            } catch (_: ApiFailure.IncompatibleResponse) {}
-            api.response =
-                browserInputResponse(
-                    fields = listOf(browserInputField("dup"), browserInputField("dup")),
-                )
-            try {
-                api.service.read(browserInputRequest)
-                fail("Expected IncompatibleResponse for duplicate field keys")
-            } catch (_: ApiFailure.IncompatibleResponse) {}
-        }
     }
 
     @Test

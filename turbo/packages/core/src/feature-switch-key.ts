@@ -4,7 +4,6 @@
  * Defines all available feature switch identifiers.
  */
 export enum FeatureSwitchKey {
-  CloudflareApi = "cloudflareApi",
   SessionOutputRpc = "sessionOutputRpc",
   SessionRestore = "sessionRestore",
   RealtimeDrafts = "realtimeDrafts",
@@ -14,7 +13,6 @@ export enum FeatureSwitchKey {
   ComposerImageCategories = "composerImageCategories",
   WebsiteMotionPreviews = "websiteMotionPreviews",
   ComposerWebsiteCategories = "composerWebsiteCategories",
-  ThreadNodes = "threadNodes",
   RemoteBatchApproval = "remoteBatchApproval",
   MailBatchSend = "mailBatchSend",
   MailBounceStatus = "mailBounceStatus",

@@ -6,38 +6,27 @@ import ai.okou.android.auth.NativeSession
 import ai.okou.android.auth.OpeningWorkspace
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.WorkspaceMembership
-import ai.okou.android.chat.ChatAttachmentReference
-import ai.okou.android.chat.ChatAttachmentService
 import ai.okou.android.chat.ChatComposerModel
-import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ChatDraftPreviewTarget
 import ai.okou.android.chat.ChatDraftPreviewVisit
 import ai.okou.android.chat.ComposerTarget
-import ai.okou.android.chat.DraftChatAttachment
-import ai.okou.android.chat.ServerDraftTarget
-import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.share.IncomingShare
 import ai.okou.android.state.SavedStatePolicy
 import android.content.Intent
 import android.net.Uri
 import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.TextRange
-import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
-import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
@@ -60,8 +49,8 @@ import org.robolectric.annotation.Config
     qualifiers = "en-rUS-w411dp-h731dp-notnight",
     application = ComposerRootApplication::class,
 )
-class MainActivityShareTest {
-    @get:Rule val compose = createEmptyComposeRule()
+internal class MainActivityShareTest : ComposeRuleFixture {
+    @get:Rule override val compose = createEmptyComposeRule()
 
     private val app: ComposerRootApplication
         get() = ApplicationProvider.getApplicationContext()
@@ -84,51 +73,6 @@ class MainActivityShareTest {
             }
         }
         MultipleFailureException.assertEmpty(failures)
-    }
-
-    private fun enableAttachmentFixture(uploadedNames: MutableList<String>) {
-        val delegate = app.composerService
-        val uploads =
-            object : ChatAttachmentService {
-                override suspend fun uploadChatAttachment(
-                    file: File,
-                    attachment: DraftChatAttachment,
-                    progress: (Long) -> Unit,
-                ): ChatAttachmentReference {
-                    uploadedNames += attachment.filename
-                    return ChatAttachmentReference(
-                        attachment.key,
-                        attachment.filename,
-                        attachment.contentType,
-                        file.length(),
-                        "/artifacts/${attachment.key.replace("-", "")}.png",
-                    )
-                }
-
-                override suspend fun saveAttachmentDraft(
-                    target: ServerDraftTarget,
-                    text: String,
-                    attachments: List<ChatAttachmentReference>,
-                ) {
-                    app.fixture.drafts["/api/chat-drafts/composer"] =
-                        plainDraftDocument(text, attachments)
-                }
-            }
-        app.composerService =
-            object : ChatComposerService by delegate {
-                override val attachmentService: ChatAttachmentService = uploads
-            }
-    }
-
-    private fun waitUntilIdle(timeoutMillis: Long = 5_000, condition: () -> Boolean) {
-        compose.waitUntil(timeoutMillis) {
-            shadowOf(Looper.getMainLooper()).idle()
-            condition()
-        }
-    }
-
-    private fun waitNode(matcher: SemanticsMatcher) {
-        waitUntilIdle { compose.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty() }
     }
 
     private fun withActivity(
@@ -201,7 +145,7 @@ class MainActivityShareTest {
 
     private fun ActivityScenario<MainActivity>.sessionModel(): SessionModel {
         lateinit var model: SessionModel
-        onActivity { model = ViewModelProvider(it)[SessionModel::class.java] }
+        onActivity { model = it.sessionModel() }
         return model
     }
 
@@ -209,7 +153,7 @@ class MainActivityShareTest {
         sessionModel().uiState.value.ready?.composer
 
     private fun ActivityScenario<MainActivity>.awaitReadyAttachment() {
-        waitUntilIdle {
+        waitMainIdle(5_000) {
             val attachment =
                 readyComposer()?.uiState?.value?.attachments(ComposerTarget())?.singleOrNull()
             attachment?.staged == true && attachment.reference != null
@@ -219,8 +163,7 @@ class MainActivityShareTest {
     private fun assertComposerSelectionEnd(expected: Int) {
         assertEquals(
             TextRange(expected),
-            compose
-                .onNode(hasSetTextAction())
+            node(hasSetTextAction())
                 .fetchSemanticsNode()
                 .config[SemanticsProperties.TextSelectionRange],
         )
@@ -229,7 +172,7 @@ class MainActivityShareTest {
     @Test
     fun coldStartShareShowsTextAndStagedAttachmentBeforeVerificationAndUploadsOnceReady() {
         val uploaded = CopyOnWriteArrayList<String>()
-        enableAttachmentFixture(uploaded)
+        app.enableAttachmentFixture(uploaded, extension = "png")
         val uri = registerSharedUri("content://com.external.gallery/screenshot.png", ByteArray(64))
 
         val auth = app.authentication as TestAuthentication
@@ -244,11 +187,11 @@ class MainActivityShareTest {
         val share = submitShare("Explain this screenshot", listOf(uri))
 
         forwardShare(share, onFinally = { refreshGate.complete(Unit) }) { scenario ->
-            compose.onNode(hasSetTextAction()).assertIsDisplayed()
-            compose.onNodeWithText("Workflows").assertDoesNotExist()
-            waitNode(hasSetTextAction() and hasText("Explain this screenshot"))
-            waitNode(hasContentDescription("screenshot.png"))
-            waitUntilIdle {
+            node(hasSetTextAction()).assertIsDisplayed()
+            text("Workflows").assertDoesNotExist()
+            waitMainNode(hasSetTextAction() and hasText("Explain this screenshot"), 5_000)
+            waitMainNode(hasContentDescription("screenshot.png"), 5_000)
+            waitMainIdle(5_000) {
                 val state = scenario.sessionModel().uiState.value
                 val composer =
                     (state.opening as? OpeningWorkspace.Cached)?.draftComposer
@@ -256,12 +199,12 @@ class MainActivityShareTest {
                 composer?.uiState?.value?.attachments(ComposerTarget())?.singleOrNull()?.staged ==
                     true
             }
-            compose.onNodeWithContentDescription("screenshot.png").assertIsDisplayed()
+            desc("screenshot.png").assertIsDisplayed()
             assertTrue(uploaded.isEmpty())
             assertNull(app.incomingShares.pending.value)
 
             refreshGate.complete(Unit)
-            waitUntilIdle { uploaded.contains("screenshot.png") }
+            waitMainIdle(5_000) { uploaded.contains("screenshot.png") }
             assertEquals(listOf("screenshot.png"), uploaded)
         }
     }
@@ -269,15 +212,15 @@ class MainActivityShareTest {
     @Test
     fun warmShareFromSettingsNavigatesToNewChatAndRetainsSingleSessionModel() {
         withActivity { scenario ->
-            waitNode(hasText("New chat"))
+            waitMainText("New chat", timeoutMillis = 5_000)
             val initialSession = scenario.sessionModel()
-            waitNode(hasContentDescription("Settings"))
-            compose.onNodeWithContentDescription("Settings").performClick()
-            compose.onNodeWithText("Display mode").assertExists()
+            waitMainNode(hasContentDescription("Settings"), 5_000)
+            desc("Settings").performClick()
+            text("Display mode").assertExists()
 
             submitShare("Shared while in Settings")
-            waitNode(hasSetTextAction() and hasText("Shared while in Settings"))
-            compose.onNodeWithText("Display mode").assertDoesNotExist()
+            waitMainNode(hasSetTextAction() and hasText("Shared while in Settings"), 5_000)
+            text("Display mode").assertDoesNotExist()
             assertSame(initialSession, scenario.sessionModel())
         }
     }
@@ -287,12 +230,12 @@ class MainActivityShareTest {
         // Hold the input before history can confirm it ahead of the send response.
         app.fixture.beforeCreateReturn = { app.sendGate.await() }
         withActivity(releaseSendGate = false) { scenario ->
-            waitNode(hasText("New chat"))
-            compose.onNodeWithText("New chat").performClick()
-            compose.onNode(hasSetTextAction()).performTextInput("First question")
-            waitNode(hasContentDescription("Send") and isEnabled())
-            compose.onNodeWithContentDescription("Send").performClick()
-            waitUntilIdle {
+            waitMainText("New chat", timeoutMillis = 5_000)
+            text("New chat").performClick()
+            node(hasSetTextAction()).performTextInput("First question")
+            waitMainNode(hasContentDescription("Send") and isEnabled(), 5_000)
+            desc("Send").performClick()
+            waitMainIdle(5_000) {
                 scenario.readyComposer()?.uiState?.value?.entry(ComposerTarget())?.pending !=
                     null &&
                     app.fixture.requests.any { it.requestUrl?.encodedPath == "/api/chat/events" }
@@ -305,7 +248,7 @@ class MainActivityShareTest {
 
             app.sendGate.countDown()
             val sharedDraft = hasSetTextAction() and hasText(share.text)
-            waitUntilIdle { compose.onAllNodes(sharedDraft).fetchSemanticsNodes().size == 1 }
+            waitMainIdle(5_000) { compose.onAllNodes(sharedDraft).fetchSemanticsNodes().size == 1 }
             assertNull(app.incomingShares.pending.value)
             assertEquals(1, app.fixture.created.size)
         }
@@ -317,11 +260,11 @@ class MainActivityShareTest {
         val share = submitShare("Deferred until workspace selected")
 
         forwardShare(share) {
-            waitNode(hasText("Workspace B"))
+            waitMainText("Workspace B", timeoutMillis = 5_000)
             assertEquals(share.id, app.incomingShares.pending.value?.id)
 
-            compose.onNodeWithText("Workspace B").performClick()
-            waitNode(hasSetTextAction() and hasText("Deferred until workspace selected"))
+            text("Workspace B").performClick()
+            waitMainNode(hasSetTextAction() and hasText("Deferred until workspace selected"), 5_000)
             assertNull(app.incomingShares.pending.value)
         }
     }
@@ -332,12 +275,12 @@ class MainActivityShareTest {
         val share = submitShare("Must be cleared on sign out")
 
         forwardShare(share) { scenario ->
-            waitNode(hasText("Workspace B"))
+            waitMainText("Workspace B", timeoutMillis = 5_000)
             assertEquals(share.id, app.incomingShares.pending.value?.id)
 
             val sessionModel = scenario.sessionModel()
             scenario.onActivity { sessionModel.signOut(sessionModel.uiState.value.generation) }
-            waitUntilIdle { app.incomingShares.pending.value == null }
+            waitMainIdle(5_000) { app.incomingShares.pending.value == null }
         }
     }
 
@@ -349,13 +292,13 @@ class MainActivityShareTest {
         val share = submitShare(largeText)
 
         forwardShare(share) { scenario ->
-            waitUntilIdle {
+            waitMainIdle(5_000) {
                 scenario.readyComposer()?.uiState?.value?.entry(ComposerTarget())?.text == largeText
             }
             compose.waitForIdle()
             // MainActivity.onSaveInstanceState runs SavedStatePolicy.verify(outState) in Debug.
             scenario.recreate()
-            waitUntilIdle {
+            waitMainIdle(5_000) {
                 scenario.readyComposer()?.uiState?.value?.entry(ComposerTarget())?.text == largeText
             }
             compose.waitForIdle()
@@ -366,17 +309,15 @@ class MainActivityShareTest {
     @Test
     @Config(qualifiers = "en-rUS-w840dp-h900dp-notnight")
     fun warmShareOnWideScreenDismissesWorkspaceChooserAndDraftImageViewer() {
-        enableAttachmentFixture(CopyOnWriteArrayList())
+        app.enableAttachmentFixture(CopyOnWriteArrayList(), extension = "png")
         val uri = registerSharedUri("content://com.external.gallery/first.png", ByteArray(64))
 
         withActivity { scenario ->
-            waitNode(hasContentDescription("Switch workspace", substring = true))
+            waitMainNode(hasContentDescription("Switch workspace", substring = true), 5_000)
             submitShare("First", listOf(uri))
             scenario.awaitReadyAttachment()
-            compose
-                .onNodeWithContentDescription("Switch workspace", substring = true)
-                .performClick()
-            compose.onNodeWithText("Switch workspace").assertIsDisplayed()
+            desc("Switch workspace", substring = true).performClick()
+            text("Switch workspace").assertIsDisplayed()
             val composer = checkNotNull(scenario.readyComposer())
             scenario.onActivity {
                 val key = composer.uiState.value.attachments(ComposerTarget()).single().key
@@ -391,8 +332,11 @@ class MainActivityShareTest {
             }
 
             submitShare("Second wide share")
-            waitNode(hasSetTextAction() and hasText("Second wide share", substring = true))
-            compose.onNodeWithText("Switch workspace").assertDoesNotExist()
+            waitMainNode(
+                hasSetTextAction() and hasText("Second wide share", substring = true),
+                5_000,
+            )
+            text("Switch workspace").assertDoesNotExist()
             assertComposerSelectionEnd("First\n\nSecond wide share".length)
             assertNull(checkNotNull(scenario.readyComposer()).draftPreviewVisit)
         }
@@ -401,7 +345,7 @@ class MainActivityShareTest {
     @Test
     @Config(qualifiers = "en-rUS-w411dp-h360dp-notnight")
     fun returningToNewChatAfterSharePreservesReopenedDraftAttachmentsSheet() {
-        enableAttachmentFixture(CopyOnWriteArrayList())
+        app.enableAttachmentFixture(CopyOnWriteArrayList(), extension = "png")
         val uri = registerSharedUri("content://com.external.docs/note.txt", "note".toByteArray())
 
         submitShare("Compact share", listOf(uri))
@@ -412,15 +356,15 @@ class MainActivityShareTest {
                 val key = composer.uiState.value.attachments(ComposerTarget()).single().key
                 assertTrue(composer.attachmentFile(key).delete())
             }
-            waitNode(hasContentDescription("Attachment count 1"))
-            compose.onNodeWithContentDescription("Attachment count 1").performClick()
-            compose.onNodeWithText("Done").assertIsDisplayed()
-            compose.onNodeWithContentDescription("note.txt").performClick()
+            waitMainNode(hasContentDescription("Attachment count 1"), 5_000)
+            desc("Attachment count 1").performClick()
+            text("Done").assertIsDisplayed()
+            desc("note.txt").performClick()
 
-            waitUntilIdle { compose.onAllNodes(hasText("Done")).fetchSemanticsNodes().isEmpty() }
-            compose.onNodeWithContentDescription("Back").performClick()
-            waitNode(hasText("Done"))
-            compose.onNodeWithContentDescription("note.txt").assertIsDisplayed()
+            waitMainIdle(5_000) { !hasAny(hasText("Done")) }
+            desc("Back").performClick()
+            waitMainText("Done", timeoutMillis = 5_000)
+            desc("note.txt").assertIsDisplayed()
         }
     }
 }

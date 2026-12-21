@@ -75,9 +75,7 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
     val resetRequests = CopyOnWriteArrayList<Pair<String, String>>()
     private val redeemedResetKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     @Volatile var billingStatus = 200
-    @Volatile var billingResponse: (() -> String)? = null
     @Volatile var usagePackStatus = 200
-    @Volatile var usagePackResponse: (() -> String)? = null
     @Volatile var orgMembersStatus = 200
     @Volatile var orgMembersResponse: (() -> String)? = null
     @Volatile var creditUsageRecordStatus = 200
@@ -86,11 +84,8 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
         ((range: String, tz: String, page: Int, pageSize: Int) -> String)? =
         null
     @Volatile var creditUsageMembersStatus = 200
-    @Volatile var creditUsageMembersEmptyBillingPeriod = false
-    @Volatile var creditUsageMembersResponse: ((range: String, tz: String) -> String)? = null
     @Volatile var modelUsageStatus = 200
     @Volatile var modelUsageEmptyBillingPeriod = false
-    @Volatile var modelUsageResponse: ((range: String, tz: String) -> String)? = null
     val modelUsageReads = CopyOnWriteArrayList<Pair<String, String>>()
     val creditUsageRecordReads = CopyOnWriteArrayList<Triple<String, String, Int>>()
     val creditUsageMembersReads = CopyOnWriteArrayList<Pair<String, String>>()
@@ -111,8 +106,7 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
     private val now = Clock.System.now()
 
     init {
-        val previous = api.commandResponse
-        api.commandResponse = { request ->
+        api.interceptCommand { request ->
             val path = request.requestUrl?.encodedPath.orEmpty()
             when {
                 path == emailPath -> {
@@ -130,11 +124,7 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                         }
                         "PUT" -> {
                             val subscribed =
-                                Json.parseToJsonElement(request.body.readUtf8())
-                                    .jsonObject
-                                    .getValue("subscribed")
-                                    .jsonPrimitive
-                                    .boolean
+                                request.jsonBody().getValue("subscribed").jsonPrimitive.boolean
                             emailWrites += subscribed
                             if (emailWriteStatus == 200 || applySubscriptionBeforeError) {
                                 emailSubscribed = subscribed
@@ -169,11 +159,9 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                 }
                 path == "/api/feature-switches" && request.method == "POST" -> {
                     val patch =
-                        Json.parseToJsonElement(request.body.readUtf8())
-                            .jsonObject
-                            .getValue("switches")
-                            .jsonObject
-                            .mapValues { it.value.jsonPrimitive.boolean }
+                        request.jsonBody().getValue("switches").jsonObject.mapValues {
+                            it.value.jsonPrimitive.boolean
+                        }
                     featureWrites += patch
                     if (featureWriteStatus == 200 || applyFeatureSwitchBeforeError) {
                         enabledFeatureSwitches =
@@ -215,12 +203,7 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                 }
                 path.endsWith("/subscription-reset") && request.method == "POST" -> {
                     val id = request.requestUrl!!.pathSegments[3]
-                    val key =
-                        Json.parseToJsonElement(request.body.readUtf8())
-                            .jsonObject
-                            .getValue("idempotencyKey")
-                            .jsonPrimitive
-                            .content
+                    val key = request.jsonBody().getValue("idempotencyKey").jsonPrimitive.content
                     resetRequests += id to key
                     val redeemKey = "$id:$key"
                     val alreadyRedeemed = redeemKey in redeemedResetKeys
@@ -247,10 +230,7 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                 path == "/api/billing/usage-pack-credits" -> {
                     usagePackReads.incrementAndGet()
                     if (usagePackStatus != 200) failed(usagePackStatus)
-                    else {
-                        val payload = usagePackResponse?.invoke() ?: defaultUsagePackJson()
-                        jsonResponse(payload)
-                    }
+                    else jsonResponse(defaultUsagePackJson())
                 }
                 path == "/api/org/members" -> {
                     orgMembersReads.incrementAndGet()
@@ -280,54 +260,39 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
                     val tz = request.requestUrl?.queryParameter("tz").orEmpty()
                     creditUsageMembersReads += range to tz
                     if (creditUsageMembersStatus != 200) failed(creditUsageMembersStatus)
-                    else {
-                        val payload =
-                            creditUsageMembersResponse?.invoke(range, tz)
-                                ?: defaultCreditUsageMembersJson(range)
-                        jsonResponse(payload)
-                    }
+                    else jsonResponse(defaultCreditUsageMembersJson())
                 }
                 path == "/api/usage/subscription-tokens" -> {
                     val range = request.requestUrl?.queryParameter("range").orEmpty()
                     val tz = request.requestUrl?.queryParameter("tz").orEmpty()
                     modelUsageReads += range to tz
                     if (modelUsageStatus != 200) failed(modelUsageStatus)
-                    else {
-                        val payload =
-                            modelUsageResponse?.invoke(range, tz)
-                                ?: defaultModelUsageJson(range, tz)
-                        jsonResponse(payload)
-                    }
+                    else jsonResponse(defaultModelUsageJson(range, tz))
                 }
                 path == "/api/billing/status" -> {
                     billingReads.incrementAndGet()
                     if (billingStatus != 200) failed(billingStatus)
                     else {
-                        val override = billingResponse?.invoke()
-                        if (override != null) {
-                            jsonResponse(override)
-                        } else {
-                            val previous =
-                                Json.parseToJsonElement(RecoveryApiFixture.billing).jsonObject
-                            val breakdown =
-                                Json.parseToJsonElement(
-                                    """[{"category":"plan","label":"Team","credits":2000,"tier":"team"},{"category":"payAsYouGo","label":"Top-up","credits":400}]""",
-                                )
-                            jsonResponse(
-                                JsonObject(
-                                        previous +
-                                            mapOf(
-                                                "tier" to JsonPrimitive("team"),
-                                                "credits" to JsonPrimitive(2400),
-                                                "creditBreakdown" to breakdown,
-                                            ),
-                                    )
-                                    .toString(),
+                        val previous =
+                            Json.parseToJsonElement(RecoveryApiFixture.billing).jsonObject
+                        val breakdown =
+                            Json.parseToJsonElement(
+                                """[{"category":"plan","label":"Team","credits":2000,"tier":"team"},{"category":"payAsYouGo","label":"Top-up","credits":400}]""",
                             )
-                        }
+                        jsonResponse(
+                            JsonObject(
+                                    previous +
+                                        mapOf(
+                                            "tier" to JsonPrimitive("team"),
+                                            "credits" to JsonPrimitive(2400),
+                                            "creditBreakdown" to breakdown,
+                                        ),
+                                )
+                                .toString(),
+                        )
                     }
                 }
-                else -> previous(request)
+                else -> null
             }
         }
     }
@@ -425,12 +390,8 @@ internal class SettingsApiFixture(api: ChatListApiFixture) {
     private fun defaultCreditUsageRecordJson(page: Int, pageSize: Int): String =
         """{"period":{"start":"2026-12-13T00:00:00.000Z","end":"2026-12-13T23:59:59.000Z"},"rows":[{"threadId":"$CHAT_PERSONAL","title":"Quarterly forecast","credits":120.5,"tokens":45000,"breakdown":[{"kind":"model","credits":100.5,"providers":[{"provider":"claude-sonnet-4","displayName":"Claude Sonnet 4","credits":100.5,"usageKinds":[{"kind":"model","credits":100.5}]}]},{"kind":"other","credits":20.0,"providers":[{"provider":"exa","credits":20.0,"usageKinds":[{"kind":"web-search","credits":20.0}]}]}],"member":{"userId":"user-1","email":"alex@okou.ai"},"lastActivityAt":"2026-12-13T10:00:00.000Z"},{"threadId":null,"title":null,"credits":30.0,"tokens":8000,"breakdown":[{"kind":"image","credits":30.0,"providers":[{"provider":"gpt-image-2","credits":30.0,"usageKinds":[{"kind":"image","credits":30.0}]}]}],"member":{"userId":"user-1","email":"alex@okou.ai"},"lastActivityAt":"2026-12-13T09:00:00.000Z"}],"totalCredits":150.5,"pagination":{"page":$page,"pageSize":$pageSize,"total":2}}"""
 
-    private fun defaultCreditUsageMembersJson(range: String): String {
-        if (range == "billingPeriod" && creditUsageMembersEmptyBillingPeriod) {
-            return """{"period":null,"members":[]}"""
-        }
-        return """{"period":{"start":"2026-12-01T00:00:00.000Z","end":"2026-12-31T23:59:59.000Z"},"members":[{"userId":"user-1","email":"alex@okou.ai","inputTokens":30000,"outputTokens":15000,"cacheReadInputTokens":10000,"cacheCreationInputTokens":2000,"creditsCharged":240.0,"breakdown":[{"kind":"model","credits":240.0,"providers":[{"provider":"claude-sonnet-4","displayName":"Claude Sonnet 4","credits":240.0,"usageKinds":[{"kind":"model","credits":240.0}]}]}]},{"userId":"user-2","email":"sam@okou.ai","inputTokens":10000,"outputTokens":5000,"cacheReadInputTokens":0,"cacheCreationInputTokens":0,"creditsCharged":80.0,"breakdown":[{"kind":"connector","credits":80.0,"providers":[{"provider":"slack","credits":80.0,"usageKinds":[{"kind":"connector","credits":80.0}]}]}]}]}"""
-    }
+    private fun defaultCreditUsageMembersJson(): String =
+        """{"period":{"start":"2026-12-01T00:00:00.000Z","end":"2026-12-31T23:59:59.000Z"},"members":[{"userId":"user-1","email":"alex@okou.ai","inputTokens":30000,"outputTokens":15000,"cacheReadInputTokens":10000,"cacheCreationInputTokens":2000,"creditsCharged":240.0,"breakdown":[{"kind":"model","credits":240.0,"providers":[{"provider":"claude-sonnet-4","displayName":"Claude Sonnet 4","credits":240.0,"usageKinds":[{"kind":"model","credits":240.0}]}]}]},{"userId":"user-2","email":"sam@okou.ai","inputTokens":10000,"outputTokens":5000,"cacheReadInputTokens":0,"cacheCreationInputTokens":0,"creditsCharged":80.0,"breakdown":[{"kind":"connector","credits":80.0,"providers":[{"provider":"slack","credits":80.0,"usageKinds":[{"kind":"connector","credits":80.0}]}]}]}]}"""
 
     private fun defaultModelUsageJson(range: String, tz: String): String {
         val granularity = if (range in setOf("7d", "billingPeriod")) "day" else "hour"

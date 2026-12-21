@@ -23,16 +23,14 @@ import ai.okou.android.connectors.CustomConnectorDefinition
 import ai.okou.android.connectors.CustomConnectorKind
 import ai.okou.android.connectors.connectorDirectorySections
 import ai.okou.android.feature.connectors.R as ConnectorsR
+import ai.okou.android.own
 import ai.okou.android.state.ConnectorDirectoryScope
 import ai.okou.android.workflows.WorkflowCatalogItem
 import ai.okou.android.workflows.WorkflowReadFailure
 import ai.okou.android.workflows.WorkflowState
 import ai.okou.android.workflows.WorkflowVisibility
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.File
 import kotlin.coroutines.Continuation
 import kotlin.coroutines.resume
@@ -609,26 +607,25 @@ class WorkspaceSearchModelTest {
         Dispatchers.setMain(StandardTestDispatcher(testScheduler))
         val store = ViewModelStore()
         val model =
-            ViewModelProvider(
-                store,
-                viewModelFactory {
-                    initializer {
-                        WorkspaceSearchModel(
-                            service,
-                            identity,
-                            recents,
-                            { true },
-                            onFailure,
-                            onCatalogDenied,
-                        )
-                    }
-                },
-            )[WorkspaceSearchModel::class.java]
+            store.own(
+                "search",
+                WorkspaceSearchModel(
+                    service,
+                    identity,
+                    recents,
+                    { true },
+                    onFailure,
+                    onCatalogDenied,
+                ),
+            )
         try {
             block(model)
         } finally {
-            store.clear()
-            Dispatchers.resetMain()
+            try {
+                store.clear()
+            } finally {
+                Dispatchers.resetMain()
+            }
         }
     }
 

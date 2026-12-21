@@ -1,6 +1,7 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.ConnectorApiFixture
+import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.OkouTheme
 import ai.okou.android.WorkspaceHubStandalone
 import ai.okou.android.chat.WorkspaceSearchType
@@ -19,8 +20,78 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.ext.junit.rules.ActivityScenarioRule
+import kotlin.time.TimeSource
 import kotlinx.coroutines.job
 import org.robolectric.Shadows.shadowOf
+
+internal fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule<A>, A>
+    .withConnectorHost(
+    dark: Boolean = false,
+    allowSessionFailures: Boolean = false,
+    fontScale: Float? = null,
+    includeGrantExamples: Boolean = false,
+    requireDeviceEnvironment: Boolean = false,
+    clock: TimeSource = TimeSource.Monotonic,
+    snapshotClock: TimeSource = MemorySnapshotClock,
+    configure: (ConnectorApiFixture) -> Unit = {},
+    restoration: StateRestorationTester? = null,
+    content: @Composable (ConnectorModel) -> Unit,
+    verify: (ConnectorApiFixture, ConnectorModel) -> Unit,
+) {
+    ConnectorApiFixture(includeGrantExamples, requireDeviceEnvironment).use { fixture ->
+        configure(fixture)
+        val store = ViewModelStore()
+        val model = runOnUiThread {
+            ViewModelProvider.create(
+                    store,
+                    viewModelFactory {
+                        initializer {
+                            ConnectorModel(
+                                fixture.service,
+                                { true },
+                                clock = clock,
+                                snapshotClock = snapshotClock,
+                            ) { error ->
+                                if (!allowSessionFailures) {
+                                    throw AssertionError("Unexpected session failure", error)
+                                }
+                            }
+                        }
+                    },
+                )[ConnectorModel::class]
+        }
+        val modelJob = model.viewModelScope.coroutineContext.job
+        try {
+            val themed: @Composable () -> Unit = {
+                val body: @Composable () -> Unit = { OkouTheme(dark = dark) { content(model) } }
+                if (fontScale != null) {
+                    val baseDensity = LocalDensity.current
+                    CompositionLocalProvider(
+                        LocalDensity provides Density(baseDensity.density, fontScale = fontScale),
+                        content = body,
+                    )
+                } else {
+                    body()
+                }
+            }
+            if (restoration == null) setContent(themed) else restoration.setContent(themed)
+            verify(fixture, model)
+        } finally {
+            try {
+                activityRule.scenario.close()
+            } finally {
+                try {
+                    runOnUiThread { store.clear() }
+                } finally {
+                    waitUntil(10_000) {
+                        shadowOf(Looper.getMainLooper()).idle()
+                        modelJob.isCompleted
+                    }
+                }
+            }
+        }
+    }
+}
 
 internal fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule<A>, A>
     .withConnectorHub(
@@ -32,62 +103,35 @@ internal fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule
     onPickCustomIcon: (((Uri?) -> Unit) -> Unit)? = null,
     normalizeCustomIcon: (suspend (Uri) -> CustomConnectorIconResult)? = null,
     container: @Composable (@Composable () -> Unit) -> Unit = { it() },
+    initialType: WorkspaceSearchType = WorkspaceSearchType.Connectors,
+    includeGrantExamples: Boolean = false,
+    requireDeviceEnvironment: Boolean = false,
+    allowSessionFailures: Boolean = false,
+    clock: TimeSource = TimeSource.Monotonic,
+    snapshotClock: TimeSource = MemorySnapshotClock,
     exercise: (ConnectorApiFixture, ConnectorModel) -> Unit,
-) {
-    ConnectorApiFixture().use { fixture ->
-        configure(fixture)
-        val store = ViewModelStore()
-        val model = runOnUiThread {
-            ViewModelProvider.create(
-                    store,
-                    viewModelFactory {
-                        initializer {
-                            ConnectorModel(fixture.service, { true }) { error ->
-                                throw AssertionError("Unexpected session failure", error)
-                            }
-                        }
-                    },
-                )[ConnectorModel::class]
-        }
-        val modelJob = model.viewModelScope.coroutineContext.job
-        try {
-            val content: @Composable () -> Unit = {
-                val themed: @Composable () -> Unit = {
-                    OkouTheme(dark = dark) {
-                        container {
-                            WorkspaceHubStandalone(
-                                initialType = WorkspaceSearchType.Connectors,
-                                connectors = model,
-                                listWidth = listWidth,
-                                onClose = {},
-                                onPickCustomIcon = onPickCustomIcon,
-                                normalizeCustomIcon = normalizeCustomIcon,
-                            )
-                        }
-                    }
-                }
-                if (fontScale != null) {
-                    val baseDensity = LocalDensity.current
-                    CompositionLocalProvider(
-                        LocalDensity provides Density(baseDensity.density, fontScale = fontScale),
-                        content = themed,
-                    )
-                } else {
-                    themed()
-                }
+) =
+    withConnectorHost(
+        dark = dark,
+        allowSessionFailures = allowSessionFailures,
+        fontScale = fontScale,
+        includeGrantExamples = includeGrantExamples,
+        requireDeviceEnvironment = requireDeviceEnvironment,
+        clock = clock,
+        snapshotClock = snapshotClock,
+        configure = configure,
+        restoration = restoration,
+        content = { model ->
+            container {
+                WorkspaceHubStandalone(
+                    initialType = initialType,
+                    connectors = model,
+                    listWidth = listWidth,
+                    onClose = {},
+                    onPickCustomIcon = onPickCustomIcon,
+                    normalizeCustomIcon = normalizeCustomIcon,
+                )
             }
-            if (restoration == null) setContent(content) else restoration.setContent(content)
-            exercise(fixture, model)
-        } finally {
-            try {
-                activityRule.scenario.close()
-            } finally {
-                runOnUiThread { store.clear() }
-                waitUntil(10_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    modelJob.isCompleted
-                }
-            }
-        }
-    }
-}
+        },
+        verify = exercise,
+    )

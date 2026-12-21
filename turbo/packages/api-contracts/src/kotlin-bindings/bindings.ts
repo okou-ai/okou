@@ -66,6 +66,7 @@ import { chatThreadActivitySummaryContract } from "../contracts/chat-thread-acti
 import { chatThreadFollowupContract } from "../contracts/chat-thread-followup";
 import { chatInputStatusContract } from "../contracts/chat-input-status";
 import { remoteDevicesContract } from "../contracts/remote-devices";
+import { nodeTunnelContract } from "../contracts/node-tunnel";
 import { onboardingStatusContract } from "../contracts/onboarding";
 import { platformRealtimeTokenContract } from "../contracts/realtime";
 import { sessionOutputDeltaSchema } from "../validators/realtime";
@@ -1100,6 +1101,20 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "inputStatus",
     response: "InputStatus",
     route: chatInputStatusContract.get,
+  },
+  {
+    name: "connectComputer",
+    domain: "remote-devices",
+    request: "ConnectComputerRequest",
+    response: "ComputerConnection",
+    route: nodeTunnelContract.connectV3,
+  },
+  {
+    name: "authorizeComputerStream",
+    domain: "remote-devices",
+    request: "ComputerStreamRequest",
+    response: "ComputerStreamGrant",
+    route: nodeTunnelContract.authorizeStream,
   },
   {
     name: "remoteDeviceDirectory",
@@ -2747,6 +2762,30 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   {
     name: "InputStatus",
     schema: chatInputStatusContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    name: "ConnectComputerRequest",
+    domain: "remote-devices",
+    schema: nodeTunnelContract.connectV3.body,
+    direction: "input",
+  },
+  {
+    name: "ComputerConnection",
+    domain: "remote-devices",
+    schema: nodeTunnelContract.connectV3.responses[200],
+    direction: "output",
+  },
+  {
+    name: "ComputerStreamRequest",
+    domain: "remote-devices",
+    schema: nodeTunnelContract.authorizeStream.body,
+    direction: "input",
+  },
+  {
+    name: "ComputerStreamGrant",
+    domain: "remote-devices",
+    schema: nodeTunnelContract.authorizeStream.responses[200],
     direction: "output",
   },
   {

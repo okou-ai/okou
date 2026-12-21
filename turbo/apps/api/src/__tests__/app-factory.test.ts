@@ -257,6 +257,22 @@ describe("createApp", () => {
       },
     );
 
+    it("refreshes a supported Web tab with a cached pre-cutover Context selection", async () => {
+      const request = setupRawAppRequest({
+        context,
+        routes: featureSwitchesRoutes,
+      });
+      const response = await request("/api/node-tunnel/sandbox/context", {
+        method: "POST",
+        headers: {
+          "x-client-type": "App",
+          "x-client-version": webClientCompatibility.minimumSupportedVersion,
+        },
+      });
+      expect(response.status).toBe(426);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+    });
+
     it("app-factory-039 allows the minimum supported App version", async () => {
       await expect(
         checkHealth({

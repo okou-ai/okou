@@ -15,14 +15,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
@@ -757,12 +755,8 @@ internal class OkouNavDisplayTest : OkouNavDisplayFixture() {
 }
 
 internal abstract class OkouNavDisplayFixture {
-    protected val scale = mutableFloatStateOf(1f)
-    private val motion =
-        object : MotionDurationScale {
-            override val scaleFactor
-                get() = scale.floatValue
-        }
+    private val motion = TestMotionDurationScale()
+    protected val scale = motion.state
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
 
     protected val backInput = DirectNavigationEventInput()
@@ -793,14 +787,7 @@ internal abstract class OkouNavDisplayFixture {
     protected fun PixelMap.sample(xFraction: Float = 0.5f, yFraction: Float = 0.5f): Color =
         this[(width * xFraction).toInt(), (height * yFraction).toInt()]
 
-    protected fun <T> withManualClock(block: () -> T): T {
-        compose.mainClock.autoAdvance = false
-        return try {
-            block()
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-    }
+    protected fun <T> withManualClock(block: () -> T): T = compose.withManualClock(block)
 
     protected fun applyOnIdle(block: () -> Unit) = compose.runOnIdle {
         block()

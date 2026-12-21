@@ -183,9 +183,10 @@ final class WorkspaceStartupTests: XCTestCase {
   private func assertCachedProjectSidebar(_ store: WorkspaceStore, projectID: String) throws {
     let cached = try store.sidebar.stateStore.get(store.sidebar.presentation)
     XCTAssertEqual(cached.projects.map(\.project.name), ["Cached Project"])
+    let projects = try store.graph.get(store.projects.presentation)
+    let restored = try XCTUnwrap(cached.projects.first?.expandedSection(in: projects))
     XCTAssertEqual(
-      cached.projects.first?.section.threads.map { store.sidebar.row(for: $0).title },
-      ["Recent cached chat"])
+      restored.threads.map { store.sidebar.row(for: $0).title }, ["Recent cached chat"])
     XCTAssertTrue(store.projects.isExpanded(projectID))
     XCTAssertTrue(cached.chats.isEmpty)
     XCTAssertEqual(

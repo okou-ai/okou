@@ -4,22 +4,33 @@ import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.CHAT_IN_PROJECT
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.CopyFeedbackNotice
+import ai.okou.android.FakeMediaPlayerRegistry
 import ai.okou.android.InlineImageFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouTheme
 import ai.okou.android.R
+import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConversationCodeTarget
 import ai.okou.android.chat.ConversationLink
-import ai.okou.android.drainScopeJobs
+import ai.okou.android.core.media.R as MediaR
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.httpStatusResponse
+import ai.okou.android.jsonResponse
+import ai.okou.android.markContentReadStart
 import ai.okou.android.own
 import ai.okou.android.releaseLatches
+import ai.okou.android.runWithManualClock
+import ai.okou.android.state.ArtifactPageState
+import ai.okou.android.state.rememberArtifactPageHolder
+import ai.okou.android.testPngBytes
 import ai.okou.android.withViewModelStore
+import android.content.Intent
 import android.os.Looper
-import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -27,48 +38,75 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.Clipboard
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.testing.TestLifecycleOwner
+import com.github.panpf.zoomimage.compose.rememberZoomState
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
+import kotlin.time.TimeMark
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
 import okio.ByteString.Companion.encodeUtf8
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -105,25 +143,16 @@ private fun ArtifactCatalogModel.markdown(id: String) =
 private fun createOverlayCatalogModel(
     store: ViewModelStore,
     api: ChatListApiFixture,
-    unavailable: MutableStateFlow<Set<String>>? = null,
+    key: String = "catalog",
+    sessionFailure: (Exception) -> Unit = {},
 ): ArtifactCatalogModel =
-    store.own(
-        "catalog",
-        if (unavailable != null) {
-            ArtifactCatalogModel(
-                api.service.artifacts,
-                unavailableThreads = unavailable,
-                sessionFailure = {},
-            )
-        } else {
-            ArtifactCatalogModel(api.service.artifacts, sessionFailure = {})
-        },
-    )
+    store.own(key, ArtifactCatalogModel(api.service.artifacts, sessionFailure = sessionFailure))
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp")
+@Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 class ArtifactDocumentOverlayTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    @get:Rule val temporary = TemporaryFolder()
 
     private fun waitOnMain(timeoutMillis: Long = 5_000, condition: () -> Boolean) {
         compose.waitUntil(timeoutMillis) {
@@ -345,6 +374,634 @@ class ArtifactDocumentOverlayTest {
             assertNull(model.previewStore.documentOverlay)
         }
     }
+
+    @Test
+    fun aShorterVisitStartsAtItsOwnPageAndTheOriginalResumesWhereItSettled() =
+        withVisitFixture { f, model ->
+            val first = f.checklist.toItem()
+            val second = f.summary.toItem()
+            val gallery = visit(first, second)
+            val single = visit(first)
+            fun show(v: ArtifactPreviewVisit?) {
+                compose.runOnIdle { model.showArtifactVisit(v) }
+                compose.waitForIdle()
+            }
+            setVisitContent {
+                val holder = rememberArtifactPageHolder()
+                val v = model.previewVisit
+                if (v != null) {
+                    holder.SaveableStateProvider("chat-artifact-link") {
+                        ChatArtifactSequence(
+                            model,
+                            v,
+                            wide = false,
+                            onBack = { model.showArtifactVisit(null) },
+                        )
+                    }
+                }
+            }
+            show(gallery)
+            advanceFrom(first)
+            assertPage(second)
+
+            show(null)
+            show(single)
+            assertPage(first)
+
+            show(null)
+            show(gallery)
+            assertPage(second)
+            show(null)
+        }
+
+    @Test
+    fun leavingThePageCancelsItsPendingOverflowCopy() =
+        withVisitFixture(
+            setup = { f, r ->
+                r["/api/artifacts/${f.checklist.id}/visibility"] = { privateVis(f.checklist.id) }
+            },
+        ) { f, model ->
+            val first = f.checklist.toItem()
+            val second = f.summary.toItem()
+            val clipboard = PendingClipboard()
+            val v = visit(first, second)
+            compose.runOnUiThread { model.showArtifactVisit(v) }
+            setVisitContent(clipboard) { ChatArtifactSequence(model, v, wide = false, onBack = {}) }
+            waitOnMain { model.observePreview(first.id).value?.linkSource != null }
+            startOverflowCopy(clipboard)
+
+            advanceFrom(first)
+            assertPage(second)
+            assertOverflowCopyCancelled(clipboard)
+        }
+
+    @Test
+    fun standaloneNestedDocumentCancelsRootOverflowCopyAndRefreshesLinksOnReturn() {
+        val reads = AtomicInteger()
+        withVisitFixture(
+            setup = { f, r ->
+                r["/artifact-bytes/summary"] = {
+                    MockResponse().setBody("[Checklist](/artifacts/checklist1.md)")
+                }
+                r["/api/artifacts/${f.summary.id}/visibility"] = {
+                    reads.incrementAndGet()
+                    privateVis(f.summary.id)
+                }
+            },
+        ) { f, model ->
+            val clipboard = PendingClipboard()
+            setLinkPreview(model, f.summary.id, clipboard)
+            waitOnMain { reads.get() == 1 && showsText("Checklist") }
+            startOverflowCopy(clipboard)
+
+            compose.onNodeWithText("Checklist").performFirstLinkClick()
+            waitForText("Check the release notes")
+            assertOverflowCopyCancelled(clipboard)
+
+            compose.onNodeWithContentDescription("Back to artifact preview").performClick()
+            waitOnMain { reads.get() == 2 && showsText("Checklist") }
+        }
+    }
+
+    @Test
+    fun fullCodeLayerRetiresToDocumentErrorWhenReplacementReadFailsTemporarily() =
+        assertReplacementRetiresOverlay(
+            body = DEFAULT_OVERLAY_MARKDOWN,
+            open = { f, m -> openFullCode(m, f.summary.id) },
+            assertGone = { compose.onNodeWithTag("conversation_full_code").assertDoesNotExist() },
+        )
+
+    @Test
+    fun fullCodeLayerStaysReadableWhenUnchangedRefreshFailsTemporarily() {
+        val fail = AtomicBoolean(false)
+        withVisitFixture(
+            setup = { f, r ->
+                r["/artifact-bytes/summary"] = { MockResponse().setBody(DEFAULT_OVERLAY_MARKDOWN) }
+                r["/api/artifacts/catalog/${f.summary.id}"] = {
+                    if (fail.get()) httpStatusResponse(503, retryAfter = "0") else null
+                }
+            },
+        ) { f, model ->
+            openFullCode(model, f.summary.id)
+            fail.set(true)
+            compose.runOnIdle {
+                model.pause()
+                model.resume()
+            }
+            waitOnMain(10_000) {
+                model.observePreview(f.summary.id).value?.problem == ArtifactProblem.Temporary
+            }
+            assertTrue(model.previewStore.documentOverlay is ArtifactDocumentOverlay.FullCode)
+            compose.onNodeWithTag("conversation_full_code").assertIsDisplayed()
+            compose.onNodeWithText("val item16 = 16", substring = true).assertExists()
+            compose
+                .onNodeWithContentDescription(
+                    compose.activity.getString(UiR.string.conversation_code_copy),
+                )
+                .assertIsEnabled()
+        }
+    }
+
+    @Test
+    fun linkedOverlayRetiresToDocumentErrorWhenReplacementReadFailsTemporarily() =
+        assertReplacementRetiresOverlay(
+            body = "[Checklist](/artifacts/checklist1.md)",
+            open = { f, m ->
+                setLinkPreview(m, f.summary.id)
+                waitForText("Checklist")
+                compose.onNodeWithText("Checklist").performFirstLinkClick()
+                waitForText("Check the release notes")
+            },
+            assertGone = { compose.onNodeWithText("Check the release notes").assertDoesNotExist() },
+        )
+
+    @Test
+    fun documentLinkToPublishedFileOnConfiguredApiOriginOpensNestedPreview() {
+        val path = "/artifacts/a1b2c3d4e5.notes.md"
+        withVisitFixture(
+            setup = { _, r ->
+                val url = server.url(path)
+                r["/artifact-bytes/summary"] = { MockResponse().setBody("[Published notes]($url)") }
+                r[path] = {
+                    MockResponse()
+                        .setHeader("Content-Type", "text/markdown")
+                        .setBody("Published file body")
+                }
+            },
+        ) { f, model ->
+            setLinkPreview(model, f.summary.id)
+            waitForText("Published notes")
+            compose.onNodeWithText("Published notes").performFirstLinkClick()
+            waitForText("Published file body")
+            compose
+                .onNodeWithText(
+                    compose.activity.getString(ArtifactsR.string.artifact_link_unavailable),
+                )
+                .assertDoesNotExist()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
+    fun rememberReadableFileStateResolvesOffMainThreadAcrossLifecycles() {
+        val existing = temporary.newFile("ready.png").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val missing = File(temporary.root, "missing.png")
+        val fileState = mutableStateOf<File?>(null)
+        val interactive = mutableStateOf(false)
+        val lifecycle = TestLifecycleOwner(Lifecycle.State.STARTED)
+        var observed: LocalFileState? = LocalFileState.Unavailable
+        setInteractiveContent(interactive = { interactive.value }, lifecycle = lifecycle) {
+            observed = rememberReadableFileState(fileState.value)
+        }
+        compose.waitForIdle()
+        assertNull(observed)
+
+        // Neighbor pages and STARTED windows still resolve local readability off-main-thread.
+        compose.runOnIdle { fileState.value = existing }
+        compose.waitUntil(5_000) {
+            compose.runOnIdle { observed == LocalFileState.Ready(existing) }
+        }
+
+        compose.runOnIdle {
+            interactive.value = true
+            lifecycle.currentState = Lifecycle.State.RESUMED
+            fileState.value = missing
+        }
+        compose.waitUntil(5_000) { compose.runOnIdle { observed == LocalFileState.Unavailable } }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
+    fun browserReturnFocusHandlesReturnResetKeyAndLaunchFailure() {
+        val enabled = mutableStateOf(true)
+        val hasBrowserUrl = mutableStateOf(true)
+        val resetKey = mutableStateOf<String?>("slides-1")
+        val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
+        lateinit var focus: BrowserReturnFocus
+        setInteractiveContent(lifecycle = lifecycle) {
+            focus =
+                rememberBrowserReturnFocus(
+                    enabled.value,
+                    hasBrowserUrl.value,
+                    resetKey = resetKey.value,
+                )
+        }
+
+        val url = "https://slides.okou.app/deck".toHttpUrl()
+        fun step(update: () -> Unit) {
+            compose.runOnIdle(update)
+            compose.waitForIdle()
+        }
+        fun launch(onFailure: (() -> Unit)? = null) = compose.runOnIdle {
+            focus.launch(compose.activity, url, onLaunchFailure = onFailure)
+        }
+
+        launch()
+        assertEquals(
+            Intent.ACTION_VIEW,
+            checkNotNull(shadowOf(compose.activity).nextStartedActivity).action,
+        )
+        assertTrue(focus.restorePending)
+        assertFalse(focus.returned)
+
+        // Transient null resetKey (e.g. while preview reloads) preserves pending browser return.
+        step {
+            lifecycle.currentState = Lifecycle.State.STARTED
+            hasBrowserUrl.value = false
+            resetKey.value = null
+        }
+        assertTrue(focus.restorePending)
+
+        step { lifecycle.currentState = Lifecycle.State.RESUMED }
+        assertTrue(focus.returned)
+        assertFalse(focus.shouldRestore(hasAction = false))
+        assertTrue(focus.shouldRestore(hasAction = true))
+
+        // Consuming clears both flags.
+        step {
+            resetKey.value = "slides-1"
+            hasBrowserUrl.value = true
+            focus.consume()
+        }
+        assertFalse(focus.returned)
+        assertFalse(focus.restorePending)
+
+        // Switching to a different resetKey clears stale pending return.
+        launch()
+        assertTrue(focus.restorePending)
+        step { resetKey.value = "slides-2" }
+        assertFalse(focus.restorePending)
+        assertFalse(focus.returned)
+
+        // Disabling clears pending return.
+        launch()
+        assertTrue(focus.restorePending)
+        step { enabled.value = false }
+        assertFalse(focus.restorePending)
+
+        // Launch failure clears restorePending and reports failure.
+        step { enabled.value = true }
+        var failures = 0
+        val appShadow = shadowOf(compose.activity.application)
+        appShadow.checkActivities(true)
+        try {
+            launch { failures++ }
+            compose.waitForIdle()
+            assertEquals(1, failures)
+            assertFalse(focus.restorePending)
+        } finally {
+            appShadow.checkActivities(false)
+        }
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
+    fun standaloneAudioPreviewPreservesOpenedAndPositionAcrossReloadRestore() {
+        val app = compose.activity.application as TestOkouApplication
+        val previousFactory = app.mediaPlayerFactory
+        val players = FakeMediaPlayerRegistry()
+        app.mediaPlayerFactory = players.factory()
+        val audioGate = CountDownLatch(1)
+        try {
+            ChatListApiFixture().use { api ->
+                compose.withViewModelStore { store ->
+                    releaseLatches(audioGate) {
+                        val fixture =
+                            ArtifactApiFixture(api, includeVideo = true).apply { install() }
+                        val videoId = fixture.video.id
+                        val audioUrl = api.server.url("/artifact-bytes/standalone.mp3").toString()
+                        val gateDetail = AtomicBoolean(false)
+                        val respond = api.commandResponse
+                        api.commandResponse = { request ->
+                            if (
+                                request.requestUrl?.encodedPath == "/api/artifacts/catalog/$videoId"
+                            ) {
+                                if (gateDetail.get()) audioGate.await(10, TimeUnit.SECONDS)
+                                val body =
+                                    JSONObject(checkNotNull(respond(request)?.getBody()).readUtf8())
+                                body
+                                    .getJSONObject("file")
+                                    .put("url", audioUrl)
+                                    .put("filename", "walkthrough.mp3")
+                                    .put("contentType", "audio/mpeg")
+                                jsonResponse(body.toString())
+                            } else respond(request)
+                        }
+                        val failSession: (Exception) -> Unit = {
+                            throw AssertionError("Unexpected session failure", it)
+                        }
+                        val firstModel = createOverlayCatalogModel(store, api, "first", failSession)
+                        val restoredModel =
+                            createOverlayCatalogModel(store, api, "restored", failSession)
+                        firstModel.setActive(true, showCatalog = false)
+                        firstModel.select(videoId)
+                        val lifecycle = TestLifecycleOwner(Lifecycle.State.RESUMED)
+                        val page = ArtifactPageState()
+                        var mounts = 0
+                        val restoration = StateRestorationTester(compose)
+                        restoration.setContent {
+                            val model = remember {
+                                if (mounts++ == 0) firstModel else restoredModel
+                            }
+                            OkouTheme(dark = false) {
+                                CompositionLocalProvider(
+                                    LocalDestinationInteractive provides true,
+                                    LocalLifecycleOwner provides lifecycle,
+                                ) {
+                                    ArtifactSelectionPreview(
+                                        model = model,
+                                        page = page,
+                                        selectedId = videoId,
+                                        wide = false,
+                                        saveLauncher = rememberArtifactSaveLauncher(model, page),
+                                        onBack = {},
+                                        backLabel = UiR.string.okou_back,
+                                        openingMode = ArtifactPreviewMode.Standard,
+                                    )
+                                }
+                            }
+                        }
+                        compose.waitUntilExactlyOneExists(
+                            hasTestTag("artifact_audio_player"),
+                            10_000,
+                        )
+                        compose.onNodeWithContentDescription("Play").performClick()
+                        compose.waitUntil(10_000) { compose.runOnIdle { players.current != null } }
+                        val initial = checkNotNull(compose.runOnIdle { players.current })
+                        compose.runOnIdle {
+                            initial.pause()
+                            initial.seekTo(4_500L)
+                        }
+                        compose.waitForIdle()
+                        assertEquals(4_500L, compose.runOnIdle { initial.currentPosition })
+                        compose.runOnIdle { lifecycle.currentState = Lifecycle.State.STARTED }
+                        compose.waitForIdle()
+
+                        gateDetail.set(true)
+                        restoredModel.setActive(true, showCatalog = false)
+                        restoredModel.select(videoId)
+                        restoration.emulateSavedInstanceStateRestore()
+                        compose.runOnIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
+                        compose.waitUntil(10_000) {
+                            compose.runOnIdle {
+                                restoredModel.observePreview(videoId).value?.let {
+                                    it.content == null && it.readStartedAt != null
+                                } == true
+                            }
+                        }
+                        compose.onNodeWithTag("artifact_audio_player").assertDoesNotExist()
+                        assertTrue(initial.released)
+
+                        audioGate.countDown()
+                        compose.waitUntilExactlyOneExists(
+                            hasTestTag("artifact_audio_player"),
+                            10_000,
+                        )
+                        compose.waitUntil(10_000) { compose.runOnIdle { players.current != null } }
+                        assertEquals(4_500L, compose.runOnIdle { players.current?.currentPosition })
+                    }
+                }
+            }
+        } finally {
+            app.mediaPlayerFactory = previousFactory
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
+    fun hybridArtifactImageFallsBackToReadStartSkeletonWhenLocalFileIsUnavailable() {
+        ChatListApiFixture().use { api ->
+            compose.withViewModelStore { store ->
+                val model =
+                    createOverlayCatalogModel(store, api, "artifactCatalog") {
+                        throw AssertionError("Unexpected session failure", it)
+                    }
+                val clock = TestTimeSource()
+                val elapsedStart = markContentReadStart(clock)
+                clock += ContentReadFeedbackDelayMillis.milliseconds
+                val freshStart = markContentReadStart(clock)
+                val missing = File(temporary.root, "missing-photo.png")
+                val preview =
+                    mutableStateOf(ArtifactPreviewState("photo-1", null, readStartedAt = null))
+                setInteractiveContent {
+                    Surface(Modifier.size(320.dp, 300.dp)) {
+                        ImageViewerPage(
+                            ViewerMediaSource.Artifact(preview.value, model, missing),
+                            "Photo",
+                            rememberZoomState(),
+                            null,
+                            Modifier,
+                            0f,
+                        )
+                    }
+                }
+                val skeleton = compose.onNodeWithTag("artifact_image_loading_skeleton")
+                compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+                compose.waitUntil(5_000) {
+                    compose
+                        .onAllNodesWithTag("artifact_image_loading_skeleton")
+                        .fetchSemanticsNodes()
+                        .isEmpty()
+                }
+                compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+                skeleton.assertDoesNotExist()
+
+                compose.runWithManualClock {
+                    fun updateReadStart(readStartedAt: TimeMark) {
+                        compose.runOnIdle {
+                            Snapshot.withMutableSnapshot {
+                                preview.value =
+                                    ArtifactPreviewState(
+                                        "photo-1",
+                                        null,
+                                        readStartedAt = readStartedAt,
+                                    )
+                            }
+                        }
+                        compose.mainClock.advanceTimeByFrame()
+                    }
+                    updateReadStart(elapsedStart)
+                    skeleton.assertIsDisplayed()
+
+                    updateReadStart(freshStart)
+                    skeleton.assertDoesNotExist()
+                    compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+                    skeleton.assertIsDisplayed()
+                }
+            }
+        }
+    }
+
+    private fun setInteractiveContent(
+        interactive: () -> Boolean = { true },
+        lifecycle: TestLifecycleOwner? = null,
+        content: @Composable () -> Unit,
+    ) {
+        compose.setContent {
+            OkouTheme(dark = false) {
+                val providers = buildList {
+                    add(LocalDestinationInteractive provides interactive())
+                    if (lifecycle != null) add(LocalLifecycleOwner provides lifecycle)
+                }
+                CompositionLocalProvider(*providers.toTypedArray(), content = content)
+            }
+        }
+    }
+
+    private fun assertReplacementRetiresOverlay(
+        body: String,
+        open: (ArtifactApiFixture, ArtifactCatalogModel) -> Unit,
+        assertGone: () -> Unit,
+    ) {
+        val fail = AtomicBoolean(false)
+        withVisitFixture(
+            setup = { f, r ->
+                val v2 = server.url("/artifact-bytes/summary-v2")
+                val s = f.summary
+                val json =
+                    """{"id":"${s.id}","title":"${s.title}","kind":"file","createdAt":"${s.date}","updatedAt":"${s.date}","thumbnail":null,"sourceChatThreadId":"$CHAT_PERSONAL","file":{"id":"${s.id}","filename":"launch.md","contentType":"text/markdown","size":40,"url":"$v2","previewImageUrl":null}}"""
+                r["/api/artifacts/catalog/${s.id}"] = {
+                    if (fail.get()) jsonResponse(json) else null
+                }
+                r["/artifact-bytes/summary"] = { MockResponse().setBody(body) }
+                r["/artifact-bytes/summary-v2"] = { httpStatusResponse(503, retryAfter = "0") }
+            },
+        ) { f, model ->
+            open(f, model)
+            fail.set(true)
+            compose.runOnIdle {
+                model.pause()
+                model.resume()
+            }
+            val unavail = compose.activity.getString(MediaR.string.artifact_preview_unavailable)
+            waitOnMain(10_000) { model.previewStore.documentOverlay == null && showsText(unavail) }
+            assertNull(model.previewStore.documentReturn)
+            assertGone()
+            compose.onNodeWithText(unavail).assertIsDisplayed()
+        }
+    }
+
+    private fun withVisitFixture(
+        setup:
+            ChatListApiFixture.(
+                ArtifactApiFixture,
+                MutableMap<String, () -> MockResponse?>,
+            ) -> Unit =
+            { _, _ ->
+            },
+        block: (ArtifactApiFixture, ArtifactCatalogModel) -> Unit,
+    ) {
+        ChatListApiFixture().use { api ->
+            val fixture = ArtifactApiFixture(api).apply { install() }
+            val routes = LinkedHashMap<String, () -> MockResponse?>()
+            api.setup(fixture, routes)
+            if (routes.isNotEmpty()) {
+                val previous = api.commandResponse
+                api.commandResponse = { req ->
+                    routes[req.requestUrl?.encodedPath]?.invoke() ?: previous(req)
+                }
+            }
+            compose.withViewModelStore { store ->
+                val model = compose.runOnUiThread { createOverlayCatalogModel(store, api) }
+                block(fixture, model)
+            }
+        }
+    }
+
+    private fun ArtifactApiFixture.Item.toItem() = ArtifactItem(id, title, ArtifactKind.File, null)
+
+    private fun visit(vararg items: ArtifactItem) =
+        ArtifactPreviewVisit(CHAT_PERSONAL, items.map(ArtifactItem::previewEntry), 0)
+
+    private fun privateVis(id: String) =
+        jsonResponse(
+            """{"artifactId":"$id","kind":"file","visibility":"private","ownerUrl":"https://app.okou.ai/artifacts/ownerlink1","shareUrl":null,"shortUrl":null,"organization":{"id":"org","name":"Launch team"}}""",
+        )
+
+    private fun setVisitContent(clipboard: Clipboard? = null, content: @Composable () -> Unit) {
+        compose.setContent {
+            OkouTheme(dark = false) {
+                if (clipboard != null)
+                    CompositionLocalProvider(LocalClipboard provides clipboard, content = content)
+                else content()
+            }
+        }
+    }
+
+    private fun setLinkPreview(
+        model: ArtifactCatalogModel,
+        link: String,
+        clipboard: Clipboard? = null,
+    ) =
+        setVisitContent(clipboard) {
+            ChatArtifactLinkPreview(model, link, wide = false, onClose = {})
+        }
+
+    private fun showsText(text: String) =
+        compose.onAllNodes(hasText(text)).fetchSemanticsNodes().isNotEmpty()
+
+    private fun startOverflowCopy(clipboard: PendingClipboard) {
+        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.waitUntil(5_000) { showsText("Copy link") }
+        compose.onNodeWithText("Copy link").performClick()
+        compose.waitUntil(5_000) { clipboard.started.isCompleted }
+    }
+
+    private fun assertOverflowCopyCancelled(clipboard: PendingClipboard) {
+        compose.waitUntil(5_000) { clipboard.cancelled.isCompleted }
+        compose.onNodeWithText("Couldn’t copy link.").assertDoesNotExist()
+    }
+
+    private fun openFullCode(model: ArtifactCatalogModel, summaryId: String) {
+        setLinkPreview(model, summaryId)
+        waitForText("View full code")
+        compose.onNodeWithText("View full code").performScrollTo().performClick()
+        waitOnMain {
+            compose
+                .onAllNodes(hasTestTag("conversation_full_code"))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+    }
+
+    private fun waitForText(text: String) = waitOnMain { showsText(text) }
+
+    private fun advanceFrom(item: ArtifactItem) {
+        val paging =
+            hasContentDescription(item.title) and
+                SemanticsMatcher("has a paging action") {
+                    it.config.getOrNull(SemanticsActions.CustomActions)?.size == 1
+                }
+        val next =
+            compose
+                .onNode(paging)
+                .fetchSemanticsNode()
+                .config[SemanticsActions.CustomActions]
+                .single()
+        compose.runOnIdle { assertTrue(next.action()) }
+    }
+
+    private fun assertPage(item: ArtifactItem) =
+        compose
+            .onNode(hasTestTag("artifact_preview_title") and hasText(item.title))
+            .assertIsDisplayed()
+
+    private class PendingClipboard : Clipboard {
+        val started = CompletableDeferred<Unit>()
+        val cancelled = CompletableDeferred<Unit>()
+
+        override suspend fun getClipEntry(): ClipEntry? = null
+
+        override suspend fun setClipEntry(clipEntry: ClipEntry?) {
+            started.complete(Unit)
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled.complete(Unit)
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -451,47 +1108,29 @@ class ArtifactDocumentOverlayStoreTest {
                 ArtifactCatalogModel,
                 ArtifactApiFixture,
             ) -> Unit,
-    ) = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        var scopeJob: Job? = null
-        try {
-            ChatListApiFixture().use { api ->
-                val fixture = ArtifactApiFixture(api).apply { install() }
+    ) =
+        withArtifactCatalogFixture(
+            unavailableThreads = unavailable ?: emptyFlow(),
+            query = query,
+            onSessionFailure = {},
+            configure = { api, fixture ->
                 if (markdown != null) {
                     api.interceptCommandPath("/artifact-bytes/summary") {
                         MockResponse().setBody(markdown)
                     }
                 }
                 configure(api, fixture)
-                val targetId = selectId(fixture)
-                val owners = ViewModelStore()
-                try {
-                    val model = createOverlayCatalogModel(owners, api, unavailable)
-                    scopeJob = model.viewModelScope.coroutineContext[Job]
-                    if (query != null) {
-                        model.setActive(true, query)
-                    } else {
-                        model.setActive(true, showCatalog = false)
-                    }
-                    if (sourceChatId != null) {
-                        model.select(targetId, sourceChatId = sourceChatId)
-                    } else {
-                        model.select(targetId)
-                    }
-                    awaitCondition { model.markdown(targetId) != null }
-                    block(api, model, fixture)
-                } finally {
-                    owners.clear()
-                }
+            },
+        ) { api, fixture, model ->
+            val targetId = selectId(fixture)
+            if (sourceChatId != null) {
+                model.select(targetId, sourceChatId = sourceChatId)
+            } else {
+                model.select(targetId)
             }
-        } finally {
-            try {
-                drainScopeJobs(listOfNotNull(scopeJob))
-            } finally {
-                Dispatchers.resetMain()
-            }
+            awaitCondition { model.markdown(targetId) != null }
+            block(api, model, fixture)
         }
-    }
 
     @Test
     fun replaceOverlayKeepsOriginalOpenerAndClosingRestoresFocus() =
@@ -655,11 +1294,7 @@ class ArtifactDocumentOverlayStoreTest {
             unavailable = unavailable,
             sourceChatId = CHAT_PERSONAL,
         ) { api, model, fixture ->
-            val png =
-                Base64.decode(
-                    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC",
-                    Base64.DEFAULT,
-                )
+            val png = testPngBytes()
             val attachment =
                 ChatAttachmentReference(
                     id = "uploaded-active-chat-img",

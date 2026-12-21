@@ -106,4 +106,27 @@
     <plurals name="computers_sharing_members_count">
         <item quantity="other">%d 位成員</item>
     </plurals>
+    <string name="computer_viewer_terminal">遠端終端機</string>
+    <string name="computer_viewer_connecting">正在連線…</string>
+    <string name="computer_viewer_disconnected">已中斷連線</string>
+    <string name="computer_viewer_reconnect">重新連線</string>
+    <string name="computer_viewer_denied">你沒有此工作階段的存取權。</string>
+    <string name="computer_viewer_unsupported">此裝置不支援這種工作階段。</string>
+    <string name="computer_viewer_offline">這台電腦已離線。</string>
+    <string name="computer_viewer_watching">僅檢視</string>
+    <string name="computer_viewer_control">正在控制</string>
+    <string name="computer_viewer_take">接管控制</string>
+    <string name="computer_viewer_sessions">終端機工作階段</string>
+    <string name="computer_viewer_new">新增終端機</string>
+    <string name="computer_viewer_end">結束終端機</string>
+    <string name="computer_viewer_end_title">結束「%1$s」？</string>
+    <string name="computer_viewer_end_body">此終端機中執行的指令將停止，所有使用者都會受到影響。</string>
+    <string name="computer_viewer_shell">終端機 %1$d</string>
+    <string name="computer_viewer_missing">此終端機無法使用。</string>
+    <string name="computer_viewer_fullscreen">全螢幕</string>
+    <string name="computer_viewer_exit_fullscreen">退出全螢幕</string>
+    <string name="computer_viewer_fit">符合螢幕大小</string>
+    <string name="computer_viewer_keyboard">鍵盤</string>
+    <string name="computer_viewer_touchpad">觸控板</string>
+    <string name="computer_viewer_touchpad_help">輕點以按一下，長按以按右鍵，雙指滑動以捲動。</string>
 </resources>

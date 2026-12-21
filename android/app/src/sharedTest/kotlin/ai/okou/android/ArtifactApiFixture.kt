@@ -180,7 +180,6 @@ internal class ArtifactApiFixture(
     val requestedReferences = CopyOnWriteArrayList<String>()
     val requestedSiteGrants = CopyOnWriteArrayList<String>()
     val requestedSiteCovers = CopyOnWriteArrayList<String>()
-    private val currentDispatcher = api.commandResponse
 
     fun installInlineHistory() {
         val intro = title("The release summary is ready.", "发布摘要已准备好。")
@@ -196,7 +195,7 @@ internal class ArtifactApiFixture(
                 )
             } else chatEvents(request)
         }
-        api.commandResponse = { request ->
+        api.interceptCommand { request ->
             when (val path = checkNotNull(request.requestUrl).encodedPath) {
                 "/api/artifacts/catalog" -> page(request)
                 "/api/host/sites/fixture/preview" -> {
@@ -261,7 +260,7 @@ internal class ArtifactApiFixture(
                                     )
                                     .setResponseCode(402)
                         }
-                        else -> currentDispatcher(request)
+                        else -> null
                     }
                 }
             }

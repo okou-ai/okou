@@ -1,13 +1,11 @@
 package ai.okou.android
 
-import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.auth.CanonicalWorkspaceSession
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.instructions.PersonalInstructions
 import java.io.Closeable
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -64,15 +62,18 @@ class InstructionsApiFixture : Closeable {
                         }
                     }
                     if (denied)
-                        return json("""{"error":{"code":"FORBIDDEN","message":"Unavailable"}}""")
+                        return jsonResponse(
+                                """{"error":{"code":"FORBIDDEN","message":"Unavailable"}}""",
+                            )
                             .setResponseCode(403)
                     if (request.method == "PUT") {
                         beforeSave()
                         synchronized(lock) {
-                            val input =
-                                Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                            val input = request.jsonBody()
                             if (input["ifVersion"]?.jsonPrimitive?.content != saved.version)
-                                return json("""{"error":{"code":"CONFLICT","message":"Changed"}}""")
+                                return jsonResponse(
+                                        """{"error":{"code":"CONFLICT","message":"Changed"}}""",
+                                    )
                                     .setResponseCode(409)
                             val content = input.getValue("content").jsonPrimitive.content
                             if (rejectSave || content.contains('\u0000'))
@@ -80,34 +81,16 @@ class InstructionsApiFixture : Closeable {
                             externalEdit(content)
                         }
                     }
-                    return json(body()).also {
+                    return jsonResponse(body()).also {
                         if (request.method == "PUT" && disconnectSave)
                             it.setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
                     }
                 }
             }
-        try {
-            server.start()
-            identity = WorkspaceIdentity(server.url("/").toString(), "user-a", "session-a", "org-a")
-            service =
-                CanonicalWorkspaceSession(
-                    identity,
-                    WorkspaceTokenProvider { "fixture-token" },
-                    ::testImageContext,
-                    appVersion = TEST_APP_VERSION,
-                )
-        } catch (error: Throwable) {
-            try {
-                transport.close()
-            } catch (cleanup: Throwable) {
-                error.addSuppressed(cleanup)
-            }
-            throw error
-        }
+        val (openedIdentity, openedService) = transport.openSession()
+        identity = openedIdentity
+        service = openedService
     }
-
-    private fun json(body: String) =
-        MockResponse().setHeader("Content-Type", "application/json").setBody(body)
 
     override fun close() {
         transport.use { service.close() }

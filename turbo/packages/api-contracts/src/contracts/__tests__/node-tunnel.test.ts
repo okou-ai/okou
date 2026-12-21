@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
   irohHostTransportSchema,
-  irohSandboxTransportSchema,
   threadNodeRegistrationSchema,
   threadNodeConnectSchema,
   threadNodeBrowserConnectSchema,
@@ -10,10 +9,7 @@ import {
 } from "../node-tunnel";
 
 describe("iroh relay registration", () => {
-  it.each([
-    ["host", irohHostTransportSchema],
-    ["sandbox", irohSandboxTransportSchema],
-  ] as const)("accepts up to 16 relay URLs from a %s", (_, schema) => {
+  it("accepts up to 16 relay URLs from a host", () => {
     const relayUrls = Array.from({ length: 16 }, (_, i) => {
       return `https://${i}.relay.example.com`;
     });
@@ -23,9 +19,11 @@ describe("iroh relay registration", () => {
       proofTimestamp: 1,
       relayUrls,
     };
-    expect(schema.parse(transport).relayUrls).toStrictEqual(relayUrls);
+    expect(irohHostTransportSchema.parse(transport).relayUrls).toStrictEqual(
+      relayUrls,
+    );
     expect(
-      schema.safeParse({
+      irohHostTransportSchema.safeParse({
         ...transport,
         relayUrls: [...relayUrls, "https://extra.relay.example.com"],
       }).success,

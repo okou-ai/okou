@@ -74,7 +74,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
-import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
@@ -102,25 +101,6 @@ class SettingsModalLayoutTest {
     private fun SemanticsNodeInteraction.bounds(): DpRect = getUnclippedBoundsInRoot()
 
     private fun textBounds(label: String): DpRect = text(label).assertIsDisplayed().bounds()
-
-    private fun withManualClock(block: () -> Unit) {
-        compose.mainClock.autoAdvance = false
-        try {
-            block()
-        } finally {
-            compose.mainClock.autoAdvance = true
-        }
-    }
-
-    private fun withNonTouchMode(block: () -> Unit) {
-        val input = InstrumentationRegistry.getInstrumentation()
-        input.setInTouchMode(false)
-        try {
-            block()
-        } finally {
-            input.resetInTouchMode()
-        }
-    }
 
     private fun drawFrames(count: Int) {
         repeat(count) {
@@ -322,7 +302,7 @@ class SettingsModalLayoutTest {
             assertEquals(MATCH_PARENT, window.attributes.height)
             window.decorView.height.also { assertTrue(it > 0) }
         }
-        withManualClock {
+        compose.withManualClock {
             compose.runOnIdle { loaded.value = true }
             repeat(6) {
                 compose.mainClock.advanceTimeByFrame()
@@ -380,7 +360,7 @@ class SettingsModalLayoutTest {
         val previewLeft = preview.bounds().left
         val previewHeight = sheet.bounds().height
 
-        withManualClock {
+        compose.withManualClock {
             fun show(page: String) {
                 compose.runOnIdle { step.value = page }
                 drawFrames(3)
@@ -482,7 +462,7 @@ class SettingsModalLayoutTest {
         assertEquals(optionsBounds.left + 16.dp, titleBounds.left)
         val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
 
-        withManualClock {
+        compose.withManualClock {
             open.performClick()
             drawFrames(3)
             lifecycle.assertState(setOf(true), setOf(false, true)) {
@@ -521,7 +501,7 @@ class SettingsModalLayoutTest {
     }
 
     @Test
-    fun pagedSheetKeepsBackPositionAndKeyboardFocusWhileTitleMoves() = withNonTouchMode {
+    fun pagedSheetKeepsBackPositionAndKeyboardFocusWhileTitleMoves() = compose.withKeyboardInput {
         val detail = mutableStateOf(false)
         val backFocus = FocusRequester()
         setThemedContent {
@@ -546,7 +526,7 @@ class SettingsModalLayoutTest {
         compose.runOnIdle { backFocus.requestFocus() }
         back.assertIsFocused()
 
-        withManualClock {
+        compose.withManualClock {
             text("Open accounts").performClick()
             repeat(5) { compose.mainClock.advanceTimeByFrame() }
             overviewTitle.assertDoesNotExist()
@@ -628,61 +608,63 @@ class SettingsModalLayoutTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h320dp")
-    fun interruptedSubpageReturnKeepsScrollAndChoiceFocusInShortWindow() = withNonTouchMode {
-        val showingModel = mutableStateOf(false)
-        val optionsScroll = ScrollState(0)
-        val choices = (1..20).map { "Model $it" }
-        val lifecycle = PageLifecycleTracker()
-        setThemedContent {
-            TwoPageSheet(
-                showingModel,
-                rootTitle = "Options",
-                detailTitle = "Model",
-                retainedRootScroll = optionsScroll,
-            ) { entryModel ->
-                lifecycle.Track(entryModel)
-                if (entryModel) {
-                    val focusedKey = remember { mutableStateOf<String?>(null) }
-                    SettingsChoiceFocus(focusedKey, choices[16], { it in choices }) { position ->
-                        Column(Modifier.fillMaxWidth()) {
-                            choices.forEach { choice ->
-                                SettingsRadioRow(
-                                    choice,
-                                    selected = choice == choices[16],
-                                    enabled = true,
-                                    supportingText = null,
-                                    modifier = position(choice),
-                                    onClick = {},
-                                )
+    fun interruptedSubpageReturnKeepsScrollAndChoiceFocusInShortWindow() =
+        compose.withKeyboardInput {
+            val showingModel = mutableStateOf(false)
+            val optionsScroll = ScrollState(0)
+            val choices = (1..20).map { "Model $it" }
+            val lifecycle = PageLifecycleTracker()
+            setThemedContent {
+                TwoPageSheet(
+                    showingModel,
+                    rootTitle = "Options",
+                    detailTitle = "Model",
+                    retainedRootScroll = optionsScroll,
+                ) { entryModel ->
+                    lifecycle.Track(entryModel)
+                    if (entryModel) {
+                        val focusedKey = remember { mutableStateOf<String?>(null) }
+                        SettingsChoiceFocus(focusedKey, choices[16], { it in choices }) { position
+                            ->
+                            Column(Modifier.fillMaxWidth()) {
+                                choices.forEach { choice ->
+                                    SettingsRadioRow(
+                                        choice,
+                                        selected = choice == choices[16],
+                                        enabled = true,
+                                        supportingText = null,
+                                        modifier = position(choice),
+                                        onClick = {},
+                                    )
+                                }
                             }
                         }
-                    }
-                } else {
-                    TextButton({ showingModel.value = true }, Modifier.height(56.dp)) {
-                        Text("Open model")
+                    } else {
+                        TextButton({ showingModel.value = true }, Modifier.height(56.dp)) {
+                            Text("Open model")
+                        }
                     }
                 }
             }
-        }
 
-        text("Open model").performClick()
-        val focusedChoice = text(choices[16])
-        text(choices.last()).performScrollTo().assertIsDisplayed()
-        focusedChoice.assertIsDisplayed().assertIsFocused()
-        assertTrue(verticalScrollOffset() > 0f)
-
-        withManualClock {
-            backButton().performClick()
-            drawFrames(2)
-            lifecycle.assertState(setOf(false), setOf(false, true))
             text("Open model").performClick()
-            drawFrames(1)
-            advanceAndSettle(256)
-            lifecycle.assertState(setOf(true), setOf(true))
-            assertTrue(verticalScrollOffset() > 0f)
+            val focusedChoice = text(choices[16])
+            text(choices.last()).performScrollTo().assertIsDisplayed()
             focusedChoice.assertIsDisplayed().assertIsFocused()
+            assertTrue(verticalScrollOffset() > 0f)
+
+            compose.withManualClock {
+                backButton().performClick()
+                drawFrames(2)
+                lifecycle.assertState(setOf(false), setOf(false, true))
+                text("Open model").performClick()
+                drawFrames(1)
+                advanceAndSettle(256)
+                lifecycle.assertState(setOf(true), setOf(true))
+                assertTrue(verticalScrollOffset() > 0f)
+                focusedChoice.assertIsDisplayed().assertIsFocused()
+            }
         }
-    }
 
     @Test
     @Config(qualifiers = "en-rUS-w600dp-h160dp")
@@ -723,7 +705,7 @@ class SettingsModalLayoutTest {
                 assertEquals(previousOffset, overviewScroll.value)
             }
 
-        withManualClock {
+        compose.withManualClock {
             open.performClick()
             drawFrames(3)
             assertScroll(setOf(true), setOf(false, true))
@@ -852,7 +834,7 @@ class SettingsModalLayoutTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h550dp")
-    fun addingFeedbackKeepsTheKeyboardReaderAndPinnedActionInPlace() = withNonTouchMode {
+    fun addingFeedbackKeepsTheKeyboardReaderAndPinnedActionInPlace() = compose.withKeyboardInput {
         val showFeedback = mutableStateOf(false)
         val snackbar = SnackbarHostState()
         lateinit var scope: CoroutineScope
