@@ -18,8 +18,8 @@ import kotlinx.coroutines.launch
  * Slot ownership ([running] becoming false) settles before [onSessionFailure], [onFailure], or
  * [onSuccess], so eviction handlers can call [cancel] uniformly across all slots without passing
  * [Job] references across boundaries. [onFinish] runs after those settlement callbacks when no
- * replacement read started, avoiding intermediate [StateFlow] frames with cleared progress before
- * the result or error is published.
+ * replacement read started, avoiding intermediate StateFlow frames with cleared progress before the
+ * result or error is published.
  */
 class CoalescedRead<T : Any>(
     private val scope: CoroutineScope,
@@ -91,6 +91,17 @@ class CoalescedRead<T : Any>(
                 fun current() = isActive && job === owner && canRead()
                 var retiredByOwner = false
                 var finished = false
+                fun finishAndMaybeRerun() {
+                    finished = true
+                    if (generation != myGeneration) return
+                    onFinish()
+                    if (generation != myGeneration) return
+                    val rerun = pending
+                    pending = false
+                    if (rerun && isActive && canRead()) {
+                        launch(supersede = false)
+                    }
+                }
 
                 try {
                     if (!current()) return@launch
@@ -125,34 +136,14 @@ class CoalescedRead<T : Any>(
                             return@launch
                         }
                         onFailure(error, denied)
-                        finished = true
-                        if (generation == myGeneration) {
-                            onFinish()
-                            if (generation == myGeneration) {
-                                val rerun = pending
-                                pending = false
-                                if (rerun && isActive && canRead()) {
-                                    launch(supersede = false)
-                                }
-                            }
-                        }
+                        finishAndMaybeRerun()
                         return@launch
                     }
                     val result = completed
                     retiredByOwner = true
                     job = null
-                    if (result != null && canRead()) onSuccess(result)
-                    finished = true
-                    if (generation == myGeneration) {
-                        onFinish()
-                        if (generation == myGeneration) {
-                            val rerun = pending
-                            pending = false
-                            if (rerun && isActive && canRead()) {
-                                launch(supersede = false)
-                            }
-                        }
-                    }
+                    if (result != null) onSuccess(result)
+                    finishAndMaybeRerun()
                 } finally {
                     if (job === owner) {
                         pending = false

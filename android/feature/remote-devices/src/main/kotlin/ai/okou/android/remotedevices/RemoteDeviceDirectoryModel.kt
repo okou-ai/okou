@@ -1160,16 +1160,21 @@ class RemoteDeviceDirectoryModel(
                 directoryConfirmedAt = null,
                 directoryRefreshing = false,
                 directoryStartedAt = null,
+                directoryFailure = null,
+                directoryFailureRound = null,
                 presenceByHostId = emptyMap(),
                 releases = null,
                 updatingDeviceVersions = emptyMap(),
                 orgMembers = null,
                 orgMembersLoading = false,
                 orgMembersStartedAt = null,
+                orgMembersFailed = false,
                 cloudUsage = null,
                 cloudConfirmedAt = null,
                 cloudRefreshing = false,
                 cloudStartedAt = null,
+                cloudFailed = false,
+                cloudFailureRound = null,
             )
         }
     }

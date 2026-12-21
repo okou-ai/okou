@@ -477,9 +477,10 @@ class ConnectorApiFixture(
                         accountsReplyGate?.await()
                     }
                     if (url.encodedPath == "/api/custom-connectors" && request.method == "GET") {
+                        val gate = customConnectorsReplyGate
                         customConnectorRequests.incrementAndGet()
                         customConnectorsRequested?.countDown()
-                        customConnectorsReplyGate?.await()
+                        gate?.await()
                     }
                     if (
                         request.method == "GET" &&
@@ -509,8 +510,9 @@ class ConnectorApiFixture(
                                 (filteredDiscoveryRequested != null ||
                                     filteredDiscoveryGate != null)
                         ) {
+                            val gate = filteredDiscoveryGate
                             filteredDiscoveryRequested?.countDown()
-                            filteredDiscoveryGate?.await()
+                            gate?.await()
                         } else {
                             discoveryRequested.countDown()
                             discoveryGate?.await()

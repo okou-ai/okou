@@ -624,7 +624,7 @@ class BankingActionModel(
     ) {
         val disabled = error is ApiFailure.Http && error.status == 403 && error.code == "FORBIDDEN"
         val sessionFailure = !disabled && error.isWorkspaceSessionFailure()
-        val clearCached = disabled || error.isAuthorizationLostFailure()
+        val clearCached = error.isAuthorizationLostFailure()
         val failedWrite = write?.takeUnless { reading || disabled || it == BankingWrite.Continue }
         mutable.update {
             it.copy(

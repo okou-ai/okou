@@ -560,6 +560,20 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
             assertNotNull(model.uiState.value.cloudUsage)
             assertNotNull(model.uiState.value.orgMembers)
 
+            val transientError = ApiFailure.Http(400, "BAD_REQUEST", "Transient", null)
+            h.service.listDevicesHandler = { throw transientError }
+            h.service.cloudUsageHandler = { throw transientError }
+            h.service.orgMembersHandler = { throw transientError }
+            model.foregroundChanged(false)
+            model.foregroundChanged(true)
+            model.loadOrgMembers(force = true)
+            runCurrent()
+            assertEquals(RemoteDeviceReadFailure.Transient, model.uiState.value.directoryFailure)
+            assertNotNull(model.uiState.value.directoryFailureRound)
+            assertTrue(model.uiState.value.cloudFailed)
+            assertNotNull(model.uiState.value.cloudFailureRound)
+            assertTrue(model.uiState.value.orgMembersFailed)
+
             h.service.listDevicesHandler = {
                 throw ApiFailure.Http(401, "UNAUTHORIZED", "Expired", null)
             }
@@ -569,8 +583,13 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
             assertFalse(authorized)
             assertEquals(1, failures.size)
             assertNull(model.uiState.value.devices)
+            assertNull(model.uiState.value.directoryFailure)
+            assertNull(model.uiState.value.directoryFailureRound)
             assertNull(model.uiState.value.cloudUsage)
+            assertFalse(model.uiState.value.cloudFailed)
+            assertNull(model.uiState.value.cloudFailureRound)
             assertNull(model.uiState.value.orgMembers)
+            assertFalse(model.uiState.value.orgMembersFailed)
             assertNull(model.uiState.value.releases)
             assertFalse(model.uiState.value.directoryRefreshing)
             assertNull(model.uiState.value.directoryStartedAt)

@@ -522,9 +522,9 @@ class BuiltInToolsSettings(
         mutable.update { if (it.pendingImage != null) it.copy(pendingImage = null) else it }
     }
 
-    fun evictCatalog(unavailable: Boolean = false) {
+    fun evictCatalog() {
         catalogRead.cancel()
-        publishCatalog(catalogState.evicted(unavailable = unavailable))
+        publishCatalog(catalogState.evicted())
     }
 
     fun synchronizeAfterSessionFailure() {
