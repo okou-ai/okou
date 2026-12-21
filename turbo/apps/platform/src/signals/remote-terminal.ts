@@ -113,6 +113,9 @@ export function createTerminalSignals(sidebar?: TerminalNavigation) {
                 update,
                 close,
                 resume,
+                rtt: () => {
+                  return response.body.session.networkStats?.()?.rttMs;
+                },
                 sidebar: embedded
                   ? {
                       active: () => {
@@ -278,6 +281,7 @@ async function runView(
     update,
     close,
     resume,
+    rtt,
     sidebar,
     ready,
   }: {
@@ -286,6 +290,7 @@ async function runView(
     update: (change: Partial<View>) => void;
     close: () => void;
     resume: string | undefined;
+    rtt: () => number | undefined;
     sidebar: SidebarSession | undefined;
     ready: (send: (action: TerminalAction) => void) => void;
   },
@@ -304,7 +309,7 @@ async function runView(
     send,
     update,
     ready,
-    { resume, sidebar },
+    { resume, sidebar, rtt },
     signal,
   );
   async function fit(focus = false) {
@@ -375,14 +380,13 @@ async function runView(
         break;
       }
       case "detached": {
-        detached();
         id = undefined;
         control = false;
         // Ghostty can reuse cells from the previous screen after a resize and reset.
         screen?.term.reset();
         screen?.term.clear();
         update({ id, control, phase: "ready" });
-        refresh();
+        detached();
         break;
       }
       case "ended": {
@@ -391,7 +395,7 @@ async function runView(
       }
       case "unavailable": {
         update({ phase: "unavailable" });
-        refresh();
+        refresh(true);
         break;
       }
     }
@@ -449,46 +453,61 @@ function trackSessions(
   {
     resume,
     sidebar,
-  }: { resume: string | undefined; sidebar: SidebarSession | undefined },
+    rtt,
+  }: {
+    resume: string | undefined;
+    sidebar: SidebarSession | undefined;
+    rtt: () => number | undefined;
+  },
   signal: AbortSignal,
 ) {
   let firstList = true;
   let followExit = false;
   let order: string[] = [];
   let requestedAt: number | undefined;
-  function refresh() {
-    if (requestedAt === undefined) {
+  let watching = false;
+  function refresh(explicit = false) {
+    if ((!watching || explicit) && requestedAt === undefined) {
       requestedAt = monotonicNow();
-      send({ type: "list" });
+      send({ type: "list", watch: true });
     }
   }
   ready((action) => {
     if (action.type === "list") {
-      refresh();
+      refresh(true);
       return;
     }
     send(action);
   });
-  // One outstanding list doubles as an end-to-end latency sample and
-  // discovers shells started or renamed while we are viewing another tab.
-  setLoop(
-    () => {
-      if (firstList || !document.hidden) {
-        refresh();
-      }
-      return false;
-    },
-    3000,
-    signal,
-    { testIntervalMs: 3000 },
-  );
+  refresh();
   function receiveList(
     message: Extract<Awaited<ReturnType<Channel["receive"]>>, { type: "list" }>,
   ) {
+    if (firstList) {
+      watching = message.watch === true;
+      // Web to older hosts. Remove the timer when both Node and Desktop
+      // minimum versions require hosts that acknowledge list subscriptions.
+      if (!watching) {
+        setLoop(
+          () => {
+            if (!firstList && !document.hidden) {
+              refresh();
+            }
+            return false;
+          },
+          3000,
+          signal,
+          { testIntervalMs: 3000 },
+        );
+      }
+    }
+    const sample = watching ? rtt() : undefined;
     const latency =
-      requestedAt === undefined
-        ? undefined
-        : Math.round(monotonicNow() - requestedAt);
+      sample !== undefined
+        ? Math.round(sample)
+        : requestedAt === undefined
+          ? undefined
+          : Math.round(monotonicNow() - requestedAt);
     requestedAt = undefined;
     const { titles } = message;
     // The node's UUID order is not creation order. Don't move existing tabs.
@@ -501,7 +520,7 @@ function trackSessions(
       }),
     ];
     const ids = order;
-    update({ ids, titles, latency });
+    update({ ids, titles, ...(latency === undefined ? {} : { latency }) });
     if (followExit) {
       followExit = false;
       if (sidebar?.active()) {
@@ -534,6 +553,8 @@ function trackSessions(
     receiveList,
     detached: () => {
       followExit = Boolean(sidebar?.active());
+      // A removal snapshot can arrive before the detached frame.
+      refresh(followExit);
     },
   };
 }

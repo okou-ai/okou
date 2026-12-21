@@ -22,6 +22,18 @@ public struct DesktopPermissions: Sendable {
     }
   }
 
+  /// Keep revocation checks while the host serves. A permission prompt gets
+  /// a short fast window even when the user chose to stay offline.
+  public static func checkInterval(
+    hostActive: Bool, wantsOnline: Bool, granted: Bool, prompting: Bool, observesPrivacy: Bool
+  ) -> Duration? {
+    if hostActive { return .seconds(5) }
+    if granted { return nil }
+    if prompting { return .seconds(1) }
+    guard wantsOnline else { return nil }
+    return .seconds(observesPrivacy ? 300 : 5)
+  }
+
   private let read: @Sendable () -> Snapshot
   private let promptAccessibility: @Sendable () -> Void
   private let promptScreenRecording: @Sendable () async -> Void

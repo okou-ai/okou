@@ -132,6 +132,29 @@ pub(crate) async fn register_host() -> io::Result<()> {
     Ok(())
 }
 
+/// The long-lived helper only forwards invalidations. Always read TCC grants
+/// in a fresh signed process since the capture preflight can be cached.
+#[cfg(target_os = "macos")]
+pub(crate) async fn watch_screen(check: &tokio::sync::Notify) -> io::Result<()> {
+    use std::process::Stdio;
+    use tokio::io::AsyncReadExt;
+
+    let mut child = Command::new(helpers()?.join("okou-screen"))
+        .arg("--watch-permissions")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?;
+    let mut stdout = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
+    tokio::time::timeout(std::time::Duration::from_secs(5), stdout.read_u8()).await??;
+    check.notify_one();
+    let mut events = [0; 256];
+    while stdout.read(&mut events).await? > 0 {
+        check.notify_one();
+    }
+    Err(io::ErrorKind::UnexpectedEof.into())
+}
+
 pub(crate) async fn screen() -> io::Result<Screen> {
     let probe = output(Command::new(helpers()?.join("okou-screen")).arg("--diagnose")).await?;
     Ok(serde_json::from_str(&probe)?)

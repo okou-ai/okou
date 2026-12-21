@@ -113,6 +113,9 @@ async fn serve(mut client: UnixStream, node: &NodeContext) -> io::Result<()> {
             node.desktop_version.is_some(),
         )
         .await;
+        if request == Request::Recheck && node.kind == crate::node::context::NodeKind::Standalone {
+            node.screen_check.notify_one();
+        }
     }
     client.write_all(&serde_json::to_vec(&report)?).await
 }

@@ -104,6 +104,7 @@ interface TerminalPeer {
   ids: string[];
   requests: unknown[];
   exitOnAttach?: boolean;
+  supportsWatch?: boolean;
 }
 async function listTerminals(stream: TestStream, peer: TerminalPeer) {
   const { receive, send } = await quicPeer(stream);
@@ -113,49 +114,55 @@ async function listTerminals(stream: TestStream, peer: TerminalPeer) {
     size.writeUInt32BE(payload.length);
     return send(Buffer.concat([size, payload]));
   }
+  let watching = false;
+  function snapshot(second: string) {
+    return publish({
+      type: "list",
+      ids: peer.ids,
+      ...(watching ? { watch: true } : {}),
+      titles: Object.fromEntries(
+        peer.ids.map((id, i) => {
+          return [id, i === 0 ? "Build" : second];
+        }),
+      ),
+    });
+  }
   for (;;) {
     const frame = await receive();
     if (!frame) {
       return;
     }
     const request: unknown = JSON.parse(frame.subarray(4).toString());
-    if (
-      typeof request === "object" &&
-      request &&
-      "type" in request &&
-      request.type === "list"
-    ) {
-      await publish({
-        type: "list",
-        ids: peer.ids,
-        titles: Object.fromEntries(
-          peer.ids.map((id, i) => {
-            return [id, i === 0 ? "Build" : "Logs"];
-          }),
-        ),
-      });
-    } else {
-      if (
-        typeof request === "object" &&
-        request &&
-        "type" in request &&
-        request.type === "attach" &&
-        "id" in request
-      ) {
-        if (peer.exitOnAttach) {
-          peer.ids.shift();
-          await publish({ type: "detached" });
-        } else {
-          await publish({
-            type: "snapshot",
-            id: request.id,
-            cols: 80,
-            rows: 24,
-          });
+    if (!request || typeof request !== "object" || !("type" in request)) {
+      throw new Error("Invalid terminal request");
+    }
+    if (request.type === "list") {
+      watching = Boolean(
+        peer.supportsWatch && "watch" in request && request.watch === true,
+      );
+      await snapshot(peer.supportsWatch ? "Idle" : "Logs");
+      continue;
+    }
+    if (request.type === "attach" && "id" in request) {
+      if (peer.exitOnAttach) {
+        peer.ids.shift();
+        if (watching) {
+          await snapshot("Logs");
+        }
+        await publish({ type: "detached" });
+      } else {
+        await publish({
+          type: "snapshot",
+          id: request.id,
+          cols: 80,
+          rows: 24,
+        });
+        if (watching) {
+          await snapshot("Logs");
         }
       }
-      peer.requests.push(request);
     }
+    peer.requests.push(request);
   }
 }
 function mockDesktopRenderer() {
@@ -1001,7 +1008,7 @@ test.each([true, false])(
     context.mocks.browser.visibilityState("visible");
     const ids = existing ? [crypto.randomUUID(), crypto.randomUUID()] : [];
     const requests: unknown[] = [];
-    arrangeDesktop({ ids, requests });
+    arrangeDesktop({ ids, requests, supportsWatch: existing });
     await setupPage({
       context,
       path: "/connectors?scope=remote-control",
@@ -1049,37 +1056,45 @@ test.each([true, false])(
   },
 );
 
-test("when shells exit the sidebar follows the remaining session then returns to the dashboard without starting a shell", async () => {
-  const connectionId = crypto.randomUUID();
-  mockDevice(connectionId);
-  context.mocks.browser.secureContext();
-  context.mocks.browser.visibilityState("visible");
-  const first = crypto.randomUUID(),
-    second = crypto.randomUUID();
-  const requests: unknown[] = [];
-  arrangeDesktop({ ids: [first, second], requests, exitOnAttach: true });
-  await setupPage({
-    context,
-    path: "/connectors?scope=remote-control",
-    featureSwitches: {
-      [FeatureSwitchKey.Computers]: true,
-    },
-  });
-  click(await findFastControl("link", /Build Mac/));
-  click(await findFastControl("tab", "Terminal"));
-  await waitFor(() => {
-    expect(requests).toStrictEqual([
-      { type: "attach", id: first },
-      { type: "attach", id: second },
-    ]);
-  });
-  await waitFor(() => {
-    expect(queryFastControl("tab", "Dashboard")).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-  });
-});
+test.each([true, false])(
+  "when shells exit the sidebar follows the remaining session then returns to the dashboard without starting a shell (watch: %s)",
+  async (supportsWatch) => {
+    const connectionId = crypto.randomUUID();
+    mockDevice(connectionId);
+    context.mocks.browser.secureContext();
+    context.mocks.browser.visibilityState("visible");
+    const first = crypto.randomUUID(),
+      second = crypto.randomUUID();
+    const requests: unknown[] = [];
+    arrangeDesktop({
+      ids: [first, second],
+      requests,
+      exitOnAttach: true,
+      supportsWatch,
+    });
+    await setupPage({
+      context,
+      path: "/connectors?scope=remote-control",
+      featureSwitches: {
+        [FeatureSwitchKey.Computers]: true,
+      },
+    });
+    click(await findFastControl("link", /Build Mac/));
+    click(await findFastControl("tab", "Terminal"));
+    await waitFor(() => {
+      expect(requests).toStrictEqual([
+        { type: "attach", id: first },
+        { type: "attach", id: second },
+      ]);
+    });
+    await waitFor(() => {
+      expect(queryFastControl("tab", "Dashboard")).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+    });
+  },
+);
 
 function clipPacket(kind: number, body = Buffer.alloc(0)) {
   const frame = Buffer.alloc(5);

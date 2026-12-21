@@ -7,7 +7,7 @@ use nix::{
     fcntl::{FcntlArg, FdFlag, OFlag, fcntl},
     pty::{Winsize, openpty},
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::{
     collections::BTreeMap,
@@ -17,12 +17,12 @@ use std::{
     os::fd::AsRawFd,
     path::PathBuf,
     process::Stdio,
-    sync::{Arc, Mutex, Weak},
+    sync::{Arc, Mutex},
     time::Duration,
 };
 use tokio::{
     io::{AsyncRead, AsyncWrite, unix::AsyncFd},
-    sync::{broadcast, mpsc},
+    sync::{broadcast, mpsc, watch},
 };
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -33,7 +33,11 @@ const EXIT_DRAIN_TIMEOUT: Duration = Duration::from_millis(200);
 const KILL_GRACE: Duration = Duration::from_millis(200);
 
 #[derive(Default)]
-pub(super) struct Hub(Arc<Mutex<BTreeMap<Uuid, Session>>>);
+pub(super) struct Hub {
+    sessions: Arc<Mutex<BTreeMap<Uuid, Session>>>,
+    changes: watch::Sender<()>,
+    updates: Arc<super::context::UpdateWindow>,
+}
 
 struct Session {
     master: Arc<AsyncFd<File>>,
@@ -49,15 +53,21 @@ impl Drop for Session {
 
 // Keep the shell's OSC title with the PTY even when there are no viewers.
 // vt100 already handles control sequences split across reads.
-#[derive(Default)]
-struct Title(String);
+struct Title {
+    text: String,
+    changes: watch::Sender<()>,
+}
 impl vt100::Callbacks for Title {
     fn set_window_title(&mut self, _: &mut vt100::Screen, title: &[u8]) {
-        self.0 = String::from_utf8_lossy(title)
+        let text: String = String::from_utf8_lossy(title)
             .chars()
             .filter(|c| !c.is_control())
             .take(96)
             .collect();
+        if self.text != text {
+            self.text = text;
+            self.changes.send_replace(());
+        }
     }
 }
 
@@ -74,16 +84,44 @@ enum Event {
     Control(Uuid),
 }
 
+#[derive(Serialize)]
+#[serde(tag = "type", rename = "list")]
+struct SessionList {
+    ids: Vec<Uuid>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    titles: BTreeMap<Uuid, String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    watch: bool,
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 enum Request {
-    List,
-    Create { cwd: Option<PathBuf> },
-    Attach { id: Uuid },
-    End { id: Uuid },
-    Take { id: Uuid },
-    Input { id: Uuid, data: String },
-    Resize { id: Uuid, cols: u16, rows: u16 },
+    List {
+        #[serde(default)]
+        watch: bool,
+    },
+    Create {
+        cwd: Option<PathBuf>,
+    },
+    Attach {
+        id: Uuid,
+    },
+    End {
+        id: Uuid,
+    },
+    Take {
+        id: Uuid,
+    },
+    Input {
+        id: Uuid,
+        data: String,
+    },
+    Resize {
+        id: Uuid,
+        cols: u16,
+        rows: u16,
+    },
 }
 
 // Use the installed Ghostty startup files, never modify the user's dotfiles.
@@ -139,12 +177,13 @@ fn dimensions(cols: NonZeroU16, rows: NonZeroU16) -> Winsize {
 }
 
 impl Session {
-    fn start(
-        id: Uuid,
-        controller: Uuid,
-        cwd: Option<PathBuf>,
-        sessions: Weak<Mutex<BTreeMap<Uuid, Session>>>,
-    ) -> io::Result<Self> {
+    fn start(id: Uuid, controller: Uuid, cwd: Option<PathBuf>, hub: &Hub) -> io::Result<Self> {
+        let activity = hub
+            .updates
+            .enter()
+            .ok_or(io::ErrorKind::ConnectionAborted)?;
+        let sessions = Arc::downgrade(&hub.sessions);
+        let changes = hub.changes.clone();
         let cols = vt100::Parser::DEFAULT_COLS;
         let rows = vt100::Parser::DEFAULT_ROWS;
         let pair = openpty(Some(&dimensions(cols, rows)), None)?;
@@ -178,7 +217,15 @@ impl Session {
             DropPolicy::KillGroup,
         )?;
         let state = Arc::new(Mutex::new(Screen {
-            parser: vt100::Parser::new_with_callbacks(rows, cols, 0, Title::default()),
+            parser: vt100::Parser::new_with_callbacks(
+                rows,
+                cols,
+                0,
+                Title {
+                    text: String::new(),
+                    changes: changes.clone(),
+                },
+            ),
             controller,
             events: broadcast::channel(128).0,
         }));
@@ -191,6 +238,7 @@ impl Session {
             stop: stop.clone(),
         };
         tokio::spawn(async move {
+            let _activity = activity;
             let exited = {
                 let reader = read_pty(master.clone(), state.clone());
                 let writer = write_pty(master, state, input_rx);
@@ -211,11 +259,14 @@ impl Session {
                     }
                 }
             };
-            if let Some(sessions) = sessions.upgrade() {
-                sessions
+            if let Some(sessions) = sessions.upgrade()
+                && sessions
                     .lock()
                     .unwrap_or_else(|e| e.into_inner())
-                    .remove(&id);
+                    .remove(&id)
+                    .is_some()
+            {
+                changes.send_replace(());
             }
             stop.cancel();
             if !exited {
@@ -312,14 +363,36 @@ enum SessionTarget {
 }
 
 impl Hub {
-    pub(super) fn is_empty(&self) -> bool {
-        self.sessions().is_empty()
+    pub(super) fn new(updates: Arc<super::context::UpdateWindow>) -> Self {
+        Self {
+            updates,
+            ..Self::default()
+        }
     }
+
     pub fn clear(&self) {
-        self.sessions().clear();
+        let mut sessions = self.sessions();
+        if !sessions.is_empty() {
+            sessions.clear();
+            self.changes.send_replace(());
+        }
+    }
+
+    fn list(&self, watch: bool) -> SessionList {
+        let sessions = self.sessions();
+        let ids = sessions.keys().copied().collect();
+        let mut titles = BTreeMap::new();
+        for (id, session) in sessions.iter() {
+            let screen = session.screen();
+            let title = &screen.parser.callbacks().text;
+            if !title.is_empty() {
+                titles.insert(*id, title.clone());
+            }
+        }
+        SessionList { ids, titles, watch }
     }
     fn sessions(&self) -> std::sync::MutexGuard<'_, BTreeMap<Uuid, Session>> {
-        let mut sessions = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
         sessions.retain(|_, s| !s.stop.is_cancelled());
         sessions
     }
@@ -336,10 +409,8 @@ impl Hub {
                     return Err(io::ErrorKind::StorageFull.into());
                 }
                 let id = Uuid::new_v4();
-                sessions.insert(
-                    id,
-                    Session::start(id, viewer, cwd, Arc::downgrade(&self.0))?,
-                );
+                sessions.insert(id, Session::start(id, viewer, cwd, self)?);
+                self.changes.send_replace(());
                 id
             }
         };
@@ -389,6 +460,8 @@ pub(super) async fn serve(io: impl AsyncRead + AsyncWrite + Unpin, hub: &Hub) ->
     let viewer = Uuid::new_v4();
     let (mut reader, mut out) = tokio::io::split(io);
     let mut view: Option<View> = None;
+    let mut changes = hub.changes.subscribe();
+    let mut watching = false;
     loop {
         // Keep a partial request alive while output is flowing.
         let request = read_json::<Request>(&mut reader);
@@ -396,6 +469,9 @@ pub(super) async fn serve(io: impl AsyncRead + AsyncWrite + Unpin, hub: &Hub) ->
         let action = loop {
             tokio::select! {
                 request=&mut request=>break request?,
+                Ok(()) = changes.changed(), if watching => {
+                    write_json(&mut out, &hub.list(true)).await?;
+                }
                 event=next_event(&mut view)=>match event{
                     Some(Event::Output(bytes))=>output(&mut out,&bytes).await?,
                     Some(Event::Size(cols,rows))=>write_json(&mut out,&json!({"type":"size","cols":cols,"rows":rows})).await?,
@@ -406,31 +482,20 @@ pub(super) async fn serve(io: impl AsyncRead + AsyncWrite + Unpin, hub: &Hub) ->
         };
         let attached = view.as_ref().map(|v| v.id);
         let target = match action {
-            Request::List => {
-                let list = {
-                    let sessions = hub.sessions();
-                    let ids: Vec<_> = sessions.keys().collect();
-                    let mut titles = BTreeMap::new();
-                    for (id, session) in sessions.iter() {
-                        let screen = session.screen();
-                        let title = &screen.parser.callbacks().0;
-                        if !title.is_empty() {
-                            titles.insert(*id, title.clone());
-                        }
-                    }
-                    if titles.is_empty() {
-                        json!({"type":"list","ids":ids})
-                    } else {
-                        json!({"type":"list","ids":ids,"titles":titles})
-                    }
-                };
-                write_json(&mut out, &list).await?;
+            Request::List { watch } => {
+                // Mark before taking the snapshot. Changes during a slow write
+                // coalesce into one subsequent snapshot, including on first use.
+                watching = watch;
+                changes.borrow_and_update();
+                write_json(&mut out, &hub.list(watching)).await?;
                 continue;
             }
             Request::Create { cwd } => SessionTarget::New(cwd),
             Request::Attach { id } => SessionTarget::Existing(id),
             Request::End { id } => {
-                hub.sessions().remove(&id);
+                if hub.sessions().remove(&id).is_some() {
+                    hub.changes.send_replace(());
+                }
                 write_json(&mut out, &json!({"type":"ended","id":id})).await?;
                 continue;
             }
@@ -574,7 +639,7 @@ mod tests {
                 view.events.recv().await.unwrap();
                 let sessions = hub.sessions();
                 let screen = sessions.get(&view.id).unwrap().screen();
-                if screen.parser.callbacks().0 == "worker" {
+                if screen.parser.callbacks().text == "worker" {
                     break;
                 }
             }
@@ -588,12 +653,74 @@ mod tests {
                 .await
                 .unwrap();
             let list: Value = read_json(&mut client).await.unwrap();
-            assert_eq!(list["ids"][0], id);
-            assert_eq!(list["titles"][&id], "worker");
+            assert_eq!(
+                list,
+                json!({"type":"list","ids":[id],"titles":{&id:"worker"}})
+            );
+            write_json(&mut client, &json!({"type":"end", "id":id}))
+                .await
+                .unwrap();
+            let ended: Value = read_json(&mut client).await.unwrap();
+            assert_eq!(ended, json!({"type":"ended", "id":id}));
+            write_json(&mut client, &json!({"type":"list"}))
+                .await
+                .unwrap();
+            let empty: Value = read_json(&mut client).await.unwrap();
+            assert_eq!(empty, json!({"type":"list","ids":[]}));
         };
         tokio::select! {
             result = serve(server, &hub) => panic!("unexpected disconnect: {result:?}"),
             () = request => {}
+        }
+    }
+
+    #[tokio::test]
+    async fn a_watcher_sees_a_detached_shell_change_title_and_exit_before_update() {
+        let hub = Hub::default();
+        let (server, mut client) = tokio::io::duplex(65536);
+        let request = async {
+            write_json(&mut client, &json!({"type":"list","watch":true}))
+                .await
+                .unwrap();
+            let initial: Value = read_json(&mut client).await.unwrap();
+            assert_eq!(initial, json!({"type":"list","watch":true,"ids":[]}));
+
+            let viewer = Uuid::new_v4();
+            let (view, ..) = hub.attach(SessionTarget::New(None), viewer).unwrap();
+            let id = view.id;
+            drop(view);
+            let list: Value = read_json(&mut client).await.unwrap();
+            assert_eq!(list["ids"], json!([id]));
+            hub.updates.prepare();
+            let reconnected = hub
+                .updates
+                .enter()
+                .expect("can reattach during an update wait");
+            hub.input(
+                id,
+                viewer,
+                b"printf '\\033]2;running\\007'; read -r line; exit\n".to_vec(),
+            );
+            loop {
+                let list: Value = read_json(&mut client).await.unwrap();
+                if list["titles"][id.to_string()] == "running" {
+                    break;
+                }
+            }
+            drop(reconnected);
+            hub.input(id, viewer, b"done\n".to_vec());
+            loop {
+                let list: Value = read_json(&mut client).await.unwrap();
+                if list["ids"] == json!([]) {
+                    break;
+                }
+            }
+            hub.updates.ready.notified().await;
+            assert!(hub.updates.enter().is_none());
+        };
+        tokio::select! {
+            result = serve(server, &hub) => panic!("unexpected disconnect: {result:?}"),
+            result = tokio::time::timeout(Duration::from_secs(5), request) => result.unwrap(),
         }
     }
 
@@ -653,7 +780,7 @@ mod tests {
             "final output was dropped on shell exit: {text:?}"
         );
         // Dead session was eagerly removed from Hub without needing a viewer poll.
-        assert!(hub.0.lock().unwrap().is_empty());
+        assert!(hub.sessions.lock().unwrap().is_empty());
 
         // 2. Concurrent input/resize while a PTY exits must not kill the viewer connection.
         write_json(&mut client_io, &json!({"type": "create"}))

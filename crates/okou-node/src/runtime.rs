@@ -236,7 +236,15 @@ pub async fn run_node_service(
     // Use a single writer for permission changes, address updates and token
     // refreshes so a slow request cannot overwrite a newer home relay.
     let publish = async {
-        let mut observed = (capabilities.clone(), permissions.clone());
+        let mut observed = (capabilities, permissions);
+        let (local, mut latest) = tokio::sync::watch::channel(observed.clone());
+        #[cfg(target_os = "macos")]
+        let _monitor = tokio_util::task::AbortOnDropHandle::new(tokio::spawn(monitor_screen(
+            node.clone(),
+            local,
+        )));
+        #[cfg(not(target_os = "macos"))]
+        drop(local);
         // Configured relays can change without iroh selecting a new home.
         let mut check_now = true;
         let mut unpublished = false;
@@ -246,25 +254,13 @@ pub async fn run_node_service(
             } else {
                 tokio::select! {
                     Some(event) = iroh_runtime.next_event() => Some(event),
-                    // Only macOS needs to probe OS permissions. A failed state
-                    // change also needs another chance if the address stays put.
-                    () = tokio::time::sleep(Duration::from_secs(15)),
-                        if cfg!(target_os = "macos") || unpublished => None,
+                    Ok(()) = latest.changed() => None,
+                    () = tokio::time::sleep(Duration::from_secs(15)), if unpublished => None,
                     else => return,
                 }
             };
-            #[cfg(target_os = "macos")]
-            let (caps, perms) = {
-                let mut caps = capabilities.clone();
-                let perms = refresh_screen(&node, &mut caps).await;
-                (caps, perms)
-            };
-            #[cfg(not(target_os = "macos"))]
-            let (caps, perms) = (capabilities.clone(), permissions.clone());
+            let (caps, perms) = latest.borrow_and_update().clone();
             let permissions_changed = observed.0 != caps || observed.1 != perms;
-            if event.is_none() && !unpublished && !permissions_changed {
-                continue;
-            }
             let transport = iroh_runtime.registration(&options.installation_id);
             let same_addresses = published_transport.as_ref().is_some_and(|old| {
                 old.relay_urls == transport.relay_urls && old.direct_addrs == transport.direct_addrs
@@ -346,6 +342,44 @@ pub async fn run_node_service(
         return Err(fatal);
     }
     Ok(())
+}
+
+#[cfg(target_os = "macos")]
+async fn monitor_screen(
+    node: Arc<NodeContext>,
+    state: tokio::sync::watch::Sender<(Vec<String>, HostPermissions)>,
+) {
+    let mut capabilities = state.borrow().0.clone();
+    let events = crate::doctor::mac::watch_screen(&node.screen_check);
+    tokio::pin!(events);
+    let mut watching = true;
+    loop {
+        // Darwin notifications are advisory. Keep the previous revocation
+        // bound during capture and when notifications are unavailable.
+        let seconds = if !watching || node.native_screen.receiver_count() > 0 {
+            15
+        } else {
+            300
+        };
+        tokio::select! {
+            result = &mut events, if watching => {
+                watching = false;
+                if let Err(error) = result {
+                    tracing::warn!(%error, "macOS permission notifications unavailable");
+                }
+            }
+            () = node.screen_check.notified() => {}
+            () = tokio::time::sleep(Duration::from_secs(seconds)) => {}
+        }
+        let permissions = refresh_screen(&node, &mut capabilities).await;
+        state.send_if_modified(|current| {
+            if current.0 == capabilities && current.1 == permissions {
+                return false;
+            }
+            *current = (capabilities.clone(), permissions);
+            true
+        });
+    }
 }
 
 #[cfg(target_os = "macos")]

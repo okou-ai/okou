@@ -10,15 +10,31 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from threading import Thread
+from threading import Event, Thread
 import time
 
 
 class OfflineHostAPI(BaseHTTPRequestHandler):
     # The host registers once. Keep both transports offline so doctor can
     # inspect the running service without contacting real infrastructure.
+    screen_enabled = Event()
+    screen_removed = Event()
+
     def do_POST(self):
-        self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        if self.path.endswith("/state"):
+            state = json.loads(body)
+            recording = state["permissions"]["screenRecording"]
+            advertised = "node.screen.v2" in state["supportedCapabilities"]
+            if recording and advertised:
+                self.screen_enabled.set()
+            elif self.screen_enabled.is_set() and not recording and not advertised:
+                self.screen_removed.set()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(b'{"ok":true,"hostId":"761421e8-1741-43be-9581-e90f45709e0c"}')
+            return
         if self.path != "/api/computer-use/hosts/register":
             self.send_response(503)
             self.end_headers()
@@ -58,16 +74,25 @@ def permission_fixture(binary, home, api_url):
     node = contents / "MacOS/okou-node"
     node.parent.mkdir()
     shutil.copy2(binary, node)
+    os.mkfifo(home / "notification")
     screen = tools / "okou-screen"
     screen.write_text("""#!/bin/sh
 case "$1" in
   --check-host|--register-host) test ! -f "$HOME/unregistered"; exit $? ;;
+  --watch-permissions)
+    printf x
+    read -r event < "$HOME/notification" || exit 1
+    touch "$HOME/revoked"
+    printf x
+    read -r done
+    exit ;;
   --diagnose) ;;
   *) exit 1 ;;
 esac
 recording=false
 locked=false
 test -f "$HOME/guided" && recording=true
+test -f "$HOME/revoked" && recording=false
 test -f "$HOME/locked" && locked=true
 printf '{"console":true,"accessibility":true,"recording":%s,"locked":%s}' "$recording" "$locked"
 """)
@@ -184,6 +209,14 @@ def check(node, home, embedded, api_url, simulate=False):
                     assert "No graphical session" in result.stdout
             if simulate:
                 check_transitions(node, home, env)
+                assert OfflineHostAPI.screen_enabled.wait(10), "doctor grant was not published"
+                # A passive notification must withdraw capture without another doctor call.
+                descriptor = os.open(home / "notification", os.O_RDWR | os.O_NONBLOCK)
+                try:
+                    os.write(descriptor, b"revoke\n")
+                    assert OfflineHostAPI.screen_removed.wait(10), "revocation was not published"
+                finally:
+                    os.close(descriptor)
         finally:
             host.terminate()
             try:
@@ -201,6 +234,17 @@ if __name__ == "__main__":
             helper = contents / "Helpers/okou-screen"
             for flag in ["--register-host", "--check-host"]:
                 subprocess.run([helper, flag], check=True, timeout=10)
+            # The observer is passive and bound to the parent's lifetime.
+            with subprocess.Popen([helper, "--watch-permissions"], stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE) as observer:
+                try:
+                    assert select.select([observer.stdout], [], [], 10)[0]
+                    assert observer.stdout.read(1) == bytes([1])
+                    observer.stdin.close()
+                    assert observer.wait(timeout=5) == 0
+                finally:
+                    if observer.poll() is None:
+                        observer.kill()
             permission_fixture(Path(sys.argv[1]).resolve(), Path(directory) / "fixture", url)
         if len(sys.argv) > 2:
             check(Path(sys.argv[2]).resolve(), Path(directory) / "embedded", True, url)

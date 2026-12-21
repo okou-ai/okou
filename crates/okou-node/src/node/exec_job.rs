@@ -35,11 +35,11 @@ use crate::node::process_group::{
 };
 use crate::node::shell::ShellEnv;
 
-const TAIL_INTERVAL: Duration = Duration::from_millis(25);
+mod output_watch;
+
 const READ_CHUNK_BYTES: usize = 32 * 1024;
-/// Reads per file and tick while the command runs, so output that grows
-/// faster than the stream drains cannot keep one tick going forever.
-const READS_PER_TICK: usize = 8;
+/// Alternate bounded reads so a noisy stdout cannot starve stderr or EXIT.
+const READS_PER_BATCH: usize = 8;
 /// Output directories older than this are removed before a new script starts.
 const JOB_TTL: Duration = Duration::from_secs(60 * 60);
 
@@ -48,12 +48,6 @@ fn jobs_root() -> PathBuf {
     // SAFETY: getuid() has no failure modes or side effects.
     let uid = unsafe { libc::getuid() };
     std::env::temp_dir().join(format!("okou-remote-host-{uid}"))
-}
-
-static ACTIVE_JOBS: AtomicUsize = AtomicUsize::new(0);
-
-pub(super) fn idle() -> bool {
-    ACTIVE_JOBS.load(Ordering::Acquire) == 0
 }
 
 fn remove_expired_jobs(root: &Path) {
@@ -85,6 +79,7 @@ fn remove_expired_jobs(root: &Path) {
 /// for the client and Desktop Logs and expire after `JOB_TTL`.
 struct JobFiles {
     _lease: File,
+    _activity: super::context::Activity,
     dir: PathBuf,
     state: Mutex<JobFilesState>,
 }
@@ -96,12 +91,12 @@ struct JobFilesState {
 }
 
 impl JobFiles {
-    fn new(dir: PathBuf) -> io::Result<Arc<Self>> {
+    fn new(dir: PathBuf, activity: super::context::Activity) -> io::Result<Arc<Self>> {
         let lease = File::open(&dir)?;
         lease.try_lock_shared()?;
-        ACTIVE_JOBS.fetch_add(1, Ordering::AcqRel);
         Ok(Arc::new(Self {
             _lease: lease,
+            _activity: activity,
             dir,
             state: Mutex::new(JobFilesState {
                 exited: false,
@@ -148,12 +143,6 @@ fn touch_dir_mtime(path: &Path) {
     // pointer sets atime and mtime to the current time per POSIX `utimensat(2)`.
     unsafe {
         libc::utimensat(libc::AT_FDCWD, c_path.as_ptr(), std::ptr::null(), 0);
-    }
-}
-
-impl Drop for JobFiles {
-    fn drop(&mut self) {
-        ACTIVE_JOBS.fetch_sub(1, Ordering::AcqRel);
     }
 }
 
@@ -229,7 +218,7 @@ impl Tail {
         io: &mut W,
         limit: u64,
     ) -> io::Result<()> {
-        while !self.pump(io, limit, READS_PER_TICK).await? {}
+        while !self.pump(io, limit, READS_PER_BATCH).await? {}
         Ok(())
     }
 }
@@ -330,7 +319,11 @@ pub(crate) fn prepare(
 }
 
 impl PreparedJob {
-    pub(crate) async fn run<S>(self, mut io: S) -> io::Result<()>
+    pub(super) async fn run<S>(
+        self,
+        mut io: S,
+        activity: super::context::Activity,
+    ) -> io::Result<()>
     where
         S: AsyncRead + AsyncWrite + Unpin + Send,
     {
@@ -369,6 +362,7 @@ impl PreparedJob {
             dir.0
                 .clone()
                 .ok_or_else(|| io::Error::other("Missing output directory"))?,
+            activity,
         )?;
         // The new session keeps the command out of the node's process group and
         // terminal, and `DropPolicy::Detach` lets it outlive the stream and node.
@@ -472,21 +466,35 @@ async fn send_output<W: AsyncWrite + Unpin>(
         .await?;
     let limit = request.max_transfer_bytes.unwrap_or(u64::MAX);
     io.flush().await?;
-    let mut tick = tokio::time::interval(TAIL_INTERVAL);
+    // Register before the initial drain so a write racing EOF wakes us up.
+    // Preview mode only needs the final byte counts from the supervisor.
+    let streaming = request.preview_bytes.is_none();
+    let mut changes = streaming.then(|| output_watch::Changes::new(tails));
+    let mut drain = streaming;
     let exit = loop {
         if let Some(exit) = exit_rx.borrow_and_update().clone() {
             break exit;
         }
-        tokio::select! {
-            _ = tick.tick(), if request.preview_bytes.is_none() => {
-                for tail in tails.iter_mut() {
-                    tail.pump(io, limit, READS_PER_TICK).await?;
-                }
-                io.flush().await?;
+        if drain {
+            drain = false;
+            for tail in tails.iter_mut() {
+                drain |= !tail.pump(io, limit, READS_PER_BATCH).await?;
             }
+            io.flush().await?;
+            if tails.iter().all(|tail| tail.truncated) {
+                changes = None;
+            }
+            continue;
+        }
+        tokio::select! {
             changed = exit_rx.changed() => {
                 changed.map_err(|_| io::Error::other("The command supervisor stopped"))?;
             }
+            Some(()) = async {
+                let watch = changes.as_mut()?;
+                watch.wait().await;
+                Some(())
+            }, if changes.is_some() => drain = true,
         }
     };
 
@@ -685,7 +693,13 @@ mod tests {
         set_dir_mtime(&active_dir, two_hours_ago);
         set_dir_mtime(&stale_dir, two_hours_ago);
 
-        let active = JobFiles::new(active_dir.clone()).unwrap();
+        let active = JobFiles::new(
+            active_dir.clone(),
+            Arc::new(crate::node::context::UpdateWindow::default())
+                .enter()
+                .unwrap(),
+        )
+        .unwrap();
         remove_expired_jobs(root.path());
         assert!(active_dir.exists(), "active job dir must not be deleted");
         assert!(!stale_dir.exists(), "stale job dir should be deleted");
@@ -707,7 +721,13 @@ mod tests {
         let two_hours_ago = SystemTime::now() - Duration::from_secs(2 * 60 * 60);
         set_dir_mtime(&kept_dir, two_hours_ago);
 
-        let files = JobFiles::new(kept_dir.clone()).unwrap();
+        let files = JobFiles::new(
+            kept_dir.clone(),
+            Arc::new(crate::node::context::UpdateWindow::default())
+                .enter()
+                .unwrap(),
+        )
+        .unwrap();
         files.command_exited(true);
         files.relay_ended(false);
         drop(files);

@@ -32,6 +32,8 @@ export async function runTerminal(options: Options) {
   let pending = Promise.resolve();
   let queued = 0;
   let waitingForList = false;
+  let watching = false;
+  let interval: ReturnType<typeof setInterval> | undefined;
   function send(request: Parameters<typeof channel.send>[0]) {
     if (signal.aborted) return;
     const cost = request.type === "input" ? request.data.length : 1;
@@ -49,9 +51,9 @@ export async function runTerminal(options: Options) {
   }
 
   function list() {
-    if (waitingForList) return;
+    if (watching || waitingForList) return;
     waitingForList = true;
-    send({ type: "list" });
+    send({ type: "list", watch: true });
   }
   function publish() {
     show("ready", {
@@ -83,7 +85,6 @@ export async function runTerminal(options: Options) {
     if (part) send({ type: "input", id: current, data: part });
   }
   terminal.onData(type);
-  const interval = setInterval(list, 3000);
   window.addEventListener("resize", resize, { signal });
   signal.addEventListener(
     "abort",
@@ -126,6 +127,9 @@ export async function runTerminal(options: Options) {
         titles = message.titles;
         if (first) {
           first = false;
+          watching = message.watch === true;
+          // Remove once the minimum Node and Desktop versions both support watch.
+          if (!watching) interval = setInterval(list, 3000);
           if (resume && ids.includes(resume))
             send({ type: "attach", id: resume });
           else if (!ids.length) send({ type: "create" });

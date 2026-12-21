@@ -720,6 +720,52 @@ async fn a_signal_message_stops_the_whole_script_and_reports_the_signal() {
 }
 
 #[tokio::test]
+async fn script_streams_both_files_across_idle_gaps_before_exit() {
+    let node = start_node().await;
+    let mut client = Client::connect(&node).await;
+    client.hello(&ticket(&["svc:exec"]), "cli").await;
+    let mut pending = start_exec(
+        &mut client,
+        json!({
+            "script": "printf ready; read -r a; head -c 524288 /dev/zero >&2; read -r b; printf '%s%s' \"$a\" \"$b\"",
+            "timeoutMs": 15000
+        }),
+    ).await;
+    let mut decoder = exec_codec::Decoder::default();
+    let first = read_exec_until(&mut client, &mut decoder, &mut pending, |(kind, _)| {
+        *kind == exec_codec::STDOUT
+    })
+    .await;
+    assert_eq!(first.last().unwrap().1, b"ready");
+    client
+        .stream()
+        .write_all(&exec_codec::encode(exec_codec::STDIN, b"one\n"))
+        .await
+        .unwrap();
+    // More than one batch must be delivered even when the writer blocks on stdin.
+    let mut received = 0;
+    while received < 524288 {
+        let messages = read_exec_until(&mut client, &mut decoder, &mut pending, |_| true).await;
+        let (kind, data) = &messages[0];
+        assert_eq!(*kind, exec_codec::STDERR);
+        assert!(data.iter().all(|byte| *byte == 0));
+        received += data.len();
+    }
+    assert_eq!(received, 524288);
+    client
+        .stream()
+        .write_all(&exec_codec::encode(exec_codec::STDIN, b"two\n"))
+        .await
+        .unwrap();
+    let last = read_exec_until(&mut client, &mut decoder, &mut pending, |(kind, _)| {
+        *kind == exec_codec::EXIT
+    })
+    .await;
+    assert_eq!(last[0], (exec_codec::STDOUT, b"onetwo".to_vec()));
+    assert_eq!(last.last().unwrap().0, exec_codec::EXIT);
+}
+
+#[tokio::test]
 async fn script_output_past_max_transfer_bytes_stays_in_its_file() {
     let node = start_node().await;
     let exec_ticket = ticket(&["svc:exec"]);

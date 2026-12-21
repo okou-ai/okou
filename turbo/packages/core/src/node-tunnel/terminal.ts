@@ -3,7 +3,7 @@ import type { NodeTunnelStream } from "./session";
 import { parseTerminalEvent } from "./terminal-event";
 
 export type TerminalAction =
-  | { type: "list" }
+  | { type: "list"; watch?: boolean }
   | { type: "create"; cwd?: string }
   | { type: "attach" | "take" | "end"; id: string };
 type Request =

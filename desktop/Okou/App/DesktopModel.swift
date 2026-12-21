@@ -95,7 +95,11 @@ final class DesktopModel: ObservableObject {
   private var sessionStarted = false
   private var startupComplete = false
   private var authTask: Task<Void, Never>?
-  private var localStateTask: Task<Void, Never>?
+  private var permissionEvents: PermissionEvents?
+  private var permissionTimer: Task<Void, Never>?
+  private var permissionInterval: Duration?
+  private var permissionPromptUntil: ContinuousClock.Instant?
+  private var permissionRevision = 0
   private var subscriptionSyncTask: Task<Void, Never>?
   private var lastSessionIdentity: DesktopSessionIdentity?
   private var awakeAssertion: IOPMAssertionID = 0
@@ -172,6 +176,7 @@ final class DesktopModel: ObservableObject {
         let accessChanged =
           state.accessState != self.runtime.accessState || state.status != self.runtime.status
         self.runtime = state
+        self.schedulePermissionCheck()
         if accessChanged {
           self.accessError = nil
           self.accessNow = Date()
@@ -215,9 +220,14 @@ final class DesktopModel: ObservableObject {
           self.persistCompatibility()
           self.beginRequiredUpgrade()
         }
+        self.schedulePermissionCheck()
         self.didChange?()
-        if !self.preparing && !self.busy {
-          Task { await self.startHostIfSupported() }
+        let recheck = self.startupComplete && identityChanged && self.signedIn
+        if recheck || (!self.preparing && !self.busy) {
+          Task {
+            if recheck { await self.refreshPermissions() }
+            if !self.busy { await self.startHostIfSupported() }
+          }
         }
       })
   }
@@ -242,6 +252,10 @@ final class DesktopModel: ObservableObject {
   func start() {
     applyKeepAwake()
     remoteActivityWatcher.refresh()
+    permissionEvents = PermissionEvents { [weak self] in
+      guard let self, self.startupComplete, self.signedIn else { return }
+      Task { await self.refreshPermissions() }
+    }
     authTask = Task {
       let alreadyRequired = compatibility.required
       await checkCompatibility()
@@ -256,15 +270,7 @@ final class DesktopModel: ObservableObject {
       preparing = sessionCoordinator.state.preparing
       didChange?()
       if ready { Task { await startHostIfSupported() } }
-      localStateTask = Task {
-        while !Task.isCancelled {
-          do {
-            try await Task.sleep(for: .seconds(5))
-            if !busy { await refreshPermissions() }
-            remoteActivityWatcher.refreshIfUnwatched()
-          } catch { return }
-        }
-      }
+      schedulePermissionCheck()
     }
   }
   func checkCompatibility() async {
@@ -284,6 +290,7 @@ final class DesktopModel: ObservableObject {
         try compatibility.apply(response)
         persistCompatibility()
         if compatibility.required && !wasRequired { beginRequiredUpgrade() }
+        schedulePermissionCheck()
       } catch is CancellationError { return } catch {
         // A failed check must never unlock a previously rejected installation.
         if compatibility.required { upgradePhase = .failed(error.localizedDescription) }
@@ -306,6 +313,7 @@ final class DesktopModel: ObservableObject {
   }
   private func beginRequiredUpgrade() {
     guard compatibility.required else { return }
+    schedulePermissionCheck()
     if drainTask == nil { drainTask = Task { await host.stop() } }
     upgradePhase = .checking
     showWorkspaces = false
@@ -443,6 +451,7 @@ final class DesktopModel: ObservableObject {
   func goOnline() {
     perform {
       await self.sessionCoordinator.synchronize()
+      await self.refreshPermissions()
       guard self.ready else {
         throw DesktopFailure(
           "permission_denied", "Complete account and permissions setup before going online")
@@ -456,9 +465,35 @@ final class DesktopModel: ObservableObject {
     sessionCoordinator.setOnlineIntent(false)
     perform { await self.host.stop() }
   }
-  private func refreshPermissions() async {
+  private func schedulePermissionCheck() {
+    guard startupComplete else { return }
+    let eligible = signedIn && organization != nil && !compatibility.required
+    if !eligible || permissionsReady { permissionPromptUntil = nil }
+    let interval = DesktopPermissions.checkInterval(
+      hostActive: eligible && online, wantsOnline: eligible && wantsOnline,
+      granted: permissionsReady, prompting: permissionPromptUntil.map { $0 > .now } ?? false,
+      observesPrivacy: permissionEvents?.observesPrivacy == true)
+    guard permissionInterval != interval else { return }
+    permissionTimer?.cancel()
+    permissionInterval = interval
+    guard let interval else { return }
+    permissionTimer = Task { [weak self] in
+      do { try await Task.sleep(for: interval) } catch { return }
+      guard let self, !Task.isCancelled else { return }
+      self.permissionTimer = nil
+      self.permissionInterval = nil
+      await self.refreshPermissions()
+    }
+  }
+
+  func refreshPermissions() async {
+    guard permissionEvents != nil else { return }
+    permissionRevision += 1
+    let revision = permissionRevision
     let value = await permissionsProvider.state()
-    guard !Task.isCancelled, permissions != value else { return }
+    guard !Task.isCancelled, revision == permissionRevision else { return }
+    defer { schedulePermissionCheck() }
+    guard permissions != value else { return }
     let wasReady = permissionsReady
     permissions = value
     await host.updatePermissions(value)
@@ -474,6 +509,7 @@ final class DesktopModel: ObservableObject {
     let alreadyPrompted = !promptedPermissions.insert(key).inserted
     perform {
       await self.permissionsProvider.request(screenRecording: screenRecording)
+      self.permissionPromptUntil = ContinuousClock.now.advanced(by: .seconds(30))
       await self.refreshPermissions()
       let granted = self.permissions[key].bool == true
       if !granted && alreadyPrompted {
@@ -482,6 +518,8 @@ final class DesktopModel: ObservableObject {
     }
   }
   func openPermissionSettings(_ pane: String) {
+    permissionPromptUntil = ContinuousClock.now.advanced(by: .seconds(30))
+    schedulePermissionCheck()
     if let url = URL(
       string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(pane)")
     {
@@ -602,7 +640,11 @@ final class DesktopModel: ObservableObject {
     sessionCoordinator.setOnlineIntent(false)
     compatibilityTask?.cancel()
     authTask?.cancel()
-    localStateTask?.cancel()
+    startupComplete = false
+    permissionRevision += 1
+    permissionEvents?.stop()
+    permissionEvents = nil
+    permissionTimer?.cancel()
     subscriptionSyncTask?.cancel()
     subscriptionSyncTask = nil
     accessTickerTask?.cancel()

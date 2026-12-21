@@ -7,6 +7,7 @@ describe("terminal event decoding", () => {
   it("reads each frame and drops fields outside its wire shape", () => {
     const frames = [
       { type: "list", ids: [] },
+      { type: "list", ids: [id], watch: true },
       { type: "list", ids: [id], titles: { [id]: "Build" } },
       { type: "snapshot", id, cols: 2, rows: 2 },
       { type: "size", cols: 400, rows: 160 },
@@ -24,6 +25,7 @@ describe("terminal event decoding", () => {
   it("rejects invalid session identifiers, title maps and terminal sizes", () => {
     for (const frame of [
       { type: "list", ids: ["bad"] },
+      { type: "list", ids: [], watch: "yes" },
       { type: "list", ids: [], titles: { bad: "shell" } },
       { type: "list", ids: [id], titles: { [id]: false } },
       { type: "list", ids: [], titles: null },

@@ -49,7 +49,54 @@ pub struct NodeState {
     pub permissions: Option<Permissions>,
 }
 
+/// A Desktop update may start only after the last connection, detached
+/// terminal and script have finished. Close admission under the same lock
+/// that counts activity so a new connection cannot race updateReady.
+#[derive(Default)]
+pub(super) struct UpdateWindow {
+    state: Mutex<UpdateState>,
+    pub ready: tokio::sync::Notify,
+}
+
+#[derive(Default)]
+struct UpdateState {
+    active: usize,
+    preparing: bool,
+}
+
+pub(super) struct Activity(Arc<UpdateWindow>);
+
+impl UpdateWindow {
+    pub fn enter(self: &Arc<Self>) -> Option<Activity> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.preparing && state.active == 0 {
+            return None;
+        }
+        state.active += 1;
+        Some(Activity(self.clone()))
+    }
+
+    pub fn prepare(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if !state.preparing && state.active == 0 {
+            self.ready.notify_one();
+        }
+        state.preparing = true;
+    }
+}
+
+impl Drop for Activity {
+    fn drop(&mut self) {
+        let mut state = self.0.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.active -= 1;
+        if state.preparing && state.active == 0 {
+            self.0.ready.notify_one();
+        }
+    }
+}
+
 pub struct NodeContext {
+    pub(super) updates: Arc<UpdateWindow>,
     pub(super) thread_services: std::sync::OnceLock<Arc<super::sandbox::Services>>,
     pub kind: NodeKind,
     pub desktop_version: Option<String>,
@@ -58,6 +105,8 @@ pub struct NodeContext {
     pub fs_index: Arc<WorkspaceFileIndex>,
     pub(super) terminals: super::terminal::Hub,
     pub(crate) native_screen: watch::Sender<bool>,
+    #[cfg(target_os = "macos")]
+    pub(crate) screen_check: tokio::sync::Notify,
     shell_env: Arc<tokio::sync::OnceCell<Arc<ShellEnv>>>,
     state: RwLock<NodeState>,
     revoke: Mutex<CancellationToken>,
@@ -88,6 +137,7 @@ impl NodeContext {
     ) -> Arc<Self> {
         let (goaway, _) = watch::channel(None);
         let shutdown = CancellationToken::new();
+        let updates = Arc::new(UpdateWindow::default());
         Arc::new(Self {
             thread_services: Default::default(),
             kind: options.kind,
@@ -95,8 +145,11 @@ impl NodeContext {
             keys: options.keys,
             directories: options.directories,
             fs_index: Default::default(),
-            terminals: Default::default(),
+            terminals: super::terminal::Hub::new(updates.clone()),
+            updates,
             native_screen: watch::channel(false).0,
+            #[cfg(target_os = "macos")]
+            screen_check: Default::default(),
             shell_env: Default::default(),
             state: RwLock::new(NodeState {
                 node_id: options.node_id,
