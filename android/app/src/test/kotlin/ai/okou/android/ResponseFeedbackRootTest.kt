@@ -92,6 +92,29 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun reopeningTheSameChatDoesNotRepeatAnEarlierRatingFailure() {
+        open(rejectFirst = true)
+        compose.waitUntilExactlyOneExists(good and isOff() and isEnabled(), 10_000)
+        compose.onNode(good).performClick()
+        val error = "Couldn’t save feedback."
+        awaitText(error)
+        compose.onNodeWithText(error).assertIsDisplayed()
+        compose.onNode(good and isOff()).assertIsDisplayed()
+
+        back()
+        val row = hasTestTag("chat_$CHAT_PERSONAL")
+        compose.waitUntilExactlyOneExists(row, 10_000)
+        app.fixture.interceptCommandPath(path, "GET") {
+            jsonResponse(
+                """{"feedback":[{"runId":"$HISTORY_RUN","rating":"down","reasons":[],"comment":""}]}""",
+            )
+        }
+        compose.onNode(row).performClick()
+        compose.waitUntilExactlyOneExists(bad and isOn(), 10_000)
+        compose.onNodeWithText(error).assertDoesNotExist()
+    }
+
+    @Test
     fun restoredVoteSurvivesDismissalAndRejectedSubmissionThenCanBeChangedAndRemoved() {
         val read = CountDownLatch(1)
         val release = CountDownLatch(1)

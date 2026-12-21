@@ -379,7 +379,8 @@ without waiting for older ratings. This includes a reply to a message sent
 here even when it arrives in the first history sync. Adding an instruction
 after a run has already replied keeps its original rating.
 A failed read shows `Couldn’t load feedback.` in a Snackbar. Reopening the
-chat refreshes ratings.
+chat refreshes ratings. Dismiss feedback Snackbars on leaving the conversation
+and do not replay them on return.
 
 - `Good response` saves immediately. Selecting the checked rating again
   removes it. Switching to good clears the previous reasons and comment.

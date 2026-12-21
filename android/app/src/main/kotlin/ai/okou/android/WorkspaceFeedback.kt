@@ -259,13 +259,12 @@ internal fun WorkspaceChatFeedback(
         }
     }
     val feedbackModel = chats.history.responseFeedback
-    val ratingFailure =
-        feedbackModel
-            ?.state
-            ?.collectAsStateWithLifecycle()
-            ?.value
-            ?.takeIf { it.threadId == visibleConversationId }
-            ?.failure
+    val ratingState = feedbackModel?.state?.collectAsStateWithLifecycle()?.value
+    val ratingFailure = ratingState?.failure
+    val ratingVisible = ratingState?.threadId == visibleConversationId
+    if (ratingFailure != null && !ratingVisible) {
+        LaunchedEffect(feedbackModel, ratingFailure) { feedbackModel.dismissFailure(ratingFailure) }
+    }
     val copyError = copyFeedback.firstOrNull { it.value.isError }
     val copyResult = copyFeedback.firstOrNull { !it.value.isError }
     PaneFeedback(
@@ -313,17 +312,19 @@ internal fun WorkspaceChatFeedback(
                         }
                     }
                 },
-                ratingFailure?.let { error ->
-                    PaneFeedbackError(error.order) {
-                        PaneFeedbackFailure(
-                            conversationSnackbar,
-                            error,
-                            stringResource(error.value),
-                        ) {
-                            feedbackModel.dismissFailure(error)
+                ratingFailure
+                    ?.takeIf { ratingVisible }
+                    ?.let { error ->
+                        PaneFeedbackError(error.order) {
+                            PaneFeedbackFailure(
+                                conversationSnackbar,
+                                error,
+                                stringResource(error.value),
+                            ) {
+                                feedbackModel.dismissFailure(error)
+                            }
                         }
-                    }
-                },
+                    },
                 copyError?.let { error ->
                     PaneFeedbackError(error.order) {
                         PaneFeedbackFailure(
