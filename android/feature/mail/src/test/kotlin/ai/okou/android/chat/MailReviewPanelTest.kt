@@ -55,8 +55,8 @@ class MailReviewPanelTest : MailReviewPanelFixture() {
     @Test
     fun reviewedDraftDeclineReturnsToEditableDraft() {
         withMailFixture(
-            false,
-            mailDraft().copy(gmailMessageId = "revision"),
+            draft = mailDraft().copy(gmailMessageId = "revision"),
+            standalone = true,
             configure = { fixture ->
                 fixture.reviewedGmail = true
                 fixture.onReviewed = { _, _, answer ->
