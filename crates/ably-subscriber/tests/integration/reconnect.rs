@@ -1610,3 +1610,43 @@ async fn resumed_connection_reattaches_channel() {
     );
     join_server_task(server_task, "mock server").await.unwrap();
 }
+
+#[tokio::test]
+async fn presence_republishes_the_latest_data_after_reconnect() {
+    let http = MockServer::start();
+    let ws = MockAblyServer::start().await.unwrap();
+    mock_token_endpoint(&http, "testKey.testId");
+    let mut config = test_config(ws.port, http.port(), "ch");
+    config.enter_presence = true;
+    let (epoch, rx) = tokio::sync::watch::channel(serde_json::json!({"epoch":"first"}));
+    config.presence_data = Some(rx);
+    let server = tokio::spawn(async move {
+        for (conn, expected) in [("conn-1", "first"), ("conn-2", "second")] {
+            let mut socket = ws.accept_and_handshake("ch", conn).await.unwrap();
+            let enter = expect_protocol_msg(&mut socket, "enter").await.unwrap();
+            assert_eq!(enter.action, action::PRESENCE);
+            let update: ProtocolMessage =
+                rmp_serde::from_slice(&socket.next().await.unwrap().unwrap().into_data()).unwrap();
+            assert_eq!(
+                update.presence.unwrap()[0].data.as_ref().unwrap()["epoch"],
+                expected
+            );
+            if expected == "first" {
+                epoch.send(serde_json::json!({"epoch":"second"})).unwrap();
+                let change: ProtocolMessage =
+                    rmp_serde::from_slice(&socket.next().await.unwrap().unwrap().into_data())
+                        .unwrap();
+                assert_eq!(
+                    change.presence.unwrap()[0].data.as_ref().unwrap()["epoch"],
+                    "second"
+                );
+            }
+        }
+    });
+    let sub = subscribe(config).await.unwrap();
+    tokio::time::timeout(TEST_IO_TIMEOUT, server)
+        .await
+        .unwrap()
+        .unwrap();
+    sub.close_and_wait().await.unwrap();
+}

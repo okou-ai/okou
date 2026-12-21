@@ -169,7 +169,7 @@ internal fun OptionsActionCard(
             }
             val confirmAction = request.payload.confirmAction
             val prefillAction = request.payload.prefillAction
-            val confirmingLabel = stringResource(R.string.options_action_confirming)
+            val confirmingLabel = stringResource(UiR.string.okou_action_submitting)
             val onFollowup = LocalConversationFollowup.current
             ConversationActionButtons {
                 OkouActionButton(

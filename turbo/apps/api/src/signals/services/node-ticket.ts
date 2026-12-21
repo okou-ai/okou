@@ -8,7 +8,10 @@ import {
   type KeyObject,
 } from "node:crypto";
 
-import type { NodeTunnelService } from "@okouai/api-contracts/contracts/node-tunnel";
+import type {
+  NodeTunnelService,
+  ThreadNodeConnectRequest,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 import { env, envSingleton } from "../../lib/env";
 import { now } from "../../lib/time";
 
@@ -132,6 +135,12 @@ export function signNodeTicket(
         readonly scope:
           readonly ["svc:agent"] | readonly [`tcp://127.0.0.1:${number}`];
       }
+    | {
+        readonly service?: never;
+        readonly runId: string;
+        readonly epoch: string;
+        readonly scope: readonly [ThreadNodeConnectRequest["target"]];
+      }
   ),
   iat = Math.floor(now() / 1000),
 ): { readonly ticket: string; readonly ticketExp: number } {
@@ -171,6 +180,7 @@ export function signNodeTicket(
     ...(params.ownerSession ? { owner: true } : {}),
     bridge: params.bridge,
     eid: params.endpointId,
+    ...("runId" in params ? { runId: params.runId, epoch: params.epoch } : {}),
     iat,
     exp,
     access_exp: params.accessDeadline,

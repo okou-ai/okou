@@ -39,7 +39,6 @@
     <string name="chat_swipe_unread">未读</string>
     <string name="chat_swipe_archive">归档</string>
     <string name="chat_swipe_restore">恢复</string>
-    <string name="chat_swipe_new_chat">新聊天</string>
     <string name="chat_row_action_pending">正在更新聊天…</string>
     <string name="chat_row_action_rejected">未能完成聊天更改。</string>
     <string name="chat_rename">重命名聊天</string>
@@ -56,9 +55,7 @@
     <string name="chat_rename_project">重命名项目</string>
     <string name="chat_project_name">项目名称</string>
     <string name="chat_project_create">新建项目</string>
-    <string name="chat_project_create_confirm">创建</string>
     <string name="chat_project_create_and_move">创建并移动</string>
-    <string name="chat_project_creating">正在创建…</string>
     <string name="chat_project_create_checking_status">正在核对创建结果</string>
     <string name="chat_project_create_failed">未能创建项目，名称已保留</string>
     <string name="chat_project_name_too_long">项目名称不能超过 %1$d 个字符</string>
@@ -81,11 +78,10 @@
     <string name="inline_image_no_thumbnail">无缩略图</string>
     <string name="inline_image_view_original">查看原图</string>
     <string name="inline_image_open_link">打开链接</string>
-    <string name="chat_list_sync_failed">暂时无法同步聊天列表。</string>
     <string name="chat_options_title">聊天选项</string>
     <string name="chat_options_settings">聊天设置</string>
     <string name="chat_options_model">模型</string>
-    <string name="workflow_creation_prompt">帮我创建一个私有工作流。请使用 workflow-setup 技能，先问我想重复执行什么任务，并在保存前让我确认说明。只有我明确要求时才创建自动化。</string>
+    <string name="workflow_creation_prompt">帮我创建一个私有工作流。先运行 okou workflow guide 阅读指南，再问我想重复执行什么任务，并在保存前让我确认说明。只有我明确要求时才创建自动化。</string>
     <string name="workflow_draft_unavailable">未能打开新聊天草稿。已有草稿已保留。</string>
     <string name="workflow_search">搜索工作流</string>
     <string name="workflow_history_scheduled">定时触发</string>

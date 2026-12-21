@@ -72,11 +72,10 @@ export interface IrohNetworkStats {
 
 export interface IrohSessionStats extends IrohNetworkStats {
   readonly computerRelay: string | undefined;
+  readonly relayRegions: ReadonlyMap<string, string>;
 }
 
 export interface NodeTunnelSession {
-  /** Only installed V3 hosts predating session HTTP auth require a bearer. */
-  readonly httpTicket?: string;
   readonly networkStats?: () => IrohSessionStats;
   readonly welcome: NodeTunnelWelcome;
   readonly closed: Promise<string>;
@@ -84,7 +83,6 @@ export interface NodeTunnelSession {
     target: string,
     options?: NodeActivityLabels & {
       readonly signal?: AbortSignal;
-      readonly pairId?: string;
       readonly authorization?: { ticket: string } | { desktop: string };
       /**
        * When true on a native stream transport (Tunnel v3 QUIC), return the
@@ -216,7 +214,6 @@ export interface NativeTunnelLink {
 
 class TunnelSessionImpl implements NodeTunnelSession {
   welcome!: NodeTunnelWelcome;
-  httpTicket?: string;
   readonly networkStats?: NodeTunnelSession["networkStats"];
   private computerRelay?: string;
 
@@ -225,11 +222,14 @@ class TunnelSessionImpl implements NodeTunnelSession {
   private closeReason: string | null = null;
   private control!: StreamChannel;
 
-  constructor(private readonly link: NativeTunnelLink) {
+  constructor(
+    private readonly link: NativeTunnelLink,
+    relayRegions: ReadonlyMap<string, string>,
+  ) {
     if (link.networkStats) {
       const sample = link.networkStats.bind(link);
       this.networkStats = () => {
-        return { ...sample(), computerRelay: this.computerRelay };
+        return { ...sample(), computerRelay: this.computerRelay, relayRegions };
       };
     }
     void link.closed.then(
@@ -313,15 +313,12 @@ class TunnelSessionImpl implements NodeTunnelSession {
       );
     }
     this.welcome = welcome;
-    if (message.sessionHttp !== true && welcome.kind !== "sandbox")
-      this.httpTicket = ticket;
   }
 
   async openStream(
     target: string,
     options: NodeActivityLabels & {
       readonly signal?: AbortSignal;
-      readonly pairId?: string;
       readonly authorization?: { ticket: string } | { desktop: string };
       readonly pipelined?: boolean;
     } = {},
@@ -353,7 +350,6 @@ class TunnelSessionImpl implements NodeTunnelSession {
       signal?.throwIfAborted();
       await channel.sendHeader({
         ...route,
-        pairId: options.pairId,
         authorization: options.authorization,
         ...definedLabels(options),
       });
@@ -382,7 +378,6 @@ class TunnelSessionImpl implements NodeTunnelSession {
       );
     }
     this.welcome = { ...this.welcome, ticketExp: message.ticketExp };
-    if (this.httpTicket !== undefined) this.httpTicket = ticket;
   }
 
   close(reason = "closed by client", mode?: "normal" | "abort"): void {
@@ -421,10 +416,14 @@ export async function startTunnelSession(
     readonly client: NodeTunnelClientInfo;
     readonly expectedNodeId: string;
     readonly expectedEndpointId: string;
+    readonly relayRegions?: Readonly<Record<string, string>>;
     readonly signal: AbortSignal;
   },
 ): Promise<NodeTunnelSession> {
-  const session = new TunnelSessionImpl(link);
+  const session = new TunnelSessionImpl(
+    link,
+    new Map(Object.entries(options.relayRegions ?? {})),
+  );
   const onAbort = () => {
     session.close("aborted", "abort");
   };

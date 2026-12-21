@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.34.1](https://github.com/okou-ai/okou/compare/okou-node-v1.34.0...okou-node-v1.34.1) (2026-12-21)
+
+
+### Refactoring
+
+* replace node lifecycle and idle address polling with events ([#58032](https://github.com/okou-ai/okou/issues/58032)) ([e60203f](https://github.com/okou-ai/okou/commit/e60203f1287ca1d3f4821a5b3522af5408ed9cc0))
+
+## [1.34.0](https://github.com/okou-ai/okou/compare/okou-node-v1.33.3...okou-node-v1.34.0) (2026-12-20)
+
+
+### Features
+
+* connect sandbox services through run-owned thread nodes ([#58002](https://github.com/okou-ai/okou/issues/58002)) ([99e338e](https://github.com/okou-ai/okou/commit/99e338ebcffa77a1daaa6a29f7ff26d1d6743abe))
+
+
+### Refactoring
+
+* require current node, desktop and web clients and retire quic stream pairing ([#58008](https://github.com/okou-ai/okou/issues/58008)) ([706aaf4](https://github.com/okou-ai/okou/commit/706aaf469a4435acf8d63e5edabb1befcafc1073))
+
+## [1.33.3](https://github.com/okou-ai/okou/compare/okou-node-v1.33.2...okou-node-v1.33.3) (2026-12-20)
+
+
+### Refactoring
+
+* retire legacy device access and simplify tunnel streams and skill parsing ([#57897](https://github.com/okou-ai/okou/issues/57897)) ([081268e](https://github.com/okou-ai/okou/commit/081268e6bde6a009acddcb6236840ca2085b319e))
+
 ## [1.33.2](https://github.com/okou-ai/okou/compare/okou-node-v1.33.1...okou-node-v1.33.2) (2026-12-20)
 
 

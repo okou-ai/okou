@@ -106,6 +106,7 @@ open class TestOkouApplication : OkouApplication() {
         // Robolectric recreates applications within a JVM; Coil's singleton is process-global.
         SingletonImageLoader.reset()
         super.onCreate()
+        prepareTestApplicationPermissions(this)
         if (!isIsolatedProcess()) attachTestFileProviders()
     }
 
@@ -341,10 +342,24 @@ open class TestOkouApplication : OkouApplication() {
             override suspend fun usagePackCredits() =
                 (fixture ?: canonical.value).usagePackCredits()
 
+            override suspend fun orgMembers() = (fixture ?: canonical.value).orgMembers()
+
             override suspend fun subscriptionTokenUsage(
                 range: ModelUsageRange,
                 timezone: String,
             ) = (fixture ?: canonical.value).subscriptionTokenUsage(range, timezone)
+
+            override suspend fun usageRecord(
+                range: ModelUsageRange,
+                timezone: String,
+                page: Int,
+                pageSize: Int,
+            ) = (fixture ?: canonical.value).usageRecord(range, timezone, page, pageSize)
+
+            override suspend fun usageMembers(
+                range: ModelUsageRange,
+                timezone: String,
+            ) = (fixture ?: canonical.value).usageMembers(range, timezone)
 
             override suspend fun userModels() =
                 if (recoveryService !is TestAssistantRecoveryService) recoveryService.userModels()

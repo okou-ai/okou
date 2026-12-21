@@ -34,6 +34,7 @@ export const selectDirectRunOwner$ = command(
         status: "running",
         startedAt: args.previous ? sql`${activeAgentRuns.startedAt}` : at,
         runnerId: args.target.runnerId,
+        irohTransport: null,
         runnerHeartbeatGeneration: args.target.heartbeatGeneration,
         runnerHostname: args.target.hostname,
         cancellationRecoveryCompleted: false,

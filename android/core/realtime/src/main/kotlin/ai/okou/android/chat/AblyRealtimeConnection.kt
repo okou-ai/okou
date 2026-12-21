@@ -51,11 +51,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 private val outputJson = Json { ignoreUnknownKeys = true }
-private val outputUuid =
-    Regex(
-        "(?:[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)",
-        RegexOption.IGNORE_CASE,
-    )
 private val outputTime =
     Regex("\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?Z")
 
@@ -150,7 +145,7 @@ internal fun decodeRunOutput(data: Any?): SessionOutputDelta {
         outputJson.decodeFromJsonElement<SessionOutputDelta>(
             JsonObject(document + ("chunkIndex" to JsonPrimitive(number.toLong()))),
         )
-    require(listOf(value.threadId, value.runId, value.eventId).all(outputUuid::matches))
+    require(listOf(value.threadId, value.runId, value.eventId).all(::isStrictUuid))
     require(value.runEventId.isNotEmpty())
     require(outputTime.matches(value.createdAt))
     val year = value.createdAt.substring(0, 4).toInt()

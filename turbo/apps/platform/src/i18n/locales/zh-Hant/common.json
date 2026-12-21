@@ -2647,7 +2647,38 @@
       }
     },
     "templates": {
+      "brandGuides": {
+        "alder-fell": "旅宿 · 山間旅舍",
+        "axiom": "建築 · 建築座標",
+        "bytebloom": "花藝 · 柵格花園",
+        "cairn": "出版 · 棉紙書局",
+        "coda": "演藝 · 墨戲劇場",
+        "deka": "工業 · 懸浮模組",
+        "fallow": "酒飲 · 山野酒鋪",
+        "folio": "軟體 · AI 寫作",
+        "iriel": "珠寶 · 鋁銀首飾",
+        "kiln": "陶藝 · 冷釉香器",
+        "kumo": "零售 · 柿子雜貨",
+        "limone": "餐飲 · 海邊手札",
+        "mingle": "軟體 · 協作白板",
+        "noctelle": "演藝 · 夜鶯劇院",
+        "onda": "玻璃 · 琥珀光學",
+        "orika": "花藝 · 摺紙花房",
+        "pace": "軟體 · 戶外跑步",
+        "parall": "光學 · 折光光學",
+        "phase": "軟體 · 音訊剪輯",
+        "pomp": "文創 · 紙上遊樂園",
+        "puffin": "家居 · 氣囊家居",
+        "relai": "運動 · 長曝光賽車",
+        "revia": "演藝 · 環形舞團",
+        "selo": "家紡 · 梭織工坊",
+        "sovra": "音樂 · 聲場唱片",
+        "tally": "軟體 · 個人財務",
+        "twice": "會展 · 反轉迷宮",
+        "velin": "香氛 · 霧面實驗室"
+      },
       "categories": {
+        "brandGuides": "品牌指南",
         "illustration": "插畫",
         "poster": "海報",
         "presentation": "簡報",
@@ -2658,10 +2689,13 @@
         "website": "網站",
         "workflow": "工作流"
       },
+      "noMatches": "沒有匹配的模板",
       "previewTemplate": "預覽模板 {{title}}",
       "removeTemplate": "移除模板 {{title}}",
       "removeWebsite": "移除網站模板 {{title}}",
       "removeWorkflow": "移除工作流模板 {{title}}",
+      "search": "搜尋模板",
+      "searchCharts": "搜尋圖表",
       "socialFormats": {
         "articleCover": "文章封面",
         "cover": "首頁封面",
@@ -2903,7 +2937,6 @@
     "workspace": {
       "back": "返回",
       "browseFailed": "無法載入資料夾。",
-      "browseTimeout": "讀取資料夾逾時。",
       "chooseComputer": "選擇電腦",
       "computerOffline": "電腦目前離線。",
       "enterPath": "輸入路徑",
@@ -5310,9 +5343,11 @@
       "memoryUsage": "記憶體使用率",
       "memoryUsed": "已用記憶體",
       "network": "網路",
+      "relay": "中繼",
       "relayRegions": {
         "ap-cn2": "亞太 CN2",
         "apac": "亞太",
+        "cn-beijing": "北京",
         "eeur": "東歐",
         "enam": "北美東部",
         "sam": "南美",
@@ -5691,7 +5726,6 @@
       "description": "這些工具會消耗內建積分，Okou 在執行任務時會依需要自動使用。關閉後，Okou 在執行過程中就不會再使用該工具。",
       "disabledForCreation": "{{tool}}已在你的內建工具設定中關閉。",
       "imageModel": {
-        "description": "內建圖片生成會在你的任務中使用這個模型。",
         "label": "模型",
         "saveError": "圖片模型沒有儲存成功。"
       },
@@ -5700,8 +5734,6 @@
       "openSettings": "開啟內建工具設定",
       "saveError": "修改沒有儲存成功。",
       "saving": "正在儲存…",
-      "scope": "這些設定只對你在{{workspace}}中的使用生效。",
-      "timing": "修改對之後的執行生效。正在執行和已準備好的任務可能仍沿用原來的設定。",
       "title": "內建工具",
       "tools": {
         "image-generation": {

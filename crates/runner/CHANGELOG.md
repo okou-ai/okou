@@ -1,5 +1,53 @@
 # Changelog
 
+## [0.277.2](https://github.com/okou-ai/okou/compare/runner-rs-v0.277.1...runner-rs-v0.277.2) (2026-12-21)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.277.1](https://github.com/okou-ai/okou/compare/runner-rs-v0.277.0...runner-rs-v0.277.1) (2026-12-21)
+
+## [0.277.0](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.22...runner-rs-v0.277.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** restore the previous session in a fresh guest after local reuse misses ([#57998](https://github.com/okou-ai/okou/issues/57998)) ([cfa43e5](https://github.com/okou-ai/okou/commit/cfa43e5f8e08c591248425673d04e647f5532181))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.22](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.21...runner-rs-v0.276.22) (2026-12-20)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.21](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.20...runner-rs-v0.276.21) (2026-12-20)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.20](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.19...runner-rs-v0.276.20) (2026-12-20)
+
+
+### Bug Fixes
+
+* **runner:** pass through tls connections without sni ([#57952](https://github.com/okou-ai/okou/issues/57952)) ([1f7ee28](https://github.com/okou-ai/okou/commit/1f7ee286b19b7ad921f7e5e4a158b34a753f529b))
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
+## [0.276.19](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.18...runner-rs-v0.276.19) (2026-12-20)
+
+### Release Dependencies
+
+* Release of `turbo/apps/cli`
+
 ## [0.276.18](https://github.com/okou-ai/okou/compare/runner-rs-v0.276.17...runner-rs-v0.276.18) (2026-12-20)
 
 ### Release Dependencies

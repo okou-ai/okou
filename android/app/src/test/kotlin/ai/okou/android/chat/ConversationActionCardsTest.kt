@@ -9,6 +9,7 @@ import ai.okou.android.chat.BrowserUserActionInputType as InputType
 import ai.okou.android.chat.BrowserUserActionState as ActionState
 import ai.okou.android.connectors.ConnectorModel
 import ai.okou.android.connectors.PermissionDuration
+import ai.okou.android.remotedevices.RemoteDeviceDuration
 import ai.okou.android.settings.ModelAccountFramework
 import ai.okou.android.settings.ModelAccountSubscription
 import ai.okou.android.settings.ModelAccountType
@@ -72,7 +73,7 @@ class ConversationActionCardsTest {
                     deviceId: String,
                     target: RemoteDeviceAccessTarget,
                     threadId: String,
-                    duration: String,
+                    duration: RemoteDeviceDuration,
                     batch: ai.okou.android.chat.RemoteDeviceRequest?,
                 ) = error("Unexpected service grant")
             }
@@ -270,7 +271,7 @@ class ConversationActionCardsTest {
                         deviceId: String,
                         target: RemoteDeviceAccessTarget,
                         threadId: String,
-                        duration: String,
+                        duration: RemoteDeviceDuration,
                         batch: RemoteDeviceRequest?,
                     ) = error("Unexpected service approval")
                 }
@@ -302,17 +303,26 @@ class ConversationActionCardsTest {
                 ),
             )
 
-            remote.selectDuration(batchRequest, "24h")
-            assertEquals("24h", remote.currentState(batchRequest).selectedDuration)
+            remote.selectDuration(batchRequest, RemoteDeviceDuration.HOURS_24)
+            assertEquals(
+                RemoteDeviceDuration.HOURS_24,
+                remote.currentState(batchRequest).selectedDuration,
+            )
 
             assertTrue(cards.closeOverlay(target))
-            assertEquals("1h", remote.currentState(batchRequest).selectedDuration)
+            assertEquals(
+                RemoteDeviceDuration.HOUR_1,
+                remote.currentState(batchRequest).selectedDuration,
+            )
 
             assertTrue(cards.showOverlay(target))
-            remote.selectDuration(batchRequest, "7d")
+            remote.selectDuration(batchRequest, RemoteDeviceDuration.DAYS_7)
             cards.dismissOverlays()
             assertNull(cards.activeOverlay)
-            assertEquals("1h", remote.currentState(batchRequest).selectedDuration)
+            assertEquals(
+                RemoteDeviceDuration.HOUR_1,
+                remote.currentState(batchRequest).selectedDuration,
+            )
         }
 
     @Test

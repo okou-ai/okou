@@ -8,7 +8,6 @@ import ai.okou.android.OkouMotion
 import ai.okou.android.OkouTypography
 import ai.okou.android.R
 import ai.okou.android.WorkspaceSearchInput
-import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentSettingsSheetBodyHeight
 import ai.okou.android.hasPendingSearchText
@@ -16,12 +15,15 @@ import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
 import ai.okou.android.searchClearAction
 import ai.okou.android.settingsRowRipple
+import ai.okou.android.workflows.ComposerWorkflow
 import android.view.WindowManager
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -62,8 +64,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
@@ -123,6 +128,22 @@ internal class ComposerWorkflowOverlay {
         if (!current.composerBounds.contains(coordinates.localToRoot(position))) current.dismiss()
     }
 }
+
+internal fun Modifier.observeComposerWorkflowOutsidePress(
+    workflowOverlay: ComposerWorkflowOverlay,
+): Modifier = onGloballyPositioned {
+    workflowOverlay.contentCoordinates = it
+}
+    .pointerInput(workflowOverlay) {
+        awaitEachGesture {
+            val down =
+                awaitFirstDown(
+                    requireUnconsumed = false,
+                    pass = PointerEventPass.Initial,
+                )
+            workflowOverlay.onContentPress(down.position)
+        }
+    }
 
 @Composable
 internal fun composerSuggestionPanelHeight(
@@ -329,7 +350,7 @@ internal fun ComposerWorkflowPickerContent(
     catalog: ComposerWorkflowCatalog,
     pickerState: ComposerSuggestionPickerState,
     refreshOnOpen: Boolean = true,
-    select: (ComposerWorkflowsItem) -> Unit,
+    select: (ComposerWorkflow) -> Unit,
 ) {
     val interactive = LocalDestinationInteractive.current
     val committedQuery = pickerState.committedQuery
@@ -412,7 +433,7 @@ internal fun ComposerWorkflowRows(
     highlighted: String?,
     focusableRows: Boolean,
     interactive: Boolean = true,
-    select: (ComposerWorkflowsItem) -> Unit,
+    select: (ComposerWorkflow) -> Unit,
 ) {
     val grouped = candidates.recent.isNotEmpty()
     if (candidates.rows.isEmpty()) {
@@ -471,7 +492,7 @@ private fun WorkflowCandidate(
     highlighted: Boolean,
     focusable: Boolean,
     interactive: Boolean,
-    select: (ComposerWorkflowsItem) -> Unit,
+    select: (ComposerWorkflow) -> Unit,
 ) {
     val item = match.workflow
     val colors = MaterialTheme.colorScheme
@@ -511,7 +532,7 @@ private fun WorkflowCandidate(
                     if (active) Modifier.border(2.dp, colors.onSecondaryContainer, shape)
                     else Modifier,
                 )
-                .focusProperties { canFocus = focusable && interactive }
+                .focusProperties { if (!focusable || !interactive) canFocus = false }
                 .onFocusChanged { focused = it.isFocused }
                 .then(
                     if (interactive) {

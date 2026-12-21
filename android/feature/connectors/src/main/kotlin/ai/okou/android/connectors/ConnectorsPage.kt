@@ -12,7 +12,6 @@ import ai.okou.android.OkouNavDisplay
 import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.PaneReadAnnouncements
-import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceDetailEmptyPlaceholder
 import ai.okou.android.WorkspaceMenuItem
@@ -23,6 +22,7 @@ import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.WorkspaceToolFilterButton
 import ai.okou.android.chat.TrustedPlatformUrls
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.directoryReturnRowFocus
 import ai.okou.android.feature.connectors.R
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
@@ -80,7 +80,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalFocusManager
@@ -525,7 +524,7 @@ private fun ConnectorCatalogHeaderRow(
     focusRequester: FocusRequester,
     onCreate: () -> Unit,
 ) {
-    val newDescription = stringResource(R.string.connector_custom_new_content_description)
+    val newDescription = stringResource(R.string.connector_custom_create_title)
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -864,25 +863,16 @@ fun ConnectorCatalogBody(
             @Composable
             fun rowModifier(target: ConnectorTarget): Modifier {
                 val rowKey = target.rowKey
-                return when {
-                    returnRow?.key == rowKey ->
-                        Modifier.then(PreserveReturnRowPosition)
-                            .focusRequester(restoreFocus)
-                            .onFocusChanged {
-                                if (
-                                    !it.hasFocus &&
-                                        returnRequest?.refreshRow?.key == rowKey &&
-                                        rowStillPresent(target)
-                                ) {
-                                    returnFocus.finish(returnRequest)
-                                }
-                            }
-                    canChooseAlternative ->
-                        with(returnFocus) {
-                            PreserveReturnRowPosition.alternativeRow(rowKey)
-                        }
-                    else -> Modifier
-                }.testTag(rowKey)
+                return Modifier.directoryReturnRowFocus(
+                        returnFocus = returnFocus,
+                        rowKey = rowKey,
+                        returnRowKey = returnRow?.key,
+                        requester = restoreFocus,
+                        canChooseAlternative = canChooseAlternative,
+                        request = returnRequest,
+                        rowStillPresent = { rowStillPresent(target) },
+                    )
+                    .testTag(rowKey)
             }
             LazyColumn(
                 modifier = Modifier.fillMaxSize().testTag("connector-directory"),
@@ -899,7 +889,10 @@ fun ConnectorCatalogBody(
                                 Box(Modifier.padding(horizontal = 16.dp)) { startupRecovery() }
                             sections == null ->
                                 if (showSkeleton) {
-                                    ConnectorDirectorySkeleton(recommended && !showCatalogHeader)
+                                    ConnectorDirectorySkeleton(
+                                        recommended = recommended,
+                                        hasCatalogHeader = showCatalogHeader,
+                                    )
                                 }
                             query.isNotEmpty() ->
                                 ConnectorDirectoryEmpty(
@@ -1219,7 +1212,7 @@ fun ConnectorFilterButton(
     val filterStateLabel =
         when {
             scope == ConnectorDirectoryScope.Connected && categoryLabel != null ->
-                stringResource(R.string.connector_filter_state, connectedOnlyLabel, categoryLabel)
+                stringResource(UiR.string.artifact_metadata, connectedOnlyLabel, categoryLabel)
             scope == ConnectorDirectoryScope.Connected -> connectedOnlyLabel
             scope == ConnectorDirectoryScope.Custom -> customLabel
             categoryLabel != null -> categoryLabel
@@ -1331,7 +1324,7 @@ fun customConnectorSubtitle(entry: ConnectorEntry): String? {
         } else {
             primary
         }
-    return stringResource(R.string.connector_custom_target_summary, kindLabel, targetText)
+    return stringResource(UiR.string.artifact_metadata, kindLabel, targetText)
 }
 
 internal fun formatCustomTargetDisplay(raw: String): String =
@@ -1428,12 +1421,17 @@ fun ConnectorNavigationRow(
 }
 
 @Composable
-fun ConnectorDirectorySkeleton(recommended: Boolean) {
+fun ConnectorDirectorySkeleton(
+    recommended: Boolean,
+    hasCatalogHeader: Boolean = false,
+) {
     val label = stringResource(R.string.connector_loading)
     val type = MaterialTheme.typography
     val count = 3
+    val showHeading = recommended && !hasCatalogHeader
+    val rowTopOffset = if (recommended || hasCatalogHeader) 0.dp else 8.dp
     Column(Modifier.fillMaxWidth().semantics { contentDescription = label }) {
-        if (recommended)
+        if (showHeading)
             WorkspaceSearchGroupHeading(
                 stringResource(R.string.connector_recommended),
                 Modifier.padding(horizontal = 16.dp),
@@ -1443,7 +1441,7 @@ fun ConnectorDirectorySkeleton(recommended: Boolean) {
             WorkspaceToolDirectoryRowSkeleton(
                 modifier = Modifier.testTag("connector-directory-skeleton-row"),
                 segmented = SegmentedRowPosition(index, count),
-                topOffset = if (recommended) 0.dp else 8.dp,
+                topOffset = rowTopOffset,
                 supportingContent = {
                     WorkspaceToolDirectorySkeletonLine(
                         type.bodyMedium.lineHeight,

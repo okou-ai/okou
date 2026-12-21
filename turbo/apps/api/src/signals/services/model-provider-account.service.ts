@@ -1453,10 +1453,6 @@ export const disconnectPersonalModelProviderAccounts$ = command(
       signal,
     );
     signal.throwIfAborted();
-    if (result === undefined) {
-      await publishPersonalModelProvidersChangedSafely(args);
-      signal.throwIfAborted();
-    }
     return result;
   },
 );

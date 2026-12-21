@@ -16,9 +16,12 @@ import ai.okou.android.api.generated.settings.LabFeatureSwitches
 import ai.okou.android.api.generated.settings.LabFeatureSwitchesItemsItem
 import ai.okou.android.api.generated.settings.LabFeatureSwitchesItemsItemRolloutStage
 import ai.okou.android.api.generated.settings.RecoveryBilling
+import ai.okou.android.api.generated.settings.RecoveryBillingAutoRecharge
+import ai.okou.android.api.generated.settings.RecoveryBillingAutoRechargeDisabledReason
 import ai.okou.android.api.generated.settings.RecoveryBillingCreditBreakdownItem
 import ai.okou.android.api.generated.settings.RecoveryBillingCreditBreakdownItemCategory
 import ai.okou.android.api.generated.settings.RecoveryBillingCreditBreakdownItemTier
+import ai.okou.android.api.generated.settings.RecoveryBillingCreditGrantsItem
 import ai.okou.android.api.generated.settings.RecoverySubscriptions
 import ai.okou.android.api.generated.settings.RecoverySubscriptionsSubscriptionsItem
 import ai.okou.android.api.generated.settings.RecoverySubscriptionsSubscriptionsItemFramework
@@ -40,7 +43,32 @@ import ai.okou.android.api.generated.settings.UpdateDefaultModelPreferenceModelS
 import ai.okou.android.api.generated.settings.UpdateDefaultModelPreferenceServiceTier
 import ai.okou.android.api.generated.settings.UpdateEmailSubscriptionRequest
 import ai.okou.android.api.generated.settings.UpdateFeatureSwitchesRequest
+import ai.okou.android.api.generated.settings.UsageMembers
+import ai.okou.android.api.generated.settings.UsageMembersMembersItem
+import ai.okou.android.api.generated.settings.UsageMembersMembersItemBreakdownItem
+import ai.okou.android.api.generated.settings.UsageMembersMembersItemBreakdownItemKind
+import ai.okou.android.api.generated.settings.UsageMembersMembersItemBreakdownItemProvidersItem
+import ai.okou.android.api.generated.settings.UsageMembersMembersItemBreakdownItemProvidersItemUsageKindsItem
+import ai.okou.android.api.generated.settings.UsageMembersPeriod
+import ai.okou.android.api.generated.settings.UsageMembersQuery
+import ai.okou.android.api.generated.settings.UsageMembersQueryRange
 import ai.okou.android.api.generated.settings.UsagePackCredits as WireUsagePackCredits
+import ai.okou.android.api.generated.settings.UsagePackCreditsCreditGrantsItem
+import ai.okou.android.api.generated.settings.UsagePackCreditsCreditGrantsItemGrantType
+import ai.okou.android.api.generated.settings.UsagePackCreditsMemberCreditsItem
+import ai.okou.android.api.generated.settings.UsagePackCreditsMemberCreditsItemCreditGrantsItem
+import ai.okou.android.api.generated.settings.UsagePackCreditsMemberCreditsItemCreditGrantsItemGrantType
+import ai.okou.android.api.generated.settings.UsageRecord
+import ai.okou.android.api.generated.settings.UsageRecordPagination
+import ai.okou.android.api.generated.settings.UsageRecordPeriod
+import ai.okou.android.api.generated.settings.UsageRecordQuery
+import ai.okou.android.api.generated.settings.UsageRecordQueryRange
+import ai.okou.android.api.generated.settings.UsageRecordQueryScope
+import ai.okou.android.api.generated.settings.UsageRecordRowsItem
+import ai.okou.android.api.generated.settings.UsageRecordRowsItemBreakdownItem
+import ai.okou.android.api.generated.settings.UsageRecordRowsItemBreakdownItemKind
+import ai.okou.android.api.generated.settings.UsageRecordRowsItemBreakdownItemProvidersItem
+import ai.okou.android.api.generated.settings.UsageRecordRowsItemBreakdownItemProvidersItemUsageKindsItem
 import ai.okou.android.api.generated.settings.UsageSubscriptionTokens
 import ai.okou.android.api.generated.settings.UsageSubscriptionTokensBucketsItem
 import ai.okou.android.api.generated.settings.UsageSubscriptionTokensBucketsItemByModelItem
@@ -59,6 +87,8 @@ import ai.okou.android.api.generated.settings.UserModelsPreference
 import ai.okou.android.api.generated.settings.UserModelsPreferenceModelSettingsValueEffort
 import ai.okou.android.api.generated.settings.UserModelsPreferenceServiceTier
 import ai.okou.android.api.generated.settings.subscriptionTokenUsage
+import ai.okou.android.api.generated.settings.usageMembers
+import ai.okou.android.api.generated.settings.usageRecord
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.initialTimezone
 import ai.okou.android.instructions.CanonicalPersonalInstructionsService
@@ -68,6 +98,7 @@ import ai.okou.android.preferences.MemberLocale
 import ai.okou.android.preferences.MemberPreferencesService
 import ai.okou.android.preferences.initialLocale
 import java.util.Locale
+import kotlin.math.roundToInt
 import okhttp3.HttpUrl
 
 interface DefaultModelService {
@@ -99,17 +130,40 @@ interface ModelUsageService {
     ): ModelUsageSnapshot
 }
 
+interface CreditBalanceService {
+    suspend fun usagePackCredits(): UsagePackCreditsResponse
+
+    suspend fun recoveryBilling(): WorkspaceBillingSummary
+
+    suspend fun orgMembers(): List<WorkspaceMemberProfile>
+}
+
+interface CreditUsageService {
+    suspend fun usageRecord(
+        range: ModelUsageRange,
+        timezone: String,
+        page: Int,
+        pageSize: Int = 20,
+    ): CreditUsageRecordPage
+
+    suspend fun usageMembers(
+        range: ModelUsageRange,
+        timezone: String,
+    ): TeamUsageSnapshot
+}
+
 interface WorkspaceSettingsService :
-    DefaultModelService, EmailSubscriptionService, FeatureSwitchService, ModelUsageService {
+    DefaultModelService,
+    EmailSubscriptionService,
+    FeatureSwitchService,
+    ModelUsageService,
+    CreditBalanceService,
+    CreditUsageService {
     val proactivePreferences: ProactivePreferencesService?
         get() = null
 
     val builtInTools: BuiltInToolsService?
         get() = null
-
-    suspend fun usagePackCredits(): UsagePackCredits
-
-    suspend fun recoveryBilling(): WorkspaceBillingSummary
 
     suspend fun recoverySubscriptions(): ModelAccountSubscriptions
 
@@ -127,6 +181,7 @@ interface WorkspaceSettingsService :
 class CanonicalWorkspaceSettingsService(
     private val transport: ApiTransport,
     origin: HttpUrl,
+    private val readOrgMembers: suspend () -> List<WorkspaceMemberProfile> = { emptyList() },
 ) : WorkspaceSettingsService, AutoCloseable {
     private val api = transport.createService<SettingsApi>()
     override val proactivePreferences = ProactivePreferencesService(transport, api)
@@ -179,11 +234,13 @@ class CanonicalWorkspaceSettingsService(
         transport.write(api) { resetFeatureSwitches(it) }
     }
 
-    override suspend fun usagePackCredits(): UsagePackCredits =
+    override suspend fun usagePackCredits(): UsagePackCreditsResponse =
         transport.read(api) { usagePackCredits(it) }.toDomain()
 
     override suspend fun recoveryBilling(): WorkspaceBillingSummary =
         transport.read(api) { recoveryBilling(it) }.toDomain()
+
+    override suspend fun orgMembers(): List<WorkspaceMemberProfile> = readOrgMembers()
 
     override suspend fun recoverySubscriptions(): ModelAccountSubscriptions =
         transport.read(api) { recoverySubscriptions(it) }.toDomain()
@@ -196,6 +253,35 @@ class CanonicalWorkspaceSettingsService(
             .read(api) {
                 subscriptionTokenUsage(it, SubscriptionTokenUsageQuery(range.toWire(), timezone))
             }
+            .toDomain()
+
+    override suspend fun usageRecord(
+        range: ModelUsageRange,
+        timezone: String,
+        page: Int,
+        pageSize: Int,
+    ): CreditUsageRecordPage =
+        transport
+            .read(api) {
+                usageRecord(
+                    it,
+                    UsageRecordQuery(
+                        page = page.toLong(),
+                        pageSize = pageSize.toLong(),
+                        scope = UsageRecordQueryScope.MINE,
+                        range = range.toUsageRecordWire(),
+                        tz = timezone,
+                    ),
+                )
+            }
+            .toDomain()
+
+    override suspend fun usageMembers(
+        range: ModelUsageRange,
+        timezone: String,
+    ): TeamUsageSnapshot =
+        transport
+            .read(api) { usageMembers(it, UsageMembersQuery(range.toUsageMembersWire(), timezone)) }
             .toDomain()
 
     override suspend fun activateModelAccount(accountId: String): ModelAccountActivation =
@@ -404,12 +490,61 @@ private fun LabFeatureSwitchesItemsItemRolloutStage.toDomain(): FeatureSwitchRol
         LabFeatureSwitchesItemsItemRolloutStage.INTERNAL -> FeatureSwitchRolloutStage.INTERNAL
     }
 
-private fun WireUsagePackCredits.toDomain(): UsagePackCredits =
-    UsagePackCredits(
+private fun WireUsagePackCredits.toDomain(): UsagePackCreditsResponse =
+    UsagePackCreditsResponse(
+        personal =
+            UsagePackCredits(
+                totalCredits = totalCredits,
+                purchasedCredits = purchasedCredits,
+                bonusCredits = bonusCredits,
+                creditGrants = creditGrants.map { it.toDomain() },
+                hasUsagePack = hasUsagePack,
+            ),
+        memberCredits = memberCredits?.map { it.toDomain() },
+    )
+
+private fun UsagePackCreditsCreditGrantsItem.toDomain(): UsagePackCreditGrant =
+    UsagePackCreditGrant(
+        id = id,
+        grantType = grantType.toDomain(),
+        amount = amount,
+        remaining = remaining,
+        createdAt = createdAt,
+        expiresAt = expiresAt,
+    )
+
+private fun UsagePackCreditsCreditGrantsItemGrantType.toDomain(): UsagePackGrantType =
+    when (this) {
+        UsagePackCreditsCreditGrantsItemGrantType.PURCHASED -> UsagePackGrantType.PURCHASED
+        UsagePackCreditsCreditGrantsItemGrantType.BONUS -> UsagePackGrantType.BONUS
+    }
+
+private fun UsagePackCreditsMemberCreditsItem.toDomain(): UsagePackMemberCredits =
+    UsagePackMemberCredits(
+        memberId = memberId,
         totalCredits = totalCredits,
         purchasedCredits = purchasedCredits,
         bonusCredits = bonusCredits,
+        creditGrants = creditGrants.map { it.toDomain() },
     )
+
+private fun UsagePackCreditsMemberCreditsItemCreditGrantsItem.toDomain(): UsagePackCreditGrant =
+    UsagePackCreditGrant(
+        id = id,
+        grantType = grantType.toDomain(),
+        amount = amount,
+        remaining = remaining,
+        createdAt = createdAt,
+        expiresAt = expiresAt,
+    )
+
+private fun UsagePackCreditsMemberCreditsItemCreditGrantsItemGrantType.toDomain():
+    UsagePackGrantType =
+    when (this) {
+        UsagePackCreditsMemberCreditsItemCreditGrantsItemGrantType.PURCHASED ->
+            UsagePackGrantType.PURCHASED
+        UsagePackCreditsMemberCreditsItemCreditGrantsItemGrantType.BONUS -> UsagePackGrantType.BONUS
+    }
 
 private fun RecoveryBilling.toDomain(): WorkspaceBillingSummary =
     WorkspaceBillingSummary(
@@ -418,6 +553,35 @@ private fun RecoveryBilling.toDomain(): WorkspaceBillingSummary =
         planKey = planKey,
         tier = tier,
         restrictedBuiltInModels = restrictedBuiltInModels,
+        autoRecharge = autoRecharge.toDomain(),
+        creditGrants = creditGrants.map { it.toDomain() },
+    )
+
+private fun RecoveryBillingAutoRecharge.toDomain(): WorkspaceAutoRechargeSummary =
+    WorkspaceAutoRechargeSummary(
+        enabled = enabled,
+        threshold = threshold,
+        amount = amount,
+        disabledReason = disabledReason?.toDomain(),
+    )
+
+private fun RecoveryBillingAutoRechargeDisabledReason.toDomain():
+    WorkspaceAutoRechargeDisabledReason =
+    when (this) {
+        RecoveryBillingAutoRechargeDisabledReason.CONSECUTIVE_FAILURES ->
+            WorkspaceAutoRechargeDisabledReason.CONSECUTIVE_FAILURES
+    }
+
+private fun RecoveryBillingCreditGrantsItem.toDomain(): WorkspaceCreditGrant =
+    WorkspaceCreditGrant(
+        id = id,
+        source = source,
+        label = label,
+        amount = amount,
+        remaining = remaining,
+        overdraftApplied = overdraftApplied,
+        createdAt = createdAt,
+        expiresAt = expiresAt,
     )
 
 private fun RecoveryBillingCreditBreakdownItem.toDomain(): WorkspaceCreditBreakdownItem =
@@ -554,6 +718,124 @@ private fun ModelUsageRange.toWire(): SubscriptionTokenUsageQueryRange =
         ModelUsageRange.Last7Days -> SubscriptionTokenUsageQueryRange.VALUE_7D
         ModelUsageRange.BillingPeriod -> SubscriptionTokenUsageQueryRange.BILLINGPERIOD
     }
+
+private fun ModelUsageRange.toUsageRecordWire(): UsageRecordQueryRange =
+    when (this) {
+        ModelUsageRange.Today -> UsageRecordQueryRange.TODAY
+        ModelUsageRange.Yesterday -> UsageRecordQueryRange.YESTERDAY
+        ModelUsageRange.Last24Hours -> UsageRecordQueryRange.VALUE_24H
+        ModelUsageRange.Last7Days -> UsageRecordQueryRange.VALUE_7D
+        ModelUsageRange.BillingPeriod -> UsageRecordQueryRange.BILLINGPERIOD
+    }
+
+private fun ModelUsageRange.toUsageMembersWire(): UsageMembersQueryRange =
+    when (this) {
+        ModelUsageRange.Today -> UsageMembersQueryRange.TODAY
+        ModelUsageRange.Yesterday -> UsageMembersQueryRange.YESTERDAY
+        ModelUsageRange.Last24Hours -> UsageMembersQueryRange.VALUE_24H
+        ModelUsageRange.Last7Days -> UsageMembersQueryRange.VALUE_7D
+        ModelUsageRange.BillingPeriod -> UsageMembersQueryRange.BILLINGPERIOD
+    }
+
+private fun UsageRecord.toDomain(): CreditUsageRecordPage =
+    CreditUsageRecordPage(
+        period = period?.toDomain(),
+        rows = rows.map { it.toDomain() },
+        totalCredits = totalCredits,
+        pagination = pagination.toDomain(),
+    )
+
+private fun UsageRecordPeriod.toDomain(): ModelUsagePeriod =
+    ModelUsagePeriod(start = start, end = end)
+
+private fun UsageRecordPagination.toDomain(): CreditUsagePagination =
+    CreditUsagePagination(
+        page = page.roundToInt(),
+        pageSize = pageSize.roundToInt(),
+        total = total.roundToInt(),
+    )
+
+private fun UsageRecordRowsItem.toDomain(): CreditUsageRecordRow =
+    CreditUsageRecordRow(
+        threadId = threadId,
+        title = title,
+        credits = credits,
+        tokens = tokens,
+        breakdown = breakdown.map { it.toDomain() },
+        lastActivityAt = lastActivityAt,
+    )
+
+private fun UsageRecordRowsItemBreakdownItem.toDomain(): CreditUsageKindBreakdown =
+    CreditUsageKindBreakdown(
+        kind = kind.toDomain(),
+        credits = credits,
+        providers = providers.map { it.toDomain() },
+    )
+
+private fun UsageRecordRowsItemBreakdownItemKind.toDomain(): CreditUsageKind =
+    when (this) {
+        UsageRecordRowsItemBreakdownItemKind.MODEL -> CreditUsageKind.MODEL
+        UsageRecordRowsItemBreakdownItemKind.IMAGE -> CreditUsageKind.IMAGE
+        UsageRecordRowsItemBreakdownItemKind.VIDEO -> CreditUsageKind.VIDEO
+        UsageRecordRowsItemBreakdownItemKind.CONNECTOR -> CreditUsageKind.CONNECTOR
+        UsageRecordRowsItemBreakdownItemKind.OTHER -> CreditUsageKind.OTHER
+    }
+
+private fun UsageRecordRowsItemBreakdownItemProvidersItem.toDomain(): CreditUsageProviderBreakdown =
+    CreditUsageProviderBreakdown(
+        provider = provider,
+        displayName = displayName,
+        credits = credits,
+        usageKinds = usageKinds.map { it.toDomain() },
+    )
+
+private fun UsageRecordRowsItemBreakdownItemProvidersItemUsageKindsItem.toDomain():
+    CreditUsageKindCount = CreditUsageKindCount(kind = kind, credits = credits)
+
+private fun UsageMembers.toDomain(): TeamUsageSnapshot =
+    TeamUsageSnapshot(
+        period = period?.toDomain(),
+        members = members.map { it.toDomain() },
+    )
+
+private fun UsageMembersPeriod.toDomain(): ModelUsagePeriod =
+    ModelUsagePeriod(start = start, end = end)
+
+private fun UsageMembersMembersItem.toDomain(): TeamMemberUsageItem =
+    TeamMemberUsageItem(
+        userId = userId,
+        email = email,
+        creditsCharged = creditsCharged,
+        breakdown = breakdown.map { it.toDomain() },
+    )
+
+private fun UsageMembersMembersItemBreakdownItem.toDomain(): CreditUsageKindBreakdown =
+    CreditUsageKindBreakdown(
+        kind = kind.toDomain(),
+        credits = credits,
+        providers = providers.map { it.toDomain() },
+    )
+
+private fun UsageMembersMembersItemBreakdownItemKind.toDomain(): CreditUsageKind =
+    when (this) {
+        UsageMembersMembersItemBreakdownItemKind.MODEL -> CreditUsageKind.MODEL
+        UsageMembersMembersItemBreakdownItemKind.IMAGE -> CreditUsageKind.IMAGE
+        UsageMembersMembersItemBreakdownItemKind.VIDEO -> CreditUsageKind.VIDEO
+        UsageMembersMembersItemBreakdownItemKind.CONNECTOR -> CreditUsageKind.CONNECTOR
+        UsageMembersMembersItemBreakdownItemKind.OTHER -> CreditUsageKind.OTHER
+    }
+
+private fun UsageMembersMembersItemBreakdownItemProvidersItem.toDomain():
+    CreditUsageProviderBreakdown =
+    CreditUsageProviderBreakdown(
+        provider = provider,
+        displayName = displayName,
+        credits = credits,
+        usageKinds = usageKinds.map { it.toDomain() },
+    )
+
+private fun UsageMembersMembersItemBreakdownItemProvidersItemUsageKindsItem.toDomain():
+    CreditUsageKindCount = CreditUsageKindCount(kind = kind, credits = credits)
 
 private fun UsageSubscriptionTokens.toDomain(): ModelUsageSnapshot =
     ModelUsageSnapshot(

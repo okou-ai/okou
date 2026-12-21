@@ -8,13 +8,12 @@ import {
   type KeyObject,
 } from "node:crypto";
 
-import type {
-  IrohHostTransport,
-  IrohSandboxTransport,
+import {
+  MAX_IROH_RELAY_URLS,
+  type IrohHostTransport,
 } from "@okouai/api-contracts/contracts/node-tunnel";
 
 import type { ComputerUseIrohTransport } from "@okouai/db/jsonb-contracts/computer-use-host";
-import type { SandboxIrohTransport } from "@okouai/db/jsonb-contracts/sandbox-node";
 import { irohRelayNodes as nodes } from "@okouai/db/runtime/iroh-relay";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { orgIrohRelayScopes as grants } from "@okouai/db/schema/iroh-relay";
@@ -42,8 +41,6 @@ const BLOCKED_RELAY_SUFFIXES = [
   "n0.network",
 ] as const;
 
-// Both host and sandbox registrations accept at most eight URLs.
-const MAX_RELAY_URLS = 8;
 export const IROH_RELAY_TOKEN_PREFIX = "okr1";
 export const IROH_RELAY_TOKEN_TTL_SECONDS = 24 * 60 * 60;
 const RAW_ED25519_BASE64URL_PATTERN = /^[A-Za-z0-9_-]{43}$/u;
@@ -60,6 +57,7 @@ export interface IrohRelayTokenClaims {
 
 export interface IrohRelaySession {
   readonly relayUrls: readonly string[];
+  readonly relayRegions: Record<string, string>;
   readonly relayToken: string;
 }
 
@@ -222,7 +220,11 @@ export const resolveIrohRelaySession$ = command(
     const home = params.targetRelayUrls?.[0];
     const preferred = home ? parseHttpsOrigin(home)?.host : undefined;
     const selected = await db
-      .select({ hostname: nodes.hostname, scope: nodes.scope })
+      .select({
+        hostname: nodes.hostname,
+        scope: nodes.scope,
+        region: nodes.region,
+      })
       .from(nodes)
       .where(
         and(
@@ -238,14 +240,19 @@ export const resolveIrohRelaySession$ = command(
         // Keep the cutoff stable across database locales.
         sql`${nodes.hostname} COLLATE "C"`,
       )
-      .limit(MAX_RELAY_URLS);
+      .limit(MAX_IROH_RELAY_URLS);
     signal?.throwIfAborted();
     if (selected.length === 0) {
       return null;
     }
-    const relayUrls = selected.map(({ hostname }) => {
-      return `https://${hostname}`;
-    });
+    const relayUrls: string[] = [];
+    const relayRegions: Record<string, string> = {};
+    for (const { hostname, region } of selected) {
+      relayUrls.push(`https://${hostname}`);
+      if (region) {
+        relayRegions[hostname] = region;
+      }
+    }
     const relayToken = signIrohRelayToken({
       userId: params.userId,
       orgId: params.orgId,
@@ -253,7 +260,7 @@ export const resolveIrohRelaySession$ = command(
         return scope;
       }),
     });
-    return relayToken ? { relayUrls, relayToken } : null;
+    return relayToken ? { relayUrls, relayRegions, relayToken } : null;
   },
 );
 
@@ -299,12 +306,12 @@ function validateRelayList(relayUrls: readonly string[]): string[] | null {
 }
 
 /**
- * Verifies Ed25519 proof-of-possession and relay origin syntax
- * reported by an `okou-node` host.
+ * The caller supplies the expected installation ID or Sandbox audience.
+ * The proof binds the endpoint to that identity. Routes are only hints.
  */
 export function verifyIrohTransportRegistration(
   transport: IrohHostTransport,
-  installationId: string,
+  binding: string,
   nowSec: number,
 ): ComputerUseIrohTransport | null {
   if (
@@ -312,7 +319,7 @@ export function verifyIrohTransportRegistration(
   ) {
     return null;
   }
-  const proofMsg = `${ENDPOINT_PROOF_DOMAIN}\n${installationId}\n${transport.endpointId}\n${transport.proofTimestamp}`;
+  const proofMsg = `${ENDPOINT_PROOF_DOMAIN}\n${binding}\n${transport.endpointId}\n${transport.proofTimestamp}`;
   if (
     !verifyEd25519Hex(transport.endpointId, proofMsg, transport.endpointProof)
   ) {
@@ -323,37 +330,6 @@ export function verifyIrohTransportRegistration(
     return null;
   }
 
-  return {
-    endpointId: transport.endpointId,
-    relayUrls,
-    directAddrs: [...new Set(transport.directAddrs)],
-  };
-}
-
-/**
- * Verifies Ed25519 proof-of-possession and relay origin syntax for a
- * Sandbox Guest ephemeral `iroh` endpoint (`sandbox:<runId>:<nodeId>`).
- */
-export function verifySandboxIrohTransport(
-  transport: IrohSandboxTransport,
-  sandboxBinding: string,
-  nowSec: number,
-): SandboxIrohTransport | null {
-  if (
-    Math.abs(nowSec - transport.proofTimestamp) > MAX_PROOF_CLOCK_SKEW_SECONDS
-  ) {
-    return null;
-  }
-  const proofMsg = `${ENDPOINT_PROOF_DOMAIN}\n${sandboxBinding}\n${transport.endpointId}\n${transport.proofTimestamp}`;
-  if (
-    !verifyEd25519Hex(transport.endpointId, proofMsg, transport.endpointProof)
-  ) {
-    return null;
-  }
-  const relayUrls = validateRelayList(transport.relayUrls);
-  if (!relayUrls) {
-    return null;
-  }
   return {
     endpointId: transport.endpointId,
     relayUrls,

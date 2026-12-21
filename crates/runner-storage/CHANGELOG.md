@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.17.0](https://github.com/okou-ai/okou/compare/runner-storage-v0.16.0...runner-storage-v0.17.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** restore the previous session in a fresh guest after local reuse misses ([#57998](https://github.com/okou-ai/okou/issues/57998)) ([cfa43e5](https://github.com/okou-ai/okou/commit/cfa43e5f8e08c591248425673d04e647f5532181))
+
+## [0.16.0](https://github.com/okou-ai/okou/compare/runner-storage-v0.15.0...runner-storage-v0.16.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** prune oversized sessions during offline backup export ([#57964](https://github.com/okou-ai/okou/issues/57964)) ([dcd1c6c](https://github.com/okou-ai/okou/commit/dcd1c6c078b718d8415725df492917064f967b5b))
+
+## [0.15.0](https://github.com/okou-ai/okou/compare/runner-storage-v0.14.1...runner-storage-v0.15.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** bound uncompressed session backup size limit ([#57946](https://github.com/okou-ai/okou/issues/57946)) ([e776eca](https://github.com/okou-ai/okou/commit/e776eca53321c7e3ed8d25bc88906929bbb37845))
+
+## [0.14.1](https://github.com/okou-ai/okou/compare/runner-storage-v0.14.0...runner-storage-v0.14.1) (2026-12-20)
+
 ## [0.14.0](https://github.com/okou-ai/okou/compare/runner-storage-v0.13.55...runner-storage-v0.14.0) (2026-12-20)
 
 

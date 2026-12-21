@@ -2,21 +2,11 @@ package ai.okou.android.settings
 
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
-import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.isAccessDeniedFailure
-import ai.okou.android.api.readWithBoundedRetry
-import ai.okou.android.markContentReadStart
 import kotlin.time.TimeSource
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 enum class ModelUsageRange {
     Today,
@@ -39,10 +29,10 @@ data class ModelUsageState(
  * 10-minute monotonic LRU cache keyed by (range, timezone) and never persists usage to disk.
  */
 class ModelUsageSettings(
-    private val scope: CoroutineScope,
+    scope: CoroutineScope,
     private val service: ModelUsageService,
     private val authorized: () -> Boolean,
-    private val onSessionFailure: (Exception) -> Unit,
+    onSessionFailure: (Exception) -> Unit,
     private val onSwitchDisabled: () -> Unit,
     private val clock: TimeSource = MemorySnapshotClock,
 ) {
@@ -56,8 +46,10 @@ class ModelUsageSettings(
 
     private var visible = false
     private var foreground = true
-    private var readJob: Job? = null
-    private var revision = 0L
+    private val reader =
+        SettingsReadController(scope, { authorized() && visible && foreground }, onSessionFailure) {
+            mutable.update { it.copy(data = it.data.withoutActiveRead()) }
+        }
 
     fun show(timezone: String, foreground: Boolean = true) {
         if (visible) {
@@ -88,7 +80,7 @@ class ModelUsageSettings(
             val tz = current.timezone ?: return
             refresh(ModelUsageQuery(current.selectedRange, tz))
         } else {
-            cancelRead()
+            reader.cancel()
         }
     }
 
@@ -99,7 +91,7 @@ class ModelUsageSettings(
             mutable.update { it.copy(timezone = timezone) }
             return
         }
-        cancelRead()
+        reader.cancel()
         val query = ModelUsageQuery(current.selectedRange, timezone)
         val fresh = snapshots.getFresh(query)
         mutable.value =
@@ -114,7 +106,7 @@ class ModelUsageSettings(
     fun selectRange(range: ModelUsageRange) {
         val current = mutable.value
         if (current.selectedRange == range) return
-        cancelRead()
+        reader.cancel()
         val tz = current.timezone
         val query = tz?.let { ModelUsageQuery(range, it) }
         val fresh = query?.let { snapshots.getFresh(it) }
@@ -129,13 +121,13 @@ class ModelUsageSettings(
 
     fun hide() {
         visible = false
-        cancelRead()
+        reader.cancel()
         mutable.update { it.copy(data = it.data.copy(refreshFailure = null)) }
     }
 
     fun leaveSettings() {
         visible = false
-        cancelRead()
+        reader.cancel()
         mutable.value = ModelUsageState()
     }
 
@@ -151,96 +143,46 @@ class ModelUsageSettings(
         snapshots.clear()
     }
 
+    fun refreshIfVisible() {
+        reader.invalidate {
+            val current = mutable.value
+            current.timezone?.let { refresh(ModelUsageQuery(current.selectedRange, it)) }
+        }
+    }
+
     fun synchronizeAfterSessionFailure() {
         if (!authorized()) clearUsage()
     }
 
     fun clearUsage() {
         visible = false
-        revision++
-        readJob?.cancel()
-        readJob = null
+        reader.cancel()
         snapshots.clear()
         mutable.value = ModelUsageState()
     }
 
-    private fun cancelRead() {
-        revision++
-        readJob?.cancel()
-        readJob = null
-        mutable.update {
-            it.copy(data = it.data.copy(refreshing = false, initialReadStartedAt = null))
-        }
-    }
-
     private fun refresh(query: ModelUsageQuery) {
-        if (!authorized() || !visible || !foreground || readJob?.isActive == true) return
-        val token = ++revision
-        val freshOnStart = snapshots.getFresh(query) != null
-        val job =
-            scope.launch(start = CoroutineStart.LAZY) {
-                val current = mutable.value.data
-                mutable.update {
-                    it.copy(
-                        data =
-                            current.copy(
-                                unavailable = false,
-                                refreshFailure = null,
-                                refreshing = current.value != null && !freshOnStart,
-                                initialReadStartedAt =
-                                    if (current.value == null) markContentReadStart(clock)
-                                    else null,
-                            ),
-                    )
-                }
-                try {
-                    val result =
-                        readWithBoundedRetry({
-                            authorized() && revision == token && visible && foreground
-                        }) {
-                            service.subscriptionTokenUsage(
-                                range = query.range,
-                                timezone = query.timezone,
-                            )
-                        }
-                    currentCoroutineContext().ensureActive()
-                    if (!authorized() || revision != token) return@launch
-                    snapshots.put(query, result)
-                    mutable.update { it.copy(data = SettingsRead(result)) }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    if (!authorized() || revision != token) return@launch
-                    if (error is ApiFailure.Http && error.status == 404) {
-                        snapshots.clear()
-                        mutable.value = ModelUsageState()
-                        onSwitchDisabled()
-                        return@launch
-                    }
-                    onSessionFailure(error)
-                    if (!authorized()) return@launch
-                    val denied = error.isAccessDeniedFailure()
-                    if (denied) snapshots.clear()
-                    mutable.update { state ->
-                        val cached = state.data.value.takeUnless { denied }
-                        state.copy(
-                            data =
-                                SettingsRead(
-                                    value = cached,
-                                    unavailable = true,
-                                    refreshing = false,
-                                    refreshFailure =
-                                        if (cached != null) SettingsRefreshFailure() else null,
-                                ),
-                        )
-                    }
-                } finally {
-                    if (readJob === currentCoroutineContext()[Job]) readJob = null
-                }
-            }
-        readJob = job
-        job.start()
+        reader.start(
+            onStart = {
+                val stale = snapshots.getFresh(query) == null
+                mutable.update { it.copy(data = it.data.startingRead(clock, stale)) }
+            },
+            read = { service.subscriptionTokenUsage(query.range, query.timezone) },
+            onSuccess = { result ->
+                snapshots.put(query, result)
+                mutable.update { it.copy(data = SettingsRead(result)) }
+            },
+            onFailure = { denied ->
+                if (denied) snapshots.clear()
+                val failed = mutable.value.data.failedRead(denied)
+                mutable.update { it.copy(data = failed) }
+            },
+            onNotFound = {
+                snapshots.clear()
+                mutable.value = ModelUsageState()
+                onSwitchDisabled()
+            },
+        )
     }
 
     companion object {

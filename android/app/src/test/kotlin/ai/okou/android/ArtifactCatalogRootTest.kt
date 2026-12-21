@@ -43,6 +43,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
@@ -135,7 +136,8 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 internal abstract class ArtifactCatalogRootTestFixture {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    protected open val composeConfig = ComposeUiTestConfig()
+    @get:Rule val compose by lazy { createAndroidComposeRule<MainActivity>(composeConfig) }
     internal val app
         get() = compose.activity.application as ChatListApplication
 
@@ -1831,7 +1833,7 @@ internal class ArtifactRefreshPaneRootTest : ArtifactCatalogRootTestFixture() {
         val back = desc("Back to artifacts").assertIsDisplayed()
         text(REFRESH_FAILURE).assertDoesNotExist()
         back.performClick()
-        row.assertIsDisplayed().assertIsFocused()
+        row.assertIsDisplayed().assertIsNotFocused()
         text(REFRESH_FAILURE).assertDoesNotExist()
     }
 
@@ -1891,7 +1893,7 @@ internal class ArtifactRefreshPaneRootTest : ArtifactCatalogRootTestFixture() {
             advance(5_500)
             text(REFRESH_FAILURE).assertDoesNotExist()
             back.performClick()
-            text(fixture.summary.title).assertIsDisplayed().assertIsFocused()
+            text(fixture.summary.title).assertIsDisplayed().assertIsNotFocused()
             awaitText(REFRESH_FAILURE)
         }
     }
@@ -2276,6 +2278,8 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
             text(fixture.summary.title).performClick()
             awaitText("Preview only", partial = true)
             backToArtifacts()
+            text(fixture.summary.title).assertIsDisplayed().assertIsNotFocused()
+            tag("search_type_Artifacts").assertIsSelected().assertIsNotFocused()
             tag("chat_search_query").assertIsNotFocused()
         }
 
@@ -2305,7 +2309,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
-    fun returningFromTheWorkspaceCatalogKeepsFindWithoutReplayingItsFocusRequests() {
+    fun catalogBackKeepsFindWithoutReplayingKeyboardFocus() = withInputMode {
         installAndOpen(openChat = true, awaitItem = { "Native history reply" })
         openChatAction("Find messages")
         val query = tag("conversation_find_query")
@@ -2560,7 +2564,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
-    fun inlineArtifactPreviewReturnsToTheFindHit() {
+    fun inlineArtifactPreviewReturnsToTheFindHit() = withInputMode {
         val fixture = installFixture { installInlineHistory() }
         startChat(fixture, fixture.summary.title)
         openChatAction("Find messages")
@@ -2587,7 +2591,7 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun chatResourcesReturnsToTheReadingPositionAndFindQuery() {
+    fun chatResourcesReturnsToTheReadingPositionAndFindQuery() = withInputMode {
         val target = "Find the launch checklist"
         val earlier = "Earlier reading marker 4"
         val fixture = installFixture()
@@ -3724,7 +3728,7 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
         tag("conversation").assertIsDisplayed()
         backToPreview()
         waitExists(website)
-        assertEquals(start, source.assertIsFocused().bounds())
+        assertEquals(start, source.assertIsNotFocused().bounds())
         tag("artifact_preview_scope_title").assertTextEquals("Chat resources")
     }
 
@@ -3748,7 +3752,7 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
-    fun hiddenSourceKeepsTheAuthorizedWebsiteAndKeyboardPagingAvailable() {
+    fun hiddenSourceKeepsTheAuthorizedWebsiteAndKeyboardPagingAvailable() = withInputMode {
         val fixture = openSite(coverless = true)
         val remote = app.fixture.rowEventTail()
         fun setSourceHidden(sequence: Long, hidden: Boolean) {
@@ -3802,7 +3806,7 @@ internal class ArtifactWebsiteRootTest : ArtifactCatalogRootTestFixture() {
         open.performClick()
         assertExternalBrowserLaunched("https://fixture.okou.app/")
         resumeArtifactRoute()
-        open.assertIsFocused()
+        open.assertIsNotFocused()
     }
 
     @Test

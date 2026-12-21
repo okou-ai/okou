@@ -2647,7 +2647,38 @@
       }
     },
     "templates": {
+      "brandGuides": {
+        "alder-fell": "宿泊 · Alder Fell",
+        "axiom": "建築 · AXIOM",
+        "bytebloom": "生花 · bytebloom",
+        "cairn": "出版 · cairn",
+        "coda": "演劇 · Coda",
+        "deka": "工業デザイン · Deka",
+        "fallow": "ワイン · Fallow",
+        "folio": "ソフトウェア · Folio",
+        "iriel": "宝飾 · IRIEL",
+        "kiln": "陶芸 · Kiln",
+        "kumo": "小売 · kumo",
+        "limone": "飲食 · limone",
+        "mingle": "ソフトウェア · mingle",
+        "noctelle": "オペラ · NOCTELLE",
+        "onda": "ガラス · Onda",
+        "orika": "生花 · Orika",
+        "pace": "ソフトウェア · PACE",
+        "parall": "光学 · Parall",
+        "phase": "ソフトウェア · Phase",
+        "pomp": "デザイン · POMP",
+        "puffin": "インテリア · Puffin",
+        "relai": "自転車 · Relai",
+        "revia": "ダンス · Revia",
+        "selo": "繊維 · Selo",
+        "sovra": "音楽 · SOVRA",
+        "tally": "ソフトウェア · Tally",
+        "twice": "展示 · TWICE",
+        "velin": "香水 · Velin"
+      },
       "categories": {
+        "brandGuides": "ブランドガイド",
         "illustration": "イラストレーション",
         "poster": "ポスター",
         "presentation": "プレゼンテーション",
@@ -2658,10 +2689,13 @@
         "website": "ウェブサイト",
         "workflow": "ワークフロー"
       },
+      "noMatches": "一致するテンプレートがありません",
       "previewTemplate": "プレビュー テンプレート {{title}}",
       "removeTemplate": "テンプレート {{title}} を削除します",
       "removeWebsite": "Web サイト テンプレート {{title}} を削除します",
       "removeWorkflow": "ワークフロー テンプレート {{title}} を削除します",
+      "search": "テンプレートを検索",
+      "searchCharts": "グラフを検索",
       "socialFormats": {
         "articleCover": "記事カバー",
         "cover": "ページカバー",
@@ -2903,7 +2937,6 @@
     "workspace": {
       "back": "戻る",
       "browseFailed": "フォルダを読み込めませんでした。",
-      "browseTimeout": "フォルダの読み込みがタイムアウトしました。",
       "chooseComputer": "コンピュータを選択",
       "computerOffline": "コンピューターはオフラインです。",
       "enterPath": "パスを入力",
@@ -5310,9 +5343,11 @@
       "memoryUsage": "メモリ使用率",
       "memoryUsed": "メモリ使用量",
       "network": "ネットワーク",
+      "relay": "リレー",
       "relayRegions": {
         "ap-cn2": "アジア太平洋 CN2",
         "apac": "アジア太平洋",
+        "cn-beijing": "北京",
         "eeur": "東欧",
         "enam": "北米東部",
         "sam": "南米",
@@ -5691,7 +5726,6 @@
       "description": "これらのツールは組み込みクレジットを消費し、Okou はタスクの実行中に必要に応じて自動で使用します。オフにしたツールは使用されません。",
       "disabledForCreation": "{{tool}}はあなたの設定でオフです",
       "imageModel": {
-        "description": "組み込みの画像生成は、あなたのタスクでこのモデルを使用します。",
         "label": "モデル",
         "saveError": "画像モデルを保存できませんでした。"
       },
@@ -5700,8 +5734,6 @@
       "openSettings": "設定を開く",
       "saveError": "変更を保存できませんでした。",
       "saving": "保存中…",
-      "scope": "この設定は {{workspace}} のあなたにのみ適用されます。",
-      "timing": "変更は今後の実行に適用されます。実行中または準備済みのタスクには以前の設定が適用される場合があります。",
       "title": "組み込みツール",
       "tools": {
         "image-generation": {

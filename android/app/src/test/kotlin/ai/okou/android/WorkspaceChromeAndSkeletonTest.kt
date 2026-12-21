@@ -1,7 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.api.generated.ComposerWorkflows
-import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.artifacts.ArtifactCatalogBody
 import ai.okou.android.artifacts.ArtifactCatalogModel
 import ai.okou.android.artifacts.ArtifactCatalogState
@@ -19,7 +17,6 @@ import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatModelSubtitle
 import ai.okou.android.chat.ComposerWorkflowCatalog
 import ai.okou.android.chat.ComposerWorkflowPickerContent
-import ai.okou.android.chat.ComposerWorkflowService
 import ai.okou.android.chat.ConversationFind
 import ai.okou.android.chat.ConversationFindVisit
 import ai.okou.android.chat.ConversationToolbarActions
@@ -32,6 +29,7 @@ import ai.okou.android.chat.WorkspaceSearchScreen
 import ai.okou.android.chat.projectHistory
 import ai.okou.android.chat.rememberComposerSuggestionPickerState
 import ai.okou.android.connectors.ConnectorDetails
+import ai.okou.android.connectors.ConnectorDirectorySkeleton
 import ai.okou.android.connectors.ConnectorUiState
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
@@ -48,8 +46,9 @@ import ai.okou.android.settings.SettingsRead
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.ChatSearchState
 import ai.okou.android.state.rememberChatSearchHost
+import ai.okou.android.workflows.ComposerWorkflow
+import ai.okou.android.workflows.ComposerWorkflowService
 import ai.okou.android.workflows.WorkflowDirectorySkeleton
-import ai.okou.android.workflows.WorkflowPaneLayout
 import android.os.Looper
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
@@ -79,11 +78,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusManager
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.LocalFocusManager
@@ -104,11 +103,14 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -126,6 +128,7 @@ import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -169,7 +172,7 @@ class WorkspaceChromeAndSkeletonTest {
                             Icon(painterResource(UiR.drawable.okou_ic_search), "Action one")
                         }
                         IconButton(onClick = {}, modifier = Modifier.testTag("action_two")) {
-                            Icon(painterResource(MediaR.drawable.ic_more_vert), "Action two")
+                            Icon(painterResource(MediaR.drawable.okou_ic_more_vert), "Action two")
                         }
                     },
                 )
@@ -217,7 +220,41 @@ class WorkspaceChromeAndSkeletonTest {
     }
 
     @Test
-    @Config(qualifiers = "en-rUS-w840dp-h800dp")
+    fun detailTopBarBackIconUsesOnSurfaceInDarkThemeWithoutOuterSurface() {
+        compose.setContent {
+            OkouTheme(dark = true) {
+                WorkspaceDetailTopBar(
+                    title = "Cloud Browser",
+                    onBack = {},
+                    backIcon = UiR.drawable.okou_ic_close,
+                    backLabel = "Close",
+                )
+            }
+        }
+
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
+        val pixels = compose.onNodeWithContentDescription("Close").captureToImage().toPixelMap()
+        var hasOnSurfaceIconPixel = false
+        var hasPureBlackPixel = false
+        for (y in 0 until pixels.height) {
+            for (x in 0 until pixels.width) {
+                val pixel = pixels[x, y]
+                if (pixel == Color.Black) hasPureBlackPixel = true
+                if (
+                    abs(pixel.red - colors.onSurface.red) <= 0.05f &&
+                        abs(pixel.green - colors.onSurface.green) <= 0.05f &&
+                        abs(pixel.blue - colors.onSurface.blue) <= 0.05f
+                ) {
+                    hasOnSurfaceIconPixel = true
+                }
+            }
+        }
+        assertTrue(hasOnSurfaceIconPixel)
+        assertFalse(hasPureBlackPixel)
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1100dp-h800dp")
     fun settingsPageWithSharedDetailTopBarDrawsSingleDividerInWideMode() {
         compose.setContent {
             OkouTheme(false) {
@@ -321,7 +358,7 @@ class WorkspaceChromeAndSkeletonTest {
                         )
                     }
                     Box(Modifier.weight(1f).fillMaxWidth()) {
-                        WorkflowPaneLayout(
+                        WorkspaceFormPaneLayout(
                             feedback = {},
                             minimumBodyHeight = 48.dp,
                             body = { Box(Modifier.fillMaxWidth().testTag("workflow_cap")) },
@@ -356,6 +393,46 @@ class WorkspaceChromeAndSkeletonTest {
     }
 
     @Test
+    fun connectorDirectorySkeletonUsesZeroTopOffsetUnderCatalogHeader() {
+        compose.setContent {
+            OkouTheme(false) {
+                Column(Modifier.fillMaxWidth()) {
+                    Box(Modifier.fillMaxWidth().testTag("skeleton_with_header")) {
+                        ConnectorDirectorySkeleton(recommended = true, hasCatalogHeader = true)
+                    }
+                    Box(Modifier.fillMaxWidth().testTag("skeleton_plain")) {
+                        ConnectorDirectorySkeleton(recommended = false, hasCatalogHeader = false)
+                    }
+                }
+            }
+        }
+
+        val withHeaderContainer =
+            compose.onNodeWithTag("skeleton_with_header").getUnclippedBoundsInRoot()
+        val withHeaderFirstRow =
+            compose
+                .onAllNodes(
+                    hasTestTag("connector-directory-skeleton-row") and
+                        hasAnyAncestor(hasTestTag("skeleton_with_header")),
+                )
+                .onFirst()
+                .getUnclippedBoundsInRoot()
+        assertEquals(0f, (withHeaderFirstRow.top - withHeaderContainer.top).value, 0.5f)
+        compose.onNodeWithText("Recommended").assertDoesNotExist()
+
+        val plainContainer = compose.onNodeWithTag("skeleton_plain").getUnclippedBoundsInRoot()
+        val plainFirstRow =
+            compose
+                .onAllNodes(
+                    hasTestTag("connector-directory-skeleton-row") and
+                        hasAnyAncestor(hasTestTag("skeleton_plain")),
+                )
+                .onFirst()
+                .getUnclippedBoundsInRoot()
+        assertEquals(8f, (plainFirstRow.top - plainContainer.top).value, 0.5f)
+    }
+
+    @Test
     fun workspaceSearchInputDisabledBlocksEditingAndCustomClearLabel() {
         val state = TextFieldState("Calendar")
         var cleared = false
@@ -387,9 +464,9 @@ class WorkspaceChromeAndSkeletonTest {
 
     @Test
     fun composerWorkflowPickerRetainsQuerySnapshotThroughCompositionRangeChanges() {
-        val alpha = ComposerWorkflowsItem("alpha", "deploy-alpha", "Alpha workflow", null)
-        val beta = ComposerWorkflowsItem("beta", "deploy-beta", "Beta workflow", null)
-        val unrelated = ComposerWorkflowsItem("other", "aaa-triage", "Other workflow", null)
+        val alpha = ComposerWorkflow("alpha", "deploy-alpha", "Alpha workflow", null)
+        val beta = ComposerWorkflow("beta", "deploy-beta", "Beta workflow", null)
+        val unrelated = ComposerWorkflow("other", "aaa-triage", "Other workflow", null)
         val currentRows = AtomicReference(listOf(unrelated, alpha))
         val job = SupervisorJob()
         val scope = CoroutineScope(job + Dispatchers.Main.immediate)
@@ -399,7 +476,7 @@ class WorkspaceChromeAndSkeletonTest {
                 ComposerWorkflowCatalog(
                     service =
                         object : ComposerWorkflowService {
-                            override suspend fun composerWorkflows(): ComposerWorkflows =
+                            override suspend fun composerWorkflows(): List<ComposerWorkflow> =
                                 currentRows.get()
 
                             override suspend fun recentComposerWorkflows(): List<String> =
@@ -475,7 +552,7 @@ class WorkspaceChromeAndSkeletonTest {
                 .assertIsFocused()
             compose.waitUntil(5_000) { ime.connection != null }
             val remountedConnection = checkNotNull(ime.connection)
-            val gamma = ComposerWorkflowsItem("gamma", "deploy-gamma", "Gamma workflow", null)
+            val gamma = ComposerWorkflow("gamma", "deploy-gamma", "Gamma workflow", null)
             compose.runOnIdle { assertTrue(remountedConnection.setComposingRegion(0, 6)) }
             awaitCatalogIdle()
             compose.runOnIdle {
@@ -685,13 +762,8 @@ class WorkspaceChromeAndSkeletonTest {
             wide = true,
             configureApi = { api, artifacts ->
                 artifacts.install()
-                val respond = api.commandResponse
-                api.commandResponse = { request ->
-                    when (request.requestUrl?.encodedPath) {
-                        "/api/artifacts/catalog" ->
-                            jsonResponse("""{"items":[],"nextCursor":null}""")
-                        else -> respond(request)
-                    }
+                api.interceptCommandPath("/api/artifacts/catalog") {
+                    jsonResponse("""{"items":[],"nextCursor":null}""")
                 }
             },
             extraContent = {
@@ -1107,12 +1179,6 @@ class WorkspaceChromeAndSkeletonTest {
         assertTrue("Expected pixels matching target color", maxX >= minX && maxY >= minY)
         return PixelBox(minX, minY, maxX - minX + 1, maxY - minY + 1)
     }
-}
-
-internal object WorkspaceKeyboardInputModeManager : InputModeManager {
-    override val inputMode = InputMode.Keyboard
-
-    override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
 }
 
 internal fun AndroidComposeTestRule<*, ComponentActivity>.withForwardedChatArtifactResources(

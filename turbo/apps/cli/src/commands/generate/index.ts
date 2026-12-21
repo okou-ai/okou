@@ -116,5 +116,17 @@ export function createGenerateCommand(): Command {
     .addCommand(textCommand)
     .addCommand(codeCommand)
     .addCommand(documentCommand)
-    .addHelpText("after", buildGenerateHelpText);
+    .addHelpText("after", buildGenerateHelpText)
+    .addHelpText(
+      "afterAll",
+      `
+Before generating:
+  - Honor the requested format, references, template and provider. Use the
+    built-in default when available and suitable. Follow connector guidance
+    for a named provider. Ask for missing essential inputs and clarify material
+    choices about style, licensing, format or account use.
+  - Confirm significant credit spend unless the request implies it. Respect
+    tool restrictions and approval requirements. For insufficient credits run
+    okou doctor credit. Deliver the final artifact link, not a job receipt.`,
+    );
 }

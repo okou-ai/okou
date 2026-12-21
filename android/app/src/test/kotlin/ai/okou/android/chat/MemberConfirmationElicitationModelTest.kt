@@ -3,8 +3,13 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.api.ApiClient
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.chat.FollowupState.*
+import ai.okou.android.connectors.ConnectorService
+import ai.okou.android.connectors.MemberConfirmationCallback
+import ai.okou.android.connectors.MemberConfirmationForm
+import ai.okou.android.connectors.MemberConfirmationSource
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
 import androidx.lifecycle.ViewModelStore
@@ -19,6 +24,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -40,13 +46,14 @@ internal class FakeMemberConfirmationBackend {
     val answers = mutableListOf<AnsweredCall>()
     var reverifyCount = 0
 
-    var onRead: suspend (String, String) -> MemberConfirmationForm = { _, _ ->
-        MemberConfirmationForm.Pending(
-            payload = memberPayload(),
-            token = MemberConfirmationTestToken,
-            source = MemberConfirmationSource.Okou,
-        )
-    }
+    var onRead: suspend (String, String) -> MemberConfirmationForm<McpElicitationPayload> =
+        { _, _ ->
+            MemberConfirmationForm.Pending(
+                payload = memberPayload(),
+                token = MemberConfirmationTestToken,
+                source = MemberConfirmationSource.Okou,
+            )
+        }
     var onReverify: suspend () -> Unit = {}
     var onAnswer:
         suspend (String, String, String, ElicitationResponse) -> MemberConfirmationCallback =
@@ -117,6 +124,8 @@ class MemberConfirmationElicitationModelTest {
     ) {
         fun runCurrent() = scope.runCurrent()
 
+        fun advanceTimeBy(delayTimeMillis: Long) = scope.advanceTimeBy(delayTimeMillis)
+
         suspend fun card(r: ElicitationActionRequest = request) = model.observe(r).first()
     }
 
@@ -186,7 +195,9 @@ class MemberConfirmationElicitationModelTest {
             model.activate(request)
             backend.onRead = { _, _ -> throw ApiFailure.Network(IOException("offline")) }
             model.loadMemberConfirmation(request)
+            advanceTimeBy(6_000L)
             runCurrent()
+            assertEquals(3, backend.reads.size)
             assertEquals(MemberConfirmationState.LoadFailed, card().memberConfirmation)
 
             backend.onRead = { _, _ -> throw ApiFailure.Http(401, null, null, null) }
@@ -696,27 +707,29 @@ class MemberConfirmationElicitationModelTest {
                     allowLoopbackCleartext = true,
                 )
                 .use { api ->
-                    val service = MemberConfirmationService(api)
+                    val connectors = ConnectorService(api.transport, api::reverify)
+                    val service = MemberConfirmationService(connectors.memberConfirmations)
                     server.enqueue(
                         jsonResponse(
                             """
                             {
                               "payload": {
                                 "v": 1,
-                                "source": "google-drive",
-                                "title": "Share file?",
-                                "toolContext": "google-drive · share · user@example.com",
-                                "message": "Allow sharing?",
+                                "source": "Okou",
+                                "title": "Allow connector tool?",
+                                "message": "Allow google-drive to use share across your accounts and chats?",
                                 "requestedSchema": {
                                   "type": "object",
                                   "properties": {
-                                    "approval_choice": {
+                                    "duration": {
                                       "type": "string",
-                                      "enum": ["ALLOW_ONCE", "DENY_ONCE"],
-                                      "enumNames": ["Allow once", "Don't allow"]
+                                      "title": "Allow for",
+                                      "enum": ["1h", "24h", "7d", "always"],
+                                      "enumNames": ["1 hour", "24 hours", "7 days", "Always"],
+                                      "default": "1h"
                                     }
                                   },
-                                  "required": ["approval_choice"]
+                                  "required": ["duration"]
                                 }
                               },
                               "token": "$MemberConfirmationTestToken",
@@ -736,6 +749,8 @@ class MemberConfirmationElicitationModelTest {
                             {
                               "payload": {
                                 "v": 1,
+                                "source": "google-drive",
+                                "toolContext": "google-drive · share · drive · user@example.com",
                                 "message": "Allow sharing?",
                                 "requestedSchema": {"type": "object", "properties": {}}
                               },
@@ -769,8 +784,8 @@ class MemberConfirmationElicitationModelTest {
                     assertEquals(MemberConfirmationTestToken, pending.token)
                     assertEquals(MemberConfirmationSource.Okou, pending.source)
                     assertEquals(
-                        "google-drive · share · user@example.com",
-                        pending.payload.toolContext,
+                        JsonPrimitive("1h"),
+                        pending.payload.schema.fields.getValue("duration").default,
                     )
 
                     service.reverify()
@@ -782,14 +797,19 @@ class MemberConfirmationElicitationModelTest {
                             ElicitationTestId,
                             pending.token,
                             ElicitationResponse.Accept(
-                                JsonObject(mapOf("approval_choice" to JsonPrimitive("ALLOW_ONCE"))),
+                                JsonObject(mapOf("duration" to JsonPrimitive("24h"))),
                             ),
                         )
                     assertEquals(MemberConfirmationCallback("Approved share.", false), callback)
 
+                    val providerRequestId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
                     val answered =
-                        service.readForm(CHAT_PERSONAL, ElicitationTestId)
+                        service.readForm(CHAT_PERSONAL, providerRequestId)
                             as MemberConfirmationForm.Answered
+                    assertEquals(
+                        "google-drive · share · drive · user@example.com",
+                        answered.payload.toolContext,
+                    )
                     assertEquals(
                         MemberConfirmationCallback("Refused share.", true),
                         answered.callback,
@@ -815,6 +835,7 @@ class MemberConfirmationElicitationModelTest {
                     val postRequest = server.requireRequest()
                     assertEquals("POST", postRequest.method)
                     assertEquals("/api/mcp-connectors/tools/answer", postRequest.path)
+                    assertEquals("Bearer session-token", postRequest.getHeader("Authorization"))
                     assertEquals(
                         Json.parseToJsonElement(
                             """
@@ -824,7 +845,7 @@ class MemberConfirmationElicitationModelTest {
                               "token": "$MemberConfirmationTestToken",
                               "answer": {
                                 "action": "accept",
-                                "content": {"approval_choice": "ALLOW_ONCE"}
+                                "content": {"duration": "24h"}
                               }
                             }
                             """
@@ -833,6 +854,147 @@ class MemberConfirmationElicitationModelTest {
                         Json.parseToJsonElement(postRequest.body.readUtf8()),
                     )
                 }
+        }
+    }
+
+    @Test
+    fun declineAndCancelOmitContentFromTheToolAnswer() = runTest {
+        MockWebServer().use { server ->
+            ApiTransport(
+                    server.url("/"),
+                    { "session-token" },
+                    version = "0.1.0",
+                    allowLoopbackCleartext = true,
+                )
+                .use { transport ->
+                    val connectors = ConnectorService(transport) { error("Unexpected reverify") }
+                    val service = MemberConfirmationService(connectors.memberConfirmations)
+                    for (response in
+                        listOf(ElicitationResponse.Decline, ElicitationResponse.Cancel)) {
+                        server.enqueue(jsonResponse("""{"message":"Refused.","refused":true}"""))
+                        service.answerForm(
+                            CHAT_PERSONAL,
+                            ElicitationTestId,
+                            MemberConfirmationTestToken,
+                            response,
+                        )
+                        val body = Json.parseToJsonElement(server.requireRequest().body.readUtf8())
+                        assertEquals(
+                            Json.parseToJsonElement("""{"action":"${response.action}"}"""),
+                            body.jsonObject.getValue("answer"),
+                        )
+                    }
+                }
+        }
+    }
+
+    @Test
+    fun loadMemberConfirmationRetriesTransientFailureBeforeSucceeding() = runWithModel {
+        var attempts = 0
+        val loaded = memberPayload()
+        backend.onRead = { _, _ ->
+            attempts++
+            if (attempts == 1) throw ApiFailure.Http(503, null, null, null)
+            MemberConfirmationForm.Pending(
+                loaded,
+                MemberConfirmationTestToken,
+                MemberConfirmationSource.Okou,
+            )
+        }
+        model.activate(request)
+        model.loadMemberConfirmation(request)
+        runCurrent()
+        assertEquals(1, attempts)
+        assertEquals(MemberConfirmationState.Loading, card().memberConfirmation)
+
+        advanceTimeBy(3_000L)
+        runCurrent()
+        assertEquals(2, attempts)
+        val pending = card().memberConfirmation as MemberConfirmationState.Pending
+        assertEquals(loaded, pending.payload)
+    }
+
+    @Test
+    fun forbidden403MarksConfirmationUnavailableAndClosesEditorAcrossLoadRespondAndReconcile() {
+        val formPayload =
+            memberPayload(
+                fields = """"reason":{"type":"string","title":"Reason"}""",
+                required = """"reason"""",
+            )
+        // Load 403 -> Unavailable
+        runWithModel {
+            backend.onRead = { _, _ -> throw ApiFailure.Http(403, null, null, null) }
+            model.activate(request)
+            model.loadMemberConfirmation(request)
+            runCurrent()
+            assertEquals(MemberConfirmationState.Unavailable, card().memberConfirmation)
+        }
+        // Reverify 403 -> Unavailable + closes editor + drops Pending token
+        runWithModel {
+            backend.onRead = { _, _ ->
+                MemberConfirmationForm.Pending(
+                    formPayload,
+                    MemberConfirmationTestToken,
+                    MemberConfirmationSource.Okou,
+                )
+            }
+            backend.onReverify = { throw ApiFailure.Http(403, null, null, null) }
+            model.activate(request)
+            model.loadMemberConfirmation(request)
+            runCurrent()
+            assertTrue(model.open(request))
+            model.edit(request, "reason", JsonPrimitive("approved"))
+            model.submit(request)
+            runCurrent()
+            assertEquals(MemberConfirmationState.Unavailable, card().memberConfirmation)
+            assertNull(card().editor)
+        }
+        // Answer 403 -> Unavailable + closes editor
+        runWithModel {
+            backend.onRead = { _, _ ->
+                MemberConfirmationForm.Pending(
+                    formPayload,
+                    MemberConfirmationTestToken,
+                    MemberConfirmationSource.Provider,
+                )
+            }
+            backend.onAnswer = { _, _, _, _ -> throw ApiFailure.Http(403, null, null, null) }
+            model.activate(request)
+            model.loadMemberConfirmation(request)
+            runCurrent()
+            assertTrue(model.open(request))
+            model.edit(request, "reason", JsonPrimitive("approved"))
+            model.submit(request)
+            runCurrent()
+            assertEquals(MemberConfirmationState.Unavailable, card().memberConfirmation)
+            assertNull(card().editor)
+        }
+        // Reconcile 403 after 409 -> Unavailable + closes editor
+        runWithModel {
+            var reads = 0
+            backend.onRead = { _, _ ->
+                reads++
+                if (reads == 1) {
+                    MemberConfirmationForm.Pending(
+                        formPayload,
+                        MemberConfirmationTestToken,
+                        MemberConfirmationSource.Provider,
+                    )
+                } else {
+                    throw ApiFailure.Http(403, null, null, null)
+                }
+            }
+            backend.onAnswer = { _, _, _, _ -> throw ApiFailure.Http(409, null, null, null) }
+            model.activate(request)
+            model.loadMemberConfirmation(request)
+            runCurrent()
+            assertTrue(model.open(request))
+            model.edit(request, "reason", JsonPrimitive("approved"))
+            model.submit(request)
+            runCurrent()
+            assertEquals(2, reads)
+            assertEquals(MemberConfirmationState.Unavailable, card().memberConfirmation)
+            assertNull(card().editor)
         }
     }
 }

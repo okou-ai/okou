@@ -669,7 +669,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
     public let ownerAccess: Bool?
     public let supportsResources: Bool?
     public let supportsTunnelV3: Bool?
-    public let tunnelV3Enabled: Bool?
     public let unifiedAccess: Bool?
     public let batchAccess: Bool?
     public let serviceSessions: Bool?
@@ -690,7 +689,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       ownerAccess: Bool? = nil,
       supportsResources: Bool? = nil,
       supportsTunnelV3: Bool? = nil,
-      tunnelV3Enabled: Bool? = nil,
       unifiedAccess: Bool? = nil,
       batchAccess: Bool? = nil,
       serviceSessions: Bool? = nil,
@@ -710,7 +708,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       self.ownerAccess = ownerAccess
       self.supportsResources = supportsResources
       self.supportsTunnelV3 = supportsTunnelV3
-      self.tunnelV3Enabled = tunnelV3Enabled
       self.unifiedAccess = unifiedAccess
       self.batchAccess = batchAccess
       self.serviceSessions = serviceSessions
@@ -732,7 +729,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       case ownerAccess = "ownerAccess"
       case supportsResources = "supportsResources"
       case supportsTunnelV3 = "supportsTunnelV3"
-      case tunnelV3Enabled = "tunnelV3Enabled"
       case unifiedAccess = "unifiedAccess"
       case batchAccess = "batchAccess"
       case serviceSessions = "serviceSessions"
@@ -762,7 +758,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       ownerAccess = try container.decodeIfPresent(Bool.self, forKey: .ownerAccess)
       supportsResources = try container.decodeIfPresent(Bool.self, forKey: .supportsResources)
       supportsTunnelV3 = try container.decodeIfPresent(Bool.self, forKey: .supportsTunnelV3)
-      tunnelV3Enabled = try container.decodeIfPresent(Bool.self, forKey: .tunnelV3Enabled)
       unifiedAccess = try container.decodeIfPresent(Bool.self, forKey: .unifiedAccess)
       batchAccess = try container.decodeIfPresent(Bool.self, forKey: .batchAccess)
       serviceSessions = try container.decodeIfPresent(Bool.self, forKey: .serviceSessions)
@@ -785,7 +780,6 @@ public struct RemoteDeviceDirectory: Codable, Equatable, Sendable {
       try container.encodeIfPresent(ownerAccess, forKey: .ownerAccess)
       try container.encodeIfPresent(supportsResources, forKey: .supportsResources)
       try container.encodeIfPresent(supportsTunnelV3, forKey: .supportsTunnelV3)
-      try container.encodeIfPresent(tunnelV3Enabled, forKey: .tunnelV3Enabled)
       try container.encodeIfPresent(unifiedAccess, forKey: .unifiedAccess)
       try container.encodeIfPresent(batchAccess, forKey: .batchAccess)
       try container.encodeIfPresent(serviceSessions, forKey: .serviceSessions)

@@ -568,7 +568,7 @@ internal fun WorkspaceDetailBarHost(
                 stringResource(
                     if (sharing) UiR.string.updates_close
                     else if (previewBackLabel) R.string.artifact_return_preview
-                    else UiR.string.back,
+                    else UiR.string.okou_back,
                 ),
             backIcon = if (sharing) UiR.drawable.okou_ic_close else UiR.drawable.okou_ic_arrow_back,
             backModifier =
@@ -638,7 +638,7 @@ internal fun WorkspaceConversationSubpageHost(
                             link = page.link,
                             visit = page.visit,
                             focusKey = frame.navigation.chatArtifactFocusKey,
-                            parseArtifact = chatArtifacts.service::parseArtifact,
+                            parseArtifact = chatArtifacts::parseArtifact,
                         )
                 val quoteHandler =
                     rememberChatArtifactQuoteHandler(
@@ -646,7 +646,7 @@ internal fun WorkspaceConversationSubpageHost(
                         chatId = inlineChatId,
                         composer = models.composer,
                         composerInput = models.composerInput,
-                        parseArtifact = chatArtifacts.service::parseArtifact,
+                        parseArtifact = chatArtifacts::parseArtifact,
                         onQuoteAccepted = {
                             state.platform.cancelNotificationRouting()
                             actions.closeResources(returnToActions = false, returnToCard = false)
@@ -748,7 +748,7 @@ internal fun WorkspaceConversationSubpageHost(
                     chatId = resourcesChatId,
                     composer = models.composer,
                     composerInput = models.composerInput,
-                    parseArtifact = chatArtifacts.service::parseArtifact,
+                    parseArtifact = chatArtifacts::parseArtifact,
                     onQuoteAccepted = {
                         state.platform.cancelNotificationRouting()
                         actions.closeResources(returnToActions = false, returnToCard = false)
@@ -856,9 +856,9 @@ internal fun ColumnScope.WorkspaceMainDetailHost(
                         !page.findMatch
                 )
                     R.string.artifact_return_preview
-                else UiR.string.back
+                else UiR.string.okou_back
             } else if (underlayBack?.usePreviewBackLabel == true) R.string.artifact_return_preview
-            else UiR.string.back,
+            else UiR.string.okou_back,
         )
     val liveBarActive = currentMain && session.shareVisit == null
     val liveChrome =

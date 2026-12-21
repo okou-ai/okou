@@ -1,21 +1,18 @@
 package ai.okou.android
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Transition
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -380,31 +377,22 @@ fun LiveTransitionContent(
         LiveTransitionLayer(active, maxLifecycle, layer, contentAlignment) { content(state) }
     }
 
-    if (fillMaxSize) {
-        // A Back seek or rewind can target a preview. Keep the live wrapper on top for hit
-        // testing until ownership actually changes, including the first frame after release.
-        Box(container, contentAlignment = contentAlignment) {
-            for (state in listOf(false, true)) {
-                transition.AnimatedVisibility(
-                    visible = { it == state },
-                    modifier = Modifier.zIndex(if (state == liveState) 1f else 0f),
-                    enter = enter,
-                    exit = exit,
-                ) {
-                    Layer(state)
-                }
+    // A Back seek can target a preview. Keep the live layer on top until ownership changes.
+    Box(container, contentAlignment = contentAlignment) {
+        for (state in listOf(false, true)) {
+            // Only the target sizes a wrap-content bar. The list restores its scroll offset
+            // on this frame and would clamp it against the departing bar's viewport.
+            val size =
+                if (fillMaxSize || state == transition.targetState) Modifier
+                else Modifier.matchParentSize().wrapContentSize(contentAlignment)
+            transition.AnimatedVisibility(
+                visible = { it == state },
+                modifier = size.zIndex(if (state == liveState) 1f else 0f),
+                enter = enter,
+                exit = exit,
+            ) {
+                Layer(state)
             }
-        }
-    } else {
-        // The larger departing footer must not keep a shorter destination at its old height.
-        transition.AnimatedContent(
-            container,
-            transitionSpec = {
-                (enter togetherWith exit).using(SizeTransform(clip = false) { _, _ -> snap() })
-            },
-            contentAlignment = contentAlignment,
-        ) {
-            Layer(it)
         }
     }
 }

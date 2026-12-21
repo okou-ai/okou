@@ -22,6 +22,7 @@ enum class HistoryBlockKind {
     Reference,
     Feedback,
     QuestionAnswer,
+    WorkflowRecap,
     Voice,
     Attachment,
     Unsupported,
@@ -88,6 +89,7 @@ data class HistoryBlock(
     val questionAnswer: HistoryQuestionAnswer? = null,
     internal val annotatedFileId: String? = null,
     internal val voiceClipIds: List<String> = emptyList(),
+    val workflowRecap: HistoryWorkflowRecap? = null,
 ) {
     init {
         require(kind != HistoryBlockKind.Feedback || feedback != null) {
@@ -96,6 +98,7 @@ data class HistoryBlock(
         require(kind != HistoryBlockKind.QuestionAnswer || questionAnswer != null) {
             "QuestionAnswer blocks require a HistoryQuestionAnswer payload"
         }
+        require(kind != HistoryBlockKind.WorkflowRecap || workflowRecap != null)
     }
 }
 
@@ -119,6 +122,7 @@ data class HistoryMessage(
     val modelChange: HistoryModelChange? = null,
     internal val inputOriginId: String? = null,
     val streaming: Boolean = false,
+    internal val replyAnchorId: String? = null,
 )
 
 data class QueuedWorkflow(val name: String?, val triggerBrief: String?)
@@ -137,6 +141,12 @@ internal fun HistoryMessage.continuesDisplayTurn(previousRunId: String?) =
 internal fun HistoryMessage.hasReplyBody() =
     role == HistoryRole.Assistant &&
         blocks.any { it.kind != HistoryBlockKind.Text || it.text.isNotBlank() }
+
+internal val HistoryMessage.isWorkflowRecap: Boolean
+    get() = blocks.singleOrNull()?.kind == HistoryBlockKind.WorkflowRecap
+
+internal fun HistoryMessage.hasCopyableReplyText(): Boolean =
+    isWorkflowRecap || blocks.any { it.kind == HistoryBlockKind.Text && it.text.isNotBlank() }
 
 internal fun HistoryMessage.visibleInConversation() =
     when (status) {
@@ -260,7 +270,11 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
     val pending = controls.pendingInputIds
     // Manual prompts remain in the transcript; only automation occupies Web's queued groups.
     val queued = pending.intersect(automationInputs).ifEmpty { emptySet() }
+    // A steer starts another display turn but does not start another run.
+    val latestRecaps = mutableMapOf<Pair<String, String>, String>()
     val visible = rows.filter { row ->
+        val workflowId = row.workflowRecap?.workflowId
+        if (workflowId != null) row.runId?.let { latestRecaps[it to workflowId] = row.id }
         when (row.type) {
             "control.revoke",
             "input.budget",
@@ -286,6 +300,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
     var previousModelRun: String? = null
     var previousModel: HistoryModelSelection? = null
     var runStartedAt: Long? = null
+    var skippedSave: HistoryEvent? = null
     val messages = ordered.mapNotNull { row ->
         val blocks = mutableListOf<HistoryBlock>()
         var trigger: HistoryTrigger? = null
@@ -343,10 +358,27 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                     HistoryRole.User
                 }
                 "output.message" -> {
-                    row.content?.let { blocks.add(HistoryBlock(HistoryBlockKind.Text, it)) }
-                        ?: blocks.add(
-                            HistoryBlock(HistoryBlockKind.Unsupported, row.archiveJson()),
+                    val recap = row.workflowRecap
+                    val runId = row.runId
+                    if (recap != null) {
+                        if (
+                            runId != null &&
+                                recap.workflowId != null &&
+                                latestRecaps[runId to recap.workflowId] != row.id
+                        ) {
+                            if (skippedSave?.runId != runId) skippedSave = row
+                            return@mapNotNull null
+                        }
+                        blocks.add(
+                            HistoryBlock(
+                                HistoryBlockKind.WorkflowRecap,
+                                recap.plainText(),
+                                workflowRecap = recap,
+                            ),
                         )
+                    } else if (row.content != null) {
+                        blocks.add(HistoryBlock(HistoryBlockKind.Text, row.content))
+                    } else blocks.add(HistoryBlock(HistoryBlockKind.Unsupported, row.archiveJson()))
                     HistoryRole.Assistant
                 }
                 "run.failed" -> HistoryRole.System
@@ -375,26 +407,35 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                 }
                 else -> return@mapNotNull null
             }
-        HistoryMessage(
-            row.id,
-            row.runId,
-            role,
-            blocks,
-            row.id in queued,
-            row.type == "input.rejected",
-            if (row.type == "control.interrupt") "run.cancelled"
-            else row.type.takeIf { row.terminal || it == "output.error" },
-            if (row.type == "run.failed") row.failureReason else legacyReason?.wireValue,
-            queuedWorkflow = queuedWorkflow,
-            sourceSeqId = row.seqId,
-            occurredAtMillis =
-                if (row.terminal || row.type == "control.interrupt") row.timeMillis()
-                else occurredAtMillis,
-            trigger = trigger,
-            runModel = runModel,
-            modelChange = modelChange,
-            inputOriginId = origin?.id,
-        )
+        val message =
+            HistoryMessage(
+                row.id,
+                row.runId,
+                role,
+                blocks,
+                row.id in queued,
+                row.type == "input.rejected",
+                if (row.type == "control.interrupt") "run.cancelled"
+                else row.type.takeIf { row.terminal || it == "output.error" },
+                if (row.type == "run.failed") row.failureReason else legacyReason?.wireValue,
+                queuedWorkflow = queuedWorkflow,
+                sourceSeqId = row.seqId,
+                occurredAtMillis =
+                    if (row.terminal || row.type == "control.interrupt") row.timeMillis()
+                    else occurredAtMillis,
+                trigger = trigger,
+                runModel = runModel,
+                modelChange = modelChange,
+                inputOriginId = origin?.id,
+            )
+        // Keep the original list anchor when the first save disappears, only within its turn.
+        val skipped = skippedSave ?: return@mapNotNull message
+        if (!message.continuesDisplayTurn(skipped.runId)) skippedSave = null
+        else if (message.hasReplyBody()) {
+            skippedSave = null
+            return@mapNotNull message.copy(replyAnchorId = skipped.id)
+        }
+        message
     }
     val endedRuns = terminals + interrupted
     val running = historyIsRunning(rows, endedRuns)
@@ -689,7 +730,7 @@ private data class ParsedSuggestionContext(
 )
 
 // The public schemas count Unicode code points. Most strings fit without a second pass.
-private fun String.hasAtMostCodePoints(limit: Int): Boolean =
+internal fun String.hasAtMostCodePoints(limit: Int): Boolean =
     length <= limit || codePointCount(0, length) <= limit
 
 private fun readSuggestionContext(part: JsonElement?): ParsedSuggestionContext? {

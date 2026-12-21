@@ -1,7 +1,12 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.connectors.MemberConfirmationCallback
+import ai.okou.android.connectors.MemberConfirmationForm
+import ai.okou.android.connectors.MemberConfirmationSource
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -434,7 +439,12 @@ internal constructor(
                 return@launchExclusive
             }
             try {
-                val form = service.readForm(key.threadId, key.requestId)
+                val form =
+                    readWithBoundedRetry({
+                        !retired && cards.isVisible(key) && !reconcileRecorded(key)
+                    }) {
+                        service.readForm(key.threadId, key.requestId)
+                    }
                 if (reconcileRecorded(key)) {
                     setMemberConfirmation(key, MemberConfirmationState.Unloaded)
                 } else {
@@ -447,12 +457,17 @@ internal constructor(
                     return@launchExclusive
                 }
                 when {
-                    error is ApiFailure.Http && error.status == 404 ->
-                        setMemberConfirmation(key, MemberConfirmationState.Unavailable)
                     error.isWorkspaceSessionFailure() -> {
                         setMemberConfirmation(key, MemberConfirmationState.Unloaded)
                         onSessionFailure(error)
                     }
+                    error.isAccessDeniedFailure() ||
+                        (error is ApiFailure.Http && error.status == 404) ->
+                        setMemberConfirmation(
+                            key,
+                            MemberConfirmationState.Unavailable,
+                            closeEditor = true,
+                        )
                     else -> setMemberConfirmation(key, MemberConfirmationState.LoadFailed)
                 }
             }
@@ -785,7 +800,11 @@ internal constructor(
                     if (resolvedEntry != null) current.entries + (key to resolvedEntry)
                     else current.entries,
                 inlineChoices =
-                    if (resolvedEntry?.isReceipt == true) current.inlineChoices - key
+                    if (
+                        resolvedEntry?.isReceipt == true ||
+                            member == MemberConfirmationState.Unavailable
+                    )
+                        current.inlineChoices - key
                     else current.inlineChoices,
                 pendingActions =
                     if (resolvedEntry != null && resolvedEntry != FollowupState.Sending) {
@@ -886,7 +905,16 @@ internal constructor(
                     service.reverify()
                 } catch (error: ApiFailure) {
                     currentCoroutineContext().ensureActive()
-                    handleMemberWriteFailure(key, error, closeEditor = false)
+                    if (!error.isWorkspaceSessionFailure() && error.isAccessDeniedFailure()) {
+                        setMemberConfirmation(
+                            key,
+                            MemberConfirmationState.Unavailable,
+                            entry = FollowupState.Idle,
+                            closeEditor = true,
+                        )
+                    } else {
+                        handleMemberWriteFailure(key, error, closeEditor = false)
+                    }
                     return@launchExclusive
                 }
                 if (reconcileRecorded(key)) return@launchExclusive
@@ -897,12 +925,19 @@ internal constructor(
                     service.answerForm(key.threadId, key.requestId, pending.token, response)
                 } catch (error: ApiFailure) {
                     currentCoroutineContext().ensureActive()
-                    if (error is ApiFailure.Http && (error.status == 404 || error.status == 409)) {
-                        if (reconcileMemberConfirmation(key, service) != null) {
-                            handleMemberWriteFailure(key, error, closeEditor = false)
-                        }
-                    } else {
-                        handleMemberWriteFailure(key, error, closeEditor = false)
+                    when {
+                        !error.isWorkspaceSessionFailure() && error.isAccessDeniedFailure() ->
+                            setMemberConfirmation(
+                                key,
+                                MemberConfirmationState.Unavailable,
+                                entry = FollowupState.Idle,
+                                closeEditor = true,
+                            )
+                        error is ApiFailure.Http && (error.status == 404 || error.status == 409) ->
+                            if (reconcileMemberConfirmation(key, service) != null) {
+                                handleMemberWriteFailure(key, error, closeEditor = false)
+                            }
+                        else -> handleMemberWriteFailure(key, error, closeEditor = false)
                     }
                     return@launchExclusive
                 }
@@ -941,7 +976,11 @@ internal constructor(
             }
         } catch (error: ApiFailure) {
             currentCoroutineContext().ensureActive()
-            if (error is ApiFailure.Http && error.status == 404) {
+            if (
+                !error.isWorkspaceSessionFailure() &&
+                    (error.isAccessDeniedFailure() ||
+                        (error is ApiFailure.Http && error.status == 404))
+            ) {
                 setMemberConfirmation(
                     key,
                     MemberConfirmationState.Unavailable,
@@ -1000,7 +1039,8 @@ internal constructor(
     }
 }
 
-private fun MemberConfirmationForm.toMemberConfirmationState(): MemberConfirmationState =
+private fun MemberConfirmationForm<McpElicitationPayload>.toMemberConfirmationState():
+    MemberConfirmationState =
     when (this) {
         is MemberConfirmationForm.Pending -> MemberConfirmationState.Pending(payload, token, source)
         is MemberConfirmationForm.Answered -> MemberConfirmationState.Answered(payload, callback)

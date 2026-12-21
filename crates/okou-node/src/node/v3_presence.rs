@@ -1,8 +1,7 @@
 //! One Ably subscription per host generation. Only the authenticated host API
-//! supplies credentials, revocation versions and interactive pairing secrets.
+//! supplies credentials and revocation versions.
 use super::ticket::{AccessVersion, TicketClaims};
 use ably_subscriber::{Event, SubscribeConfig};
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use futures_util::{Stream, StreamExt, stream};
 use serde::Deserialize;
 use serde_json::Value;
@@ -19,7 +18,6 @@ use tokio_util::task::AbortOnDropHandle;
 
 pub(crate) struct Request {
     pub route: &'static str,
-    pub ticket: Option<String>,
     pub reply: oneshot::Sender<Value>,
 }
 
@@ -131,25 +129,13 @@ impl Client {
         self.versions.send_replace(None);
     }
 
-    async fn request(&self, route: &'static str, ticket: Option<String>) -> Option<Value> {
+    async fn request(&self, route: &'static str) -> Option<Value> {
         let (reply, rx) = oneshot::channel();
-        self.requests
-            .try_send(Request {
-                route,
-                ticket,
-                reply,
-            })
-            .ok()?;
+        self.requests.try_send(Request { route, reply }).ok()?;
         tokio::time::timeout(Duration::from_secs(10), rx)
             .await
             .ok()?
             .ok()
-    }
-
-    pub async fn pair(&self, ticket: String) -> Option<[u8; 32]> {
-        let response = self.request("v3-pair", Some(ticket)).await?;
-        let key = response.get("pairingKey")?.as_str()?;
-        URL_SAFE_NO_PAD.decode(key).ok()?.try_into().ok()
     }
 
     async fn listen(self: Arc<Self>, channel: String) -> Option<()> {
@@ -159,7 +145,7 @@ impl Client {
                 let auth = auth.clone();
                 Box::pin(async move {
                     let token = auth
-                        .request("realtime-token", None)
+                        .request("realtime-token")
                         .await
                         .ok_or("Host token request failed")?;
                     Ok(serde_json::from_value(token)?)
@@ -230,7 +216,7 @@ impl Client {
             return Some(());
         }
         let checked = Instant::now();
-        let versions = serde_json::from_value(self.request("v3-access", None).await?).ok()?;
+        let versions = serde_json::from_value(self.request("v3-access").await?).ok()?;
         self.versions
             .send_if_modified(|current| {
                 // A retired generation clears its snapshot. A late response
@@ -264,7 +250,6 @@ impl Client {
     fn notify(&self, route: &'static str) {
         let _ = self.requests.try_send(Request {
             route,
-            ticket: None,
             reply: oneshot::channel().0,
         });
     }
@@ -325,23 +310,6 @@ mod tests {
         });
         assert!(result.is_none());
         assert!(client.versions.borrow().is_none());
-    }
-
-    #[tokio::test]
-    async fn terminal_pairing_uses_the_authenticated_host_response() {
-        let (client, mut requests) = Client::new();
-        let ticket = "org:user:owner/session/svc:terminal/pair";
-        let serve = async {
-            let request = requests.recv().await.unwrap();
-            assert_eq!(request.route, "v3-pair");
-            assert_eq!(request.ticket.as_deref(), Some(ticket));
-            request
-                .reply
-                .send(json!({"pairingKey": URL_SAFE_NO_PAD.encode([13;32])}))
-                .unwrap();
-        };
-        let (key, ()) = tokio::join!(client.pair(ticket.into()), serve);
-        assert_eq!(key, Some([13; 32]));
     }
 }
 

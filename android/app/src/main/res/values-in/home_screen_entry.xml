@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="shortcut_new_chat_short">Chat baru</string>
     <string name="shortcut_new_chat_long">Mulai chat baru</string>
     <string name="shortcut_voice_short">Input suara</string>
     <string name="shortcut_voice_long">Mulai input suara</string>
@@ -8,7 +7,6 @@
     <string name="shortcut_camera_long">Ambil foto untuk Okou</string>
     <string name="shortcut_disabled_message">Pintasan ini tidak tersedia</string>
     <string name="qs_tile_new_chat_label">Chat Okou</string>
-    <string name="qs_tile_new_chat_subtitle">Chat baru</string>
     <string name="qs_tile_voice_label">Suara Okou</string>
     <string name="qs_tile_voice_subtitle">Input suara</string>
     <string name="widget_quick_capture_label">Rekam cepat</string>
@@ -28,7 +26,6 @@
     <plurals name="widget_summary_working">
         <item quantity="other">%d berjalan</item>
     </plurals>
-    <string name="widget_summary_unread_working">%1$s · %2$s</string>
     <string name="widget_updated_at">Diperbarui %1$s</string>
     <string name="widget_empty_chats">Mulai obrolan untuk melihat pembaruan di sini</string>
     <string name="widget_signed_out_title">Masuk ke Okou</string>

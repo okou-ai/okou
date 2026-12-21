@@ -2714,7 +2714,38 @@
       }
     },
     "templates": {
+      "brandGuides": {
+        "alder-fell": "Hôtellerie · Alder Fell",
+        "axiom": "Architecture · AXIOM",
+        "bytebloom": "Fleuriste · bytebloom",
+        "cairn": "Édition · cairn",
+        "coda": "Théâtre · Coda",
+        "deka": "Design industriel · Deka",
+        "fallow": "Vin · Fallow",
+        "folio": "Logiciel · Folio",
+        "iriel": "Bijoux · IRIEL",
+        "kiln": "Céramique · Kiln",
+        "kumo": "Commerce · kumo",
+        "limone": "Restauration · limone",
+        "mingle": "Logiciel · mingle",
+        "noctelle": "Opéra · NOCTELLE",
+        "onda": "Verre · Onda",
+        "orika": "Fleuriste · Orika",
+        "pace": "Logiciel · PACE",
+        "parall": "Optique · Parall",
+        "phase": "Logiciel · Phase",
+        "pomp": "Design · POMP",
+        "puffin": "Maison · Puffin",
+        "relai": "Cyclisme · Relai",
+        "revia": "Danse · Revia",
+        "selo": "Textile · Selo",
+        "sovra": "Musique · SOVRA",
+        "tally": "Logiciel · Tally",
+        "twice": "Expositions · TWICE",
+        "velin": "Parfumerie · Velin"
+      },
       "categories": {
+        "brandGuides": "Chartes graphiques",
         "illustration": "Illustration",
         "poster": "Affiche",
         "presentation": "Présentation",
@@ -2725,10 +2756,13 @@
         "website": "Site web",
         "workflow": "Workflow"
       },
+      "noMatches": "Aucun modèle trouvé",
       "previewTemplate": "Aperçu du modèle {{title}}",
       "removeTemplate": "Supprimer le modèle {{title}}",
       "removeWebsite": "Supprimer le modèle de site web {{title}}",
       "removeWorkflow": "Supprimer le modèle de workflow {{title}}",
+      "search": "Rechercher des modèles",
+      "searchCharts": "Rechercher des graphiques",
       "socialFormats": {
         "articleCover": "Couverture d’article",
         "cover": "Couverture de page",
@@ -2970,7 +3004,6 @@
     "workspace": {
       "back": "Retour",
       "browseFailed": "Impossible de charger les dossiers.",
-      "browseTimeout": "Délai dépassé lors de la lecture des dossiers.",
       "chooseComputer": "Choisir un ordinateur",
       "computerOffline": "L’ordinateur est hors ligne.",
       "enterPath": "Saisir le chemin",
@@ -5401,9 +5434,11 @@
       "memoryUsage": "Utilisation de la mémoire",
       "memoryUsed": "Mémoire utilisée",
       "network": "Réseau",
+      "relay": "Relais",
       "relayRegions": {
         "ap-cn2": "Asie-Pacifique CN2",
         "apac": "Asie-Pacifique",
+        "cn-beijing": "Pékin",
         "eeur": "Europe de l’Est",
         "enam": "Est de l’Amérique du Nord",
         "sam": "Amérique du Sud",
@@ -5786,7 +5821,6 @@
       "description": "Ces outils consomment des crédits intégrés, et Okou les utilise automatiquement pendant qu'il travaille sur vos tâches. Désactivez un outil pour qu'Okou ne l'utilise pas.",
       "disabledForCreation": "{{tool}} est désactivé pour vous",
       "imageModel": {
-        "description": "La génération d’images intégrée utilise ce modèle pour vos tâches.",
         "label": "Modèle",
         "saveError": "Votre modèle d’image n’a pas été enregistré."
       },
@@ -5795,8 +5829,6 @@
       "openSettings": "Ouvrir les paramètres",
       "saveError": "Votre modification n’a pas été enregistrée.",
       "saving": "Enregistrement…",
-      "scope": "Ces paramètres ne concernent que vous dans {{workspace}}.",
-      "timing": "Les modifications s’appliquent aux prochaines exécutions. Les tâches en cours ou déjà préparées peuvent conserver leurs anciens paramètres.",
       "title": "Outils intégrés",
       "tools": {
         "image-generation": {

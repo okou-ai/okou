@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.BuildConfig
 import ai.okou.android.OkouTheme
+import ai.okou.android.WorkspaceKeyboardInputModeManager
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.connectors.ConnectorModel
@@ -15,8 +16,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -86,7 +85,8 @@ abstract class MailAppPanelFixture {
                 var restoreKey by remember { mutableStateOf<String?>(null) }
                 val providers = buildList {
                     add(LocalConversationActionCards provides fixture.cards)
-                    if (keyboard) add(LocalInputModeManager provides KeyboardInput)
+                    if (keyboard)
+                        add(LocalInputModeManager provides WorkspaceKeyboardInputModeManager)
                     addAll(extraProviders)
                 }
                 CompositionLocalProvider(*providers.toTypedArray()) {
@@ -188,12 +188,6 @@ abstract class MailAppPanelFixture {
         val url: String,
         val awaitBatchSwitch: Boolean,
     )
-
-    private object KeyboardInput : InputModeManager {
-        override val inputMode = InputMode.Keyboard
-
-        override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
-    }
 
     protected class Fixture(
         var batchEnabled: Boolean,

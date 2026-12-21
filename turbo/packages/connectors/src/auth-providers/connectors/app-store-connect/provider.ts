@@ -28,7 +28,8 @@ function signAccessToken(
     })
     .join(".");
   const signature = sign("sha256", Buffer.from(payload), {
-    key,
+    // workerd accepts PEM here but rejects the KeyObject used for curve validation.
+    key: pem,
     dsaEncoding: "ieee-p1363",
   });
   return {

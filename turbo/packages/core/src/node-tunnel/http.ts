@@ -52,13 +52,10 @@ export function encodeRequestHead(
 }
 
 export function requestHeaders(
-  session: NodeTunnelSession,
   labels: NodeActivityLabels,
   extra: Record<string, string> = {},
 ): Array<[string, string]> {
   const headers: Array<[string, string]> = [["Connection", "close"]];
-  if (session.httpTicket)
-    headers.push(["Authorization", `Bearer ${session.httpTicket}`]);
   if (labels.reason) headers.push(["X-Okou-Reason", labels.reason]);
   if (labels.threadId) headers.push(["X-Okou-Thread-Id", labels.threadId]);
   if (labels.threadTitle) {
@@ -249,7 +246,7 @@ export async function nodeTunnelFetch(
       encodeRequestHead(
         request.method,
         request.path,
-        requestHeaders(session, request, extra),
+        requestHeaders(request, extra),
       ),
     );
     if (body instanceof Uint8Array) {

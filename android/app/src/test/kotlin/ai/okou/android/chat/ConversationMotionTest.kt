@@ -32,7 +32,13 @@ class ConversationMotionTest {
             replying.arrivalsAfter(working, emptySet())?.rows?.get(first.key)?.entrance,
         )
 
-        val second = reply("second", sequence = 2).copy(earlier = listOf(first.message))
+        val second =
+            conversationTurns(
+                    listOf(first.message, reply("second", sequence = 2).message),
+                    emptySet(),
+                )
+                .messages
+                .single()
         val next = frame(listOf(activity.copy(showHeader = false), second), liveAfter = 1)
         val arrival = checkNotNull(next.arrivalsAfter(replying, emptySet()))
         assertEquals(first.key, second.key)
@@ -56,7 +62,7 @@ class ConversationMotionTest {
         )
         presented.record(starts)
 
-        val longer = first.copy(message = first.message.copy(blocks = text("More content")))
+        val longer = ConversationMessage(first.message.copy(blocks = text("More content")))
         val growing =
             starts.copy(
                 timeline = listOf(longer),
@@ -67,7 +73,7 @@ class ConversationMotionTest {
 
         val noStream = frame()
         presented.record(noStream)
-        val confirmed = first.copy(message = first.message.copy(streaming = false, sourceSeqId = 2))
+        val confirmed = ConversationMessage(first.message.copy(streaming = false, sourceSeqId = 2))
         assertNull(presented.arrivals(frame(listOf(confirmed), liveAfter = 1)))
     }
 
@@ -78,7 +84,7 @@ class ConversationMotionTest {
         val input = HistoryMessage("preview", "run", HistoryRole.User, text("Hello"))
         val preview =
             ConversationMessage(
-                input,
+                listOf(input),
                 preview = ComposerMessagePreview(input.id, CHAT_PERSONAL, "Hello"),
             )
         val sent = frame(listOf(preview), preview = input.id)

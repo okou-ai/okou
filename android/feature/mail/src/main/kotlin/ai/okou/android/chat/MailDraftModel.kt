@@ -511,9 +511,11 @@ class MailDraftModel(
                     }
                 } catch (error: ApiFailure) {
                     currentCoroutineContext().ensureActive()
+                    val clearSwitches =
+                        error.isWorkspaceSessionFailure() || error.isAccessDeniedFailure()
+                    if (clearSwitches) pendingSwitchRead = false
                     mutableSwitches.update {
-                        if (error.isWorkspaceSessionFailure()) Switches(failed = true)
-                        else it.copy(failed = true)
+                        if (clearSwitches) Switches(failed = true) else it.copy(failed = true)
                     }
                     report(error)
                 } finally {
@@ -949,7 +951,8 @@ class MailDraftModel(
             if (batchEnabled) BatchSendSwitchCheck.Enabled else BatchSendSwitchCheck.Disabled
         } catch (error: ApiFailure) {
             currentCoroutineContext().ensureActive()
-            if (error.isWorkspaceSessionFailure()) {
+            if (error.isWorkspaceSessionFailure() || error.isAccessDeniedFailure()) {
+                pendingSwitchRead = false
                 mutableSwitches.update { Switches(failed = true) }
             }
             report(error)
@@ -2339,12 +2342,28 @@ class MailDraftModel(
                     unconfirmedWrites[id]?.unconfirmedError
                         ?: temporaryFailure
                         ?: Error.WriteRejected
-                put(id, latest.copy(error = message))
-                updateAllBatchMemberReviews(id) { it.copy(error = message) }
+                val sessionFailure = error.isWorkspaceSessionFailure()
+                val clearCached = sessionFailure || error.isAccessDeniedFailure()
+                val forbidden = !sessionFailure && clearCached
+                if (clearCached) drafts.clearPending(id)
+                put(
+                    id,
+                    latest.copy(
+                        draft = latest.draft.takeUnless { clearCached },
+                        error = message,
+                        unavailable = latest.unavailable || forbidden,
+                    ),
+                )
+                updateAllBatchMemberReviews(id) {
+                    it.copy(
+                        summary = it.summary.takeUnless { clearCached },
+                        unavailable = it.unavailable || forbidden,
+                        error = message,
+                    )
+                }
                 report(error)
                 // A confirmed temporary provider failure doesn't need its own readback.
-                if (temporaryFailure == null && !error.isWorkspaceSessionFailure())
-                    drafts.requestPending(id)
+                if (temporaryFailure == null && !clearCached) drafts.requestPending(id)
             } finally {
                 finishWrite(id)
             }

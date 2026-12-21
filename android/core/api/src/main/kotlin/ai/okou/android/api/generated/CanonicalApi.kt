@@ -21,19 +21,6 @@ import retrofit2.http.Query
 import retrofit2.http.QueryMap
 
 interface CanonicalApi {
-    @GET("/api/mcp-connectors/tools/form")
-    suspend fun `mcpToolForm`(
-        @Header("Authorization") token: String,
-        @Query("requestId") `queryRequestId`: String,
-        @Query("threadId") `queryThreadId`: String,
-    ): Response<McpToolConfirmation>
-
-    @POST("/api/mcp-connectors/tools/answer")
-    suspend fun `answerMcpToolForm`(
-        @Header("Authorization") token: String,
-        @Body body: McpToolAnswerRequest,
-    ): Response<McpToolCallback>
-
     @POST("/api/chat-threads/{threadId}/shared-threads/visibility")
     suspend fun `createConversationShare`(
         @Header("Authorization") token: String,
@@ -53,22 +40,6 @@ interface CanonicalApi {
         @Path("id") `pathId`: String,
         @Body body: UpdateConversationShareVisibilityRequest,
     ): Response<ConversationShareVisibility>
-
-    @GET("/api/workflows/for-composer")
-    suspend fun `composerWorkflows`(
-        @Header("Authorization") token: String,
-    ): Response<ComposerWorkflows>
-
-    @GET("/api/workflows/recent")
-    suspend fun `recentComposerWorkflows`(
-        @Header("Authorization") token: String,
-    ): Response<RecentComposerWorkflows>
-
-    @POST("/api/workflows/recent/use")
-    suspend fun `recordComposerWorkflowUse`(
-        @Header("Authorization") token: String,
-        @Body body: RecordComposerWorkflowUseRequest,
-    ): Response<RecordedComposerWorkflowUse>
 
     @GET("/api/chat/search")
     suspend fun `searchChatMessages`(

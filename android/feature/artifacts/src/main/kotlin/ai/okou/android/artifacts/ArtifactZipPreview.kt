@@ -27,10 +27,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -84,7 +82,7 @@ fun ZipArchiveEntry.iconRes(): Int =
             ZipEntryKind.Pdf,
             ZipEntryKind.Document,
             ZipEntryKind.Other -> UiR.drawable.okou_ic_description
-            ZipEntryKind.Video -> MediaR.drawable.ic_videocam
+            ZipEntryKind.Video -> MediaR.drawable.okou_ic_videocam
             ZipEntryKind.Audio -> UiR.drawable.okou_ic_audio_file
             ZipEntryKind.Zip -> UiR.drawable.okou_ic_folder_zip
             ZipEntryKind.Database -> UiR.drawable.okou_ic_database
@@ -118,7 +116,15 @@ fun zipEntrySubtitle(entry: ZipArchiveEntry): String {
     )
 }
 
-private data class ZipFilterState(val query: String, val groups: List<ZipDirectoryGroup>)
+// Keep the visible rows with their count when an entry temporarily replaces the directory.
+private data class FilteredFiles(
+    val index: ZipArchiveIndex,
+    val query: String,
+    val groups: List<ZipDirectoryGroup>,
+) : PreviewFindStatus.Filtered {
+    override val matched = groups.sumOf { it.entries.size }
+    override val total = index.entries.size
+}
 
 @Composable
 fun ArtifactZipArchiveBody(
@@ -139,28 +145,25 @@ fun ArtifactZipArchiveBody(
         enabled = active && find != null && index.entries.isNotEmpty(),
         mode = PreviewFindMode.FilterFiles,
     )
-    val activeFind = find?.takeIf { active && it.isOpen }
+    val activeFind = find?.takeIf { active && it.isOpen && it.debouncedQuery.isNotBlank() }
     val filterQuery = activeFind?.debouncedQuery.orEmpty()
-    var filterState by remember(index) { mutableStateOf(ZipFilterState("", index.groups)) }
-    LaunchedEffect(index, activeFind, filterQuery) {
-        if (activeFind == null || filterQuery.isBlank()) {
-            filterState = ZipFilterState("", index.groups)
-            activeFind?.updateStatus(PreviewFindStatus.Idle)
-            return@LaunchedEffect
+    val filterState = (activeFind?.status as? FilteredFiles)?.takeIf { it.index == index }
+    val filterSettled = activeFind == null || filterState?.query == filterQuery
+    if (activeFind != null && !filterSettled) {
+        LaunchedEffect(index, activeFind, filterQuery) {
+            val result =
+                withContext(Dispatchers.Default) {
+                    FilteredFiles(
+                        index,
+                        filterQuery,
+                        filterZipArchiveGroups(index.groups, filterQuery),
+                    )
+                }
+            activeFind.updateStatus(result)
         }
-        val filtered =
-            withContext(Dispatchers.Default) { filterZipArchiveGroups(index.groups, filterQuery) }
-        filterState = ZipFilterState(filterQuery, filtered)
-        activeFind.updateStatus(
-            PreviewFindStatus.Filtered(
-                matched = filtered.sumOf { it.entries.size },
-                total = index.entries.size,
-            ),
-        )
     }
-    val filteredGroups = filterState.groups
-    val filterSettled = filterState.query == filterQuery
-    val activeHighlightQuery = if (activeFind != null && filterSettled) filterQuery else ""
+    val filteredGroups = filterState?.groups ?: index.groups
+    val activeHighlightQuery = if (filterSettled) filterQuery else ""
     val hasReturnFocusRow =
         returnFocusKey != null &&
             filteredGroups.any { group -> group.entries.any { it.key == returnFocusKey } }
@@ -183,7 +186,7 @@ fun ArtifactZipArchiveBody(
                 color = colors.onSurfaceVariant,
             )
         }
-        if (filterQuery.isNotBlank() && filterSettled && filteredGroups.isEmpty()) {
+        if (activeFind != null && filterSettled && filteredGroups.isEmpty()) {
             Text(
                 stringResource(R.string.artifact_find_no_matching_files),
                 modifier =

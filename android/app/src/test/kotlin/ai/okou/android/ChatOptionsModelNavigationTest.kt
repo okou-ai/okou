@@ -2,6 +2,7 @@ package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.WorkspaceIdentity
+import ai.okou.android.auth.scopeHash
 import ai.okou.android.settings.DefaultModelPreference
 import ai.okou.android.settings.DefaultModelRecord
 import android.os.SystemClock
@@ -69,7 +70,13 @@ class CachedAutoModelApplication : DraftModelRootApplication() {
         super.onCreate()
         // A settings write can confirm Auto before the first periodic preference read.
         defaultModelStore.save(
-            WorkspaceIdentity(BuildConfig.API_ORIGIN, "user-a", "session-a", "org-a"),
+            WorkspaceIdentity(
+                BuildConfig.API_ORIGIN,
+                "user-a",
+                "session-a",
+                "org-a",
+                scopeHash(listOf("org:member")),
+            ),
             DefaultModelRecord(confirmed = DefaultModelPreference("auto", null, emptyMap())),
         )
         val previous = fixture.chats.commandResponse

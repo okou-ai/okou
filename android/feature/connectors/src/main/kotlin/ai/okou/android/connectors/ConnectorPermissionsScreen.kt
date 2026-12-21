@@ -21,10 +21,12 @@ import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R
+import ai.okou.android.formatRemainingDuration
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberExpiryClock
 import ai.okou.android.searchClearAction
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
@@ -118,6 +120,7 @@ internal fun ConnectorPermissionsScreen(
     Column(Modifier.fillMaxSize().testTag("connector-permissions-screen")) {
         WorkspaceDetailTopBar(
             stringResource(R.string.connector_permissions),
+            modifier = Modifier.testTag("connector-permissions-top-bar"),
             onBack = ::close,
             backEnabled = !saving,
             wrapTitle = true,
@@ -299,7 +302,7 @@ private fun ConnectorPermissionList(
             onClear = clearSearch,
             modifier =
                 Modifier.fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 8.dp)
                     .focusRequester(searchFocus),
         )
         BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
@@ -557,7 +560,7 @@ private fun PermissionRow(
             rule.expiresAt != null && rule.policy == ConnectorFirewallPolicy.Allow ->
                 stringResource(
                     R.string.connector_access_timed,
-                    formatConnectorPolicyDuration(
+                    formatRemainingDuration(
                         LocalConfiguration.current.locales[0],
                         rule.expiresAt - now,
                     ),
@@ -701,5 +704,5 @@ fun rememberConnectorPermissionTime(
     grants: Map<String, ConnectorPermissionGrant>?,
 ): Instant {
     val expiries = remember(grants) { grants.orEmpty().values.mapNotNull { it.expiresAt } }
-    return rememberConnectorExpiryClock(expiries)
+    return rememberExpiryClock(expiries)
 }

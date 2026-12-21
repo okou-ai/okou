@@ -72,12 +72,15 @@ export function stubRunConnectorAccountInventory(
   inventory: Partial<RunConnectorAccountInventory>,
   origin = "http://localhost:3000",
 ) {
-  return http.get(`${origin}/api/run/connector-accounts`, () => {
+  return http.get(`${origin}/api/run/connector-accounts`, ({ request }) => {
+    const { permissionMetadata, ...accounts } = inventory;
+    const include = new URL(request.url).searchParams.get("include");
     return HttpResponse.json({
       chatThreadId: "22222222-2222-4222-8222-222222222222",
       accounts: [],
       permissionGrants: [],
-      ...inventory,
+      ...accounts,
+      ...(include === "permissions" ? { permissionMetadata } : {}),
     });
   });
 }

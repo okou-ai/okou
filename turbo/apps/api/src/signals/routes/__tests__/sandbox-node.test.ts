@@ -1,9 +1,11 @@
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import {
+  makeIrohTransport,
   setupOkouRelayEnv,
   standardRelayUrls,
   standardRelayUrlsWithWnamHome,
 } from "./helpers/iroh-host";
+import { HttpResponse } from "msw";
 import { generateKeyPairSync, randomUUID, sign } from "node:crypto";
 import { describe, expect, it, onTestFinished } from "vitest";
 
@@ -45,6 +47,78 @@ describe("Sandbox tunnel grants", () => {
   const runs = createRunsApi(context);
   const chatFixture = createChatEventsFixture(context);
   const webhooks = createWebhookCallbackApi(context);
+  it("rejects a displaced Runner's registration and release for the same Run", async () => {
+    const member = bdd.user();
+    bdd.acceptStorageWrites();
+    runs.acceptStorageDownloads();
+    runs.acceptTelemetryIngest();
+    chatFixture.chatCallbacks.disableVapid();
+    mockOptionalEnv("OPENROUTER_API_KEY", "bdd-sandbox-v3-key");
+    setupOkouRelayEnv();
+    const group = await runs.configureRunnerGroup({ registerRunner: false });
+    const tokens: string[] = [];
+    for (const heartbeatGeneration of [2, 3]) {
+      await runs.registerDirectRunner(group, {
+        runnerIdentity: { runnerId: randomUUID(), heartbeatGeneration },
+        reply: ({ runnerId, executionContext }) => {
+          const token = executionContext.platformEnvironment.OKOU_TOKEN;
+          if (!token) {
+            throw new Error("Expected OKOU_TOKEN");
+          }
+          tokens.push(token);
+          return HttpResponse.json({
+            runnerId,
+            heartbeatGeneration,
+            runId: executionContext.runId,
+            disposition: tokens.length === 1 ? "rejected" : "accepted",
+          });
+        },
+      });
+    }
+    await runs.grantProEntitlement(member);
+    mocks.clerk.session(member.userId, member.orgId);
+    const tunnel = setupApp({ context, routes: nodeTunnelRoutes })(
+      nodeTunnelContract,
+    );
+    await chatFixture.sendChatRun(member, {
+      prompt: "Assign another Runner",
+      model: null,
+      computerUseHostId: null,
+    });
+    const execution = await runs.nextReceivedExecution(group);
+    const { runId } = execution;
+    onTestFinished(async () => {
+      await runs.requestCancelRun(member, runId, [200]);
+      await webhooks.requestAgentComplete(
+        { runId, exitCode: 1, error: "Run cancelled" },
+        { authorization: `Bearer ${execution.sandboxToken}` },
+        [200],
+      );
+    });
+    expect(tokens).toHaveLength(2);
+    const stale = { authorization: `Bearer ${tokens[0]}` };
+    const current = { authorization: `Bearer ${tokens[1]}` };
+    const nodeId = randomUUID();
+    const irohTransport = makeIrohTransport(
+      `sandbox:${runId}:${nodeId}`,
+    ).transport;
+    const body = { nodeId, targets: ["svc:agent:context"], irohTransport };
+    await accept(tunnel.offerSandbox({ headers: stale, body }), [404]);
+    await accept(tunnel.offerSandbox({ headers: current, body }), [200]);
+    await accept(
+      tunnel.releaseSandbox({ headers: stale, body: { nodeId } }),
+      [200],
+    );
+    const dial = await accept(
+      tunnel.openAgentContext({
+        headers: { authorization: "Bearer clerk-session" },
+        body: { runId },
+      }),
+      [200],
+    );
+    expect(dial.body.v3.target.endpointId).toBe(irohTransport.endpointId);
+  });
+
   it("binds single-use context and bidirectional port claims to the signed Sandbox publication", async () => {
     const member = bdd.user();
     const identity = orgActor(member);
@@ -242,6 +316,15 @@ describe("Sandbox tunnel grants", () => {
         [200],
       );
     });
+
+    // A valid proof from a different Run never registers this endpoint.
+    await accept(
+      tunnel.offerSandbox({
+        headers: { authorization: `Bearer ${peerToken}` },
+        body: { nodeId, targets: ["svc:agent"], irohTransport: validTransport },
+      }),
+      [400],
+    );
 
     // Releasing an independently owned slot must leave the TCP publication live.
     await accept(

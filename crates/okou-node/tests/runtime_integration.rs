@@ -6,6 +6,88 @@ use uuid::Uuid;
 use okou_node::api::{ApiClient, DeviceTokenPoll, HostPermissions, HostRegisterBody, TokenManager};
 use okou_node::config::NodeConfig;
 
+#[cfg(all(feature = "dev-relay", target_os = "linux"))]
+#[tokio::test]
+async fn standalone_advertises_a_new_standby_while_the_home_relay_stays_online() {
+    use okou_node::node::iroh::identity::IrohTransportRegistration;
+    use okou_node::node::iroh::relay_server::LocalIrohRelay;
+    use okou_node::runtime::{NodeRuntimeOptions, run_node_service};
+    use std::time::Duration;
+    use tokio_util::sync::CancellationToken;
+
+    let home = tempfile::tempdir().unwrap();
+    let relay = LocalIrohRelay::spawn("127.0.0.1:0".parse().unwrap(), None)
+        .await
+        .unwrap();
+    let standby = LocalIrohRelay::spawn("127.0.0.1:0".parse().unwrap(), None)
+        .await
+        .unwrap();
+    let api = MockServer::start_async().await;
+    api.mock_async(|when, then| {
+        when.method(POST).path("/api/computer-use/hosts/register");
+        then.json_body(json!({
+            "hostId": "host", "connectionGeneration": 7, "v3Channel": "host",
+            "irohRelays": [relay.url()]
+        }));
+    })
+    .await;
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Publication {
+        iroh_transport: IrohTransportRegistration,
+    }
+    let advertises = |expected: Vec<String>| {
+        move |request: &HttpMockRequest| {
+            serde_json::from_slice::<Publication>(request.body_ref()).is_ok_and(|body| {
+                let urls = body.iroh_transport.relay_urls;
+                urls.len() == expected.len() && expected.iter().all(|url| urls.contains(url))
+            })
+        }
+    };
+    let state = "/api/computer-use/hosts/host/state";
+    let initial = api
+        .mock_async(|when, then| {
+            when.method(POST)
+                .path(state)
+                .is_true(advertises(vec![relay.url()]));
+            then.json_body(json!({
+                "hostId": "host", "ok": true, "irohRelays": [relay.url(), standby.url()]
+            }));
+        })
+        .await;
+    // The API adds a standby without changing the home relay. Reject the
+    // next publication to end the run through the normal authority path.
+    let changed = api
+        .mock_async(|when, then| {
+            when.method(POST)
+                .path(state)
+                .is_true(advertises(vec![relay.url(), standby.url()]));
+            then.status(403);
+        })
+        .await;
+    let options = NodeRuntimeOptions {
+        config_path: home.path().join("node.json"),
+        api_url: api.base_url(),
+        token_manager: Arc::new(TokenManager::static_token("test".to_string()).unwrap()),
+        installation_id: Uuid::new_v4().to_string(),
+        host_name: "local-test".into(),
+        home_dir: home.path().into(),
+    };
+    let result = tokio::time::timeout(
+        Duration::from_secs(12),
+        run_node_service(options, CancellationToken::new(), None),
+    )
+    .await;
+    standby.shutdown().await;
+    relay.shutdown().await;
+    initial.assert_async().await;
+    changed.assert_async().await;
+    assert_eq!(
+        result.unwrap().unwrap_err(),
+        okou_node::api::ApiError::Forbidden.to_string()
+    );
+}
+
 #[tokio::test]
 async fn oauth_device_flow_enrolls_per_host_credential_and_revokes_on_logout() {
     let oauth_server = MockServer::start_async().await;

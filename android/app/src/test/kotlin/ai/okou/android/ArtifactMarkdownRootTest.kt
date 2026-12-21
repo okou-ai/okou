@@ -17,6 +17,7 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -66,7 +67,7 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
     @Test
-    fun predictiveBackFromADocumentImageReturnsToTheOpeningOccurrence() {
+    fun predictiveBackRestoresFocusToTheDocumentImage() = compose.withKeyboardInput {
         assertPredictiveBack("Back to artifact preview", openDocumentImage())
     }
 
@@ -89,11 +90,12 @@ internal class ArtifactMarkdownRootTest : ArtifactMarkdownRootFixture() {
             assertSlides(desc("Back to artifact preview"))
             commit()
         }
-        waitExists(image and isFocused())
+        waitExists(image)
+        compose.onNode(image).assertIsDisplayed().assertIsNotFocused()
     }
 
     @Test
-    fun documentImagesPageInReadingOrderAndReturnToTheOpeningOccurrence() {
+    fun documentImagesPageInOrderAndRefocusTheOpeningOccurrence() = compose.withKeyboardInput {
         openDocument()
         val badge = hasContentDescription("Release badge") and hasClickAction()
         waitExists(badge)
@@ -513,7 +515,7 @@ internal class ArtifactMarkdownReaderRootTest : ArtifactMarkdownRootFixture() {
     }
 
     @Test
-    fun mermaidTogglesSourceAndReturnsFromTheZoomViewer() {
+    fun mermaidTogglesSourceAndReturnsFromTheZoomViewer() = compose.withKeyboardInput {
         openDocument(markdown = MERMAID_LR)
         val diagram = hasTestTag("conversation_mermaid_preview")
         waitExists(diagram)

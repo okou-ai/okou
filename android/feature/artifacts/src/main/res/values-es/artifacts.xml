@@ -1,8 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_resources_empty">Aún no hay recursos del chat</string>
+    <string name="chat_resources">Recursos del chat</string>
+    <string name="chat_resources_back">Volver a los recursos del chat</string>
+    <string name="artifact_title">Artefactos</string>
+    <string name="chat_resources_syncing">Sincronizando recursos del chat</string>
+    <string name="chat_resources_related">Chats relacionados</string>
+    <string name="chat_resources_related_access_lost">Los chats relacionados ya no están disponibles</string>
+    <string name="chat_resources_origin">Origen</string>
+    <string name="chat_resources_workflows">Flujos de trabajo activados anteriormente</string>
     <string name="artifact_scope_document_media">Multimedia del documento</string>
     <string name="artifact_type_filter">Filtrar por tipo de artefacto</string>
-    <string name="artifact_all">Todos</string>
     <string name="artifact_filter_files">Archivos</string>
     <string name="artifact_filter_sites">Sitios web</string>
     <string name="artifact_filter_images">Imágenes</string>
@@ -42,7 +50,6 @@
     <string name="artifact_link_load_failed">No se pudo comprobar el acceso al enlace</string>
     <string name="artifact_link_save_failed">No se pudo confirmar el acceso.</string>
     <string name="artifact_link_handoff_failed">No se pudo abrir el panel para compartir de Android</string>
-    <string name="artifact_link_who_can_access">Quién puede acceder</string>
     <string name="artifact_workspace_link_hint">Los miembros de %1$s y las personas invitadas pueden abrir este enlace.</string>
     <string name="artifact_workspace_unnamed_hint">Los miembros del espacio de trabajo original y las personas invitadas pueden abrir este enlace.</string>
     <string name="artifact_workspace_role_hint">Elige un rol para sustituir el rol anterior del espacio de trabajo.</string>
@@ -162,4 +169,10 @@
     <string name="artifact_sqlite_truncated_columns_exportable">Se muestran las primeras %1$s columnas. Guarda o abre el archivo para ver la tabla completa.</string>
     <string name="artifact_sqlite_truncated_rows_and_columns">Se muestran las primeras %1$s filas y %2$s columnas.</string>
     <string name="artifact_sqlite_truncated_rows_and_columns_exportable">Se muestran las primeras %1$s filas y %2$s columnas. Guarda o abre el archivo para ver la tabla completa.</string>
+    <string name="artifact_table_sort_ascending">Ordenar de forma ascendente</string>
+    <string name="artifact_table_sort_descending">Ordenar de forma descendente</string>
+    <string name="artifact_table_sort_clear">Quitar orden</string>
+    <string name="artifact_table_sorted_ascending">Ordenado de forma ascendente</string>
+    <string name="artifact_table_sorted_descending">Ordenado de forma descendente</string>
+    <string name="artifact_table_not_sorted">Sin ordenar</string>
 </resources>

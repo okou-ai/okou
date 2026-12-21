@@ -111,7 +111,7 @@ class ScopedSettingsColdStartEntryApplication : FreshWorkspaceAccessApplication(
         fun seed(owner: WorkspaceIdentity, balance: Long) {
             workspaceSettingsCache.save(
                 owner,
-                "usage-pack",
+                "usage-pack-v2",
                 UsagePackCredits.serializer(),
                 ConfirmedSetting(UsagePackCredits(balance, balance, 0), System.currentTimeMillis()),
             )
@@ -343,7 +343,7 @@ class ColdStartEntryRootTest {
                 text(failure).assertIsDisplayed()
                 tag("content-read-failure-illustration").assertIsDisplayed()
                 text(workspaceStatus).assertDoesNotExist()
-                text(label(UiR.string.retry)).assertDoesNotExist()
+                text(label(UiR.string.okou_retry)).assertDoesNotExist()
 
                 back()
                 text("Settings").assertIsDisplayed()

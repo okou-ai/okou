@@ -350,11 +350,12 @@ fun ConnectorDetails(
 
     val confirmedAccount = account?.takeIf { state.accounts.data != null }
     val confirmedAccountLabel = confirmedAccount?.label()
+    val confirmedAccountDisplayName = confirmedAccount?.let { it.displayName.orEmpty() }
     LaunchedWhenInteractive(
         action?.result,
         action?.busy,
         confirmedAccountLabel,
-        confirmedAccount?.displayName,
+        confirmedAccountDisplayName,
     ) {
         if (action == null || action.busy) return@LaunchedWhenInteractive
         when (action.result) {
@@ -379,7 +380,7 @@ fun ConnectorDetails(
                         // A newer edit typed during the write can match the prior baseline.
                         val baseline =
                             if (renameEditor.postConnect) {
-                                confirmedAccount?.let { it.displayName.orEmpty() }
+                                confirmedAccountDisplayName
                             } else {
                                 confirmedAccountLabel
                             }
@@ -841,8 +842,8 @@ fun ConnectorDetails(
                                     rememberConnectorAccountNamingSheetSpec(
                                         editor = editor,
                                         connectorName = entry.name,
-                                        identity = confirmedAccount?.identity,
-                                        confirmedDisplayName = confirmedAccount?.displayName,
+                                        identity = account?.identity,
+                                        confirmedDisplayName = confirmedAccountDisplayName,
                                         canModify = canModify && confirmedAccount != null,
                                         action = action?.takeIf { it.target == editor.target },
                                         save = { model.submitRename(editor, it) },
@@ -870,12 +871,12 @@ fun ConnectorDetails(
                                         account == null -> R.string.connector_connect
                                         account.status == ConnectorAccountStatus.Reauthorize ->
                                             R.string.connector_reauthorize
-                                        else -> R.string.connector_reconnect
+                                        else -> UiR.string.okou_action_reconnect
                                     }
                                 ConnectorSheetSpec(
                                     title =
                                         stringResource(
-                                            R.string.connector_authorization,
+                                            UiR.string.artifact_metadata,
                                             stringResource(titleAction),
                                             entry.name,
                                         ),
@@ -1051,8 +1052,7 @@ private fun CustomConnectorOverflowMenu(
                                     )
                                     add(
                                         WorkspaceMenuItem(
-                                            label =
-                                                stringResource(R.string.connector_custom_delete),
+                                            label = stringResource(UiR.string.okou_action_delete),
                                             destructive = true,
                                             onClick = {
                                                 dismiss()
@@ -1155,12 +1155,12 @@ private fun CustomConnectorShareSheet(
     ) {
         ShareLinkNote(stringResource(R.string.connector_custom_share_help))
         ShareLinkScopeChoices(
-            heading = R.string.connector_custom_share_who_can_access,
+            heading = UiR.string.okou_access_who_can_access,
             choices =
                 listOf(
                     ShareLinkChoice(
                         CustomConnectorAccessMode.Private,
-                        R.string.connector_custom_access_private,
+                        UiR.string.okou_access_only_me,
                         stringResource(R.string.connector_custom_share_private_description),
                     ),
                     ShareLinkChoice(
@@ -1200,13 +1200,13 @@ private fun CustomConnectorDeleteDialog(
     val problem = action?.problem?.takeUnless { deleting }
     OkouConfirmationDialog(
         title = stringResource(R.string.connector_custom_delete_title, connectorName),
-        confirm = stringResource(R.string.connector_custom_delete),
+        confirm = stringResource(UiR.string.okou_action_delete),
         onDismiss = cancel,
         onConfirm = confirm,
         confirmEnabled = canDelete && !deleting,
         dismissEnabled = !deleting,
         destructive = true,
-        pendingConfirmLabel = stringResource(R.string.connector_custom_deleting),
+        pendingConfirmLabel = stringResource(UiR.string.okou_action_deleting),
         confirmPending = deleting,
         actionStatus = {
             val statusRes =
@@ -1291,7 +1291,7 @@ private fun ConnectorSectionDivider() {
 private fun customConnectorAccessLabel(access: CustomConnectorAccess): String =
     stringResource(
         when (access.mode) {
-            CustomConnectorAccessMode.Private -> R.string.connector_custom_access_private
+            CustomConnectorAccessMode.Private -> UiR.string.okou_access_only_me
             CustomConnectorAccessMode.Viewer -> R.string.connector_custom_access_viewer
             CustomConnectorAccessMode.Editor -> R.string.connector_custom_access_editor
         },
@@ -1333,7 +1333,7 @@ private fun ConnectorAccountActions(
                         ConnectorAccountStatus.UpdatePermissions ->
                             R.string.connector_update_permissions
                         ConnectorAccountStatus.SetupIncomplete,
-                        ConnectorAccountStatus.SetupUnavailable -> R.string.connector_reconnect
+                        ConnectorAccountStatus.SetupUnavailable -> UiR.string.okou_action_reconnect
                         else -> R.string.connector_reauthorize
                     },
                 ),
@@ -1361,7 +1361,7 @@ private fun ConnectorAccountActions(
         }
         if (showProactiveReconnect) {
             ConnectorAccountAction(
-                stringResource(R.string.connector_reconnect),
+                stringResource(UiR.string.okou_action_reconnect),
                 modifier = Modifier.focusRequester(primaryAccountFocus),
                 enabled = canModify,
                 onClick = reauthorize,
@@ -1436,7 +1436,7 @@ private fun ConnectorDisconnectDialog(
         confirmEnabled = canModify && count != null,
         dismissEnabled = action?.busy != true,
         destructive = true,
-        pendingConfirmLabel = stringResource(R.string.connector_submitting),
+        pendingConfirmLabel = stringResource(UiR.string.okou_action_submitting),
         confirmPending = action?.busy == true,
         actionStatus = { ConnectorActionFeedback(action?.takeUnless { it.busy }) },
     ) {
@@ -1483,7 +1483,7 @@ internal fun ConnectorActionFeedback(action: ConnectorAction?) {
                     action.authorization is ConnectorAuthorization.DeviceVerification
             )
                 R.string.connector_working
-            else R.string.connector_submitting,
+            else UiR.string.okou_action_submitting,
         )
     else if (action?.problem != null)
         ConnectorStatusBanner(

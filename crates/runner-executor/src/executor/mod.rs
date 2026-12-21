@@ -36,6 +36,7 @@ mod env;
 mod guest_state;
 mod reused_sandbox;
 mod sandbox_run;
+mod session_restore;
 mod startup;
 mod storage;
 mod telemetry;
@@ -194,6 +195,7 @@ pub struct ExecutorConfig {
     pub network_log_upload_health: crate::network_logs::NetworkLogUploadHealthTracker,
     pub mitm_jsonl_flush: Option<MitmJsonlFlushHandle>,
     pub connector_runtime_sync: Option<runner_provider::ConnectorRuntimeSyncHandle>,
+    pub session_backup_reader: Option<runner_provider::SessionBackupReader>,
     pub guest_rpc: Option<crate::guest_rpc::Runtime>,
     pub run_context_mounts: Option<crate::run_context_mounts::Sink>,
     pub active_runs: Option<runner_lifecycle::active_runs::ActiveRuns>,

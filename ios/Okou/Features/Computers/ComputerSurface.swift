@@ -198,7 +198,7 @@ struct ComputerSurface: UIViewRepresentable {
     }
 
     // SwiftUI can mount a new document as the scene leaves the foreground.
-    // Only the active viewer may request or receive a ticket or pairing key.
+    // Only the active viewer may request or receive a ticket.
     private func authorize(
       in view: WKWebView, request: RemoteDeviceResources.Authorization
     ) async throws -> Data {
@@ -251,13 +251,12 @@ struct ComputerSurface: UIViewRepresentable {
         let body = message.body as? [String: Any]
       else { return (nil, "Unavailable") }
       if let id = body["sessionId"] as? String, let sessionID = UUID(uuidString: id),
-        let streamGrants = body["streamGrants"] as? Bool, !requestedStream
+        !requestedStream
       {
         requestedStream = true
         let task = Task { [weak self] in
           guard let self else { throw CancellationError() }
-          return try await self.authorize(
-            in: view, request: .stream(sessionID: sessionID, streamGrants: streamGrants))
+          return try await self.authorize(in: view, request: .stream(sessionID: sessionID))
         }
         streamAuthorization?.cancel()
         streamAuthorization = task

@@ -191,52 +191,6 @@ test("command-scheduling-007 Bucketed throttle runs distinct keys concurrently w
   ).resolves.toBe("a:after-idle");
 });
 
-test("command-scheduling-008 Owner signal keeps shared bucket work alive when an individual caller aborts", async () => {
-  const startedLeading = context.mocks.deferred<void>();
-  const finishLeading = context.mocks.deferred<void>();
-  const starts: string[] = [];
-  const source$ = command(
-    async (_ctx, bucket: string, label: string, signal: AbortSignal) => {
-      starts.push(`${bucket}:${label}`);
-      if (label === "leading") {
-        startedLeading.resolve();
-        await finishLeading.promise;
-      }
-      signal.throwIfAborted();
-      return `${bucket}:${label}`;
-    },
-  );
-  const scheduled = throttleCommand(
-    source$,
-    0,
-    (bucket) => {
-      return bucket;
-    },
-    context.signal,
-  );
-  const caller = createStore();
-  const callerA = createTestRuntime(context);
-  const callerB = createTestRuntime(context);
-  const reasonA = new DOMException("Caller A left", "AbortError");
-  const reasonB = new DOMException("Caller B left", "AbortError");
-
-  const leading = caller.set(scheduled, "t1", "leading", callerA.signal);
-  await startedLeading.promise;
-
-  const trailingB = caller.set(scheduled, "t1", "discarded", callerB.signal);
-  const trailingC = caller.set(scheduled, "t1", "final", context.signal);
-
-  // Aborting individual callers only cancels their own waits, not the shared work.
-  callerA.dispose(reasonA);
-  callerB.dispose(reasonB);
-  await expect(leading).rejects.toBe(reasonA);
-  await expect(trailingB).rejects.toBe(reasonB);
-
-  finishLeading.resolve();
-  await expect(trailingC).resolves.toBe("t1:final");
-  expect(starts).toStrictEqual(["t1:leading", "t1:final"]);
-});
-
 test("command-scheduling-009 Bucketed throttle isolates cooldown intervals per key and across Stores", async () => {
   const starts: string[] = [];
   const source$ = command(

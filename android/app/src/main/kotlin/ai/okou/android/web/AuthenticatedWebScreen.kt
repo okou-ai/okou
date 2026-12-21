@@ -25,6 +25,7 @@ import android.net.Uri
 import android.net.http.SslError
 import android.os.Message
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
@@ -319,7 +320,7 @@ internal fun AuthenticatedWebScreen(
                         modifier = Modifier.fillMaxSize().testTag("authenticated-web-error"),
                         action = {
                             OkouActionButton(
-                                label = stringResource(UiR.string.retry),
+                                label = stringResource(UiR.string.okou_retry),
                                 onClick = { retryToken++ },
                                 modifier = Modifier.testTag("authenticated-web-retry"),
                             )
@@ -373,6 +374,11 @@ private fun configureAuthenticatedWebView(
     attempt: AuthenticatedWebAttempt,
     profileStore: AuthenticatedWebProfileStore,
 ): WebView = webView.apply {
+    layoutParams =
+        ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT,
+        )
     attempt.profileAttached = profileStore.attachProfile(this)
     setBackgroundColor(backgroundArgb)
     settings.javaScriptEnabled = true

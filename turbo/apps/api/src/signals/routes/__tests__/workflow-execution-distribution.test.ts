@@ -6,7 +6,6 @@ import {
   workflowsDetailContract,
   workflowVisibilityContract,
 } from "@okouai/api-contracts/contracts/workflows";
-import { BUILT_IN_SKILLS } from "@okouai/core/built-in-skills";
 import { describe, expect, it, onTestFinished } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -636,9 +635,7 @@ describe("workflow execution distribution", () => {
 
       await runsApi.heartbeatRunner(runnerGroup);
       const execution = await runsApi.executionInput(promotedRunId);
-      expect([...skillNames(execution)].sort()).toStrictEqual(
-        [...BUILT_IN_SKILLS].sort(),
-      );
+      expect(skillNames(execution)).toStrictEqual([]);
     },
   );
 });

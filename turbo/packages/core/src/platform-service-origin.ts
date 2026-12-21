@@ -2,10 +2,9 @@ export type PlatformService = "api" | "www" | "app" | "platform";
 
 const OKOU_PRODUCTION_DOMAIN = "okou.ai";
 const OKOU_PREVIEW_DOMAIN = "omby.ai";
-const PREVIEW_API_DOMAIN = "vm6.ai";
 const PLATFORM_SERVICE_LABELS = ["platform", "app", "www", "api"] as const;
 const OKOU_APP_WORKER_PREVIEW_HOST_PATTERN =
-  /^((?:staging|pr-[0-9]+))-app-okou-app-preview\.vm0\.workers\.dev$/u;
+  /^((?:staging|pr-[1-9][0-9]*))-app-okou-app-preview\.vm0\.workers\.dev$/u;
 
 function isDomainOrSubdomain(hostname: string, domain: string): boolean {
   return hostname === domain || hostname.endsWith(`.${domain}`);
@@ -15,6 +14,22 @@ export function okouAppWorkerPreviewJobRef(hostname: string): string | null {
   return (
     OKOU_APP_WORKER_PREVIEW_HOST_PATTERN.exec(hostname.toLowerCase())?.[1] ??
     null
+  );
+}
+
+export function okouAppPreviewJobRef(hostname: string): string | null {
+  return (
+    okouAppWorkerPreviewJobRef(hostname) ??
+    /^(staging|pr-[1-9][0-9]*)-app\.omby\.ai$/iu.exec(hostname)?.[1] ??
+    null
+  );
+}
+
+export function okouApiWorkerPreviewJobRef(hostname: string): string | null {
+  return (
+    /^okou-api-preview-(staging|pr-[1-9][0-9]*)\.vm0\.workers\.dev$/iu.exec(
+      hostname,
+    )?.[1] ?? null
   );
 }
 
@@ -58,22 +73,18 @@ function rewritePreviewServiceHostname(
   hostname: string,
   target: PlatformService,
 ): string {
-  const workerPreviewJobRef = okouAppWorkerPreviewJobRef(hostname);
-  if (workerPreviewJobRef) {
-    if (target === "app") {
-      return hostname;
-    }
-    const targetDomain =
-      target === "api" ? PREVIEW_API_DOMAIN : OKOU_PREVIEW_DOMAIN;
-    return `${workerPreviewJobRef}-${target}.${targetDomain}`;
+  const ref =
+    okouAppPreviewJobRef(hostname) ?? okouApiWorkerPreviewJobRef(hostname);
+  if (!ref) {
+    return rewritePlatformHostname(hostname, target);
   }
-
-  const rewrittenHostname = rewritePlatformHostname(hostname, target);
-  const okouPreviewSuffix = `.${OKOU_PREVIEW_DOMAIN}`;
-  if (target !== "api" || !rewrittenHostname.endsWith(okouPreviewSuffix)) {
-    return rewrittenHostname;
+  if (target === "api") {
+    return `okou-api-preview-${ref}.vm0.workers.dev`;
   }
-  return `${rewrittenHostname.slice(0, -okouPreviewSuffix.length)}.${PREVIEW_API_DOMAIN}`;
+  if (target === "app" && okouAppWorkerPreviewJobRef(hostname)) {
+    return hostname;
+  }
+  return `${ref}-${target}.${OKOU_PREVIEW_DOMAIN}`;
 }
 
 export function derivePlatformServiceOrigin(

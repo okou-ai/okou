@@ -91,7 +91,6 @@ const directoryDevice = device.extend({
   ownerAccess: boolean().optional(),
   supportsResources: boolean().optional(),
   supportsTunnelV3: boolean().optional(),
-  tunnelV3Enabled: boolean().optional(),
   unifiedAccess: boolean().optional(),
   batchAccess: boolean().optional(),
   serviceSessions: boolean().optional(),

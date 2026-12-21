@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.50.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.49.0...guest-contracts-v0.50.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** restore the previous session in a fresh guest after local reuse misses ([#57998](https://github.com/okou-ai/okou/issues/57998)) ([cfa43e5](https://github.com/okou-ai/okou/commit/cfa43e5f8e08c591248425673d04e647f5532181))
+
+## [0.49.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.48.1...guest-contracts-v0.49.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** bound uncompressed session backup size limit ([#57946](https://github.com/okou-ai/okou/issues/57946)) ([e776eca](https://github.com/okou-ai/okou/commit/e776eca53321c7e3ed8d25bc88906929bbb37845))
+
+## [0.48.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.48.0...guest-contracts-v0.48.1) (2026-12-20)
+
 ## [0.48.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.47.4...guest-contracts-v0.48.0) (2026-12-20)
 
 

@@ -21,16 +21,14 @@ a unique 32-bit big-endian stream ID. A zero-length record signals FIN.
 To cancel even under backpressure, the CLI writes the ID to the existing
 control socket or child stdin. IDs and records stay on the local machine.
 
-A V3 Sandbox advertises its own iroh endpoint. The API returns an opaque
-lease ID, subject and relay credentials. Rotation names the previous lease.
-A claim must match the published transport and returns an endpoint-bound
-ticket and iroh addresses.
+A Thread-addressed Sandbox uses one iroh endpoint for the Run. A legacy
+Run-addressed Sandbox advertises an endpoint per publication and rotates
+its opaque lease ID. Both protocols require an endpoint-bound ticket.
 
 ### Browser loopback adapter
 
 On a new V3 Control session, the browser on `https://app.okou.ai` can open
-`ws://127.0.0.1:18443/v3/window` using WebSocket. If the socket cannot open
-(including permission denial or an older listener that only accepts `/v3`),
+`ws://127.0.0.1:18443/v3/window` using WebSocket. If the socket cannot open,
 use browser iroh for this page. Once open,
 authentication or dial failures end the attempt. Renewal keeps the same link.
 
@@ -53,13 +51,11 @@ listener key before carrying one bidirectional stream. Binary messages contain
 up to 64 KiB of stream bytes. An empty binary message closes one direction.
 A reset interrupts both halves even when the data socket is blocked.
 
-The control socket path selects flow control for the whole session. On
-`/v3/window`, each download starts with 16 frame credits. The adapter pauses
+Each download starts with 16 frame credits. The adapter pauses
 QUIC reads at zero. After consuming eight nonempty frames the browser sends
 the JSON string `"ack:<stream UUID>"` on the control socket to replenish eight
 credits. The browser also limits each data socket's queued uploads to 1 MiB
-using `bufferedAmount`. Existing pages using `/v3` retain native stream
-backpressure and send no credits. These messages stay on the local machine.
+using `bufferedAmount`. These messages stay on the local machine.
 
 ### Presence and access
 
@@ -68,6 +64,12 @@ with the API to attach and publish presence.
 Ably owns online status and reconnects. Notifications carry no grants,
 credentials or operation payloads. Each new session requires an attached
 host and a fresh generation-bound access check with the API.
+
+The API excludes hosts below their product's minimum version from new
+connections. Registration and state sync return HTTP 426. A host that
+advertises `node.update.v1` can also receive `updateRequested` when renewing
+its presence token. Only the current generation receives that notification.
+The host selects and verifies the release through its own updater.
 
 While sessions are active, the host reads access versions on `accessChanged`,
 on reattach and every 30 seconds to catch missed notifications. A temporary
@@ -86,7 +88,7 @@ cannot restore an old ticket. Removing a recipient retires the member ID,
 including for interactive sessions. Interactive access is independent of
 agent service grants. Sandbox tickets use their publication's authorization.
 
-When the host advertises `streamGrants: true`, the browser sends
+Interactive streams require `streamGrants: true`. The browser sends
 `connectionId`, `sessionId` and `operation` (`terminal` or `desktop`) to
 `POST /api/node-tunnel/v3/authorize-stream`. The API checks the signed-in
 user's access and organization reverification policy and audits the result.
@@ -170,7 +172,7 @@ opening target streams. On failure the node sends `error` and closes the link.
   "transportPath": "direct",
   "nodeId": "<host id>",
   "kind": "desktop",
-  "nodeVersion": "1.8.0",
+  "nodeVersion": "1.33.3",
   "services": ["svc:control"],
   "limits": {
     "maxStreams": 128
@@ -206,6 +208,12 @@ The client retires the expired session, lets existing operations finish
 and authenticates a new connection for the next command.
 
 ### Optional Tunnel v3 relay updates
+
+On a new device dial, the API may include `target.relayRegions`, a map from
+authorized relay hostnames (including IP literals) to display region codes.
+Clients keep this map for the session across ticket renewals. Match live hosts
+by exact key and localize the code. Use a generic relay label for missing or
+unknown regions. These labels have no effect on routing or authorization.
 
 An iroh browser client may include `"watchRelay": true` in `hello`. After
 `welcome`, a supporting computer sends `{"type":"homeRelay","host":"relay.example.org"}`
@@ -320,31 +328,6 @@ advertising `node.screen.v2`. A reconnect needs a new grant. For a stream
 authorized by a ticket, the application protocol starts immediately after
 `opened`. The screen codec has its own protocol version.
 
-#### Installed V3 clients with paired records
-
-Older Web clients use the original pairing route. Updated Web clients use
-it only for hosts without `streamGrants`. A refusal ends the attempt.
-Retire this path after the supported Web, Desktop and Node builds all
-understand stream grants.
-
-For these peers, `POST /api/node-tunnel/pair-stream` includes
-`transport: "iroh"`. The same interactive access checks apply. The API
-returns a `pairId` and a fresh 32-byte base64url key. The primary header
-carries only the `pairId` for authorization. The authenticated host redeems
-the ID once within 45 seconds for the subject, session and operation.
-The key stays out of tickets, relay URLs and control frames.
-
-After `opened`, the browser and node exchange ephemeral uncompressed P-256
-public keys (65 bytes each, client first). HKDF-SHA256 takes the ECDH secret
-as input, the decoded pairing key as salt and the concatenation of ASCII
-`okou-screen-v2`, client public key and node public key as info. Split its 64
-output bytes into client-to-node and node-to-client AES-256-GCM keys in order.
-Each direction starts at sequence zero. A record has a big-endian u16 byte
-length followed by ciphertext and a 16-byte tag. Use at most 16 KiB plaintext,
-empty AAD and a big-endian 96-bit counter nonce. Reject invalid records and
-close on EOF. Each side first sends an authenticated empty record, client
-first. The v2 key purpose requires both endpoints to update together.
-
 ### Native video
 
 The first application bytes from the node are ASCII `OKS2`. The browser sends a capability
@@ -416,10 +399,8 @@ The browser opens a second `svc:screen` stream on the same Control session
 only while controlling the desktop. It supplies
 `"authorization":{"desktop":"<active desktop grant ID>"}`. The host accepts
 this ID only while the corresponding desktop is running. This opens no new
-capture and requires no separate API call. Installed paired peers instead
-repeat the proof with the same secret, fresh ephemeral keys and HKDF label
-`okou-clipboard-v1`. At most one clipboard helper runs per capture. Closing
-the primary stream or revoking screen access also terminates that helper
+capture and requires no separate API call. At most one clipboard helper runs
+per capture. Closing the primary stream or revoking screen access ends the helper
 and removes its private staging directory.
 
 Each message has a u8 kind, a big-endian u32 body length and the body.
@@ -457,8 +438,7 @@ and excludes file transfers.
 With `sessionHttp: true`, a stream carries one request under the session's
 signed operation. The host checks that the route matches that operation and
 the ticket is still valid when the request arrives. A request header cannot
-grant a different operation. Clients send `Authorization: Bearer <ticket>`
-only to older V3 hosts that omit this capability. `X-Okou-Reason`, `X-Okou-Thread-Id` and
+grant a different operation. `X-Okou-Reason`, `X-Okou-Thread-Id` and
 `X-Okou-Thread-Title` label the Desktop Logs record (see Activity Log);
 `traceparent` is propagated to logs. Errors use
 `{"error":{"code":string,"message":string}}` with codes `bad_request`,
@@ -518,10 +498,8 @@ the shell capability, a running Run and a current exec grant. There are no
 per-terminal permissions. Sharing gives full access to every local shell.
 
 Each viewer opens one authorized terminal stream on a Control session.
-Installed paired peers use the record format described for screen sharing
-with HKDF label `okou-terminal-v1`. Established terminal and desktop streams
-have no fixed lifetime. Revocation and explicit grant deadlines still end
-them. Reconnect with a fresh grant. Never resend input or repeat an operation
+Established terminal and desktop streams have no fixed lifetime.
+Revocation and explicit grant deadlines still end them. Reconnect with a fresh grant. Never resend input or repeat an operation
 after an uncertain outcome.
 
 Frames use a big-endian u32 length and at most
@@ -654,13 +632,13 @@ proxy resolves it only for the bound API origin. No interactive login or
 long-lived node credential is involved. Only the Run's `OKOU_TOKEN` with `sandbox-node:publish`
 can register, rotate or release that node. No Desktop enrollment or device approval is needed.
 
-Manual publications register a lease. Neither browser sessions nor
+Only legacy Run publications register a lease. Neither browser sessions nor
 personal API tokens can connect to a registered loopback port, including
 `--agent-port`, even for the Run owner.
 
 ### Read-only agent context
 
-A turn-scoped publisher owns the agent lease. Independent TCP publishers
+On the legacy path a turn-scoped publisher owns the agent lease. Independent TCP publishers
 can run alongside it. An explicit `--agent-port` competes for the agent slot. The exact offer marker `svc:agent:context` identifies
 the built-in producer. It opens no port. Browser sessions can claim only
 this marker. `POST /api/node-tunnel/sandbox/context` consumes it once after checking
@@ -723,7 +701,8 @@ of the runtime's token usage. They exclude hidden reasoning and images.
 ### Connect two active Sandboxes
 
 Two active Runs of the same user in the same organization can connect
-by Run ID using iroh.
+using iroh. Use the identity reported by the publisher. The following
+examples describe legacy Run publications.
 
 1. In Run A, start a TCP service on `127.0.0.1:3000`. Keep
    `okou remote publish --port 3000 --json` running. Its output identifies
@@ -751,7 +730,72 @@ audience and carries the publisher's protocol. Both tickets authorize only
 `svc:agent`. A claim consumes one offer even when a browser and a peer race.
 No TCP port, host override or device approval grants agent access.
 
-### Assignment and lifecycle
+### Thread-addressed Sandbox nodes
+
+With `threadNodes` enabled, a Run with `sandbox-node:publish` and a signed
+`nodeAssignment` can register its temporary endpoint via
+`POST /api/node-tunnel/v3/register`. Each eligible dispatch binds the Run
+token to the selected Runner ID and heartbeat generation. The Thread ID is
+the stable node ID. Each Run uses a fresh endpoint key. No device entry or
+service inventory is created by this registration.
+
+The request carries only `irohTransport`. Use the same endpoint proof as a
+device, replacing the installation ID in the signed message with
+`thread:<threadId>:<runId>:<runnerId>:<heartbeatGeneration>` from the signed
+Run claims. The API checks those claims against the currently running,
+attached Run. Refreshes can update hints for the same endpoint. Withdraw an
+endpoint by sending its `endpointId` to `POST /api/node-tunnel/v3/unregister`
+before registering a replacement. Reassignment clears the binding.
+
+Registration returns the node and Run IDs, verification keys, subject, relay
+credentials and `v3Channel`. Send the registered `endpointId` to
+`POST /api/node-tunnel/v3/realtime-token` for Ably presence and subscription
+rights on that instance's channel. Presence never grants tunnel access.
+
+`POST /api/node-tunnel/v3/connect?service=sandbox` accepts `threadId` and one
+exact `target`. Browser sessions can request only `svc:agent:context`.
+A different eligible Run owned by the same user and organization can request
+a canonical `tcp://127.0.0.1:<port>` or, with `chat-event:write`, an agent
+target. The API checks presence and rechecks the Run assignments before
+signing. Tickets last at most 60 seconds and bind `aud` to the Thread ID,
+`runId` to the target Run, `eid` to its endpoint and `scope` to the exact target.
+They convey no device operations. A receiver must check all of those claims,
+isolate built-in Context from custom agent publishers and enforce the current
+local publication before opening a stream. A ticket alone cannot publish
+a service or authorize a replacement publisher.
+
+The API captures the mode at admission. With `OKOU_THREAD_NODE=1`, the
+Guest's existing child owns one in-memory key and the device host's relay
+and address watchers. It never starts a device loopback adapter. Only
+registration, changed hints or a relay credential rejection require a
+transport write. Local publish and withdrawal never call the lease API.
+
+The local control socket owns all targets in one atomic publication.
+A new publication rotates a random, endpoint-wide `epoch` in Ably presence.
+The value is a UUID encoded as 32 lowercase hex digits. Presence carries
+no target names, ports or access rules. Reattach publishes the current
+value. The API copies that value into the signed ticket. Until the update
+arrives, new handshakes with a stale epoch fail closed, including unused
+tickets for a previous publisher at the same port. Established sessions
+stay bound to the original control socket. Closing it cancels those
+sessions and their forwarded streams. Reauthentication requires the
+current epoch and the original instance, principal and target.
+
+Use `okou remote publish --port 3000 --json` and then
+`okou remote pipe 4000 --thread-id <thread-id> --remote-port 3000 --reason "Preview"`.
+New TCP connections share the session. A new stream near ticket expiry
+requests a fresh ticket on demand. A different Run or endpoint requires
+a new pipe. With `--thread-id`, `--service svc:agent` addresses only a
+custom agent port. `--service svc:agent:context` selects the built-in
+Unix socket and permits only the single optional diagnostics selector
+in the viewer-to-publisher direction.
+
+Web rejects a response for a different Thread or displayed Run. During
+mixed operation a browser gets `409 LEGACY_CONTEXT` only when the active
+assignment still has an unclaimed built-in Context lease and no Thread
+transport. Only that response selects the Run claim on an enabled page.
+
+### Legacy assignment and lifecycle
 
 - `POST /api/node-tunnel/sandbox/offer` derives the Run and owner from the
   agent token and checks that the Run is active and has a Runner. Each TCP port and the agent

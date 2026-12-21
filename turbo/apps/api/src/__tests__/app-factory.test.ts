@@ -205,6 +205,7 @@ describe("createApp", () => {
         "x-client-type",
         "x-client-session-id",
         "x-client-request-id",
+        "x-okou-api-route",
       ];
 
       const response = await request("/api/chat-threads", {
@@ -236,7 +237,7 @@ describe("createApp", () => {
 
   describe("web client compatibility", () => {
     it.each(["/api/feature-switches", "/api/feature-switches/enabled"])(
-      "app-factory-034 force-upgrades App 0.1257.0 before matching %s",
+      "app-factory-034 force-upgrades App 0.1331.1 before matching %s",
       async (path) => {
         const request = setupRawAppRequest({
           context,
@@ -245,7 +246,7 @@ describe("createApp", () => {
 
         const response = await request(path, {
           method: "GET",
-          headers: { "x-client-type": "App", "x-client-version": "0.1257.0" },
+          headers: { "x-client-type": "App", "x-client-version": "0.1331.1" },
         });
 
         expect(response.status).toBe(426);

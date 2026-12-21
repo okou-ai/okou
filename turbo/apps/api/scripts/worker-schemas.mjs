@@ -19,6 +19,8 @@ const methods = new Set(
     "toLowerCase trim"
   ).split(" "),
 );
+const shapeMethods = new Set([...methods, "refine", "superRefine"]);
+const wrappers = new Set(["array", "optional", "nullable", "nullish"]);
 const fields = new Set(["headers", "pathParams", "query", "body"]);
 
 function unwrap(node) {
@@ -91,7 +93,7 @@ function schemaPredicate(symbol, zod, lazy, eager) {
         );
       });
     }
-    // A prior const from a direct constructor can be read even if its
+    // A prior const from a known builder can be read even if its
     // arguments had effects. Its initializer remains in its original place.
     return (ts.isIdentifier(n) && eager.has(symbol(n))) || schema(n);
   }
@@ -121,6 +123,11 @@ function schemaPredicate(symbol, zod, lazy, eager) {
     ) {
       return true;
     }
+    // An eager schema may carry refinements. Only wrap it, never defer
+    // an operation like extend that could reject its shape at startup.
+    if (ts.isIdentifier(base) && eager.has(symbol(base))) {
+      return wrappers.has(fn.name.text) && !n.arguments.length;
+    }
     // extend can throw on refined objects or non-plain shapes. Neither
     // the receiver grammar nor the shape may include such operations.
     if (
@@ -134,6 +141,71 @@ function schemaPredicate(symbol, zod, lazy, eager) {
   }
 
   return schema;
+}
+
+// Peel only known builders. Never move a refinement or an effectful
+// argument, even if the fields of the underlying shape can wait.
+function rootCall(call) {
+  while (
+    ts.isCallExpression(call) &&
+    ts.isPropertyAccessExpression(call.expression) &&
+    !call.questionDotToken &&
+    !call.expression.questionDotToken &&
+    shapeMethods.has(call.expression.name.text)
+  ) {
+    call = unwrap(call.expression.expression);
+  }
+  if (
+    ts.isCallExpression(call) &&
+    !call.questionDotToken &&
+    ts.isIdentifier(call.expression)
+  ) {
+    return call;
+  }
+}
+
+// Zod 4 copies a shape on first read. Even when the object itself has
+// eager consumers, its pure fields can wait. A clone may read the same
+// shape independently, so share the memoized values across reads.
+function deferShape(value, zodName, deferField) {
+  const call = rootCall(value);
+  if (!call) {
+    return;
+  }
+  const name = zodName(call.expression);
+  if (name === "array" && call.arguments.length) {
+    deferShape(unwrap(call.arguments[0]), zodName, deferField);
+    return;
+  }
+  if (name === "union" || name === "discriminatedUnion" || name === "tuple") {
+    const items = call.arguments[name === "discriminatedUnion" ? 1 : 0];
+    if (items && ts.isArrayLiteralExpression(items)) {
+      for (const item of items.elements) {
+        deferShape(unwrap(item), zodName, deferField);
+      }
+    }
+    return;
+  }
+  if (name !== "object" && name !== "strictObject") {
+    return;
+  }
+  // Mixing spread data properties with generated getters can change
+  // enumeration order in workerd, including the first validation issue.
+  const shape = call.arguments[0];
+  if (
+    !shape ||
+    !ts.isObjectLiteralExpression(shape) ||
+    shape.properties.some((p) => {
+      return ts.isSpreadAssignment(p) || ts.isComputedPropertyName(p.name);
+    })
+  ) {
+    return;
+  }
+  for (const field of properties(shape)) {
+    if (ts.isIdentifier(field.name) && field.name.text !== "__proto__") {
+      deferField(field);
+    }
+  }
 }
 
 function properties(value) {
@@ -253,9 +325,14 @@ export function lowerSchemas(path, text) {
     output.appendLeft(value.end, `); ${prefix}/* @__PURE__ */ ${getter}()`);
   }
 
+  function zodName(id) {
+    return zod.get(symbol(id));
+  }
+
   function deferField(prop) {
     const value = unwrap(prop.initializer);
     if (!schema(value)) {
+      deferShape(value, zodName, deferField);
       return;
     }
     const memo = ts.isIdentifier(value) ? "" : slot() + "??=";
@@ -283,6 +360,7 @@ export function lowerSchemas(path, text) {
     if (!ts.isCallExpression(n)) {
       continue;
     }
+    deferShape(n, zodName, deferField);
     const fn = n.expression;
     const id = bindingId(decl.name);
     if (ts.isIdentifier(fn) && factories.has(symbol(fn))) {
@@ -296,8 +374,11 @@ export function lowerSchemas(path, text) {
       router(n.arguments[0], deferField);
     } else if (schema(n)) {
       deferBinding(stmt, decl, id);
-    } else if (ts.isIdentifier(fn) && constructors.has(zod.get(symbol(fn)))) {
-      eager.add(id);
+    } else {
+      const root = rootCall(n);
+      if (root && constructors.has(zodName(root.expression))) {
+        eager.add(id);
+      }
     }
   }
 
@@ -320,15 +401,32 @@ export function lowerSchemas(path, text) {
 export const workerSchemas = {
   name: "worker-schemas",
   setup(builder) {
+    // Both SDKs already memoize each protocol revision on first validation.
+    // Skip only their explicit workerd warm-up. Keep the native validator,
+    // CORS behavior, transport stubs and each package's own wire registries.
     builder.onLoad(
       {
         filter:
-          /\/(packages\/api-contracts\/src\/(contracts|validators)|apps\/api\/src\/signals)\/.*\.ts$/,
+          /\/@modelcontextprotocol\/(client|server)\/dist\/shimsWorkerd\.mjs$/,
+      },
+      async ({ path }) => {
+        const source = await readFile(path, "utf8");
+        const warmup = /^preloadSchemas\(\);$/gm;
+        if (source.match(warmup)?.length !== 1) {
+          throw new Error(`Review MCP schema warm-up in ${path}`);
+        }
+        return { contents: source.replace(warmup, ""), loader: "js" };
+      },
+    );
+    builder.onLoad(
+      {
+        filter:
+          /\/(packages\/api-contracts\/src\/(contracts|validators)\/.*|packages\/connectors\/src\/.*|packages\/core\/src\/wechat-client|apps\/api\/src\/(signals|lib)\/.*)\.ts$/,
       },
       async ({ path }) => {
         if (
           path.includes("/node_modules/") ||
-          /\/(?:api-contracts\/src|api\/src\/signals)\/.*mcp/.test(path)
+          /\/(?:api-contracts|api|connectors)\/src\/.*mcp/.test(path)
         ) {
           return;
         }

@@ -98,7 +98,7 @@ internal fun ConversationReplySummary(
     val label =
         when {
             elapsedLabel != null && stepLabel != null ->
-                stringResource(R.string.conversation_feedback_pair, elapsedLabel, stepLabel)
+                stringResource(UiR.string.artifact_metadata, elapsedLabel, stepLabel)
             elapsedLabel != null -> elapsedLabel
             stepLabel != null -> stepLabel
             else ->

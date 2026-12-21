@@ -4,6 +4,7 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.SettingsDetailRow
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSection
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.settings.R
 import ai.okou.android.push.NotificationPostResult
 import ai.okou.android.push.PushDiagnosticSnapshot
@@ -11,9 +12,9 @@ import ai.okou.android.push.PushDiagnostics
 import ai.okou.android.push.PushNotificationRenderer
 import ai.okou.android.push.PushRegistrationOutcome
 import ai.okou.android.push.isPlayServicesAvailable
+import ai.okou.android.rememberShortDateTime
 import ai.okou.android.settingsDetailsStacked
 import android.app.NotificationManager
-import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -76,7 +77,7 @@ fun PushDiagnosticsSettings(diagnostics: PushDiagnostics, foregroundRevision: In
 
 @Composable
 internal fun PushDiagnosticsContent(device: DevicePushStatus?, events: PushDiagnosticSnapshot) {
-    val checking = stringResource(R.string.settings_push_diagnostics_checking)
+    val checking = stringResource(UiR.string.chat_project_checking)
     SettingsSection(stringResource(R.string.settings_push_diagnostics)) {
         SettingsGroup {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -126,13 +127,7 @@ internal fun PushDiagnosticsContent(device: DevicePushStatus?, events: PushDiagn
 private fun DiagnosticEventRow(title: String, timeMillis: Long?, label: Int?) {
     val typography = MaterialTheme.typography
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val time = timeMillis?.let {
-        DateUtils.formatDateTime(
-            LocalContext.current,
-            it,
-            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
-        )
-    }
+    val time = timeMillis?.let { rememberShortDateTime(it) }
     val stacked = settingsDetailsStacked()
     Column(
         Modifier.fillMaxWidth()

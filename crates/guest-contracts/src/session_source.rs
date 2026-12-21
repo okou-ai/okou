@@ -5,6 +5,16 @@ use std::path::{Path, PathBuf};
 
 use api_contracts::generated::constants::runners::paths::CANONICAL_PI_SESSION_DIR;
 
+/// Maximum uncompressed single Session file size (`256 MiB`) packed into an R2 Session backup
+/// or unpacked during Guest cold restore.
+///
+/// Shared between Host offline export (`runner-storage`) and Guest cold restore (`guest-agent`).
+/// Compressed `.tar.zst` archives are not capped below R2's single-`PutObject` platform limit.
+pub const SESSION_BACKUP_MAX_EXTRACTED_BYTES: u64 = 256 * 1024 * 1024;
+
+/// R2 single-PutObject limit, shared by the archive writer and reader.
+pub const SESSION_BACKUP_MAX_COMPRESSED_BYTES: u64 = 5 * 1024 * 1024 * 1024 - 5 * 1024 * 1024;
+
 /// Native file identity for a specific CLI execution. Contains no history bytes.
 #[derive(Clone, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]

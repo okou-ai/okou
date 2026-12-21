@@ -39,7 +39,6 @@
     <string name="chat_swipe_unread">Ungelesen</string>
     <string name="chat_swipe_archive">Archivieren</string>
     <string name="chat_swipe_restore">Zurückholen</string>
-    <string name="chat_swipe_new_chat">Neuer Chat</string>
     <string name="chat_row_action_pending">Chat wird aktualisiert…</string>
     <string name="chat_row_action_rejected">Die Chatänderung konnte nicht abgeschlossen werden.</string>
     <string name="chat_rename">Chat umbenennen</string>
@@ -56,9 +55,7 @@
     <string name="chat_rename_project">Projekt umbenennen</string>
     <string name="chat_project_name">Projektname</string>
     <string name="chat_project_create">Neues Projekt</string>
-    <string name="chat_project_create_confirm">Erstellen</string>
     <string name="chat_project_create_and_move">Erstellen und verschieben</string>
-    <string name="chat_project_creating">Wird erstellt…</string>
     <string name="chat_project_create_checking_status">Es wird geprüft, ob das Projekt erstellt wurde</string>
     <string name="chat_project_create_failed">Das Projekt konnte nicht erstellt werden. Der Name wurde beibehalten.</string>
     <string name="chat_project_name_too_long">Der Projektname darf höchstens %1$d Zeichen lang sein</string>
@@ -81,11 +78,10 @@
     <string name="inline_image_no_thumbnail">Miniaturansicht nicht verfügbar</string>
     <string name="inline_image_view_original">Original ansehen</string>
     <string name="inline_image_open_link">Link öffnen</string>
-    <string name="chat_list_sync_failed">Chats konnten nicht synchronisiert werden.</string>
     <string name="chat_options_title">Chatoptionen</string>
     <string name="chat_options_settings">Chateinstellungen</string>
     <string name="chat_options_model">Modell</string>
-    <string name="workflow_creation_prompt">Hilf mir, einen privaten Workflow zu erstellen. Verwende den Skill workflow-setup. Frage mich nach der Aufgabe, die ich wiederholen möchte, und zeige mir vor dem Speichern die Anweisungen zur Bestätigung. Erstelle nur auf meine ausdrückliche Bitte eine Automatisierung.</string>
+    <string name="workflow_creation_prompt">Hilf mir, einen privaten Workflow zu erstellen. Lies zuerst die Anleitung mit okou workflow guide. Frage mich nach der Aufgabe, die ich wiederholen möchte, und zeige mir vor dem Speichern die Anweisungen zur Bestätigung. Erstelle nur auf meine ausdrückliche Bitte eine Automatisierung.</string>
     <string name="workflow_draft_unavailable">Der neue Chatentwurf konnte nicht geöffnet werden. Dein vorhandener Entwurf bleibt erhalten.</string>
     <string name="workflow_search">Workflows suchen</string>
     <string name="workflow_history_scheduled">Zeitgesteuerter Auslöser</string>

@@ -4,13 +4,17 @@
  * Defines all available feature switch identifiers.
  */
 export enum FeatureSwitchKey {
+  CloudflareApi = "cloudflareApi",
   SessionOutputRpc = "sessionOutputRpc",
+  SessionRestore = "sessionRestore",
   RealtimeDrafts = "realtimeDrafts",
+  ForYouInnerVoice = "forYouInnerVoice",
   ForYouReflection = "forYouReflection",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ComposerImageCategories = "composerImageCategories",
   WebsiteMotionPreviews = "websiteMotionPreviews",
   ComposerWebsiteCategories = "composerWebsiteCategories",
+  ThreadNodes = "threadNodes",
   RemoteBatchApproval = "remoteBatchApproval",
   MailBatchSend = "mailBatchSend",
   MailBounceStatus = "mailBounceStatus",
@@ -42,10 +46,8 @@ export enum FeatureSwitchKey {
   ChatReplyNameLine = "chatReplyNameLine",
   CloudBrowserPanel = "cloudBrowserPanel",
   PresentationTemplatePage = "presentationTemplatePage",
-  EnterprisePlanCard = "enterprisePlanCard",
   AccountSettingsDialog = "accountSettingsDialog",
   AuditPermissions = "auditPermissions",
-  ToolsSettingsCards = "toolsSettingsCards",
   UsageSubscriptionTokens = "usageSubscriptionTokens",
   Computers = "computers",
   ChatForms = "chatForms",

@@ -214,7 +214,7 @@ private fun OpenSourceLicenseRow(
 ) {
     val licenses = entry.licenseNames.joinToString(", ")
     val supporting =
-        entry.version?.let { stringResource(R.string.settings_license_version, it, licenses) }
+        entry.version?.let { stringResource(UiR.string.artifact_metadata, it, licenses) }
             ?: licenses
     OkouSegmentedItem(
         position = position,

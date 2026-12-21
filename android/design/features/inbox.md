@@ -41,7 +41,7 @@ size, `8dp` gap, `bodyLarge` `OnSurfaceVariant`, and a trailing `Back to Inbox`
 `TextButton` with `bodyLarge` label text, a deliberate typography override over
 `TextButton`'s default `labelLarge` so the filter header matches adjacent chat
 and Project rows, wrapping on narrow/large text). Returning to `Inbox` restores
-its scroll position and list focus.
+its scroll position and, for keyboard navigation, list focus.
 
 Open the shared anchored `DropdownMenu` from Filter (or Filter submenu under
 More): `Mark all as read` → divider → the four filters (with `24dp` icons and
@@ -181,8 +181,8 @@ errors stay silent while preserving in-memory state.
   `Creating…` / `Checking…`, keeps the name on failure
   (`Couldn’t create the Project. Your name is kept.`), replays with the same
   Project identity if the same trimmed name is resubmitted after an uncertain
-  result, and on confirmation switches to `Inbox`, expands, scrolls to, and
-  focuses the new Project. Rename shows `Saving…` and
+  result, and on confirmation switches to `Inbox`, expands the new Project,
+  scrolls to it, and restores keyboard focus to its header. Rename shows `Saving…` and
   `Couldn’t save. Your changes are kept.` on failure.
 - **Delete Project:** Uses the
   [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs)

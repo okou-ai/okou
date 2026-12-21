@@ -504,7 +504,7 @@ describe("node tunnel routes", () => {
     expect(expires).toBeLessThanOrEqual(Math.floor(now() / 1000) + 45);
   });
 
-  it("uses independent presence and a generation-bound single-use pairing on a V3-only host", async () => {
+  it("publishes service revocation to the current V3 host generation", async () => {
     setupOkouRelayEnv();
     const owner = member();
     const hosts = createComputerUseBddApi(context);
@@ -519,18 +519,6 @@ describe("node tunnel routes", () => {
       items: [{ clientId: owner.userId }],
     });
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
-    const sessionId = randomUUID();
-    const pair = () => {
-      return nodeTunnelApi.pairStream({
-        headers,
-        body: {
-          connectionId,
-          sessionId,
-          operation: "terminal",
-          transport: "iroh",
-        },
-      });
-    };
     await accept(
       nodeTunnelApi.connectV3({
         headers,
@@ -539,33 +527,6 @@ describe("node tunnel routes", () => {
       }),
       [200],
     );
-    const issued = await accept(pair(), [200]);
-    const ticket = `${owner.orgId}:${owner.userId}:owner/${sessionId}/svc:terminal/${issued.body.pairId}`;
-    const wrongUser = ticket.replace(owner.userId, randomUUID());
-    expect((await hosts.v3Pair(connection, wrongUser)).status).toBe(409);
-    expect(
-      (
-        await hosts.v3Pair(
-          connection,
-          ticket.replace("svc:terminal", "svc:screen"),
-        )
-      ).status,
-    ).toBe(409);
-    expect(
-      (
-        await hosts.v3Pair(
-          {
-            ...connection,
-            connectionGeneration: connection.connectionGeneration + 1,
-          },
-          ticket,
-        )
-      ).status,
-    ).toBe(409);
-    expect((await hosts.v3Pair(connection, ticket)).body).toStrictEqual({
-      pairingKey: issued.body.pairingKey,
-    });
-    expect((await hosts.v3Pair(connection, ticket)).status).toBe(409);
     const initial = await hosts.v3Access(connection);
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     const params = { deviceId: connectionId };
@@ -965,6 +926,7 @@ describe("node tunnel routes", () => {
     const runtime = {
       installationId,
       hostName: "Subscription host",
+      irohTransport: makeIrohTransport(installationId).transport,
       supportedCapabilities: serviceCapabilities(),
     };
     const host = await computerUse.startComputerUseHost(owner, runtime);
@@ -984,10 +946,53 @@ describe("node tunnel routes", () => {
       verifyRelayToken(granted.irohRelayToken ?? "", publicKeyBase64Url).scopes,
     ).toStrictEqual(["cn2-ap", "standard"]);
 
+    // A ninth, IP-addressed relay must not evict any of the eight existing routes.
+    await plan.update("active", {
+      relayScopes: "cn-beijing,cn2-ap,cn2-us",
+    });
+    const expanded = await computerUse.syncComputerUseHostState(
+      host.connection,
+      runtime,
+    );
+    const relays = [
+      "https://49.233.36.41",
+      "https://ap-cn2.relay.okou.site",
+      "https://us-cn2.relay.okou.site",
+      ...standardRelayUrls,
+    ].sort();
+    expect(expanded.irohRelays).toStrictEqual(relays);
+    expect(
+      verifyRelayToken(expanded.irohRelayToken ?? "", publicKeyBase64Url)
+        .scopes,
+    ).toStrictEqual(["cn-beijing", "cn2-ap", "cn2-us", "standard"]);
+
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
+    createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
+    const dial = await accept(
+      nodeTunnelApi.connectV3({
+        headers,
+        query: { service: "control" },
+        body: { connectionId: host.hostId, services: ["svc:meta"] },
+      }),
+      [200],
+    );
+    expect(dial.body.target.relayRegions).toMatchObject({
+      "49.233.36.41": "cn-beijing",
+      "ap-cn2.relay.okou.site": "ap-cn2",
+      "us-cn2.relay.okou.site": "us-cn2",
+    });
+
+    // A host may still report the full list when it loses the grant.
     await plan.update("active");
     const revoked = await computerUse.syncComputerUseHostState(
       host.connection,
-      runtime,
+      {
+        ...runtime,
+        irohTransport: makeIrohTransport(installationId, { relayUrls: relays })
+          .transport,
+      },
     );
     expect(revoked.irohRelays).toStrictEqual(standardRelayUrls);
     expect(
@@ -1055,6 +1060,14 @@ describe("node tunnel routes", () => {
     expect(unentitledConnect.body.target.relayUrls).toStrictEqual(
       standardRelayUrls,
     );
+    expect(unentitledConnect.body.target.relayRegions).toStrictEqual({
+      "apac.relay.okou.site": "apac",
+      "eeur.relay.okou.site": "eeur",
+      "enam.relay.okou.site": "enam",
+      "sam.relay.okou.site": "sam",
+      "weur.relay.okou.site": "weur",
+      "wnam.relay.okou.site": "wnam",
+    });
     expect(
       verifyRelayToken(
         unentitledConnect.body.target.relayToken ?? "",

@@ -13,7 +13,12 @@ import {
   Trash2,
   type LucideIcon,
 } from "lucide-react";
-import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
+import type {
+  KeyboardEvent as ReactKeyboardEvent,
+  ReactNode,
+  RefCallback,
+  TouchEventHandler,
+} from "react";
 import { useTranslation } from "react-i18next";
 
 import { SCROLL_FADE_X_WHEN_OVERFLOWING } from "./scroll-fade.ts";
@@ -325,5 +330,100 @@ export function TemplateDetailDeleteButton({
       <Trash2 />
       {label}
     </Button>
+  );
+}
+
+export function TemplatePictureGallery({
+  title,
+  pictures,
+  requestedIndex,
+  selectPage,
+  focusRef,
+  onTouchStart,
+  onTouchEnd,
+  singleColumn = false,
+}: {
+  readonly title: string;
+  readonly pictures: readonly string[];
+  readonly requestedIndex: number;
+  readonly selectPage: (index: number) => void;
+  readonly onTouchStart?: TouchEventHandler<HTMLDivElement>;
+  readonly onTouchEnd?: TouchEventHandler<HTMLDivElement>;
+  readonly focusRef?: RefCallback<HTMLDivElement>;
+  readonly singleColumn?: boolean;
+}) {
+  const { t } = useTranslation();
+  const pageCount = pictures.length;
+  const activeIndex = Math.max(0, Math.min(requestedIndex, pageCount - 1));
+  const changePage = (index: number) => {
+    selectPage(Math.max(0, Math.min(pageCount - 1, index)));
+  };
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (event.defaultPrevented) {
+      return;
+    }
+    if (event.key === "ArrowLeft" && activeIndex > 0) {
+      event.preventDefault();
+      changePage(activeIndex - 1);
+    }
+    if (event.key === "ArrowRight" && activeIndex < pageCount - 1) {
+      event.preventDefault();
+      changePage(activeIndex + 1);
+    }
+  };
+  return (
+    <>
+      <div
+        ref={focusRef}
+        role="group"
+        aria-label={t(
+          ($) => {
+            return $.artifacts.templates.slidePreview;
+          },
+          { title },
+        )}
+        tabIndex={0}
+        onKeyDown={handleKeyDown}
+        onTouchStart={onTouchStart}
+        onTouchEnd={onTouchEnd}
+        className={
+          singleColumn
+            ? TEMPLATE_DETAIL_STAGE_SINGLE_COLUMN
+            : TEMPLATE_DETAIL_STAGE
+        }
+      >
+        <img
+          src={pictures[activeIndex]}
+          alt={t(
+            ($) => {
+              return $.templates.detail.page;
+            },
+            { number: activeIndex + 1 },
+          )}
+          className="pointer-events-none absolute inset-0 h-full w-full object-contain"
+        />
+        <TemplateDetailStageControls
+          activeSlideIndex={activeIndex}
+          slideCount={pageCount}
+          onChange={changePage}
+        />
+      </div>
+      <TemplateDetailFilmstrip
+        slideCount={pageCount}
+        activeSlideIndex={activeIndex}
+        onChange={changePage}
+        onKeyDown={handleKeyDown}
+        renderThumbnail={(index) => {
+          return (
+            <img
+              src={pictures[index]}
+              alt=""
+              loading="lazy"
+              className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+            />
+          );
+        }}
+      />
+    </>
   );
 }

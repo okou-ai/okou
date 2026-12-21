@@ -233,36 +233,6 @@ export async function getConnectorCatalogDetail(
   return result.body.connector;
 }
 
-export async function getConnectorCatalogPermissions(
-  connectorSlug: string,
-): Promise<ConnectorCatalogPermissionDetail | null> {
-  const config = await getClientConfig();
-  const client = initClient(connectorCatalogContract, config);
-
-  const result = await client.permissions({
-    params: { connectorSlug },
-  });
-
-  if (result.status === 200) {
-    const permissions = result.body.permissions;
-    if (permissions.connectorSlug !== connectorSlug) {
-      throw new Error(
-        `Permission metadata connector slug mismatch: expected ${connectorSlug}, got ${permissions.connectorSlug}`,
-      );
-    }
-    return permissions;
-  }
-
-  if (result.status === 404) {
-    return null;
-  }
-
-  handleError(
-    result,
-    `Failed to get connector permission metadata for "${connectorSlug}"`,
-  );
-}
-
 export interface ConnectorCheckWithContext {
   readonly diagnostic: ConnectorCheckDiagnosticResult;
   readonly awsContextIncomplete: boolean;

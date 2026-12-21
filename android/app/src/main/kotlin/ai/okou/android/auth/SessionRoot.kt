@@ -52,8 +52,10 @@ import ai.okou.android.preferences.toUiColorPalette
 import ai.okou.android.preferences.toUiThemeMode
 import ai.okou.android.push.NotificationTapInbox
 import ai.okou.android.push.WorkspaceNotificationTap
+import ai.okou.android.rememberSystemTimeFormatRevision
 import ai.okou.android.settings.BuiltInToolsPage
 import ai.okou.android.settings.ConversationDebugVisibility
+import ai.okou.android.settings.CreditUsagePage
 import ai.okou.android.settings.DefaultModelSetting
 import ai.okou.android.settings.DeveloperOptionsPage
 import ai.okou.android.settings.EmailSubscriptionSetting
@@ -66,6 +68,7 @@ import ai.okou.android.settings.WorkspaceSettingsProgress
 import ai.okou.android.settings.WorkspaceSettingsVisibility
 import ai.okou.android.settings.settingsWebClick
 import ai.okou.android.share.IncomingShare
+import ai.okou.android.showFeedbackFailure
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.rememberSettingsFlag
 import ai.okou.android.state.rememberSettingsReturnFocus
@@ -78,6 +81,7 @@ import ai.okou.android.web.LocalAuthenticatedWebOpener
 import ai.okou.android.web.rememberAuthenticatedWebOpener
 import ai.okou.android.workspaceSearchControlHeight
 import androidx.annotation.StringRes
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -109,6 +113,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -132,6 +137,7 @@ import com.clerk.api.ui.ClerkColors
 import com.clerk.api.ui.ClerkTheme
 import com.clerk.api.ui.ClerkTypography
 import com.clerk.ui.auth.AuthView
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun SessionRoot(
@@ -231,6 +237,7 @@ internal fun SessionRoot(
                             rememberSettingsReturnFocus(),
                             rememberSettingsFlag(),
                             rememberSettingsFlag(),
+                            rememberSettingsFlag(),
                         )
                     var feedbackInOverlay by remember { mutableStateOf(false) }
                     var avatarDismissToken by remember { mutableIntStateOf(0) }
@@ -256,7 +263,9 @@ internal fun SessionRoot(
                     val confirmedTimezone =
                         preferences?.confirmed?.timezone
                             ?: state.cachedPreferences?.timezone
-                            ?: java.util.TimeZone.getDefault().id
+                            ?: remember(rememberSystemTimeFormatRevision()) {
+                                java.util.TimeZone.getDefault().id
+                            }
                     val switches =
                         settingsModel?.conversationSwitches?.collectAsStateWithLifecycle()?.value
                     val pendingNotification = notificationTaps?.let { inbox ->
@@ -315,16 +324,24 @@ internal fun SessionRoot(
                             ),
                         host =
                             OkouAppHost(
-                                settingsContent = { destination, viewport, open, close ->
+                                settingsContent = {
+                                    destination,
+                                    viewport,
+                                    scroll,
+                                    open,
+                                    close,
+                                    openChat ->
                                     WorkspaceSettingsContent(
                                         destination,
                                         viewport,
+                                        scroll,
                                         state,
                                         identity.workspaceId,
                                         workspace,
                                         confirmedTimezone,
                                         open,
                                         close,
+                                        openChat,
                                         switchWorkspace,
                                         joinWorkspace,
                                         createNewWorkspace,
@@ -377,16 +394,18 @@ internal fun SessionRoot(
                                         )
                                     }
                                 },
-                                settingsVisibility = { destination ->
+                                settingsVisibility = { destination, settingsMounted ->
                                     WorkspaceSettingsVisibility(
                                         settingsModel,
                                         destination,
+                                        settingsMounted,
                                     )
                                     LaunchedEffect(destination) {
                                         if (destination == null) {
                                             settingsReturn.page = null
                                             settingsReturn.email = false
                                             settingsReturn.featureSwitches = false
+                                            settingsReturn.memberBalances = false
                                         }
                                     }
                                 },
@@ -578,22 +597,26 @@ private class WorkspaceSettingsReturn(
     pageState: MutableState<SettingsDestination?>,
     emailState: MutableState<Boolean>,
     featureSwitchesState: MutableState<Boolean>,
+    memberBalancesState: MutableState<Boolean>,
 ) {
     var page by pageState
     var email by emailState
     var featureSwitches by featureSwitchesState
+    var memberBalances by memberBalancesState
 }
 
 @Composable
 private fun WorkspaceSettingsContent(
     destination: SettingsDestination,
     viewportHeight: Dp,
+    scroll: ScrollState,
     state: SessionUiState,
     workspaceId: String,
     workspace: WorkspaceMembership?,
     confirmedTimezone: String,
     open: (SettingsDestination) -> Unit,
     close: () -> Unit,
+    openChat: (String) -> Boolean,
     switchWorkspace: (String) -> Unit,
     joinWorkspace: (WorkspaceInvitation) -> Unit,
     createWorkspace: () -> Unit,
@@ -611,6 +634,7 @@ private fun WorkspaceSettingsContent(
     val entries = state.ready?.entries ?: state.opening.entryModels()
     val settings = entries?.settings
     val settingsState = settings?.uiState?.collectAsStateWithLifecycle()?.value
+    val creditState = settings?.creditBalance?.state?.collectAsStateWithLifecycle()?.value
     val showDeveloperOptions = settingsState?.conversationOptions?.value?.debug == true
     val developerOptionsUnavailable =
         settingsState != null &&
@@ -621,6 +645,12 @@ private fun WorkspaceSettingsContent(
         settingsState != null &&
             (settingsState.conversationOptions.value?.usageSubscriptionTokens == false ||
                 settingsState.conversationOptions.initialFailure)
+    val memberBalancesUnavailable =
+        creditState != null &&
+            (!creditState.showWorkspaceCredits ||
+                creditState.orgMembers.value?.let { it.size <= 1 } == true)
+    val feedbackScope = rememberCoroutineScope()
+    val unavailableChatMessage = stringResource(UiR.string.history_missing)
     val tools = settings?.builtInTools
     val showBuiltInTools = settings == null || tools != null
     val proactive = settings?.proactive
@@ -645,9 +675,11 @@ private fun WorkspaceSettingsContent(
         }
     fun openPage(page: SettingsDestination) {
         returnFocus.email = false
-        if (page == SettingsDestination.FeatureSwitches) {
-            returnFocus.featureSwitches = page == focused
-        } else returnFocus.page = page.takeIf { it == focused }
+        when (page) {
+            SettingsDestination.FeatureSwitches -> returnFocus.featureSwitches = page == focused
+            SettingsDestination.MemberCreditBalances -> returnFocus.memberBalances = page == focused
+            else -> returnFocus.page = page.takeIf { it == focused }
+        }
         open(page)
     }
     LaunchedWhenInteractive(
@@ -656,6 +688,7 @@ private fun WorkspaceSettingsContent(
         waitingForSettings,
         developerOptionsUnavailable,
         modelUsageUnavailable,
+        memberBalancesUnavailable,
     ) {
         if (
             destination in
@@ -673,13 +706,37 @@ private fun WorkspaceSettingsContent(
         ) {
             returnFocus.page = SettingsDestination.ModelAccounts
             open(SettingsDestination.Overview)
+        } else if (
+            destination == SettingsDestination.MemberCreditBalances &&
+                (memberBalancesUnavailable || (settings == null && !waitingForSettings))
+        ) {
+            returnFocus.memberBalances = false
+            open(SettingsDestination.CreditBalance)
         }
     }
+    val hasPageContent =
+        when (destination) {
+            SettingsDestination.ModelAccounts,
+            SettingsDestination.ModelUsage,
+            SettingsDestination.CreditBalance,
+            SettingsDestination.MemberCreditBalances,
+            SettingsDestination.CreditUsage -> settings != null
+            SettingsDestination.BuiltInTools -> tools != null
+            SettingsDestination.ProactiveServices -> proactive != null
+            SettingsDestination.FeatureSwitches -> settings != null
+            else -> true
+        }
     // Back can reactivate the same settings page before its exit finishes.
     LaunchedWhileInteractive(destination) {
         if (destination == SettingsDestination.DeveloperOptions && returnFocus.featureSwitches) {
             rowFocus.getValue(SettingsDestination.FeatureSwitches).requestFocus()
             returnFocus.featureSwitches = false
+        }
+        if (destination == SettingsDestination.CreditBalance && returnFocus.memberBalances) {
+            if (creditState?.usagePack?.value != null && creditState.showMemberCreditBalances) {
+                rowFocus.getValue(SettingsDestination.MemberCreditBalances).requestFocus()
+            }
+            returnFocus.memberBalances = false
         }
         if (destination == SettingsDestination.Overview) {
             if (returnFocus.email) emailFocus.requestFocus()
@@ -700,16 +757,6 @@ private fun WorkspaceSettingsContent(
             returnFocus.page = null
         }
     }
-    val hasPageContent =
-        when (destination) {
-            SettingsDestination.ModelAccounts,
-            SettingsDestination.ModelUsage,
-            SettingsDestination.CreditBalance -> settings != null
-            SettingsDestination.BuiltInTools -> tools != null
-            SettingsDestination.ProactiveServices -> proactive != null
-            SettingsDestination.FeatureSwitches -> settings != null
-            else -> true
-        }
     if (!hasPageContent && !waitingForSettings) {
         ContentReadFailure(
             UiR.string.chat_list_first_load_failed,
@@ -721,16 +768,36 @@ private fun WorkspaceSettingsContent(
         SettingsDestination.OpenSourceLicenses,
         SettingsDestination.OpenSourceLicenseDetail -> Unit // The app shell owns the offline pages.
         SettingsDestination.ModelAccounts,
-        SettingsDestination.CreditBalance ->
+        SettingsDestination.CreditBalance,
+        SettingsDestination.MemberCreditBalances ->
             WorkspaceSettingsDataPage(
-                destination,
-                workspaceName,
-                settings,
-                viewportHeight,
-                snackbar,
-                BuildConfig.WEB_ORIGIN,
-                actionsEnabled,
-                startupReadFailed,
+                destination = destination,
+                workspace = workspaceName,
+                model = settings,
+                viewportHeight = viewportHeight,
+                snackbar = snackbar,
+                webOrigin = BuildConfig.WEB_ORIGIN,
+                actionsEnabled = actionsEnabled,
+                startupReadFailed = startupReadFailed,
+                onOpenMemberBalances = { openPage(SettingsDestination.MemberCreditBalances) },
+                rowFocusModifier = ::focusFor,
+            )
+        SettingsDestination.CreditUsage ->
+            CreditUsagePage(
+                workspaceName = workspaceName,
+                model = settings?.creditUsage,
+                timezone = confirmedTimezone,
+                showTeamTab = creditState?.showWorkspaceCredits == true,
+                orgMembers = creditState?.orgMembers?.value.orEmpty(),
+                scroll = scroll,
+                onOpenChat = { threadId ->
+                    if (!openChat(threadId)) {
+                        feedbackScope.launch {
+                            snackbar.showFeedbackFailure(unavailableChatMessage)
+                        }
+                    }
+                },
+                startupReadFailed = startupReadFailed,
             )
         SettingsDestination.ModelUsage -> {
             if (showModelUsage) {
@@ -821,6 +888,13 @@ private fun WorkspaceSettingsContent(
                             leading = { SettingsIcon(R.drawable.ic_paid) },
                             modifier = focusFor(SettingsDestination.CreditBalance),
                             onClick = { openPage(SettingsDestination.CreditBalance) },
+                        )
+                        HorizontalDivider()
+                        SettingsRow(
+                            stringResource(SettingsR.string.settings_credit_usage),
+                            leading = { SettingsIcon(UiR.drawable.okou_ic_history) },
+                            modifier = focusFor(SettingsDestination.CreditUsage),
+                            onClick = { openPage(SettingsDestination.CreditUsage) },
                         )
                     }
                 },

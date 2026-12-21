@@ -11,7 +11,6 @@ import {
   isAbortError,
   onRef,
   resetSignal,
-  waitForToken,
 } from "../utils.ts";
 import type { SidebarChatThreadRow } from "./sidebar-chat-thread-scroll.ts";
 import {
@@ -352,13 +351,14 @@ function createRunFoldCommand(dom: FoldDomSignals) {
               );
             })
           : undefined;
-      const [receipt] = await waitForToken(
-        Promise.allSettled(animation ? [animation.finished] : []),
-        signal,
-      );
+      if (!animation) {
+        finish();
+        return;
+      }
+      const [receipt] = await Promise.allSettled([animation.finished]);
       signal.throwIfAborted();
       finish();
-      if (receipt?.status === "rejected" && !isAbortError(receipt.reason)) {
+      if (receipt.status === "rejected" && !isAbortError(receipt.reason)) {
         throw receipt.reason;
       }
     },

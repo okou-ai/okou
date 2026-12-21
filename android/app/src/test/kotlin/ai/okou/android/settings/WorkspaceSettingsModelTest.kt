@@ -3,7 +3,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.MemorySnapshotClock
+import ai.okou.android.DefaultModelApiFixture
 import ai.okou.android.SettingsApiFixture
 import ai.okou.android.SettingsApiFixture.Companion as Acct
 import ai.okou.android.api.ApiFailure
@@ -14,11 +14,13 @@ import ai.okou.android.settings.ModelAccountType as SubType
 import ai.okou.android.settings.SettingsNotice as Notice
 import ai.okou.android.state.SettingsDestination as Dest
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
-import androidx.datastore.preferences.core.edit
 import androidx.lifecycle.*
 import androidx.lifecycle.viewmodel.*
 import java.io.File
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.*
 import org.junit.Assert.*
@@ -33,24 +35,29 @@ internal abstract class WorkspaceSettingsModelTestFixture {
 
     internal fun newStore(): ViewModelStore = ViewModelStore().also { stores += it }
 
-    internal fun withSettingsSession(block: suspend TestScope.(ChatListApiFixture) -> Unit) =
-        runTest {
-            Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+    internal fun withSettingsSession(
+        immediateMain: Boolean = false,
+        block: suspend TestScope.(ChatListApiFixture) -> Unit,
+    ) = runTest {
+        Dispatchers.setMain(
+            if (immediateMain) UnconfinedTestDispatcher(testScheduler)
+            else StandardTestDispatcher(testScheduler),
+        )
+        try {
+            ChatListApiFixture().use { block(it) }
+        } finally {
             try {
-                ChatListApiFixture().use { block(it) }
-            } finally {
-                try {
-                    withContext(NonCancellable) {
-                        stores.forEach { it.clear() }
-                        stores.clear()
-                        presentationJobs.joinAll()
-                        presentationJobs.clear()
-                    }
-                } finally {
-                    Dispatchers.resetMain()
+                withContext(NonCancellable) {
+                    stores.forEach { it.clear() }
+                    stores.clear()
+                    presentationJobs.joinAll()
+                    presentationJobs.clear()
                 }
+            } finally {
+                Dispatchers.resetMain()
             }
         }
+    }
 
     internal fun settingsFile(name: String = "workspace-settings.preferences_pb"): File =
         temporary.newFolder().resolve(name)
@@ -68,7 +75,8 @@ internal abstract class WorkspaceSettingsModelTestFixture {
         readWorkspaceAdmin: suspend () -> Boolean = { admin },
         authorized: () -> Boolean = { true },
         onSessionFailure: (Exception) -> Unit = { throw it },
-        monotonicMillis: () -> Long = MemorySnapshotClock::nowMillis,
+        realtimeInvalidations: Flow<WorkspaceSettingsRealtimeInvalidation> = emptyFlow(),
+        monotonicMillis: () -> Long = { testScheduler.currentTime },
         nowMillis: () -> Long = System::currentTimeMillis,
     ): WorkspaceSettingsModel =
         ViewModelProvider(
@@ -90,6 +98,7 @@ internal abstract class WorkspaceSettingsModelTestFixture {
                             cache,
                             nowMillis,
                             monotonicMillis,
+                            realtimeInvalidations = realtimeInvalidations,
                         )
                     }
                 },
@@ -100,12 +109,6 @@ internal abstract class WorkspaceSettingsModelTestFixture {
 internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() {
     private val WorkspaceSettingsModel.ui
         get() = uiState.value
-
-    private val WorkspaceSettingsModel.pack
-        get() = ui.usagePack
-
-    private val WorkspaceSettingsModel.credits
-        get() = ui.workspaceCredits
 
     private val WorkspaceSettingsModel.accts
         get() = ui.accounts
@@ -119,11 +122,6 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         configure: SettingsApiFixture.() -> Unit = {},
         block: suspend TestScope.(ChatListApiFixture, SettingsApiFixture) -> Unit,
     ) = withSettingsSession { api -> block(api, SettingsApiFixture(api).apply(configure)) }
-
-    private fun TestScope.advance(ms: Long) {
-        advanceTimeBy(ms)
-        runCurrent()
-    }
 
     private fun TestScope.showAndRun(m: WorkspaceSettingsModel, page: Dest) {
         m.visible(page)
@@ -142,34 +140,6 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
         visible(Dest.ModelAccounts)
         return await { it.accounts.value != null }
     }
-
-    private suspend fun WorkspaceSettingsModel.openPack(): WorkspaceSettingsState {
-        visible(Dest.CreditBalance)
-        return await { it.usagePack.value != null }
-    }
-
-    private fun WorkspaceSession.onBilling(fn: suspend () -> WorkspaceBillingSummary) =
-        object : WorkspaceSession by this {
-            override suspend fun recoveryBilling() = fn()
-        }
-
-    private fun WorkspaceSession.onPack(fn: suspend () -> UsagePackCredits) =
-        object : WorkspaceSession by this {
-            override suspend fun usagePackCredits() = fn()
-        }
-
-    private suspend fun WorkspaceSettingsCache.saveCredits(id: WorkspaceIdentity, amount: Double) =
-        WorkspaceCreditSummary(amount, emptyList()).also {
-            save(
-                id,
-                "workspace-credits",
-                WorkspaceCreditSummary.serializer(),
-                ConfirmedSetting(it, 0L),
-            )
-        }
-
-    private suspend fun WorkspaceSettingsCache.loadCredits(id: WorkspaceIdentity) =
-        load(id, "workspace-credits", WorkspaceCreditSummary.serializer())
 
     @Test
     fun failedRefreshRetainsConfirmedEmptyAccountsAndReportsOnlyForThisVisit() =
@@ -431,407 +401,379 @@ internal class WorkspaceSettingsModelTest : WorkspaceSettingsModelTestFixture() 
             assertTrue(m.ui.actionFailures.isEmpty())
             assertEquals(List(2) { Acct.alternateAccount }, fixture.activations)
         }
+}
+
+internal class WorkspaceSettingsRealtimeTest : WorkspaceSettingsModelTestFixture() {
+    @Test
+    fun lateAdminAndQueuedWorkspaceReadsHonorTheDismissedBalanceNotice() =
+        withSettingsSession { api ->
+            val fixture = SettingsApiFixture(api)
+            val grantAdmin = CompletableDeferred<Boolean>()
+            var roleReads = 0
+            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+            val model =
+                settings(
+                    api,
+                    readWorkspaceAdmin = {
+                        if (++roleReads == 1) grantAdmin.await()
+                        else {
+                            fixture.billingStatus = 400
+                            true
+                        }
+                    },
+                    realtimeInvalidations = invalidations,
+                )
+            val balance = model.creditBalance
+            model.visible(Dest.CreditBalance)
+            balance.state.first { it.usagePack.value != null }
+
+            // Only the personal read can run while the first role lookup is pending.
+            fixture.usagePackStatus = 400
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            val notice =
+                checkNotNull(balance.state.first { it.refreshFailure != null }.refreshFailure)
+            balance.dismissRefreshFailure(notice)
+
+            // Granting access triggers a member pack read. The workspace balance loads, then
+            // the queued billing refresh fails. Neither should repeat the dismissed notice.
+            grantAdmin.complete(true)
+            val late =
+                balance.state.first {
+                    it.memberCredits.initialFailure && it.workspaceCredits.unavailable
+                }
+            assertNotNull(late.usagePack.value)
+            assertNotNull(late.workspaceCredits.value)
+            assertNull(late.refreshFailure)
+        }
 
     @Test
-    fun creditsKeepTheMemberValueWhenTheWorkspaceReadFailsAndRefetchOnReentry() =
-        withSettingsApi({ billingStatus = 403 }) { api, fixture ->
-            val releaseRole = gate()
+    fun aLateBalanceFailureStaysDismissedWhileTheNextBillingRefreshStarts() =
+        withSettingsSession { api ->
+            val fixture = SettingsApiFixture(api)
+            val releaseOldBilling = CompletableDeferred<Unit>()
+            val nextPackStarted = CompletableDeferred<Unit>()
+            val releaseNextRefresh = CompletableDeferred<Unit>()
+            var packReads = 0
+            var billingReads = 0
+            val service =
+                object : WorkspaceSession by api.service {
+                    override suspend fun usagePackCredits(): UsagePackCreditsResponse {
+                        if (++packReads == 3) {
+                            nextPackStarted.complete(Unit)
+                            releaseNextRefresh.await()
+                        }
+                        return api.service.usagePackCredits()
+                    }
+
+                    override suspend fun recoveryBilling(): WorkspaceBillingSummary {
+                        when (++billingReads) {
+                            2 -> releaseOldBilling.await()
+                            3 -> releaseNextRefresh.await()
+                        }
+                        return api.service.recoveryBilling()
+                    }
+                }
+            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+            val model =
+                settings(
+                    api,
+                    admin = true,
+                    service = service,
+                    realtimeInvalidations = invalidations,
+                )
+            val balance = model.creditBalance
+            model.visible(Dest.CreditBalance)
+            balance.state.first { it.usagePack.value != null && it.workspaceCredits.value != null }
+
+            fixture.usagePackStatus = 400
+            fixture.billingStatus = 400
+            val billing = WorkspaceSettingsRealtimeInvalidation(billing = true)
+            invalidations.emit(billing)
+            val first =
+                checkNotNull(balance.state.first { it.refreshFailure != null }.refreshFailure)
+            balance.dismissRefreshFailure(first)
+
+            // The personal read can start immediately. The workspace read is still queued
+            // behind the other half of the dismissed refresh.
+            invalidations.emit(billing)
+            nextPackStarted.await()
+            releaseOldBilling.complete(Unit)
+            val late = balance.state.first { it.workspaceCredits.unavailable }
+            assertNull(late.refreshFailure)
+
+            releaseNextRefresh.complete(Unit)
+            val next = balance.state.first { it.refreshFailure != null }
+            assertNotSame(first, next.refreshFailure)
+        }
+
+    @Test
+    fun billingRealtimeInvalidationRefreshesActiveCreditsUsagePackAndAccounts() =
+        withSettingsSession { api ->
+            SettingsApiFixture(api)
+            val usagePackSecond = CompletableDeferred<Unit>()
+            val billingSecond = CompletableDeferred<Unit>()
+            val accountsSecond = CompletableDeferred<Unit>()
+            var usagePackReads = 0
+            var billingReads = 0
+            var accountReads = 0
+            val service =
+                object : WorkspaceSession by api.service {
+                    override suspend fun usagePackCredits() =
+                        api.service.usagePackCredits().also {
+                            if (++usagePackReads == 2) usagePackSecond.complete(Unit)
+                        }
+
+                    override suspend fun recoveryBilling() =
+                        api.service.recoveryBilling().also {
+                            if (++billingReads == 2) billingSecond.complete(Unit)
+                        }
+
+                    override suspend fun recoverySubscriptions() =
+                        api.service.recoverySubscriptions().also {
+                            if (++accountReads == 2) accountsSecond.complete(Unit)
+                        }
+                }
+            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
             val m =
                 settings(
                     api,
                     admin = true,
-                    readWorkspaceAdmin = {
-                        releaseRole.await()
-                        true
-                    },
+                    service = service,
+                    realtimeInvalidations = invalidations,
                 )
-            val memberReady = m.openPack()
-            assertNull(memberReady.usagePack.initialReadStartedAt)
-            assertNotNull(memberReady.workspaceCredits.initialReadStartedAt)
-            assertNull(memberReady.workspaceCredits.value)
-            assertEquals(0, fixture.billingReads.get())
-            releaseRole.complete(Unit)
-            val initial = m.await { it.usagePack.value != null && it.workspaceCredits.unavailable }
-            assertEquals(860L, initial.usagePack.value!!.totalCredits)
-            assertNull(initial.workspaceCredits.value)
-            assertNull(initial.workspaceCredits.initialReadStartedAt)
-            m.visible(null)
-            runCurrent()
-            assertEquals(860L, m.pack.value!!.totalCredits)
-            fixture.billingStatus = 200
-            m.visible(Dest.CreditBalance)
-            assertEquals(
-                2400.0,
-                m.await { it.workspaceCredits.value != null }.workspaceCredits.value!!.credits,
-                0.0,
-            )
-            assertEquals(2, fixture.billingReads.get())
-        }
 
-    @Test
-    fun bothCachedCreditReadFailuresShareOneNoticePerRefresh() = withSettingsApi { api, fixture ->
-        var pendingRole: CompletableDeferred<Unit>? = null
-        val m =
-            settings(
-                api,
-                admin = true,
-                readWorkspaceAdmin = {
-                    pendingRole?.await()
-                    true
-                },
-            )
-        m.visible(Dest.CreditBalance)
-        val confirmed = m.await { it.usagePack.value != null && it.workspaceCredits.value != null }
-        var previousFailure: SettingsRefreshFailure? = null
-        repeat(2) { i ->
-            val label = "iteration=$i"
-            m.visible(null)
-            assertNull(label, m.ui.creditRefreshFailure)
-            fixture.usagePackStatus = 400
-            fixture.billingStatus = 400
-            val releaseRole = gate()
-            pendingRole = releaseRole
             m.visible(Dest.CreditBalance)
-            val personal =
-                checkNotNull(m.await { it.creditRefreshFailure != null }.creditRefreshFailure)
-            assertNotSame(label, previousFailure, personal)
-            m.dismissRefreshFailure(personal)
-            releaseRole.complete(Unit)
-            val failed = m.await { it.usagePack.unavailable && it.workspaceCredits.unavailable }
-            runCurrent()
-            assertEquals(label, confirmed.usagePack.value, failed.usagePack.value)
-            assertEquals(label, confirmed.workspaceCredits.value, failed.workspaceCredits.value)
-            assertNull(label, m.ui.creditRefreshFailure)
-            previousFailure = personal
-            pendingRole = null
-            fixture.usagePackStatus = 200
-            fixture.billingStatus = 200
-            m.reopen(Dest.CreditBalance)
-            val _ = m.await { !it.usagePack.unavailable && !it.workspaceCredits.unavailable }
-            assertNull(label, m.ui.creditRefreshFailure)
-        }
-    }
-
-    @Test
-    fun aDeniedBalanceIsRemovedFromDiskEvenWhenThePageClosesDuringTheWrite() =
-        withSettingsApi { api, _ ->
-            val releaseStore = gate()
-            try {
-                val file = settingsFile()
-                val prefs = PreferenceDataStoreFactory.create(scope = backgroundScope) { file }
-                val cache = WorkspaceSettingsCache(prefs, backgroundScope)
-                val cached = cache.saveCredits(api.identity, 2_400.0)
-                val deny = gate()
-                val service =
-                    api.service.onBilling {
-                        deny.await()
-                        throw http(403)
-                    }
-                val store = newStore()
-                val m = settings(api, store = store, admin = true, cache = cache, service = service)
-                m.visible(Dest.CreditBalance)
-                val initial = m.await {
+            val _ =
+                m.creditBalance.state.first {
                     it.usagePack.value != null && it.workspaceCredits.value != null
                 }
-                assertEquals(cached, initial.workspaceCredits.value)
-                val storeOccupied = gate()
-                val pendingWrite = backgroundScope.launch {
-                    prefs.edit {
-                        storeOccupied.complete(Unit)
-                        releaseStore.await()
-                    }
-                }
-                storeOccupied.await()
-                deny.complete(Unit)
-                val _ = m.await { it.workspaceCredits.initialFailure }
-                m.visible(null)
-                store.clear()
-                releaseStore.complete(Unit)
-                pendingWrite.join()
-                val restored = settings(api, admin = true, cache = cache).openPack()
-                assertEquals(initial.usagePack.value, restored.usagePack.value)
-                assertNull(restored.workspaceCredits.value)
-            } finally {
-                releaseStore.complete(Unit)
-            }
+            assertEquals(1, usagePackReads)
+            assertEquals(1, billingReads)
+
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            usagePackSecond.await()
+            billingSecond.await()
+            assertEquals(2, usagePackReads)
+            assertEquals(2, billingReads)
+
+            m.visible(Dest.ModelAccounts)
+            val _ = m.uiState.first { it.accounts.value != null }
+            assertEquals(1, accountReads)
+
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            accountsSecond.await()
+            assertEquals(2, accountReads)
         }
 
     @Test
-    fun confirmedBalancesRepopulateACorruptSettingsFile() = withSettingsApi { api, _ ->
-        val file = settingsFile()
-        file.writeBytes(byteArrayOf(0x0a, 0x04, 0x0a))
-        val cache = settingsCache(file)
-        val store = newStore()
-        val confirmed = settings(api, store = store, cache = cache).openPack().usagePack.value
-        store.clear()
-        assertEquals(confirmed, settings(api, cache = cache).openPack().usagePack.value)
-    }
-
-    @Test
-    fun restoredCreditRemainsVisibleAndOnlyAStaleReadShowsProgress() = withSettingsSession { api ->
-        val file = settingsFile()
-        val ser = UsagePackCredits.serializer()
-        val saved = UsagePackCredits(100, 90, 10)
-        val writerScope = CoroutineScope(StandardTestDispatcher(testScheduler))
-        try {
-            val writer = WorkspaceSettingsCache.create(writerScope) { file }
-            writer.save(api.identity, "usage-pack", ser, ConfirmedSetting(saved, 0))
-            assertEquals(saved, writer.load(api.identity, "usage-pack", ser)?.value)
-        } finally {
-            writerScope.cancel()
-        }
-        runCurrent()
-        val cache = settingsCache(file)
-        for (id in
-            listOf(
-                api.identity.copy(userId = "other-user"),
-                api.identity.copy(workspaceId = "other-workspace"),
-                api.identity.copy(authorizationScope = "other-access"),
-            )) {
-            assertNull("identity=$id", cache.load(id, "usage-pack", ser))
-        }
-        var time = 600_000L
-        val reply = CompletableDeferred<UsagePackCredits>()
-        val m = settings(api, cache = cache, service = api.service.onPack(reply::await)) { time }
-        assertEquals(saved, m.openPack().usagePack.value)
-        runCurrent()
-        assertFalse(m.pack.refreshing)
-        m.visible(null)
-        runCurrent()
-        time += 1
-        m.visible(Dest.CreditBalance)
-        assertEquals(saved, m.await { it.usagePack.refreshing }.usagePack.value)
-        reply.complete(UsagePackCredits(200, 180, 20))
-        val fresh = m.await { it.usagePack.value?.totalCredits == 200L }
-        assertFalse(fresh.usagePack.refreshing)
-        assertNull(fresh.workspaceCredits.value)
-    }
-
-    @Test
-    fun staleCreditKeepsProgressThroughTwoRetriesAndKeepsTheBalanceAfterFailure() =
+    fun runModelsAndResyncRefreshActiveDefaultModelAccountsAndModelUsageInPlace() =
         withSettingsSession { api ->
-            val confirmed = UsagePackCredits(860, 800, 60)
-            val failedAttempts = mutableListOf<Long>()
-            var available = true
-            var time = 0L
+            SettingsApiFixture(api)
+            DefaultModelApiFixture(api)
+            val accountsSecond = CompletableDeferred<Unit>()
+            val accountsThird = CompletableDeferred<Unit>()
+            val usageSecond = CompletableDeferred<Unit>()
+            val usageThird = CompletableDeferred<Unit>()
+            val modelsSecond = CompletableDeferred<Unit>()
+            val modelsThird = CompletableDeferred<Unit>()
+            var accountReads = 0
+            var usageReads = 0
+            var modelReads = 0
             val service =
-                api.service.onPack {
-                    if (available) confirmed
-                    else {
-                        failedAttempts += testScheduler.currentTime
-                        throw http(503, if (failedAttempts.size == 1) 1L else null)
-                    }
-                }
-            val m = settings(api, service = service) { time }
-            showAndRun(m, Dest.CreditBalance)
-            assertEquals(confirmed, m.pack.value)
-            available = false
-            time = 600_001L
-            m.reopen(Dest.CreditBalance)
-            runCurrent()
-            assertEquals(listOf(0L), failedAttempts)
-            assertTrue(m.pack.refreshing)
-            assertFalse(m.pack.unavailable)
-            advance(999L)
-            assertEquals(listOf(0L), failedAttempts)
-            advance(1L)
-            assertEquals(listOf(0L, 1_000L), failedAttempts)
-            assertTrue(m.pack.refreshing)
-            assertFalse(m.pack.unavailable)
-            advance(3_000L)
-            assertEquals(confirmed, m.pack.value)
-            assertFalse(m.pack.refreshing)
-            assertTrue(m.pack.unavailable)
-            advance(60_000L)
-            assertEquals(listOf(0L, 1_000L, 4_000L), failedAttempts)
-        }
-
-    @Test
-    fun closingCreditBalanceCancelsItsRetryWait() = withSettingsSession { api ->
-        val attempts = mutableListOf<Long>()
-        val service =
-            api.service.onPack {
-                attempts += testScheduler.currentTime
-                throw http(503, 1L)
-            }
-        val m = settings(api, service = service)
-        showAndRun(m, Dest.CreditBalance)
-        assertEquals(listOf(0L), attempts)
-        val initialRead = checkNotNull(m.pack.initialReadStartedAt)
-        advanceTimeBy(500L)
-        assertSame(initialRead, m.pack.initialReadStartedAt)
-        m.visible(null)
-        advance(10_000L)
-        assertEquals(listOf(0L), attempts)
-        assertNull(m.pack.initialReadStartedAt)
-    }
-
-    @Test
-    fun reopeningThePageRecoversAnInitialCreditFailure() =
-        withSettingsApi({ usagePackStatus = 400 }) { api, fixture ->
-            val m = settings(api, admin = true)
-            m.visible(Dest.CreditBalance)
-            val _ = m.await { it.usagePack.initialFailure && it.workspaceCredits.value != null }
-            fixture.usagePackStatus = 200
-            m.reopen(Dest.CreditBalance)
-            val recovered = m.await { it.usagePack.value != null }
-            assertEquals(860L, recovered.usagePack.value!!.totalCredits)
-            assertEquals(2, fixture.usagePackReads.get())
-            assertFalse(recovered.usagePack.unavailable)
-        }
-
-    @Test
-    fun memberNeverRequestsWorkspaceBalance() = withSettingsApi { api, fixture ->
-        assertEquals(860L, settings(api).openPack().usagePack.value!!.totalCredits)
-        assertEquals(0, fixture.billingReads.get())
-    }
-
-    @Test
-    fun losingAdminWhileAwayDropsTheCachedBalanceAndDiscardsTheOldResponse() =
-        withSettingsApi { api, fixture ->
-            val releaseOldRead = gate()
-            try {
-                val cache = settingsCache()
-                val cached = cache.saveCredits(api.identity, 120.0)
-                val oldReadStarted = gate()
-                val newRole = CompletableDeferred<Boolean>()
-                var roleReads = 0
-                val service =
-                    api.service.onBilling {
-                        withContext(NonCancellable) {
-                            oldReadStarted.complete(Unit)
-                            releaseOldRead.await()
-                            api.service.recoveryBilling()
+                object : WorkspaceSession by api.service {
+                    override suspend fun recoverySubscriptions() =
+                        api.service.recoverySubscriptions().also {
+                            when (++accountReads) {
+                                2 -> accountsSecond.complete(Unit)
+                                3 -> accountsThird.complete(Unit)
+                            }
                         }
-                    }
-                val store = newStore()
-                val m =
-                    settings(
-                        api,
-                        store = store,
-                        admin = true,
-                        cache = cache,
-                        service = service,
-                        readWorkspaceAdmin = { if (++roleReads == 1) true else newRole.await() },
-                    )
-                m.visible(Dest.CreditBalance)
-                oldReadStarted.await()
-                assertEquals(cached, m.credits.value)
-                m.reopen(Dest.CreditBalance)
-                val personal = m.await { it.usagePack.value != null }
-                assertTrue(personal.showWorkspaceCredits)
-                assertEquals(cached, personal.workspaceCredits.value)
-                newRole.complete(false)
-                val revoked = m.await { !it.showWorkspaceCredits }
-                assertNull(revoked.workspaceCredits.value)
-                assertEquals(860L, revoked.usagePack.value?.totalCredits)
-                releaseOldRead.complete(Unit)
-                m.visible(null)
-                store.clear()
-                presentationJobs.joinAll()
-                assertEquals(1, fixture.billingReads.get())
-                assertNull(m.credits.value)
-                assertNull(cache.loadCredits(api.identity))
-            } finally {
-                releaseOldRead.complete(Unit)
-            }
-        }
 
-    @Test
-    fun failedRoleLookupKeepsConfirmedAdminBalanceUntilLaterRefresh() =
-        withSettingsApi { api, fixture ->
-            val releaseRole = gate()
-            val releaseBalance = gate()
-            val service =
-                api.service.onBilling {
-                    releaseBalance.await()
-                    api.service.recoveryBilling()
+                    override suspend fun subscriptionTokenUsage(
+                        range: ModelUsageRange,
+                        timezone: String,
+                    ) =
+                        api.service.subscriptionTokenUsage(range, timezone).also {
+                            when (++usageReads) {
+                                2 -> usageSecond.complete(Unit)
+                                3 -> usageThird.complete(Unit)
+                            }
+                        }
+
+                    override suspend fun userModels() =
+                        api.service.userModels().also {
+                            when (++modelReads) {
+                                2 -> modelsSecond.complete(Unit)
+                                3 -> modelsThird.complete(Unit)
+                            }
+                        }
                 }
-            var unavailable = false
-            var roleReads = 0
+            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
             val m =
                 settings(
                     api,
+                    admin = true,
                     service = service,
-                    readWorkspaceAdmin = {
-                        releaseRole.await()
-                        roleReads++
-                        if (unavailable) throw http(503)
-                        true
-                    },
+                    realtimeInvalidations = invalidations,
                 )
-            showAndRun(m, Dest.CreditBalance)
-            assertFalse(m.ui.showWorkspaceCredits)
-            val startedAt = checkNotNull(m.credits.initialReadStartedAt)
-            releaseRole.complete(Unit)
-            val granted = m.await { it.showWorkspaceCredits }
-            assertSame(startedAt, granted.workspaceCredits.initialReadStartedAt)
-            assertNull(granted.workspaceCredits.value)
-            releaseBalance.complete(Unit)
-            val confirmed = m.await { it.workspaceCredits.value != null }
-            assertTrue(confirmed.showWorkspaceCredits)
-            unavailable = true
-            m.reopen(Dest.CreditBalance)
-            val failed = m.await { it.workspaceCredits.unavailable }
-            assertEquals(4, roleReads)
-            assertTrue(failed.showWorkspaceCredits)
-            assertEquals(confirmed.workspaceCredits.value, failed.workspaceCredits.value)
-            assertTrue(m.await { it.creditRefreshFailure != null }.showWorkspaceCredits)
-            assertEquals(1, fixture.billingReads.get())
-            unavailable = false
-            m.reopen(Dest.CreditBalance)
-            val recovered = m.await {
-                !it.workspaceCredits.unavailable && it.workspaceCredits.value != null
-            }
-            assertTrue(recovered.showWorkspaceCredits)
-            assertEquals(5, roleReads)
-            assertEquals(2, fixture.billingReads.get())
+
+            m.defaultModel.foreground(true)
+            m.defaultModel.showSettings(Dest.Overview)
+            val _ = m.defaultModel.state.first { it.options != null }
+            assertEquals(1, modelReads)
+
+            m.modelUsage.show("UTC", foreground = true)
+            val _ = m.modelUsage.state.first { it.data.value != null }
+            assertEquals(1, usageReads)
+
+            m.visible(Dest.ModelAccounts)
+            val _ = m.uiState.first { it.accounts.value != null }
+            assertEquals(1, accountReads)
+
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(runModels = true))
+            accountsSecond.await()
+            usageSecond.await()
+            modelsSecond.await()
+            assertEquals(2, accountReads)
+            assertEquals(2, usageReads)
+            assertEquals(2, modelReads)
+            assertNotNull(m.defaultModel.state.value.options)
+
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(resync = true))
+            accountsThird.await()
+            usageThird.await()
+            modelsThird.await()
+            assertEquals(3, accountReads)
+            assertEquals(3, usageReads)
+            assertEquals(3, modelReads)
         }
 
     @Test
-    fun billingRetryReusesConfirmedAdminRoleAndClearsCacheOn403() = withSettingsApi { api, _ ->
-        val cache = settingsCache()
-        var roleChecks = 0
-        val firstAttempt = gate()
-        val attempts = mutableListOf<Long>()
-        var reject403 = false
+    fun conversationRealtimeInvalidationUsesSingleModelsRead() = withSettingsSession { api ->
+        DefaultModelApiFixture(api)
+        var afterRealtimeRead: CompletableDeferred<Unit>? = null
+        var modelReads = 0
         val service =
-            api.service.onBilling {
-                attempts += testScheduler.currentTime
-                firstAttempt.complete(Unit)
-                if (reject403) throw http(403)
-                if (attempts.size <= 2) throw http(503)
-                api.service.recoveryBilling()
+            object : WorkspaceSession by api.service {
+                override suspend fun userModels() =
+                    api.service.userModels().also {
+                        modelReads++
+                        afterRealtimeRead?.complete(Unit)
+                    }
             }
-        val m =
-            settings(
-                api,
-                admin = true,
-                cache = cache,
-                service = service,
-                readWorkspaceAdmin = {
-                    roleChecks++
-                    true
-                },
-                nowMillis = { testScheduler.currentTime },
-            )
-        m.visible(Dest.CreditBalance)
-        firstAttempt.await()
+        val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+        val m = settings(api, service = service, realtimeInvalidations = invalidations)
+
+        m.defaultModel.foreground(true)
+        m.defaultModel.showSettings(null)
+        m.defaultModel.showConversation(true)
+        val _ =
+            m.defaultModel.state.first {
+                it.options != null && it.record?.lastRefreshMillis != null
+            }
         runCurrent()
-        assertEquals(listOf(0L), attempts)
-        advance(3_000L)
-        assertEquals(listOf(0L, 3_000L), attempts)
-        advanceTimeBy(3_000L)
-        val _ = m.await { it.workspaceCredits.value != null }
-        assertEquals(1, roleChecks)
-        assertEquals(listOf(0L, 3_000L, 6_000L), attempts)
-        assertNotNull(cache.loadCredits(api.identity))
-        reject403 = true
-        m.reopen(Dest.CreditBalance)
-        val _ = m.await { it.workspaceCredits.initialFailure }
-        assertEquals(2, roleChecks)
-        assertEquals(4, attempts.size)
-        assertNull(m.credits.value)
-        assertNull(cache.loadCredits(api.identity))
+        val readsAfterOpen = modelReads
+
+        val refreshed = CompletableDeferred<Unit>()
+        afterRealtimeRead = refreshed
+        invalidations.emit(WorkspaceSettingsRealtimeInvalidation(runModels = true))
+        refreshed.await()
+        runCurrent()
+        assertEquals(readsAfterOpen + 1, modelReads)
     }
+
+    @Test
+    fun activateAndResetCancelInFlightAccountsReadWithoutConcurrentRereadOnImmediateDispatcher() =
+        withSettingsSession(immediateMain = true) { api ->
+            SettingsApiFixture(api).apply { resetCreditsByAccount[Acct.primaryAccount] = 2L }
+            var accountReads = 0
+            val read2Started = CompletableDeferred<Unit>()
+            val holdRead2 = CompletableDeferred<Unit>()
+            val read3Completed = CompletableDeferred<Unit>()
+            val read4Started = CompletableDeferred<Unit>()
+            val holdRead4 = CompletableDeferred<Unit>()
+            val read5Completed = CompletableDeferred<Unit>()
+            val activateStarted = CompletableDeferred<Unit>()
+            val holdActivate = CompletableDeferred<Unit>()
+            val resetStarted = CompletableDeferred<Unit>()
+            val holdReset = CompletableDeferred<Unit>()
+            val service =
+                object : WorkspaceSession by api.service {
+                    override suspend fun recoverySubscriptions(): ModelAccountSubscriptions {
+                        val read = ++accountReads
+                        if (read == 2) {
+                            read2Started.complete(Unit)
+                            holdRead2.await()
+                        } else if (read == 4) {
+                            read4Started.complete(Unit)
+                            holdRead4.await()
+                        }
+                        return api.service.recoverySubscriptions().also {
+                            if (read == 3) read3Completed.complete(Unit)
+                            if (read == 5) read5Completed.complete(Unit)
+                        }
+                    }
+
+                    override suspend fun activateModelAccount(
+                        accountId: String,
+                    ): ModelAccountActivation {
+                        activateStarted.complete(Unit)
+                        holdActivate.await()
+                        return api.service.activateModelAccount(accountId)
+                    }
+
+                    override suspend fun resetSubscription(
+                        accountId: String,
+                        idempotencyKey: String,
+                    ): SubscriptionResetResult {
+                        resetStarted.complete(Unit)
+                        holdReset.await()
+                        return api.service.resetSubscription(accountId, idempotencyKey)
+                    }
+                }
+            val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+            val m = settings(api, service = service, realtimeInvalidations = invalidations)
+
+            m.visible(Dest.ModelAccounts)
+            val _ = m.uiState.first { it.accounts.value != null }
+            assertEquals(1, accountReads)
+
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            read2Started.await()
+            assertEquals(2, accountReads)
+
+            m.activate(Acct.alternateAccount)
+            activateStarted.await()
+            assertEquals(
+                Acct.alternateAccount,
+                m.uiState.value.switching[ModelAccountProvider.ChatGPT],
+            )
+            assertEquals(2, accountReads)
+
+            holdActivate.complete(Unit)
+            read3Completed.await()
+            val _ = m.uiState.first { it.switching.isEmpty() }
+            assertEquals(3, accountReads)
+
+            invalidations.emit(WorkspaceSettingsRealtimeInvalidation(billing = true))
+            read4Started.await()
+            assertEquals(4, accountReads)
+
+            m.reset(Acct.primaryAccount)
+            resetStarted.await()
+            assertEquals(setOf(Acct.primaryAccount), m.uiState.value.resetting)
+            assertEquals(4, accountReads)
+
+            holdReset.complete(Unit)
+            read5Completed.await()
+            val afterReset =
+                m.uiState.first { state ->
+                    state.resetting.isEmpty() &&
+                        state.accounts.value
+                            ?.firstOrNull { it.id == Acct.primaryAccount }
+                            ?.subscriptionResetCredits == 1L
+                }
+            assertTrue(afterReset.actionFailures.isEmpty())
+            assertEquals(5, accountReads)
+        }
 }

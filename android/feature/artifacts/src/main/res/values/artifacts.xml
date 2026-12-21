@@ -1,8 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_resources_empty">No chat resources yet</string>
+    <string name="chat_resources">Chat resources</string>
+    <string name="chat_resources_back">Back to chat resources</string>
+    <string name="artifact_title">Artifacts</string>
+    <string name="chat_resources_syncing">Syncing chat resources</string>
+    <string name="chat_resources_related">Related chats</string>
+    <string name="chat_resources_related_access_lost">Related chats are no longer available</string>
+    <string name="chat_resources_origin">Origin</string>
+    <string name="chat_resources_workflows">Previously triggered workflows</string>
     <string name="artifact_scope_document_media">Document media</string>
     <string name="artifact_type_filter">Filter by artifact type</string>
-    <string name="artifact_all">All</string>
     <string name="artifact_filter_files">Files</string>
     <string name="artifact_filter_sites">Websites</string>
     <string name="artifact_filter_images">Images</string>
@@ -42,7 +50,6 @@
     <string name="artifact_link_load_failed">Couldn’t check link access.</string>
     <string name="artifact_link_save_failed">Couldn’t confirm access.</string>
     <string name="artifact_link_handoff_failed">Couldn’t open Android sharing.</string>
-    <string name="artifact_link_who_can_access">Who can access</string>
     <string name="artifact_workspace_link_hint">Members of %1$s and invited people can open this link.</string>
     <string name="artifact_workspace_unnamed_hint">Members of the original workspace and invited people can open this link.</string>
     <string name="artifact_workspace_role_hint">Choose a role to replace any previous workspace role.</string>
@@ -158,4 +165,10 @@
     <string name="artifact_sqlite_truncated_columns_exportable">Showing first %1$s columns. Save or open the file for the full table.</string>
     <string name="artifact_sqlite_truncated_rows_and_columns">Showing first %1$s rows and %2$s columns.</string>
     <string name="artifact_sqlite_truncated_rows_and_columns_exportable">Showing first %1$s rows and %2$s columns. Save or open the file for the full table.</string>
+    <string name="artifact_table_sort_ascending">Sort ascending</string>
+    <string name="artifact_table_sort_descending">Sort descending</string>
+    <string name="artifact_table_sort_clear">Clear sort</string>
+    <string name="artifact_table_sorted_ascending">Sorted ascending</string>
+    <string name="artifact_table_sorted_descending">Sorted descending</string>
+    <string name="artifact_table_not_sorted">Not sorted</string>
 </resources>

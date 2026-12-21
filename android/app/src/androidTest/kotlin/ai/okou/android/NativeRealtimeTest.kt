@@ -16,19 +16,15 @@ import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.RunOutputSignal
 import ai.okou.android.core.ui.R as UiR
 import android.view.KeyEvent
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.services.storage.TestStorage
 import androidx.test.uiautomator.Condition
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiObject2
-import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -52,9 +48,7 @@ class NativeRealtimeTest {
     @Test
     fun foregroundReconnectRefreshesCanonicalConversationWithoutLosingNativeDraft() =
         runNativeCase("native-realtime-failure.png") {
-            val directory =
-                Files.createTempDirectory(app.cacheDir.toPath(), "realtime-native-").toFile()
-            onCleanup { check(directory.deleteRecursively()) }
+            val directory = tempCacheDir("realtime-native-")
             val authentication = preserveAuth()
             val oldChats = app.chatService
             val oldRealtime = app.realtimeService
@@ -94,7 +88,6 @@ class NativeRealtimeTest {
             app.composerService = fixture.service
             app.recoveryService = fixture.service
             authentication.state.value = testAuthenticationState()
-            var scenario: ActivityScenario<MainActivity>? = null
             var composerJob: Job? = null
             var chatJob: Job? = null
             var chats: ChatListModel? = null
@@ -107,13 +100,12 @@ class NativeRealtimeTest {
             var stopBounds = "not located"
             onCleanup {
                 runBlocking {
-                    withTimeout(10_000) {
+                    withTimeout(NATIVE_WAIT_MS) {
                         composerJob?.join()
                         chatJob?.join()
                     }
                 }
             }
-            onCleanup { scenario?.close() }
             onCleanup { controlResponse.countDown() }
             fun diagnostics(): String {
                 val control = controls?.uiState?.value
@@ -151,7 +143,7 @@ class NativeRealtimeTest {
                 }
             }
 
-            scenario = ActivityScenario.launch(MainActivity::class.java)
+            val scenario = launchMain()
             // Markdown paragraphs add line terminators after the unchanged visible body.
             fun label(value: String) =
                 app.pkgSelector().text(Pattern.compile(Pattern.quote(value) + "\\n*"))
@@ -204,16 +196,10 @@ class NativeRealtimeTest {
                 stopBounds = button.visibleBounds.toString()
                 button.click()
             }
-            fun ime(visible: Boolean) = condition {
-                var shown = false
-                checkNotNull(scenario).onActivity {
-                    shown =
-                        ViewCompat.getRootWindowInsets(it.window.decorView)
-                            ?.isVisible(WindowInsetsCompat.Type.ime()) == true
-                }
-                shown == visible
+            fun ime(visible: Boolean) {
+                step = "Native realtime condition"
+                awaitIme(scenario, visible, ::diagnostics)
             }
-            device.awaitChatList(app)
             scenario.onActivity {
                 val ready =
                     checkNotNull(
@@ -231,7 +217,7 @@ class NativeRealtimeTest {
             step = "Load conversation history while realtime is connecting"
             val reply = app.pkgSelector().textContains("Native history")
             assertNotNull(device.waitObject(reply))
-            assertFalse(device.hasObject(label(app.getString(UiR.string.retry))))
+            assertFalse(device.hasObject(label(app.getString(UiR.string.okou_retry))))
             val editor = checkNotNull(device.waitObject(editText().enabled(true)))
             editor.click()
             editor.text = "Keep this draft"
@@ -251,7 +237,7 @@ class NativeRealtimeTest {
             condition("Disconnect keeps the conversation visible without a retry action") {
                 chats?.updates?.phase?.value == RealtimePhase.Unavailable &&
                     device.findObject(reply)?.visibleBounds == replyBounds &&
-                    !device.hasObject(label(app.getString(UiR.string.retry)))
+                    !device.hasObject(label(app.getString(UiR.string.okou_retry)))
             }
 
             val sequence = AtomicLong(41)

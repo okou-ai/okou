@@ -89,6 +89,8 @@ import {
   billingUsagePackCreditsContract,
 } from "../contracts/billing";
 import { usageSubscriptionTokensContract } from "../contracts/usage-subscription-tokens";
+import { usageRecordContract } from "../contracts/usage-record";
+import { usageMembersContract } from "../contracts/usage";
 import { artifactAccessContract } from "../contracts/artifact-access";
 import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
 import { artifactCatalogContract } from "../contracts/artifact-catalog";
@@ -524,11 +526,13 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: bankingWorkspaceContract.revokeGrant,
   },
   {
+    domain: "connectors",
     name: "mcpToolForm",
     response: "McpToolConfirmation",
     route: mcpConnectorsContract.toolForm,
   },
   {
+    domain: "connectors",
     name: "answerMcpToolForm",
     request: "McpToolAnswerRequest",
     response: "McpToolCallback",
@@ -676,16 +680,19 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     route: workflowsCollectionContract.list,
   },
   {
+    domain: "workflows",
     name: "composerWorkflows",
     response: "ComposerWorkflows",
     route: workflowsCollectionContract.composer,
   },
   {
+    domain: "workflows",
     name: "recentComposerWorkflows",
     response: "RecentComposerWorkflows",
     route: workflowsCollectionContract.recent,
   },
   {
+    domain: "workflows",
     name: "recordComposerWorkflowUse",
     request: "RecordComposerWorkflowUseRequest",
     response: "RecordedComposerWorkflowUse",
@@ -979,6 +986,18 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "subscriptionTokenUsage",
     response: "UsageSubscriptionTokens",
     route: usageSubscriptionTokensContract.get,
+  },
+  {
+    domain: "settings",
+    name: "usageRecord",
+    response: "UsageRecord",
+    route: usageRecordContract.get,
+  },
+  {
+    domain: "settings",
+    name: "usageMembers",
+    response: "UsageMembers",
+    route: usageMembersContract.get,
   },
   {
     domain: "settings",
@@ -1757,23 +1776,27 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "input",
   },
   {
+    domain: "connectors",
     name: "McpToolConfirmationPayload",
     schema: toolConfirmationPayloadSchema,
     representation: "raw-object",
     direction: "output",
   },
   {
+    domain: "connectors",
     name: "McpToolCallback",
     schema: mcpConnectorsContract.answerToolForm.responses[200],
     direction: "output",
     reusableOutput: true,
   },
   {
+    domain: "connectors",
     name: "McpToolConfirmation",
     schema: mcpConnectorsContract.toolForm.responses[200],
     direction: "output",
   },
   {
+    domain: "connectors",
     name: "McpToolAnswerContent",
     schema:
       mcpConnectorsContract.answerToolForm.body.shape.answer.options[0].shape
@@ -1782,6 +1805,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "input",
   },
   {
+    domain: "connectors",
     name: "McpToolAnswerRequest",
     schema: mcpConnectorsContract.answerToolForm.body,
     direction: "input",
@@ -2045,21 +2069,25 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     direction: "output",
   },
   {
+    domain: "workflows",
     name: "ComposerWorkflows",
     schema: workflowsCollectionContract.composer.responses[200],
     direction: "output",
   },
   {
+    domain: "workflows",
     name: "RecentComposerWorkflows",
     schema: workflowsCollectionContract.recent.responses[200],
     direction: "output",
   },
   {
+    domain: "workflows",
     name: "RecordComposerWorkflowUseRequest",
     schema: workflowsCollectionContract.recordRecentUse.body,
     direction: "input",
   },
   {
+    domain: "workflows",
     name: "RecordedComposerWorkflowUse",
     schema: workflowsCollectionContract.recordRecentUse.responses[200],
     direction: "output",
@@ -2514,17 +2542,24 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     domain: "settings",
     name: "UsagePackCredits",
     schema: billingUsagePackCreditsContract.get.responses[200],
-    readSchema: billingUsagePackCreditsContract.get.responses[200].pick({
-      totalCredits: true,
-      purchasedCredits: true,
-      bonusCredits: true,
-    }),
     direction: "output",
   },
   {
     domain: "settings",
     name: "UsageSubscriptionTokens",
     schema: usageSubscriptionTokensContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "settings",
+    name: "UsageRecord",
+    schema: usageRecordContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "settings",
+    name: "UsageMembers",
+    schema: usageMembersContract.get.responses[200],
     direction: "output",
   },
   {

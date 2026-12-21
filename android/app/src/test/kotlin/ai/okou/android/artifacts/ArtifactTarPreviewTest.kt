@@ -15,6 +15,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
 import ai.okou.android.jsonResponse
 import ai.okou.android.state.rememberArtifactPageState
+import android.content.Intent
 import android.os.Looper
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
@@ -37,11 +38,16 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.GZIPOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -166,6 +172,8 @@ class ArtifactTarPreviewTest {
         refName: String,
         bytesPath: String,
         bytes: ByteArray,
+        beforeBytes: () -> Unit = {},
+        downloadBytes: () -> ByteArray = { bytes },
         block: (ArtifactCatalogModel) -> Unit,
     ) {
         ChatListApiFixture().use { api ->
@@ -181,7 +189,15 @@ class ArtifactTarPreviewTest {
                         jsonResponse(
                             """{"artifactId":"$id","url":"${api.server.url(bytesPath)}","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"${api.server.url(bytesPath)}","downloadAllowed":true,"filename":"$filename","contentType":"application/gzip","target":{"kind":"file","id":"$fileId"}}""",
                         )
-                    bytesPath -> MockResponse().setBody(Buffer().write(bytes))
+                    "/api/artifact-references/$refName/download" ->
+                        jsonResponse(
+                            """{"kind":"file","filename":"$filename","contentType":"application/gzip","url":"${api.server.url("/download/$refName")}"}""",
+                        )
+                    "/download/$refName" -> MockResponse().setBody(Buffer().write(downloadBytes()))
+                    bytesPath -> {
+                        beforeBytes()
+                        MockResponse().setBody(Buffer().write(bytes))
+                    }
                     else -> previous(request)
                 }
             }
@@ -207,7 +223,7 @@ class ArtifactTarPreviewTest {
                             visit = visit,
                             wide = false,
                             onBack = {},
-                            backLabel = UiR.string.back,
+                            backLabel = UiR.string.okou_back,
                             page = page,
                             saveLauncher = saveLauncher,
                         )
@@ -220,13 +236,15 @@ class ArtifactTarPreviewTest {
 
     private fun assertUnsafeArchiveChrome() {
         val invalidText = compose.activity.getString(ArtifactsR.string.artifact_zip_invalid)
+        compose.waitUntilExactlyOneExists(hasText(invalidText), 5_000)
+        assertArchiveExportWithoutOpen()
+    }
+
+    private fun openArchiveMenu() {
         val moreDesc = compose.activity.getString(UiR.string.chat_more_actions)
-        val openWithLabel = compose.activity.getString(MediaR.string.artifact_open_with)
         val saveLabel = compose.activity.getString(MediaR.string.artifact_save)
         val shareLabel = compose.activity.getString(MediaR.string.artifact_share_file)
 
-        compose.waitUntilExactlyOneExists(hasText(invalidText), 5_000)
-        compose.onNodeWithTag("artifact_open_with_button").assertDoesNotExist()
         compose
             .onNode(
                 hasContentDescription(moreDesc) and
@@ -235,6 +253,12 @@ class ArtifactTarPreviewTest {
             .performClick()
         compose.waitUntilExactlyOneExists(hasText(saveLabel), 5_000)
         compose.onNodeWithText(shareLabel).assertIsDisplayed()
+    }
+
+    private fun assertArchiveExportWithoutOpen() {
+        val openWithLabel = compose.activity.getString(MediaR.string.artifact_open_with)
+        compose.onNodeWithTag("artifact_open_with_button").assertDoesNotExist()
+        openArchiveMenu()
         compose.onNodeWithText(openWithLabel).assertDoesNotExist()
     }
 
@@ -300,6 +324,67 @@ class ArtifactTarPreviewTest {
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_zip_dir_src"), 5_000)
         compose.onNodeWithText("leaf.txt").performClick()
         compose.waitUntilExactlyOneExists(hasText("Inside TarGz inside ZIP"), 5_000)
+    }
+
+    @Test
+    fun archiveAllowsSaveAndShareButNotOpenWhileWaitingForBytes() {
+        val id = "20000000-2000-4000-8000-000000000003"
+        val release = CountDownLatch(1)
+        withRemoteTarPreview(
+            id = id,
+            fileId = "file-pending-ui",
+            filename = "pending.tar.gz",
+            refName = "pending001.gz",
+            bytesPath = "/bytes/pending-ui.tar.gz",
+            bytes = buildDeclaredBombTarGzBytes(),
+            beforeBytes = { check(release.await(10, TimeUnit.SECONDS)) },
+        ) { model ->
+            try {
+                val preview = model.observePreview(id)
+                compose.waitUntil(5_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    preview.value?.access?.save != null && preview.value?.content == null
+                }
+                assertArchiveExportWithoutOpen()
+            } finally {
+                release.countDown()
+            }
+            val invalidText = compose.activity.getString(ArtifactsR.string.artifact_zip_invalid)
+            compose.waitUntilExactlyOneExists(hasText(invalidText), 5_000)
+        }
+    }
+
+    @Test
+    fun openWithChecksTheDownloadedArchiveWhenALiveReferenceChangesAfterPreview() {
+        val safe = buildTarGzBytes(listOf("readme.txt" to "ok".toByteArray()))
+        val download = AtomicReference(buildDeclaredBombTarGzBytes())
+        withRemoteTarPreview(
+            id = "20000000-2000-4000-8000-000000000004",
+            fileId = "file-live-ui",
+            filename = "live.tar.gz",
+            refName = "livetar001.gz",
+            bytesPath = "/bytes/live-ui.tar.gz",
+            bytes = safe,
+            downloadBytes = download::get,
+        ) {
+            compose.waitUntilExactlyOneExists(hasText("readme.txt"), 5_000)
+            val openWith = compose.activity.getString(MediaR.string.artifact_open_with)
+            openArchiveMenu()
+            compose.onNodeWithText(openWith).performClick()
+            val denied = compose.activity.getString(MediaR.string.artifact_open_denied)
+            compose.waitUntilExactlyOneExists(hasText(denied), 5_000)
+            assertNull(shadowOf(compose.activity).nextStartedActivity)
+
+            download.set(safe)
+            openArchiveMenu()
+            compose.onNodeWithText(openWith).performClick()
+            var launched: Intent? = null
+            compose.waitUntil(5_000) {
+                launched = shadowOf(compose.activity).nextStartedActivity
+                launched != null
+            }
+            assertEquals(Intent.ACTION_VIEW, launched?.action)
+        }
     }
 
     @Test

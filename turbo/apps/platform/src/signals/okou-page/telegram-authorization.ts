@@ -24,28 +24,24 @@ type TelegramConnectionSource = NonNullable<
 >;
 
 export function telegramReadinessErrorMessage(
-  status: Extract<TelegramLinkStatusResponse, { linked: false }>,
+  reason: Extract<
+    TelegramLinkStatusResponse,
+    { linked: false }
+  >["readinessError"],
 ): string {
-  // Status-only and older API responses can omit readinessError. Keep the field
-  // checks until unavailable replies always carry a reason and older APIs are
-  // neither serving nor retained for rollback (#39897).
-  const reason =
-    status.readinessError ??
-    (!status.installation?.loginBotId
-      ? "bot_not_configured"
-      : "domain_not_verified");
   if (reason === "domain_check_failed") {
     return i18n.t(($) => {
       return $.connectors.providerConnect.telegram.connectionCheckFailed;
     });
   }
-  if (reason === "bot_not_configured") {
+  if (reason === "domain_not_verified") {
     return i18n.t(($) => {
-      return $.connectors.providerConnect.telegram.botNotConfigured;
+      return $.connectors.providerConnect.telegram.domainNotVerified;
     });
   }
+  // A status-only lookup has no installation or readiness reason.
   return i18n.t(($) => {
-    return $.connectors.providerConnect.telegram.domainNotVerified;
+    return $.connectors.providerConnect.telegram.botNotConfigured;
   });
 }
 
@@ -143,7 +139,7 @@ const connectTelegramInTab$ = command(
         status.installation?.domainConfigured === false ||
         status.readinessError
       ) {
-        toast.error(telegramReadinessErrorMessage(status));
+        toast.error(telegramReadinessErrorMessage(status.readinessError));
         tab.close();
         return null;
       }

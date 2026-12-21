@@ -256,6 +256,48 @@ final class NodeProcessManagerTests: XCTestCase {
     XCTAssertEqual(recorder.processes.count, 1)
   }
 
+  func testCancellingStartDoesNotStopTheSharedChild() async throws {
+    let configured = expectation(description: "Child received its configuration")
+    let recorder = NodeLaunchRecorder(automaticallyReady: false) { message, _ in
+      if message["type"].string == "configure" { configured.fulfill() }
+    }
+    let manager = makeManager(recorder)
+    let starting = Task { await manager.start() }
+    await fulfillment(of: [configured], timeout: 2)
+    let node = try XCTUnwrap(recorder.processes.first)
+    starting.cancel()
+    let cancelled = await starting.value
+    XCTAssertFalse(cancelled)
+    XCTAssertFalse(node.didCloseInput)
+
+    node.ready()
+    let started = await manager.start()
+    XCTAssertTrue(started)
+    XCTAssertEqual(recorder.processes.count, 1)
+    await manager.stop()
+  }
+
+  func testStopDuringStartupReleasesCallerAndAllowsFreshLaunch() async throws {
+    let launched = expectation(description: "First child launched")
+    let recorder = NodeLaunchRecorder(automaticallyReady: false)
+    let manager = NodeProcessManager(launcher: { output, exit in
+      let child = recorder.launch(onOutputLine: output, onExit: exit)
+      if recorder.processes.count == 1 { launched.fulfill() } else { child.ready() }
+      return child
+    })
+    let starting = Task { await manager.start() }
+    await fulfillment(of: [launched], timeout: 2)
+    await manager.stop()
+    let started = await starting.value
+    XCTAssertFalse(started)
+    let first = try XCTUnwrap(recorder.processes.first)
+    XCTAssertTrue(first.didCloseInput)
+    let restarted = await manager.start()
+    XCTAssertTrue(restarted)
+    XCTAssertEqual(recorder.processes.count, 2)
+    await manager.stop()
+  }
+
   func testCrashedNodeRestartsAndRestoresConfiguration() async throws {
     let recorder = NodeLaunchRecorder()
     let manager = makeManager(recorder)
@@ -276,22 +318,6 @@ final class NodeProcessManagerTests: XCTestCase {
     await waitUntil { changes.value >= 3 }
     XCTAssertGreaterThanOrEqual(changes.value, 3)
 
-    await manager.stop()
-  }
-
-  func testV3PairingUsesTheHostRequestStream() async throws {
-    let recorder = NodeLaunchRecorder()
-    let manager = makeManager(recorder)
-    _ = await manager.start()
-    let node = try XCTUnwrap(recorder.processes.first)
-    let requests = await manager.startPresence("generation-channel")
-    var iterator = requests.makeAsyncIterator()
-    node.output(#"{"type":"v3Request","id":"request","route":"v3-pair","ticketId":"ticket"}"#)
-    let request = await iterator.next()
-    XCTAssertEqual(request?["ticketId"].string, "ticket")
-    await manager.respondToNode("request", body: .object(["pairingKey": .string("secret")]))
-    XCTAssertEqual(node.messages.last?["type"].string, "v3Response")
-    XCTAssertEqual(node.messages.last?["body"]["pairingKey"].string, "secret")
     await manager.stop()
   }
 
@@ -379,8 +405,10 @@ final class NodeProcessManagerTests: XCTestCase {
   func testFreshIrohTransportRefreshesStaleProofAndAvoidsSpuriousObserverStorms() async throws {
     let recorder = NodeLaunchRecorder(automaticallyReady: false)
     let manager = makeManager(recorder)
-    let changes = LockedCounter()
-    await manager.setReadinessObserver { changes.increment() }
+    let changes = expectation(description: "Readiness and the initial transport each notify once")
+    changes.expectedFulfillmentCount = 2
+    changes.assertForOverFulfill = true
+    await manager.setReadinessObserver { changes.fulfill() }
 
     await manager.setInstallationId("11111111-1111-4111-8111-111111111111")
     let starting = Task { await manager.start() }
@@ -392,13 +420,10 @@ final class NodeProcessManagerTests: XCTestCase {
 
     // Initial fresh irohTransport fires the observer once.
     let nowSec = Int(Date().timeIntervalSince1970)
-    let beforeInitial = changes.value
     node.output(
       #"{"type":"irohTransport","irohTransport":{"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","endpointProof":"proof-1","proofTimestamp":\#(nowSec),"relayUrls":[],"directAddrs":["127.0.0.1:51820"]}}"#
     )
-    await waitUntil { await manager.irohTransport != nil }
-    await waitUntil { changes.value > beforeInitial }
-    let afterInitial = changes.value
+    await fulfillment(of: [changes], timeout: 2)
 
     // Proof-only refresh (new timestamp + proof, identical structural fields) updates cached
     // irohTransport WITHOUT re-triggering readinessObserver.
@@ -406,8 +431,8 @@ final class NodeProcessManagerTests: XCTestCase {
       #"{"type":"irohTransport","irohTransport":{"endpointId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","endpointProof":"proof-2","proofTimestamp":\#(nowSec + 1),"relayUrls":[],"directAddrs":["127.0.0.1:51820"]}}"#
     )
     await waitUntil { await manager.irohTransport?["endpointProof"].string == "proof-2" }
-    try? await Task.sleep(for: .milliseconds(50))
-    XCTAssertEqual(changes.value, afterInitial)
+    let cached = await manager.irohTransport
+    XCTAssertEqual(cached?["endpointProof"].string, "proof-2")
 
     // Always requests a freshly signed proof even when cached proof is < 1 s old
     // (never reuses cached proof across registration/state calls).

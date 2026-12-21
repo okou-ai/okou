@@ -16,6 +16,7 @@ import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.entrySpacing
 import ai.okou.android.entryTitleStyle
 import ai.okou.android.entryTopPadding
+import ai.okou.android.feature.updates.R as UpdatesR
 import ai.okou.android.isShortWindowHeight
 import ai.okou.android.settingsRowRipple
 import ai.okou.android.updateFocusOutline
@@ -109,7 +110,7 @@ internal fun SessionEntryScreen(
             choosing ->
                 if (noWorkspace) R.string.auth_no_workspace else R.string.auth_choose_workspace
             accessRemoved -> R.string.auth_access_removed
-            state.stage == SessionStage.UpdateRequired -> R.string.auth_update_required
+            state.stage == SessionStage.UpdateRequired -> UpdatesR.string.updates_required
             else -> R.string.auth_unavailable
         }
     val detail =

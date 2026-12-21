@@ -215,16 +215,6 @@ const cronBrowserReconcileResponseSchema = object({
   errors: number().int().nonnegative(),
 });
 
-const cronSyncSkillsResponseSchema = object({
-  success: literal(true),
-  commitSha: string(),
-  synced: number(),
-  skipped: number(),
-  failed: number(),
-  removed: number(),
-  total: number(),
-});
-
 // The writer's report of this attempt only.
 const connectorCatalogSyncResponseSchema =
   connectorCatalogSyncAttemptReportSchema;
@@ -557,19 +547,6 @@ export const cronRenewGoogleWorkspaceEventSubscriptionsContract = c.router({
   },
 });
 
-export const cronSyncSkillsContract = c.router({
-  sync: {
-    method: "GET",
-    path: "/api/cron/sync-skills",
-    headers: authHeadersSchema,
-    responses: {
-      200: cronSyncSkillsResponseSchema,
-      401: apiErrorSchema,
-    },
-    summary: "Sync official skills from the skills repository",
-  },
-});
-
 const catalogPromotion = object({
   catalogHash: connectorCatalogReleaseSchema.shape.catalogDigest,
   baselineHash: connectorCatalogReleaseSchema.shape.catalogDigest,
@@ -674,7 +651,6 @@ export type CronConnectorOauthStateCleanupContract =
 export type CronPruneMemoryVersionsContract =
   typeof cronPruneMemoryVersionsContract;
 export type CronBrowserReconcileContract = typeof cronBrowserReconcileContract;
-export type CronSyncSkillsContract = typeof cronSyncSkillsContract;
 export type CronConnectorCatalogContract = typeof cronConnectorCatalogContract;
 export type CronRenewGmailWatchesContract =
   typeof cronRenewGmailWatchesContract;
@@ -695,7 +671,6 @@ export {
   cronConnectorOauthStateCleanupResponseSchema,
   cronPruneMemoryVersionsResponseSchema,
   cronBrowserReconcileResponseSchema,
-  cronSyncSkillsResponseSchema,
   cronExecuteWorkflowAutomationsResponseSchema,
   cronRenewGmailWatchesResponseSchema,
   cronRenewGoogleFormsWatchesResponseSchema,

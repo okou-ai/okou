@@ -48,11 +48,24 @@ export interface FeatureSwitchContext {
  * Registry of all feature switches
  */
 const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
+  [FeatureSwitchKey.CloudflareApi]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Send Web API requests to Cloudflare Workers. Turn off to restore normal traffic routing.",
+    enabled: false,
+  },
   [FeatureSwitchKey.OnDemandConnectorSkills]: {
     maintainer: "ethan@okou.ai",
     description:
       "Suggest relevant connected skills in the background and load them on demand.",
     enabled: true,
+  },
+  [FeatureSwitchKey.ForYouInnerVoice]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Quietly remind Okou to keep For You suggestions up to date when work continues in the linked chat.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.ForYouReflection]: {
     maintainer: "ethan@okou.ai",
@@ -65,8 +78,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Stream assistant replies directly from the Runner through Ably.",
+    enabled: true,
+  },
+  [FeatureSwitchKey.SessionRestore]: {
+    maintainer: "liangyou@okou.ai",
+    description:
+      "Download the previous CLI session from a backup when the Runner cannot reuse it locally.",
     enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.RealtimeDrafts]: {
     maintainer: "ethan@okou.ai",
@@ -128,6 +146,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Record versioned research, generation, and authenticated completion observations in Axiom.",
     enabled: true,
+  },
+  [FeatureSwitchKey.ThreadNodes]: {
+    maintainer: "ethan@okou.ai",
+    description:
+      "Allow eligible Runs to register and connect to temporary nodes by Thread.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.RemoteBatchApproval]: {
     maintainer: "ethan@okou.ai",
@@ -192,12 +217,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     enabled: false,
     enabledUserHashes: ["4b458f22"],
   },
-  [FeatureSwitchKey.EnterprisePlanCard]: {
-    maintainer: "ming@okou.ai",
-    description: "Show the Enterprise plan and sales link in the plan chooser.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
-  },
   [FeatureSwitchKey.AccountSettingsDialog]: {
     maintainer: "ethan@okou.ai",
     description:
@@ -209,13 +228,6 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description:
       "Show current connector and device permissions in Settings under Access history.",
     enabled: true,
-  },
-  [FeatureSwitchKey.ToolsSettingsCards]: {
-    maintainer: "ming@okou.ai",
-    description:
-      "Show Settings > Tools as two-column connector-style cards, with the image model as a pill on the image generation card.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
   },
   [FeatureSwitchKey.SubscriptionLinkingEntry]: {
     maintainer: "tongx@okou.ai",

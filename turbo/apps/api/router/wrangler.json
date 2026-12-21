@@ -1,0 +1,35 @@
+{
+  "name": "okou-api-router",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-09-02",
+  "compatibility_flags": ["global_fetch_private_origin"],
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": false
+  },
+  "vars": {
+    "INDICATORS_CF_PERCENT": "50",
+    "CHAT_SEND_CF_PERCENT": "10"
+  },
+  "services": [
+    {
+      "binding": "API",
+      "service": "okou-api-production"
+    }
+  ],
+  "routes": [
+    {
+      "pattern": "api.okou.ai/api/indicators*",
+      "zone_name": "okou.ai"
+    },
+    {
+      "pattern": "https://api.okou.ai/api/chat/events",
+      "zone_name": "okou.ai"
+    },
+    {
+      "pattern": "api.okou.ai/*",
+      "zone_name": "okou.ai"
+    }
+  ]
+}

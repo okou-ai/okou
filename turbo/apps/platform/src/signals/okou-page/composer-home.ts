@@ -208,9 +208,16 @@ export function createComposerHomeSignals(
   clearTask$: Command<boolean, []>,
   actions: WorkflowRecommendationActions,
 ) {
+  // A template page's search. Every page opens, and every type switch lands,
+  // on an empty search, so a query never silently narrows another catalog.
+  const templateQuery$ = state("");
+  const openPage$ = command(({ set }, task: ComposerTask) => {
+    set(templateQuery$, "");
+    set(openTask$, task);
+  });
   const home = createHomeDiscoverySignals(
     selectedTask$,
-    openTask$,
+    openPage$,
     clearTask$,
     actions,
   );
@@ -222,8 +229,9 @@ export function createComposerHomeSignals(
   );
   return {
     ...home,
+    templateQuery$,
     activateCapability$,
-    swap$: createHomeSwapCommand(home, openTask$),
+    swap$: createHomeSwapCommand(home, openPage$),
   };
 }
 

@@ -6,7 +6,7 @@ import XCTest
 final class StagingPreviewAccessTests: XCTestCase {
   func testPreviewAccessCookieOnlyReachesTheStagingAPI() throws {
     let storage = try XCTUnwrap(URLSessionConfiguration.ephemeral.httpCookieStorage)
-    let api = try XCTUnwrap(URL(string: "https://staging-api.vm6.ai"))
+    let api = try XCTUnwrap(URL(string: "https://okou-api-preview-staging.vm0.workers.dev"))
     StagingPreviewAccess.configure(apiURL: api, bypass: "qa-fixture", storage: storage)
     let isolated = try XCTUnwrap(URLSessionConfiguration.ephemeral.httpCookieStorage)
     let endpoint = api.appendingPathComponent("api/projects")
@@ -17,9 +17,10 @@ final class StagingPreviewAccessTests: XCTestCase {
     for origin in [
       "https://informed-calf-6.clerk.accounts.dev/api/projects",
       "https://storage.example.invalid/api/projects",
+      "https://okou-api-preview-pr-42.vm0.workers.dev/api/projects",
       "https://api.okou.ai/api/projects",
-      "http://staging-api.vm6.ai/api/projects",
-      "https://staging-api.vm6.ai/unrelated"
+      "http://okou-api-preview-staging.vm0.workers.dev/api/projects",
+      "https://okou-api-preview-staging.vm0.workers.dev/unrelated"
     ] {
       let url = try XCTUnwrap(URL(string: origin))
       XCTAssertTrue(storage.cookies(for: url)?.isEmpty ?? true, origin)

@@ -4,70 +4,55 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.OkouNavDisplay
 import ai.okou.android.R
 import ai.okou.android.SettingsModal
-import ai.okou.android.WorkspacePageDirection
+import ai.okou.android.artifacts.ArtifactContent
 import ai.okou.android.artifacts.ArtifactDocumentActions
 import ai.okou.android.artifacts.ArtifactMediaHost
 import ai.okou.android.artifacts.ArtifactReadingPreviewFrame
 import ai.okou.android.artifacts.ArtifactReadingPreviewHeader
 import ai.okou.android.artifacts.ArtifactSaveResult
-import ai.okou.android.artifacts.ArtifactSqliteOverviewBody
 import ai.okou.android.artifacts.ArtifactStructuredText
 import ai.okou.android.artifacts.ArtifactTextPreviewBody
 import ai.okou.android.artifacts.ArtifactTextTruncation
-import ai.okou.android.artifacts.ArtifactZipArchiveBody
 import ai.okou.android.artifacts.AudioMediaPreview
 import ai.okou.android.artifacts.AudioPreviewHeight
 import ai.okou.android.artifacts.ChatArtifactDocumentActions
 import ai.okou.android.artifacts.DisablePreviewFind
+import ai.okou.android.artifacts.FilePreviewBody
 import ai.okou.android.artifacts.ImageViewerGroup
 import ai.okou.android.artifacts.ImageViewerPage
 import ai.okou.android.artifacts.ImageViewerToolbar
 import ai.okou.android.artifacts.LocalFileState
 import ai.okou.android.artifacts.MAX_TEXT_BYTES
-import ai.okou.android.artifacts.MAX_ZIP_BYTES
 import ai.okou.android.artifacts.PdfViewerPage
 import ai.okou.android.artifacts.PreviewAspectRatio
+import ai.okou.android.artifacts.PreviewFileFormat
 import ai.okou.android.artifacts.PreviewFindController
 import ai.okou.android.artifacts.PreviewFindStore
 import ai.okou.android.artifacts.PreviewFindToolbarHost
 import ai.okou.android.artifacts.PreviewLoading
+import ai.okou.android.artifacts.PreviewOverlayHost
+import ai.okou.android.artifacts.PreviewOverlayStack
 import ai.okou.android.artifacts.PreviewStatus
-import ai.okou.android.artifacts.SqliteDatabaseIndex
-import ai.okou.android.artifacts.SqliteDatabaseReader
-import ai.okou.android.artifacts.SqliteInspectResult
-import ai.okou.android.artifacts.SqliteObjectKind
-import ai.okou.android.artifacts.SqliteReturnFocus
 import ai.okou.android.artifacts.SqliteSchemaObject
-import ai.okou.android.artifacts.SqliteTableDetailScreen
-import ai.okou.android.artifacts.SqliteTableOverlay
 import ai.okou.android.artifacts.VideoViewerPage
 import ai.okou.android.artifacts.ViewerMediaSource
 import ai.okou.android.artifacts.ViewerPageChrome
 import ai.okou.android.artifacts.ViewerPagingFocus
-import ai.okou.android.artifacts.ZipArchiveIndex
-import ai.okou.android.artifacts.ZipArchiveReader
-import ai.okou.android.artifacts.ZipEntryOverlay
-import ai.okou.android.artifacts.ZipEntrySequenceScreen
-import ai.okou.android.artifacts.ZipInspectResult
-import ai.okou.android.artifacts.ZipReturnFocus
-import ai.okou.android.artifacts.artifactPreviewTransition
 import ai.okou.android.artifacts.copyLocalFileToOutput
 import ai.okou.android.artifacts.decodeBoundedUtf8Text
 import ai.okou.android.artifacts.detectArchiveFormat
+import ai.okou.android.artifacts.genericFileType
 import ai.okou.android.artifacts.isPreviewableDocument
-import ai.okou.android.artifacts.nextZipOverlayId
 import ai.okou.android.artifacts.openDocumentOutputStream
 import ai.okou.android.artifacts.openOriginalFile
 import ai.okou.android.artifacts.prepareArtifactDocumentPreview
 import ai.okou.android.artifacts.rememberLocalPreviewExport
+import ai.okou.android.artifacts.rememberPreviewFileExport
 import ai.okou.android.artifacts.rememberPreviewFindController
 import ai.okou.android.artifacts.rememberReadableFileState
-import ai.okou.android.artifacts.requiresPackageInstallConfirmation
 import ai.okou.android.artifacts.shareOriginalFile
-import ai.okou.android.artifacts.usesImageTransition
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
@@ -82,7 +67,6 @@ import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.pager.rememberPagerState
@@ -90,7 +74,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -106,11 +89,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-
-private data object LocalViewerRootPage
 
 internal enum class LocalFilePreviewKind {
     Image,
@@ -293,12 +272,6 @@ internal fun LocalFileViewer(
     val selectedIndex = settlement.settledPage.coerceIn(0, items.lastIndex)
     val paging = !settlement.isSettled
     val selectedItem = items[selectedIndex]
-    val selectedMediaType =
-        remember(selectedItem.contentType, selectedItem.filename) {
-            normalizeExportMediaType(selectedItem.contentType, selectedItem.filename)
-        }
-    val selectedSafeFilename =
-        remember(selectedItem.filename) { sanitizeAttachmentFilename(selectedItem.filename) }
     val verifiedFiles = items.map { item ->
         key(item.accessKey) { rememberVerifiedLocalFile(item.file) }
     }
@@ -325,198 +298,43 @@ internal fun LocalFileViewer(
 
     val expandedState = rememberImageViewerExpanded()
     val pickerTargetState = rememberLocalFileSaveTarget()
-    val hasZipItems = items.any { it.kind == LocalFilePreviewKind.Zip }
-    val hasDatabaseItems = items.any { it.kind == LocalFilePreviewKind.Database }
-    val hasOverlayHost = hasZipItems || hasDatabaseItems
-    var zipStack by remember { mutableStateOf<List<ZipEntryOverlay>>(emptyList()) }
-    var zipReturnFocus by remember { mutableStateOf<ZipReturnFocus?>(null) }
+    val hasOverlayHost = items.any {
+        it.kind == LocalFilePreviewKind.Zip || it.kind == LocalFilePreviewKind.Database
+    }
     val rootFindStore = remember { PreviewFindStore() }
-    val zipFindStores = remember { mutableMapOf<Long, PreviewFindStore>() }
-    LaunchedEffect(zipStack) {
-        val activeIds = zipStack.mapTo(mutableSetOf()) { it.overlayId }
-        zipFindStores.keys.retainAll(activeIds)
-    }
-    var sqliteOverlay by remember { mutableStateOf<SqliteTableOverlay?>(null) }
-    var sqliteReturnFocus by remember { mutableStateOf<SqliteReturnFocus?>(null) }
-    val currentZipStack by rememberUpdatedState(zipStack)
     val wideDetail = wide && !expandedState.value
-    val mediaHost = context.applicationContext as? ArtifactMediaHost
-    fun disposeLocalZipOverlays(overlays: List<ZipEntryOverlay>) {
-        if (overlays.isEmpty()) return
-        val dirs = overlays.map { it.tempDir }
-        mediaHost?.deleteZipExtractDirs(dirs) ?: dirs.forEach { it.deleteRecursively() }
-    }
-    fun createLocalZipTempDir(layerId: Long): File =
-        mediaHost?.createZipExtractDir(layerId)
-            ?: File(context.cacheDir, "zip_reads/local-layer-$layerId")
-    fun clearLocalSqliteOverlay() {
-        sqliteOverlay = null
-        sqliteReturnFocus = null
-    }
-    fun clearLocalZipStack() {
-        clearLocalSqliteOverlay()
-        val current = zipStack
-        if (current.isNotEmpty()) {
-            zipStack = emptyList()
-            disposeLocalZipOverlays(current.asReversed())
-        }
-        zipReturnFocus = null
-    }
-    fun openLocalSqliteOverlay(
-        accessKey: String,
-        parentOverlayId: Long?,
-        databaseFile: File,
-        schemaObject: SqliteSchemaObject,
-        canExport: Boolean,
-        initiallyExpanded: Boolean,
-    ) {
-        if (schemaObject.kind == SqliteObjectKind.VirtualTable) return
-        sqliteReturnFocus = null
-        sqliteOverlay =
-            SqliteTableOverlay(
-                openerArtifactId = accessKey,
-                parentOverlayId = parentOverlayId,
-                databaseFile = databaseFile,
-                schemaObject = schemaObject,
-                canExport = canExport,
-                initiallyExpanded = initiallyExpanded,
-            )
-    }
-    fun popLocalSqliteOverlay(expected: SqliteTableOverlay) {
-        val current = sqliteOverlay ?: return
-        if (current !== expected) return
-        sqliteOverlay = null
-        sqliteReturnFocus =
-            SqliteReturnFocus(
-                targetArtifactId = current.openerArtifactId,
-                targetOverlayId = current.parentOverlayId,
-                objectKey = current.schemaObject.key,
-            )
-    }
-    fun openLocalRootZipEntry(
-        accessKey: String,
-        archiveName: String,
-        archiveFile: File,
-        index: ZipArchiveIndex,
-        entryIndex: Int,
-    ) {
-        if (index.entries.isEmpty()) return
-        val overlayId = nextZipOverlayId()
-        val tempDir =
-            try {
-                createLocalZipTempDir(overlayId)
-            } catch (_: Exception) {
-                return
-            }
-        clearLocalZipStack()
-        zipStack =
-            listOf(
-                ZipEntryOverlay(
-                    depth = 0,
-                    openerArtifactId = accessKey,
-                    parentOverlayId = null,
-                    archiveName = archiveName,
-                    archiveFile = archiveFile,
-                    index = index,
-                    initialEntryIndex = entryIndex.coerceIn(0, index.entries.lastIndex),
-                    previewOnly = false,
-                    tempDir = tempDir,
-                    initiallyExpanded = expandedState.value,
-                    overlayId = overlayId,
-                ),
-            )
-    }
-    fun pushLocalNestedZipOverlay(
-        parent: ZipEntryOverlay,
-        archiveName: String,
-        archiveFile: File,
-        index: ZipArchiveIndex,
-        entryIndex: Int,
-        initiallyExpanded: Boolean,
-    ) {
-        if (index.entries.isEmpty() || zipStack.lastOrNull() !== parent) return
-        val overlayId = nextZipOverlayId()
-        val tempDir =
-            try {
-                createLocalZipTempDir(overlayId)
-            } catch (_: Exception) {
-                return
-            }
-        zipReturnFocus = null
-        zipStack =
-            zipStack +
-                ZipEntryOverlay(
-                    depth = zipStack.size,
-                    openerArtifactId = parent.openerArtifactId,
-                    parentOverlayId = parent.overlayId,
-                    archiveName = archiveName,
-                    archiveFile = archiveFile,
-                    index = index,
-                    initialEntryIndex = entryIndex.coerceIn(0, index.entries.lastIndex),
-                    previewOnly = false,
-                    tempDir = tempDir,
-                    initiallyExpanded = initiallyExpanded,
-                    overlayId = overlayId,
-                )
-    }
-    fun popLocalZipOverlay(expected: ZipEntryOverlay) {
-        val current = zipStack.lastOrNull() ?: return
-        if (current !== expected) return
-        if (sqliteOverlay?.parentOverlayId == current.overlayId) {
-            clearLocalSqliteOverlay()
-        }
-        val settled = current.index.entries.getOrNull(current.settledEntryIndex)
-        zipStack = zipStack.dropLast(1)
-        disposeLocalZipOverlays(listOf(current))
-        zipReturnFocus = settled?.let {
-            ZipReturnFocus(
-                targetArtifactId = current.openerArtifactId,
-                targetOverlayId = current.parentOverlayId,
-                entryKey = it.key,
+    val overlays =
+        remember(context, selectedItem, activeReadyFile) {
+            val mediaHost = context.applicationContext as? ArtifactMediaHost
+            PreviewOverlayStack(
+                createDir = { id ->
+                    mediaHost?.createZipExtractDir(id)
+                        ?: File(context.cacheDir, "zip_reads/local-layer-$id")
+                },
+                deleteDirs = { dirs ->
+                    mediaHost?.deleteZipExtractDirs(dirs) ?: dirs.forEach { it.deleteRecursively() }
+                },
             )
         }
-    }
-    DisposableEffect(Unit) { onDispose { disposeLocalZipOverlays(currentZipStack.asReversed()) } }
-    LaunchedEffect(selectedItem.accessKey, activeReadyFile) {
-        val stack = zipStack
-        if (
-            stack.isNotEmpty() &&
-                (stack.first().openerArtifactId != selectedItem.accessKey ||
-                    activeReadyFile == null)
-        ) {
-            clearLocalZipStack()
-        }
-        val currentSqlite = sqliteOverlay
-        if (
-            currentSqlite != null &&
-                (currentSqlite.openerArtifactId != selectedItem.accessKey ||
-                    activeReadyFile == null)
-        ) {
-            clearLocalSqliteOverlay()
-        }
-    }
+    DisposableEffect(overlays) { onDispose { overlays.clear() } }
+
+    // The root page can leave composition while a child is on top. Keep the result with its file.
+    val inspection = rememberFileInspection(selectedItem, activeReadyFile)
     val rootViewer: @Composable () -> Unit = {
-        var unsafeArchiveKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
-        var nonSqliteKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
-        val effectiveSelectedMediaType =
-            if (selectedItem.accessKey in nonSqliteKeys) "application/octet-stream"
-            else selectedMediaType
-        val openContentType =
-            remember(selectedItem.contentType, effectiveSelectedMediaType, selectedSafeFilename) {
-                if (
-                    requiresPackageInstallConfirmation(
-                        selectedItem.contentType,
-                        selectedSafeFilename,
-                    )
-                ) {
-                    selectedItem.contentType
-                } else {
-                    effectiveSelectedMediaType
-                }
-            }
-        val canOpenSelected =
-            activeReadyFile != null && selectedItem.accessKey !in unsafeArchiveKeys
-        val atRoot = zipStack.isEmpty() && sqliteOverlay == null
+        val fileExport =
+            rememberPreviewFileExport(
+                selectedItem.contentType,
+                selectedItem.filename,
+                inspection,
+                archive = selectedItem.kind == LocalFilePreviewKind.Zip,
+            )
+        val selectedSafeFilename = fileExport.filename
+        val effectiveSelectedMediaType = fileExport.mediaType
+        val openContentType = fileExport.openType
+        val canOpenSelected = activeReadyFile != null && openContentType != null
+        val atRoot = overlays.atRoot
+        fun isCurrentItem(key: String) = overlays.atRoot && key == currentSelectedKey
+        fun canCommitSelected(key: String) = isCurrentItem(key) && currentCanAccess(key)
         val export =
             rememberLocalPreviewExport(
                 activeKey = selectedItem.accessKey,
@@ -524,12 +342,12 @@ internal fun LocalFileViewer(
                 feedbackKey = selectedItem.accessKey,
                 canStartExport = ::canExport,
                 openEnabled = canOpenSelected && atRoot,
-                isCurrentDestination = { zipStack.isEmpty() && sqliteOverlay == null },
-                acceptSaveDestination = { key -> currentItems.any { it.accessKey == key } },
+                isCurrentDestination = { overlays.atRoot },
+                acceptSaveDestination = ::isCurrentItem,
                 writeSave = { key, uri ->
                     val targetFile = targetFileFor(key)
                     when {
-                        !currentCanAccess(key) -> ArtifactSaveResult.Denied
+                        !canCommitSelected(key) -> ArtifactSaveResult.Denied
                         targetFile == null -> ArtifactSaveResult.Failed
                         else ->
                             copyLocalFileToOutput(targetFile) {
@@ -558,18 +376,13 @@ internal fun LocalFileViewer(
             enabled = handleSystemBack && atRoot,
             onBack = handleBack,
         )
-        fun canCommitSelected(key: String): Boolean =
-            zipStack.isEmpty() &&
-                sqliteOverlay == null &&
-                key == currentSelectedKey &&
-                currentCanAccess(key)
         suspend fun copySelectedForHandoff(key: String, copy: File): ArtifactSaveResult {
             val targetFile = targetFileFor(key) ?: return ArtifactSaveResult.Failed
             val copied = copyLocalFileToOutput(targetFile) { copy.outputStream() }
             return if (targetFileFor(key) == null) ArtifactSaveResult.Failed else copied
         }
         val openSelectedExternally: (() -> Unit)? =
-            if (canOpenSelected) {
+            if (openContentType != null && activeReadyFile != null) {
                 {
                     val openKey = selectedItem.accessKey
                     export.openWith(openKey, selectedSafeFilename, openContentType) {
@@ -603,7 +416,7 @@ internal fun LocalFileViewer(
                     resetKey = findPageKey,
                 ) { onFind ->
                     ImageViewerToolbar(
-                        backLabel = UiR.string.back,
+                        backLabel = UiR.string.okou_back,
                         onBack = handleBack,
                         wide = wide,
                         expanded = fullWindow,
@@ -741,91 +554,46 @@ internal fun LocalFileViewer(
                             find = find.takeIf { index == selectedIndex },
                             modifier = pageModifier,
                         )
-                    LocalFilePreviewKind.Zip -> {
-                        val matchingReturn = zipReturnFocus?.takeIf {
-                            index == selectedIndex &&
-                                it.targetArtifactId == item.accessKey &&
-                                it.targetOverlayId == null
-                        }
-                        LocalZipPreviewPage(
-                            filename = item.filename,
+                    LocalFilePreviewKind.Zip,
+                    LocalFilePreviewKind.Database -> {
+                        val active = index == selectedIndex
+                        val focus = if (active) overlays.returnFocusFor(item.accessKey) else null
+                        LocalInspectedFilePage(
+                            item = item,
                             mediaType = pageMediaType,
-                            size = item.size,
                             file = pageFile,
-                            active = index == selectedIndex,
+                            inspection = inspection.takeIf { active },
+                            active = active,
                             wideDetail = wideDetail,
-                            saveResult = pageSaveResult,
-                            shareSnackbar = pageSnackbar,
-                            sharing = pageSharing,
-                            opening = pageOpening,
-                            onOpenWith = openSelectedExternally.takeIf { index == selectedIndex },
+                            chrome = pageChrome,
+                            onOpenWith = openSelectedExternally.takeIf { active },
                             openWithEnabled = export.enabled,
-                            onOpenEntry = { readyFile, zipIndex, entryIndex ->
+                            onOpenEntry = { archive, entryIndex ->
                                 export.cancelHandoff()
-                                openLocalRootZipEntry(
-                                    accessKey = item.accessKey,
-                                    archiveName = item.filename,
-                                    archiveFile = readyFile,
-                                    index = zipIndex,
-                                    entryIndex = entryIndex,
+                                overlays.openArchive(
+                                    item.accessKey,
+                                    item.filename,
+                                    archive,
+                                    entryIndex,
+                                    previewOnly = false,
+                                    initiallyExpanded = expandedState.value,
                                 )
                             },
-                            returnFocusKey = matchingReturn?.entryKey,
-                            onReturnFocusConsumed = {
-                                if (matchingReturn != null && zipReturnFocus == matchingReturn) {
-                                    zipReturnFocus = null
-                                }
-                            },
-                            onUnsafeChanged = { unsafe ->
-                                unsafeArchiveKeys =
-                                    if (unsafe) unsafeArchiveKeys + item.accessKey
-                                    else unsafeArchiveKeys - item.accessKey
-                            },
-                            find = find.takeIf { index == selectedIndex },
-                            modifier = pageModifier,
-                        )
-                    }
-                    LocalFilePreviewKind.Database -> {
-                        val matchingReturn = sqliteReturnFocus?.takeIf {
-                            index == selectedIndex &&
-                                it.targetArtifactId == item.accessKey &&
-                                it.targetOverlayId == null
-                        }
-                        LocalSqlitePreviewPage(
-                            filename = item.filename,
-                            mediaType = pageMediaType,
-                            size = item.size,
-                            file = pageFile,
-                            active = index == selectedIndex,
-                            wideDetail = wideDetail,
-                            saveResult = pageSaveResult,
-                            shareSnackbar = pageSnackbar,
-                            sharing = pageSharing,
-                            opening = pageOpening,
-                            onOpenWith = openSelectedExternally.takeIf { index == selectedIndex },
-                            openWithEnabled = export.enabled,
-                            onOpenObject = { readyFile, schemaObject ->
+                            onOpenObject = { database, schemaObject ->
                                 export.cancelHandoff()
-                                openLocalSqliteOverlay(
-                                    accessKey = item.accessKey,
-                                    parentOverlayId = null,
-                                    databaseFile = readyFile,
-                                    schemaObject = schemaObject,
+                                overlays.openTable(
+                                    item.accessKey,
+                                    database,
+                                    schemaObject.key,
                                     canExport = canExport(item.accessKey),
                                     initiallyExpanded = expandedState.value,
                                 )
                             },
-                            returnFocusKey = matchingReturn?.objectKey,
+                            returnFocusKey = focus?.key,
                             onReturnFocusConsumed = {
-                                if (matchingReturn != null && sqliteReturnFocus == matchingReturn) {
-                                    sqliteReturnFocus = null
-                                }
+                                if (focus != null) overlays.consumeReturnFocus(focus)
                             },
-                            onNonSqliteChanged = { demoted ->
-                                nonSqliteKeys =
-                                    if (demoted) nonSqliteKeys + item.accessKey
-                                    else nonSqliteKeys - item.accessKey
-                            },
+                            find = find.takeIf { active },
                             modifier = pageModifier,
                         )
                     }
@@ -834,98 +602,12 @@ internal fun LocalFileViewer(
         }
     }
     if (hasOverlayHost) {
-        val currentSqlite = sqliteOverlay
-        val backStack: List<Any> = buildList {
-            add(LocalViewerRootPage)
-            addAll(zipStack)
-            if (currentSqlite != null) add(currentSqlite)
-        }
-        val topZip = zipStack.lastOrNull()
-        val overlayBack: (() -> Unit)? =
-            when {
-                currentSqlite != null -> ({ popLocalSqliteOverlay(currentSqlite) })
-                topZip != null -> ({ popLocalZipOverlay(topZip) })
-                else -> null
-            }
-        OkouNavDisplay(
-            backStack = backStack,
-            modifier = Modifier.fillMaxSize(),
-            contentKey = { page ->
-                when (page) {
-                    is ZipEntryOverlay -> "local-zip:${page.overlayId}"
-                    is SqliteTableOverlay -> "local-sqlite:${page.overlayId}"
-                    else -> LocalViewerRootPage
-                }
-            },
-            onBack = overlayBack,
-            pauseOnDrag = true,
-            transition = { from, to, stackDirection ->
-                stackDirection?.let { direction ->
-                    val image =
-                        if (direction == WorkspacePageDirection.Push) {
-                            (to as? ZipEntryOverlay)?.usesImageTransition(settled = false) == true
-                        } else {
-                            (from as? ZipEntryOverlay)?.usesImageTransition(settled = true) == true
-                        }
-                    artifactPreviewTransition(direction, image)
-                }
-            },
-        ) { entry ->
-            when (entry) {
-                is SqliteTableOverlay ->
-                    SqliteTableDetailScreen(
-                        overlay = entry,
-                        wide = wide,
-                        onBack = { popLocalSqliteOverlay(entry) },
-                        canExport = entry.canExport && canExport(entry.openerArtifactId),
-                    )
-                is ZipEntryOverlay ->
-                    ZipEntrySequenceScreen(
-                        overlay = entry,
-                        wide = wide,
-                        previewOnly = false,
-                        onBack = { popLocalZipOverlay(entry) },
-                        onOpenNestedZip = { name, file, index, entryIndex, expanded ->
-                            pushLocalNestedZipOverlay(
-                                parent = entry,
-                                archiveName = name,
-                                archiveFile = file,
-                                index = index,
-                                entryIndex = entryIndex,
-                                initiallyExpanded = expanded,
-                            )
-                        },
-                        onOpenSqliteObject = { file, schemaObject, entryCanExport, expanded ->
-                            if (zipStack.lastOrNull() === entry) {
-                                openLocalSqliteOverlay(
-                                    accessKey = entry.openerArtifactId,
-                                    parentOverlayId = entry.overlayId,
-                                    databaseFile = file,
-                                    schemaObject = schemaObject,
-                                    canExport = entryCanExport,
-                                    initiallyExpanded = expanded,
-                                )
-                            }
-                        },
-                        returnFocus = zipReturnFocus,
-                        onConsumeReturnFocus = { focus ->
-                            if (zipReturnFocus == focus) zipReturnFocus = null
-                        },
-                        sqliteReturnFocus = sqliteReturnFocus,
-                        onConsumeSqliteReturnFocus = { focus ->
-                            if (sqliteReturnFocus == focus) sqliteReturnFocus = null
-                        },
-                        canExportArchive = { canExport(entry.openerArtifactId) },
-                        isCurrentOverlay = {
-                            zipStack.lastOrNull() === entry && sqliteOverlay == null
-                        },
-                        findStore =
-                            if (zipStack.any { it.overlayId == entry.overlayId }) {
-                                zipFindStores.getOrPut(entry.overlayId) { PreviewFindStore() }
-                            } else null,
-                    )
-                else -> rootViewer()
-            }
+        PreviewOverlayHost(
+            overlays = overlays,
+            wide = wide,
+            exportAccess = { key -> { canExport(key) } },
+        ) {
+            rootViewer()
         }
     } else {
         rootViewer()
@@ -1275,331 +957,102 @@ private fun LocalDocumentPreviewPage(
     }
 }
 
-private sealed interface LocalZipLoadState {
-    data object Loading : LocalZipLoadState
-
-    data object Unavailable : LocalZipLoadState
-
-    data object Oversized : LocalZipLoadState
-
-    data object Empty : LocalZipLoadState
-
-    data object TooManyEntries : LocalZipLoadState
-
-    data object Unsafe : LocalZipLoadState
-
-    data object Invalid : LocalZipLoadState
-
-    data class Ready(val file: File, val index: ZipArchiveIndex) : LocalZipLoadState
+@Composable
+private fun rememberFileInspection(
+    item: LocalFilePreviewItem,
+    file: File?,
+): ArtifactContent.FilePreview? {
+    if (
+        file == null ||
+            (item.kind != LocalFilePreviewKind.Zip && item.kind != LocalFilePreviewKind.Database)
+    )
+        return null
+    var result by remember(item, file) { mutableStateOf<ArtifactContent.FilePreview?>(null) }
+    LaunchedWhenInteractive(item, file) {
+        val format =
+            if (item.kind == LocalFilePreviewKind.Database) {
+                PreviewFileFormat.Database
+            } else {
+                val type = normalizeExportMediaType(item.contentType, item.filename)
+                detectArchiveFormat(type, item.filename)?.let { PreviewFileFormat.Archive(it) }
+            }
+        result = format?.inspect(file, item.filename) ?: ArtifactContent.ZipInvalid
+    }
+    return result
 }
 
 @Composable
-private fun LocalZipPreviewPage(
-    filename: String,
+private fun LocalInspectedFilePage(
+    item: LocalFilePreviewItem,
     mediaType: String,
-    size: Long?,
     file: LocalFileState,
+    inspection: ArtifactContent.FilePreview?,
     active: Boolean,
     wideDetail: Boolean,
-    saveResult: ArtifactSaveResult?,
-    shareSnackbar: SnackbarHostState?,
-    sharing: Boolean,
-    opening: Boolean,
+    chrome: ViewerPageChrome,
     onOpenWith: (() -> Unit)?,
     openWithEnabled: Boolean,
-    onOpenEntry: (File, ZipArchiveIndex, Int) -> Unit,
+    onOpenEntry: (ArtifactContent.Zip, Int) -> Unit,
+    onOpenObject: (ArtifactContent.Sqlite, SqliteSchemaObject) -> Unit,
     returnFocusKey: String?,
     onReturnFocusConsumed: () -> Unit,
-    onUnsafeChanged: (Boolean) -> Unit,
     find: PreviewFindController?,
     modifier: Modifier,
 ) {
-    val interactiveActive = active && LocalDestinationInteractive.current
-    val latestOnUnsafeChanged by rememberUpdatedState(onUnsafeChanged)
-    DisposableEffect(Unit) { onDispose { latestOnUnsafeChanged(false) } }
-    var loadState by
-        remember(file) {
-            mutableStateOf<LocalZipLoadState>(
-                when (file) {
-                    LocalFileState.Loading -> LocalZipLoadState.Loading
-                    LocalFileState.Unavailable -> LocalZipLoadState.Unavailable
-                    is LocalFileState.Ready -> LocalZipLoadState.Loading
-                },
-            )
-        }
-    LaunchedWhenInteractive(file, mediaType, filename) {
-        val nextState =
-            when (file) {
-                LocalFileState.Loading -> LocalZipLoadState.Loading
-                LocalFileState.Unavailable -> LocalZipLoadState.Unavailable
-                is LocalFileState.Ready -> {
-                    val format = detectArchiveFormat(mediaType, filename)
-                    if (format == null) {
-                        LocalZipLoadState.Invalid
-                    } else {
-                        loadState = LocalZipLoadState.Loading
-                        latestOnUnsafeChanged(false)
-                        withContext(Dispatchers.IO) {
-                            val coroutineContext = currentCoroutineContext()
-                            if (!file.file.isFile || !file.file.canRead()) {
-                                LocalZipLoadState.Unavailable
-                            } else if (file.file.length() > MAX_ZIP_BYTES) {
-                                LocalZipLoadState.Oversized
-                            } else {
-                                when (
-                                    val inspected =
-                                        ZipArchiveReader.inspect(
-                                            file = file.file,
-                                            format = format,
-                                            checkActive = { coroutineContext.ensureActive() },
-                                            archiveFilename = filename,
-                                        )
-                                ) {
-                                    is ZipInspectResult.Ready ->
-                                        LocalZipLoadState.Ready(file.file, inspected.index)
-                                    ZipInspectResult.Empty -> LocalZipLoadState.Empty
-                                    ZipInspectResult.Oversized -> LocalZipLoadState.Oversized
-                                    ZipInspectResult.TooManyEntries ->
-                                        LocalZipLoadState.TooManyEntries
-                                    ZipInspectResult.Unsafe -> LocalZipLoadState.Unsafe
-                                    ZipInspectResult.Corrupt -> LocalZipLoadState.Invalid
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        loadState = nextState
-        latestOnUnsafeChanged(nextState == LocalZipLoadState.Unsafe)
-    }
-    val showLoading = rememberPreparationSkeleton(loadState == LocalZipLoadState.Loading)
+    val showLoading =
+        rememberPreparationSkeleton(inspection == null && file != LocalFileState.Unavailable)
     if (
-        active && loadState !is LocalZipLoadState.Loading && loadState !is LocalZipLoadState.Ready
+        active &&
+            inspection !is ArtifactContent.Zip &&
+            (inspection != null || file is LocalFileState.Unavailable)
     ) {
         DisablePreviewFind(find)
     }
-    ArtifactReadingPreviewFrame(
-        header =
-            ArtifactReadingPreviewHeader(
-                icon = UiR.drawable.okou_ic_folder_zip,
-                title = filename,
-                metadata = attachmentSummary(mediaType, size, filename),
-            ),
-        wide = wideDetail,
-        saveResult = saveResult,
-        sharing = sharing,
-        opening = opening,
-        shareSnackbar = shareSnackbar,
-        modifier = modifier,
-    ) {
-        val surface = Modifier.fillMaxWidth().testTag("artifact_preview_surface")
-        when (val state = loadState) {
-            is LocalZipLoadState.Ready ->
-                ArtifactZipArchiveBody(
-                    index = state.index,
-                    active = active,
-                    onOpenEntry = { entryIndex ->
-                        onOpenEntry(state.file, state.index, entryIndex)
-                    },
-                    modifier = surface,
-                    returnFocusKey = returnFocusKey,
-                    onReturnFocusConsumed = onReturnFocusConsumed,
-                    find = find,
-                )
-            LocalZipLoadState.Unavailable ->
-                Box(surface) { PreviewStatus(MediaR.string.artifact_preview_unavailable) }
-            LocalZipLoadState.Oversized ->
-                Box(surface) {
-                    PreviewStatus(
-                        ArtifactsR.string.artifact_zip_too_large,
-                        onOpenWith = onOpenWith,
-                        openWithEnabled = openWithEnabled,
-                        openWithFocusable = interactiveActive,
-                    )
-                }
-            LocalZipLoadState.Empty ->
-                Box(surface) { PreviewStatus(ArtifactsR.string.artifact_zip_empty) }
-            LocalZipLoadState.TooManyEntries ->
-                Box(surface) {
-                    PreviewStatus(
-                        ArtifactsR.string.artifact_zip_too_many_entries,
-                        onOpenWith = onOpenWith,
-                        openWithEnabled = openWithEnabled,
-                        openWithFocusable = interactiveActive,
-                    )
-                }
-            LocalZipLoadState.Unsafe ->
-                Box(surface) { PreviewStatus(ArtifactsR.string.artifact_zip_invalid) }
-            LocalZipLoadState.Invalid ->
-                Box(surface) {
-                    PreviewStatus(
-                        ArtifactsR.string.artifact_zip_invalid,
-                        onOpenWith = onOpenWith,
-                        openWithEnabled = openWithEnabled,
-                        openWithFocusable = interactiveActive,
-                    )
-                }
-            LocalZipLoadState.Loading ->
-                if (showLoading) {
-                    Box(surface) {
-                        PreviewLoading(
-                            Modifier.fillMaxWidth().aspectRatio(PreviewAspectRatio),
-                            announce = interactiveActive,
-                        )
-                    }
-                }
-        }
-    }
-}
-
-private sealed interface LocalSqliteLoadState {
-    data object Loading : LocalSqliteLoadState
-
-    data object Unavailable : LocalSqliteLoadState
-
-    data object Oversized : LocalSqliteLoadState
-
-    data object Empty : LocalSqliteLoadState
-
-    data object NotSqlite : LocalSqliteLoadState
-
-    data object Invalid : LocalSqliteLoadState
-
-    data class Ready(val file: File, val index: SqliteDatabaseIndex) : LocalSqliteLoadState
-}
-
-@Composable
-private fun LocalSqlitePreviewPage(
-    filename: String,
-    mediaType: String,
-    size: Long?,
-    file: LocalFileState,
-    active: Boolean,
-    wideDetail: Boolean,
-    saveResult: ArtifactSaveResult?,
-    shareSnackbar: SnackbarHostState?,
-    sharing: Boolean,
-    opening: Boolean,
-    onOpenWith: (() -> Unit)?,
-    openWithEnabled: Boolean,
-    onOpenObject: (File, SqliteSchemaObject) -> Unit,
-    returnFocusKey: String?,
-    onReturnFocusConsumed: () -> Unit,
-    onNonSqliteChanged: (Boolean) -> Unit,
-    modifier: Modifier,
-) {
-    val interactiveActive = active && LocalDestinationInteractive.current
-    val latestOnNonSqliteChanged by rememberUpdatedState(onNonSqliteChanged)
-    DisposableEffect(Unit) { onDispose { latestOnNonSqliteChanged(false) } }
-    var loadState by
-        remember(file, mediaType, filename) {
-            mutableStateOf<LocalSqliteLoadState>(
-                when (file) {
-                    LocalFileState.Loading -> LocalSqliteLoadState.Loading
-                    LocalFileState.Unavailable -> LocalSqliteLoadState.Unavailable
-                    is LocalFileState.Ready -> LocalSqliteLoadState.Loading
-                },
-            )
-        }
-    LaunchedWhenInteractive(file, mediaType, filename) {
-        if (file is LocalFileState.Ready && loadState !is LocalSqliteLoadState.Loading) {
-            latestOnNonSqliteChanged(loadState == LocalSqliteLoadState.NotSqlite)
-            return@LaunchedWhenInteractive
-        }
-        val nextState =
-            when (file) {
-                LocalFileState.Loading -> LocalSqliteLoadState.Loading
-                LocalFileState.Unavailable -> LocalSqliteLoadState.Unavailable
-                is LocalFileState.Ready -> {
-                    val readable =
-                        withContext(Dispatchers.IO) { file.file.isFile && file.file.canRead() }
-                    if (!readable) {
-                        LocalSqliteLoadState.Unavailable
-                    } else {
-                        when (val inspected = SqliteDatabaseReader.inspectSchema(file.file)) {
-                            is SqliteInspectResult.Ready ->
-                                LocalSqliteLoadState.Ready(file.file, inspected.index)
-                            SqliteInspectResult.Empty -> LocalSqliteLoadState.Empty
-                            SqliteInspectResult.Oversized -> LocalSqliteLoadState.Oversized
-                            SqliteInspectResult.NotSqlite -> LocalSqliteLoadState.NotSqlite
-                            SqliteInspectResult.Corrupt -> LocalSqliteLoadState.Invalid
-                        }
-                    }
-                }
-            }
-        loadState = nextState
-        latestOnNonSqliteChanged(nextState == LocalSqliteLoadState.NotSqlite)
-    }
-    val showLoading = rememberPreparationSkeleton(loadState == LocalSqliteLoadState.Loading)
-    val demotedNonSqlite = loadState == LocalSqliteLoadState.NotSqlite
+    val generic = inspection.genericFileType
     ArtifactReadingPreviewFrame(
         header =
             ArtifactReadingPreviewHeader(
                 icon =
-                    if (demotedNonSqlite) UiR.drawable.okou_ic_description
-                    else UiR.drawable.okou_ic_database,
-                title = filename,
+                    when {
+                        generic != null -> UiR.drawable.okou_ic_description
+                        item.kind == LocalFilePreviewKind.Zip -> UiR.drawable.okou_ic_folder_zip
+                        else -> UiR.drawable.okou_ic_database
+                    },
+                title = item.filename,
                 metadata =
-                    if (demotedNonSqlite) attachmentSummary("application/octet-stream", size, "")
-                    else attachmentSummary(mediaType, size, filename),
+                    if (generic != null) attachmentSummary(generic, item.size)
+                    else attachmentSummary(mediaType, item.size, item.filename),
             ),
         wide = wideDetail,
-        saveResult = saveResult,
-        sharing = sharing,
-        opening = opening,
-        shareSnackbar = shareSnackbar,
+        saveResult = chrome.saveResult,
+        sharing = chrome.sharing,
+        opening = chrome.opening,
+        shareSnackbar = chrome.shareSnackbar,
         modifier = modifier,
     ) {
         val surface = Modifier.fillMaxWidth().testTag("artifact_preview_surface")
-        when (val state = loadState) {
-            is LocalSqliteLoadState.Ready ->
-                ArtifactSqliteOverviewBody(
-                    index = state.index,
+        when {
+            inspection != null ->
+                FilePreviewBody(
+                    content = inspection,
                     active = active,
-                    onOpenObject = { schemaObject -> onOpenObject(state.file, schemaObject) },
                     modifier = surface,
+                    onOpenEntry = onOpenEntry,
+                    onOpenObject = onOpenObject,
                     returnFocusKey = returnFocusKey,
                     onReturnFocusConsumed = onReturnFocusConsumed,
+                    find = find,
+                    onOpenWith = onOpenWith,
+                    openWithEnabled = openWithEnabled,
                 )
-            LocalSqliteLoadState.Unavailable ->
+            file is LocalFileState.Unavailable ->
                 Box(surface) { PreviewStatus(MediaR.string.artifact_preview_unavailable) }
-            LocalSqliteLoadState.Oversized ->
+            showLoading ->
                 Box(surface) {
-                    PreviewStatus(
-                        ArtifactsR.string.artifact_sqlite_too_large,
-                        onOpenWith = onOpenWith,
-                        openWithEnabled = openWithEnabled,
-                        openWithFocusable = interactiveActive,
+                    PreviewLoading(
+                        Modifier.fillMaxWidth().aspectRatio(PreviewAspectRatio),
+                        announce = active && LocalDestinationInteractive.current,
                     )
-                }
-            LocalSqliteLoadState.Empty ->
-                Box(surface) { PreviewStatus(ArtifactsR.string.artifact_sqlite_empty) }
-            LocalSqliteLoadState.NotSqlite ->
-                Box(surface) {
-                    PreviewStatus(
-                        MediaR.string.artifact_preview_unsupported,
-                        onOpenWith = onOpenWith,
-                        openWithEnabled = openWithEnabled,
-                        openWithFocusable = interactiveActive,
-                    )
-                }
-            LocalSqliteLoadState.Invalid ->
-                Box(surface) {
-                    PreviewStatus(
-                        ArtifactsR.string.artifact_sqlite_invalid,
-                        onOpenWith = onOpenWith,
-                        openWithEnabled = openWithEnabled,
-                        openWithFocusable = interactiveActive,
-                    )
-                }
-            LocalSqliteLoadState.Loading ->
-                if (showLoading) {
-                    Box(surface) {
-                        PreviewLoading(
-                            Modifier.fillMaxWidth().aspectRatio(PreviewAspectRatio),
-                            announce = interactiveActive,
-                        )
-                    }
                 }
         }
     }

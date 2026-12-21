@@ -1,11 +1,16 @@
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { cn, RailViewport } from "@okouai/ui";
-import { useLastResolved, useSet } from "ccstate-react";
-import type { ComponentPropsWithoutRef, RefCallback } from "react";
+import { useGet, useLastResolved, useSet } from "ccstate-react";
+import type { TemplatePreviewEvents } from "./template-card.tsx";
+import type { ComponentPropsWithoutRef } from "react";
+import { pageSignal$ } from "../../signals/page-signal.ts";
+import { detach, Reason } from "../../signals/utils.ts";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import {
   bindWebsitePreviews$,
   commitWebsitePreviews$,
+  startAmbientClip$,
+  stopAmbientClip$,
 } from "../../signals/okou-page/website-motion-preview.ts";
 
 // Keep the same scroll window and focus while the switch is resolving.
@@ -35,14 +40,40 @@ export function TemplatePreviewGroup({
   );
 }
 
+export function useAmbientClipEvents(): TemplatePreviewEvents {
+  const signal = useGet(pageSignal$);
+  const start = useSet(startAmbientClip$);
+  const stop = useSet(stopAmbientClip$);
+  return {
+    onPointerEnter: (event) => {
+      if (event.pointerType === "mouse") {
+        detach(start(event.currentTarget, "hover", signal), Reason.DomCallback);
+      }
+    },
+    onPointerLeave: (event) => {
+      if (event.pointerType === "mouse") {
+        stop(event.currentTarget, "hover");
+      }
+    },
+    onFocus: (event) => {
+      if (event.currentTarget.matches(":focus-visible")) {
+        detach(start(event.currentTarget, "focus", signal), Reason.DomCallback);
+      }
+    },
+    onBlur: (event) => {
+      stop(event.currentTarget, "focus");
+    },
+  };
+}
+
 export function TemplateCoverImage({
   coverUrl,
   previewVideoUrl,
-  hoverVideoRef,
+  ambient,
 }: {
   readonly coverUrl: string;
   readonly previewVideoUrl?: string | undefined;
-  readonly hoverVideoRef?: RefCallback<HTMLVideoElement>;
+  readonly ambient?: boolean;
 }) {
   return (
     <>
@@ -55,7 +86,7 @@ export function TemplateCoverImage({
       {previewVideoUrl && (
         <video
           key={previewVideoUrl}
-          ref={hoverVideoRef}
+          data-ambient={ambient ? "" : undefined}
           data-preview-url={previewVideoUrl}
           muted
           playsInline
@@ -74,7 +105,7 @@ export function TemplateCoverImage({
           }}
           className={cn(
             "pointer-events-none absolute inset-0 size-full object-cover opacity-0 data-[playing]:opacity-100 motion-reduce:hidden",
-            hoverVideoRef
+            ambient
               ? "hidden data-[active]:block"
               : "motion-safe:transition-opacity motion-safe:duration-200",
           )}

@@ -1,11 +1,13 @@
 import { nodeMemberVersions$ } from "../services/node-access-versions";
-import { redeemStreamPairing$ } from "../services/node-stream-pairing";
 import {
   type IrohHostTransport,
   NODE_V3_PRESENCE,
   NODE_TUNNEL_V3_CAPABILITY,
 } from "@okouai/api-contracts/contracts/node-tunnel";
-import { REMOTE_SHARE_CAPABILITY } from "@okouai/api-contracts/contracts/remote-devices";
+import {
+  REMOTE_SHARE_CAPABILITY,
+  REMOTE_UPDATE_CAPABILITY,
+} from "@okouai/api-contracts/contracts/remote-devices";
 import { desktopUpgradeRequired } from "../../lib/desktop-compatibility";
 import {
   command,
@@ -28,7 +30,10 @@ import {
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { authorization$, setResHeader$ } from "../context/hono";
 import { clerkRateLimit, clerkReadUnavailable } from "../external/clerk";
-import { createComputerUseHostRealtimeToken } from "../external/realtime";
+import {
+  createComputerUseHostRealtimeToken,
+  publishRequiredComputerUpdateSafely,
+} from "../external/realtime";
 import {
   isNodeHostCredential,
   resolveComputerUseHost$,
@@ -39,6 +44,7 @@ import {
 import { settle } from "../utils";
 import type { RouteEntry } from "../route-entry";
 import {
+  requiredHostUpgrade,
   enrollNodeComputerUseHost$,
   startComputerUseHost$,
   startNodeComputerUseHost$,
@@ -489,31 +495,6 @@ const v3Access$ = hostBodyHandler(
     };
   },
 );
-const v3Pair$ = hostBodyHandler(
-  pathParamsOf(contract.v3Pair),
-  bodyResultOf(contract.v3Pair),
-  async ({ set }, { auth, params, body }, signal) => {
-    const authority = {
-      ...auth.identity,
-      ...params,
-      connectionGeneration: body.connectionGeneration,
-    };
-    const host = await set(resolveComputerUseHost$, authority, signal);
-    if (!host?.supportedCapabilities.includes(NODE_V3_PRESENCE)) {
-      return invalidConnection;
-    }
-    set(setResHeader$, "Cache-Control", "private, no-store");
-    const pairingKey = await set(
-      redeemStreamPairing$,
-      authority,
-      body.ticketId,
-      signal,
-    );
-    return pairingKey
-      ? { status: 200 as const, body: { pairingKey } }
-      : invalidConnection;
-  },
-);
 const realtimeToken$ = hostBodyHandler(
   pathParamsOf(contract.realtimeToken),
   bodyResultOf(contract.realtimeToken),
@@ -524,6 +505,14 @@ const realtimeToken$ = hostBodyHandler(
       return invalidConnection;
     }
     const token = await createComputerUseHostRealtimeToken(authority, signal);
+    // An idle host can renew its presence indefinitely without a state change.
+    // Keep its subscription alive to deliver the update on this generation.
+    if (
+      host.supportedCapabilities.includes(REMOTE_UPDATE_CAPABILITY) &&
+      requiredHostUpgrade(host)
+    ) {
+      publishRequiredComputerUpdateSafely(authority);
+    }
     return { status: 200 as const, body: token };
   },
 );
@@ -666,7 +655,6 @@ export const computerUseSessionHostRoutes: readonly RouteEntry[] = [
   { route: contract.register, handler: hostRoute(register$) },
   { route: contract.state, handler: hostRoute(state$) },
   { route: contract.v3Access, handler: hostRoute(v3Access$) },
-  { route: contract.v3Pair, handler: hostRoute(v3Pair$) },
   { route: contract.realtimeToken, handler: hostRoute(realtimeToken$) },
   { route: contract.stop, handler: hostRoute(stop$) },
   { route: contract.revoke, handler: hostRoute(revoke$) },

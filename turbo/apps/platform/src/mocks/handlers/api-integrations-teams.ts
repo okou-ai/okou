@@ -10,6 +10,8 @@ let mockTeamsData: TeamsConnectStatus = {
   isAdmin: true,
   linkedAccounts: [],
   pendingInstallation: false,
+  tenantId: null,
+  tenantName: null,
   installUrl:
     "/api/teams/oauth/connect?flow=install&orgId=org_mock&userId=user_mock",
   connectUrl: "/api/teams/oauth/connect?orgId=org_mock&userId=user_mock",
@@ -22,6 +24,8 @@ export function resetMockTeamsIntegration(): void {
     isAdmin: true,
     linkedAccounts: [],
     pendingInstallation: false,
+    tenantId: null,
+    tenantName: null,
     installUrl:
       "/api/teams/oauth/connect?flow=install&orgId=org_mock&userId=user_mock",
     connectUrl: "/api/teams/oauth/connect?orgId=org_mock&userId=user_mock",

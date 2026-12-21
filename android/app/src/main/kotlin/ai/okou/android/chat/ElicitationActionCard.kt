@@ -136,12 +136,13 @@ internal fun ElicitationActionCard(
                 ) {
                     ConversationActionNote(ActionStatusNote(R.string.options_action_read_failed))
                 } else {
-                    ElicitationStatus(entry)
+                    ElicitationStatus(entry, savedDecision = showSavedDecision)
                 }
             }
             if (!entry.isReceipt) {
-                val submittingLabel = stringResource(R.string.elicitation_submitting)
+                val submittingLabel = stringResource(UiR.string.okou_action_submitting)
                 if (savedDecision != null) {
+                    val sendingLabel = stringResource(UiR.string.composer_sending)
                     val notifyLabel =
                         stringResource(
                             if (savedDecision.callback.refused) R.string.elicitation_notify_refusal
@@ -149,11 +150,11 @@ internal fun ElicitationActionCard(
                         )
                     ConversationActionButtons {
                         OkouActionButton(
-                            label = if (notifyPending) submittingLabel else notifyLabel,
+                            label = if (notifyPending) sendingLabel else notifyLabel,
                             onClick = { model.notifySavedDecision(request) },
                             modifier = Modifier.focusRequester(focus.requester),
                             enabled = actionsEnabled,
-                            layoutLabels = listOf(notifyLabel, submittingLabel),
+                            layoutLabels = listOf(notifyLabel, sendingLabel),
                             pending = notifyPending,
                         )
                     }
@@ -255,7 +256,10 @@ internal fun ElicitationActionModel.activeCard(
 }
 
 @Composable
-internal fun ElicitationStatus(entry: FollowupState) {
+internal fun ElicitationStatus(
+    entry: FollowupState,
+    savedDecision: Boolean = false,
+) {
     val status =
         when (entry) {
             FollowupState.Sent -> ActionStatusNote(R.string.elicitation_submitted)
@@ -263,9 +267,17 @@ internal fun ElicitationStatus(entry: FollowupState) {
                 ActionStatusNote(UiR.string.chat_followup_rejected, error = true)
             FollowupState.Revoked ->
                 ActionStatusNote(UiR.string.chat_followup_revoked, error = true)
-            FollowupState.Sending -> ActionStatusNote(R.string.elicitation_submitting)
+            FollowupState.Sending ->
+                ActionStatusNote(
+                    if (savedDecision) UiR.string.composer_sending
+                    else UiR.string.okou_action_submitting,
+                )
             FollowupState.Failed ->
-                ActionStatusNote(R.string.elicitation_write_failed, error = true)
+                ActionStatusNote(
+                    if (savedDecision) UiR.string.chat_connector_followup_failed
+                    else R.string.elicitation_write_failed,
+                    error = true,
+                )
             FollowupState.Idle -> null
         }
     status?.let { ConversationActionNote(it) }

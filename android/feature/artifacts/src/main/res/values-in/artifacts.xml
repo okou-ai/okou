@@ -1,8 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_resources_empty">Belum ada sumber daya chat</string>
+    <string name="chat_resources">Sumber daya chat</string>
+    <string name="chat_resources_back">Kembali ke sumber daya chat</string>
+    <string name="artifact_title">Artefak</string>
+    <string name="chat_resources_syncing">Menyinkronkan sumber daya chat</string>
+    <string name="chat_resources_related">Chat terkait</string>
+    <string name="chat_resources_related_access_lost">Chat terkait sudah tidak tersedia</string>
+    <string name="chat_resources_origin">Sumber</string>
+    <string name="chat_resources_workflows">Alur kerja yang pernah dipicu</string>
     <string name="artifact_scope_document_media">Media dokumen</string>
     <string name="artifact_type_filter">Filter berdasarkan jenis artefak</string>
-    <string name="artifact_all">Semua</string>
     <string name="artifact_filter_files">File</string>
     <string name="artifact_filter_sites">Situs web</string>
     <string name="artifact_filter_images">Gambar</string>
@@ -42,7 +50,6 @@
     <string name="artifact_link_load_failed">Tidak dapat memeriksa akses tautan</string>
     <string name="artifact_link_save_failed">Akses tidak dapat dikonfirmasi.</string>
     <string name="artifact_link_handoff_failed">Tidak dapat membuka panel berbagi Android</string>
-    <string name="artifact_link_who_can_access">Siapa yang dapat mengakses</string>
     <string name="artifact_workspace_link_hint">Anggota %1$s dan orang yang diundang dapat membuka tautan ini.</string>
     <string name="artifact_workspace_unnamed_hint">Anggota ruang kerja asal dan orang yang diundang dapat membuka tautan ini.</string>
     <string name="artifact_workspace_role_hint">Pilih peran untuk menggantikan peran ruang kerja sebelumnya.</string>
@@ -146,4 +153,10 @@
     <string name="artifact_sqlite_truncated_columns_exportable">Menampilkan %1$s kolom pertama. Simpan atau buka file untuk melihat tabel lengkap.</string>
     <string name="artifact_sqlite_truncated_rows_and_columns">Menampilkan %1$s baris dan %2$s kolom pertama.</string>
     <string name="artifact_sqlite_truncated_rows_and_columns_exportable">Menampilkan %1$s baris dan %2$s kolom pertama. Simpan atau buka file untuk melihat tabel lengkap.</string>
+    <string name="artifact_table_sort_ascending">Urutkan naik</string>
+    <string name="artifact_table_sort_descending">Urutkan turun</string>
+    <string name="artifact_table_sort_clear">Hapus urutan</string>
+    <string name="artifact_table_sorted_ascending">Diurutkan naik</string>
+    <string name="artifact_table_sorted_descending">Diurutkan turun</string>
+    <string name="artifact_table_not_sorted">Tidak diurutkan</string>
 </resources>

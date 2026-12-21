@@ -1,6 +1,6 @@
 {
   "name": "@okouai/connectors",
-  "version": "3.34.2",
+  "version": "3.36.0",
   "private": true,
   "type": "module",
   "exports": {
@@ -58,6 +58,7 @@
     },
     "./public-destination-policy": {
       "import": "./src/public-destination-policy.ts",
+      "require": "./src/public-destination-policy.ts",
       "types": "./src/public-destination-policy.ts"
     },
     "./firewall-metadata/credential-placeholder": {
@@ -122,7 +123,9 @@
     "@types/node": "^24.3.0",
     "@types/tr46": "5.0.1",
     "@typescript/native": "npm:typescript@7.0.2",
+    "esbuild": "0.28.2",
     "eslint": "^9.34.0",
+    "miniflare": "5.20261012.0-beta",
     "msw": "^2.13.2",
     "oxlint": "^1.75.0",
     "oxlint-tsgolint": "7.0.2001",

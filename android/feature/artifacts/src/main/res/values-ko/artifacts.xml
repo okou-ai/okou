@@ -1,8 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_resources_empty">아직 채팅 자료가 없습니다</string>
+    <string name="chat_resources">대화 자료</string>
+    <string name="chat_resources_back">대화 자료로 돌아가기</string>
+    <string name="artifact_title">결과물</string>
+    <string name="chat_resources_syncing">대화 자료 동기화 중</string>
+    <string name="chat_resources_related">관련 채팅</string>
+    <string name="chat_resources_related_access_lost">관련 채팅을 더 이상 사용할 수 없습니다</string>
+    <string name="chat_resources_origin">출처</string>
+    <string name="chat_resources_workflows">이전에 실행된 워크플로</string>
     <string name="artifact_scope_document_media">문서 내 미디어</string>
     <string name="artifact_type_filter">결과물 유형으로 필터링</string>
-    <string name="artifact_all">전체</string>
     <string name="artifact_filter_files">파일</string>
     <string name="artifact_filter_sites">웹사이트</string>
     <string name="artifact_filter_images">이미지</string>
@@ -42,7 +50,6 @@
     <string name="artifact_link_load_failed">링크 액세스를 확인할 수 없습니다</string>
     <string name="artifact_link_save_failed">액세스 권한 변경을 확인하지 못했습니다.</string>
     <string name="artifact_link_handoff_failed">Android 공유 패널을 열 수 없습니다</string>
-    <string name="artifact_link_who_can_access">액세스할 수 있는 사람</string>
     <string name="artifact_workspace_link_hint">%1$s 구성원과 초대받은 사람이 이 링크를 열 수 있습니다.</string>
     <string name="artifact_workspace_unnamed_hint">원래 워크스페이스의 구성원과 초대받은 사람이 이 링크를 열 수 있습니다.</string>
     <string name="artifact_workspace_role_hint">이전 워크스페이스 역할을 대체할 역할을 선택하세요.</string>
@@ -146,4 +153,10 @@
     <string name="artifact_sqlite_truncated_columns_exportable">처음 %1$s열만 표시 중입니다. 전체 표를 보려면 파일을 저장하거나 여세요.</string>
     <string name="artifact_sqlite_truncated_rows_and_columns">처음 %1$s행 및 %2$s열만 표시 중입니다.</string>
     <string name="artifact_sqlite_truncated_rows_and_columns_exportable">처음 %1$s행 및 %2$s열만 표시 중입니다. 전체 표를 보려면 파일을 저장하거나 여세요.</string>
+    <string name="artifact_table_sort_ascending">오름차순 정렬</string>
+    <string name="artifact_table_sort_descending">내림차순 정렬</string>
+    <string name="artifact_table_sort_clear">정렬 해제</string>
+    <string name="artifact_table_sorted_ascending">오름차순 정렬됨</string>
+    <string name="artifact_table_sorted_descending">내림차순 정렬됨</string>
+    <string name="artifact_table_not_sorted">정렬 안 됨</string>
 </resources>

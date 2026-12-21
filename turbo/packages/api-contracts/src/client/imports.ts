@@ -658,7 +658,6 @@ export const clientContractImportManifest = [
       "cronRunEstimatesContract",
       "cronSnapshotChatEventsContract",
       "cronSteerRunTimeBudgetContract",
-      "cronSyncSkillsContract",
       "cronTelegramCleanupContract",
     ],
     bindings: [],
@@ -1327,7 +1326,7 @@ export const clientContractImportManifest = [
   },
   {
     module: "node-tunnel",
-    contracts: ["nodeTunnelContract"],
+    contracts: ["nodeTunnelContract", "threadNodeContract"],
     bindings: [],
   },
   {
@@ -1617,8 +1616,8 @@ export const clientContractImportManifest = [
     bindings: [],
   },
   {
-    module: "runner-home-backups",
-    contracts: ["runnerHomeBackupsContract"],
+    module: "runner-session-backups",
+    contracts: ["runnerSessionBackupsContract"],
     bindings: [],
   },
   {

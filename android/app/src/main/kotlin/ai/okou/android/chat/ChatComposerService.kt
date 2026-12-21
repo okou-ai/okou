@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.CreatedThread
 import ai.okou.android.api.generated.DraftReceipt
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant4
+import ai.okou.android.workflows.ComposerWorkflowService
 import kotlinx.serialization.json.JsonObject
 
 data class InputObservation(

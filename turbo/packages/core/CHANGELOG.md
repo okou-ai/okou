@@ -17,6 +17,103 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1012.0](https://github.com/okou-ai/okou/compare/core-v8.1011.0...core-v8.1012.0) (2026-12-21)
+
+
+### Features
+
+* **android:** sync official template previews from core ([#58028](https://github.com/okou-ai/okou/issues/58028)) ([bcae9a9](https://github.com/okou-ai/okou/commit/bcae9a96c1bc62c8371aebd1d702905a84ded644))
+
+## [8.1011.0](https://github.com/okou-ai/okou/compare/core-v8.1010.0...core-v8.1011.0) (2026-12-20)
+
+
+### Features
+
+* connect sandbox services through run-owned thread nodes ([#58002](https://github.com/okou-ai/okou/issues/58002)) ([99e338e](https://github.com/okou-ai/okou/commit/99e338ebcffa77a1daaa6a29f7ff26d1d6743abe))
+* **runner:** restore the previous session in a fresh guest after local reuse misses ([#57998](https://github.com/okou-ai/okou/issues/57998)) ([cfa43e5](https://github.com/okou-ai/okou/commit/cfa43e5f8e08c591248425673d04e647f5532181))
+
+
+### Refactoring
+
+* require current node, desktop and web clients and retire quic stream pairing ([#58008](https://github.com/okou-ai/okou/issues/58008)) ([706aaf4](https://github.com/okou-ai/okou/commit/706aaf469a4435acf8d63e5edabb1befcafc1073))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.86.0
+
+## [8.1010.0](https://github.com/okou-ai/okou/compare/core-v8.1009.0...core-v8.1010.0) (2026-12-20)
+
+
+### Features
+
+* **api:** prepare thread-addressed sandbox nodes and instance-bound tickets ([#57948](https://github.com/okou-ai/okou/issues/57948)) ([3be330e](https://github.com/okou-ai/okou/commit/3be330e69a3fb2c9d02af56ce511a9e72bfaa356))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.85.0
+
+## [8.1009.0](https://github.com/okou-ai/okou/compare/core-v8.1008.0...core-v8.1009.0) (2026-12-20)
+
+
+### Features
+
+* **api:** use workers for previews, add lab routing and fix app store connect signing ([#57936](https://github.com/okou-ai/okou/issues/57936)) ([2f15667](https://github.com/okou-ai/okou/commit/2f15667d817dff79edd7cf024f76602ddd297c07))
+* **app:** preview image templates and create six-page brand guides ([#57972](https://github.com/okou-ai/okou/issues/57972)) ([6224934](https://github.com/okou-ai/okou/commit/6224934d27fd429feda49168037b42e06a664774))
+* **app:** roll out the enterprise plan card to everyone ([#57966](https://github.com/okou-ai/okou/issues/57966)) ([7f72b04](https://github.com/okou-ai/okou/commit/7f72b046afebf5447478ec3f9b3264a24e50d21e))
+* **app:** roll out the tools settings cards to everyone ([#57968](https://github.com/okou-ai/okou/issues/57968)) ([85f3a3c](https://github.com/okou-ai/okou/commit/85f3a3cdd24b43dcaa10282d1de7f8185bbb713a))
+
+
+### Performance Improvements
+
+* load system guides on demand instead of mounting startup skills ([#57967](https://github.com/okou-ai/okou/issues/57967)) ([a85b883](https://github.com/okou-ai/okou/commit/a85b883f6be35516bf40996d1e388b88ca7f8701))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.84.0
+
+## [8.1008.0](https://github.com/okou-ai/okou/compare/core-v8.1007.0...core-v8.1008.0) (2026-12-20)
+
+
+### Features
+
+* localize relay regions from the authorized tunnel directory ([#57951](https://github.com/okou-ai/okou/issues/57951)) ([0c2a90b](https://github.com/okou-ai/okou/commit/0c2a90b8257b5396ae1910f17e6f571aa70613b7))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.83.0
+
+## [8.1007.0](https://github.com/okou-ai/okou/compare/core-v8.1006.1...core-v8.1007.0) (2026-12-20)
+
+
+### Features
+
+* enable session output RPC by default for everyone ([#57930](https://github.com/okou-ai/okou/issues/57930)) ([84b25e1](https://github.com/okou-ai/okou/commit/84b25e14fa1b476ee08aca43c461712d38408d6d))
+* keep for you suggestions current with passive inner voice ([#57924](https://github.com/okou-ai/okou/issues/57924)) ([1c37c14](https://github.com/okou-ai/okou/commit/1c37c14d5df627f8deb041bcca8e20d164f0d574))
+
+
+### Refactoring
+
+* retire legacy device access and simplify tunnel streams and skill parsing ([#57897](https://github.com/okou-ai/okou/issues/57897)) ([081268e](https://github.com/okou-ai/okou/commit/081268e6bde6a009acddcb6236840ca2085b319e))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.82.0
+
 ## [8.1006.1](https://github.com/okou-ai/okou/compare/core-v8.1006.0...core-v8.1006.1) (2026-12-20)
 
 

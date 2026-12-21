@@ -9,7 +9,6 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
-import ai.okou.android.LocalSystemTimeFormatRevision
 import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.R
 import ai.okou.android.ScopedEntryLifecycleOwner
@@ -22,7 +21,7 @@ import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberReducedMotion
-import ai.okou.android.rememberSystemTimeFormatRevisionState
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.state.ConversationSharePosition
 import ai.okou.android.state.rememberConversationSharePosition
@@ -427,10 +426,8 @@ internal fun ConversationRoute(
                         !readingTarget.isRun -> readingTarget.id
                         else ->
                             content
-                                .asSequence()
-                                .flatMap { (it.earlier + it.message).asSequence() }
-                                .firstOrNull { it.runId == readingTarget.id }
-                                ?.id
+                                .firstOrNull { it.message.runId == readingTarget.id }
+                                ?.firstMessageId
                     }
                 }
             key(model, threadId) {
@@ -568,7 +565,8 @@ internal fun ConversationRoute(
                     remember(restoredAnchor, timeline) {
                         restoredAnchor?.let { anchor ->
                             timeline.indexOfFirst {
-                                it is ConversationMessage && it.includes(anchor.eventId)
+                                it is ConversationMessage &&
+                                    (it.key == anchor.eventId || it.includes(anchor.eventId))
                             }
                         } ?: -1
                     }
@@ -1001,16 +999,18 @@ internal fun ConversationRoute(
                 val sourceFocus = artifactActions?.restoreKey ?: restoringLink
                 val imageReply = imageFocusReply(sourceFocus)
                 val attachmentMessage = attachmentFocusMessage(sourceFocus)
+                val artifactTurn = artifactCardFocusTurn(sourceFocus)
                 val returnMessage =
                     imageReply
                         ?: attachmentMessage
-                        ?: artifactCardFocusTurn(sourceFocus)
+                        ?: artifactTurn
                         ?: triggerFocusMessage(restoringLink)
                         ?: markdownLinkFocusReply(restoringLink)
                 if (destinationResumed && returnMessage != null && readingReady) {
                     LaunchedEffect(sourceFocus, visibleTimeline) {
                         val index = visibleTimeline.indexOfFirst {
-                            it is ConversationMessage && it.includes(returnMessage)
+                            it is ConversationMessage &&
+                                (it.key == artifactTurn || it.includes(returnMessage))
                         }
                         val keyboardMode = inputMode.inputMode == InputMode.Keyboard
                         if (index < 0 && (!keyboardMode || timelineFocus.requestFocus())) {
@@ -1119,7 +1119,6 @@ internal fun ConversationRoute(
                 val avatarPlayback =
                     if (animateCurrentTurn && !reducedMotion) rememberReplyAvatarPlayback()
                     else null
-                val timeFormatRevision = rememberSystemTimeFormatRevisionState()
                 val htmlViewport =
                     if (htmlPreviewEnabled) {
                         val context = LocalContext.current
@@ -1145,7 +1144,6 @@ internal fun ConversationRoute(
                             LocalConversationBrowserUnavailable provides browserUnavailable,
                             LocalConversationOverlayEpoch provides overlayDismissEpoch,
                             LocalHtmlViewport provides htmlViewport,
-                            LocalSystemTimeFormatRevision provides timeFormatRevision,
                         ) {
                             val markdownTimeFormat = rememberMarkdownTimeFormat()
                             LazyColumn(
@@ -1616,7 +1614,7 @@ internal fun ConversationRoute(
                                         }
                                         if (replyIndex >= 0) position.scrollToItem(replyIndex + 1)
                                     }
-                                    timelineFocus.requestFocus()
+                                    timelineFocus.restoreFocusIfKeyboard(inputMode)
                                 }
                             }
                             if (feedback != null && queueFeedback == null) {
@@ -1841,7 +1839,13 @@ private fun LazyListState.restoreSharePosition(
     position: ConversationSharePosition,
     source: List<ConversationTimelineRow>? = null,
 ) {
-    val index = rows.indexOfFirst { it.key == position.key }
+    // A grouped reply can split into several choices. The reverse list anchors its bottom edge.
+    val anchorKeys = buildSet {
+        add(position.key)
+        val anchor = source?.firstOrNull { it.key == position.key }
+        if (anchor is ConversationMessage) anchor.results.mapTo(this) { it.id }
+    }
+    val index = rows.indexOfFirst { it.key in anchorKeys }
     if (index >= 0) {
         requestScrollToItem(index + 1, position.offset)
         return
@@ -2112,7 +2116,7 @@ private fun ConversationJump(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                painterResource(R.drawable.ic_arrow_downward),
+                painterResource(UiR.drawable.okou_ic_arrow_downward),
                 null,
                 Modifier.size(if (iconOnly) 20.dp else 16.dp),
             )

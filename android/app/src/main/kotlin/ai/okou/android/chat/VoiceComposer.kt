@@ -401,7 +401,7 @@ private fun VoiceUploadFailure(
     onRetry: () -> Unit,
 ) {
     val failed = stringResource(R.string.chat_attachment_failed)
-    val retry = stringResource(UiR.string.retry)
+    val retry = stringResource(UiR.string.okou_retry)
     val status = if (clip.canRetryUpload) attachmentRetryStatus(failed, retry) else failed
     val action =
         if (clip.canRetryUpload)

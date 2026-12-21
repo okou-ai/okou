@@ -28,12 +28,7 @@ class OkouThemeModeTest {
         assertTrue(OkouThemeMode.SYSTEM.resolveDark(systemDark = true))
         assertFalse(OkouThemeMode.SYSTEM.resolveDark(systemDark = false))
     }
-}
 
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [35])
-class OkouThemeTest {
     @Test
     fun geistVariableFontUsesResourceAndWeightForEquality() {
         assertEquals(
@@ -49,7 +44,12 @@ class OkouThemeTest {
             GeistVariableFont(R.font.geist, FontWeight.Medium),
         )
     }
+}
 
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35])
+class OkouThemeTest {
     @Test
     @Config(sdk = [28, 35])
     fun geistFontFamilyResolvesMatchingTypefaceWeightsAndItalic() {

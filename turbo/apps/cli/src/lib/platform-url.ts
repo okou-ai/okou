@@ -1,3 +1,7 @@
+import {
+  derivePlatformServiceOrigin,
+  okouApiWorkerPreviewJobRef,
+} from "@okouai/core/platform-service-origin";
 import { getApiUrl } from "./api/config";
 import { getOkouAppUrl } from "./okou-env";
 
@@ -7,7 +11,7 @@ import { getOkouAppUrl } from "./okou-env";
  *   api.okou.ai                   → app.okou.ai
  *   www.okou.ai                   → app.okou.ai
  *   platform.okou.ai              → app.okou.ai
- *   staging-api.vm6.ai            → staging-app.omby.ai
+ *   okou-api-preview-staging.vm0.workers.dev → staging-app.omby.ai
  *   pr-123-api.vm6.ai             → pr-123-app.omby.ai
  *   tunnel-user-host-www.vm7.ai   → tunnel-user-host-app.vm7.ai
  *   localhost:3000                → localhost:3000
@@ -15,6 +19,12 @@ import { getOkouAppUrl } from "./okou-env";
  */
 export function toPlatformUrl(apiUrl: string): URL {
   const parsed = new URL(apiUrl);
+  if (okouApiWorkerPreviewJobRef(parsed.hostname)) {
+    parsed.host = new URL(
+      derivePlatformServiceOrigin(parsed.origin, "app"),
+    ).host;
+    return parsed;
+  }
   const parts = parsed.hostname.split(".");
   const serviceLabel = parts[0]!;
   if (serviceLabel.endsWith("-www")) {

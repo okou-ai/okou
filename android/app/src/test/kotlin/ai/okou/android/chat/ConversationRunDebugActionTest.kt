@@ -87,7 +87,7 @@ class ConversationRunDebugActionTest {
                         actions =
                             ResolvedTurnActions(
                                 debugRunId = SAMPLE_RUN_ID,
-                                copyReply = reply,
+                                copyReply = listOf(reply),
                                 shareReplyId = reply.id,
                                 usageRunId = SAMPLE_RUN_ID,
                                 usageResult = usage,
@@ -143,7 +143,7 @@ class ConversationRunDebugActionTest {
                             actions =
                                 ResolvedTurnActions(
                                     debugRunId = SAMPLE_RUN_ID,
-                                    copyReply = reply,
+                                    copyReply = listOf(reply),
                                     shareReplyId = reply.id,
                                 ),
                             onShare = { true },
@@ -189,7 +189,7 @@ class ConversationRunDebugActionTest {
                             actions =
                                 ResolvedTurnActions(
                                     debugRunId = SAMPLE_RUN_ID,
-                                    copyReply = reply,
+                                    copyReply = listOf(reply),
                                     shareReplyId = reply.id,
                                     usageRunId = SAMPLE_RUN_ID,
                                     usageResult = usage,

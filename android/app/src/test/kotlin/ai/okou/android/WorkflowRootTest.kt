@@ -2043,7 +2043,7 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
 internal class WorkflowSearchRootTest : WorkflowRootTestFixture() {
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h800dp")
-    fun wideArtifactSearchPreviewKeepsTheWorkflowDraftReturnPath() {
+    fun wideArtifactSearchPreviewKeepsTheWorkflowDraftReturnPath() = withHardwareKeyboard {
         val fixture = ArtifactApiFixture(app.fixture.chats).also { it.install() }
         openAutomations()
         useInChat()

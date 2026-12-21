@@ -18,11 +18,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -111,6 +115,30 @@ class ChatMessageAttachmentsTest {
             compose.onNodeWithText("notes.txt").performClick()
             assertEquals(1, opened.size)
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w400dp-h800dp-mdpi")
+    fun centersOneSentImageAtFourByThreeAcrossWidths() {
+        val width = mutableStateOf(400.dp)
+        val image = ChatAttachmentReference("image", "Rollout diagram.png", "image/png")
+        val entry =
+            ConversationMessage(
+                HistoryMessage("message", null, HistoryRole.User, listOf(image.historyBlock())),
+            )
+        compose.setContent {
+            OkouTheme { Box(Modifier.width(width.value)) { ConversationMessageRow(entry) } }
+        }
+
+        val attachment = compose.onNodeWithContentDescription(image.filename)
+        attachment.assertWidthIsEqualTo(240.dp).assertHeightIsEqualTo(180.dp)
+        val wide = attachment.getUnclippedBoundsInRoot()
+        val group = compose.onNodeWithTag("chat-message-attachments").getUnclippedBoundsInRoot()
+        assertEquals(10.dp, wide.left - group.left)
+        assertEquals(10.dp, group.right - wide.right)
+
+        compose.runOnIdle { width.value = 240.dp }
+        attachment.assertWidthIsEqualTo(172.dp).assertHeightIsEqualTo(129.dp)
     }
 
     private fun withNonTouchAttachments(

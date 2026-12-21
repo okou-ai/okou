@@ -77,20 +77,18 @@ async fn read<T: serde::de::DeserializeOwned>(ws: &mut Socket) -> Option<T> {
     serde_json::from_str(&text).ok()
 }
 
-async fn accept(tcp: TcpStream) -> Option<(Socket, Open, bool)> {
+async fn accept(tcp: TcpStream) -> Option<(Socket, Open)> {
     tcp.set_nodelay(true).ok()?;
     let host = tcp.local_addr().ok()?.to_string();
     let config = WebSocketConfig::default()
         .read_buffer_size(8192)
         .max_frame_size(Some(CHUNK))
         .max_message_size(Some(CHUNK));
-    let mut windowed = false;
     let mut ws = accept_hdr_async_with_config(
         tcp,
         |req: &Request, res: Response| {
             let headers = req.headers();
-            windowed = req.uri() == "/v3/window";
-            if (windowed || req.uri() == "/v3")
+            if req.uri() == "/v3/window"
                 && headers.get("host").is_some_and(|h| h == host.as_str())
                 && headers
                     .get("origin")
@@ -109,7 +107,7 @@ async fn accept(tcp: TcpStream) -> Option<(Socket, Open, bool)> {
     .await
     .ok()?;
     let open = read(&mut ws).await?;
-    Some((ws, open, windowed))
+    Some((ws, open))
 }
 
 #[derive(Deserialize)]
@@ -175,7 +173,7 @@ async fn handle(
     identity: IrohIdentity,
     sessions: Sessions,
 ) {
-    let Ok(Some((mut ws, open, windowed))) = timeout(HANDSHAKE, accept(tcp)).await else {
+    let Ok(Some((mut ws, open))) = timeout(HANDSHAKE, accept(tcp)).await else {
         return;
     };
     let challenge = match open {
@@ -201,7 +199,7 @@ async fn handle(
         _ = revoke.cancelled() => {}
         _ = ws.next() => {}
         result = dial => if let Ok(Ok(conn)) = result {
-            serve(ws, &endpoint, conn, sessions, revoke.clone(), windowed).await;
+            serve(ws, &endpoint, conn, sessions, revoke.clone()).await;
         }
     }
     endpoint.close().await;
@@ -225,23 +223,20 @@ fn network(endpoint: &iroh::Endpoint, conn: &Connection) -> serde_json::Value {
 
 struct StreamControl {
     cancel: CancellationToken,
-    // Legacy pages have native stream backpressure and never send credits.
-    window: Option<Semaphore>,
+    window: Semaphore,
 }
 
 impl StreamControl {
-    fn new(windowed: bool) -> Self {
+    fn new() -> Self {
         Self {
             cancel: CancellationToken::new(),
-            window: windowed.then(|| Semaphore::new(WINDOW)),
+            window: Semaphore::new(WINDOW),
         }
     }
 
     fn acknowledge(&self) {
-        if let Some(window) = &self.window
-            && window.available_permits() <= WINDOW / 2
-        {
-            window.add_permits(WINDOW / 2);
+        if self.window.available_permits() <= WINDOW / 2 {
+            self.window.add_permits(WINDOW / 2);
         }
     }
 }
@@ -252,7 +247,6 @@ async fn serve(
     conn: Connection,
     sessions: Sessions,
     revoke: CancellationToken,
-    windowed: bool,
 ) {
     let session = Uuid::new_v4();
     let key = Uuid::new_v4();
@@ -288,7 +282,7 @@ async fn serve(
                 Some(id) = streams.next() => { active.remove(&id); }
                 Some(socket) = incoming.recv(), if active.len() <= MAX_STREAMS => {
                     let id = Uuid::new_v4();
-                    let stream = Arc::new(StreamControl::new(windowed));
+                    let stream = Arc::new(StreamControl::new());
                     active.insert(id, stream.clone());
                     streams.push(forward(&conn, socket, key, id, stream));
                 }
@@ -338,9 +332,12 @@ async fn forward(
         loop {
             // Stop reading QUIC while the browser consumer is behind. The
             // control socket can still return credit or interrupt both halves.
-            if let Some(window) = &control.window {
-                window.acquire().await.map_err(io::Error::other)?.forget();
-            }
+            control
+                .window
+                .acquire()
+                .await
+                .map_err(io::Error::other)?
+                .forget();
             let Some(n) = recv.read(&mut buf).await.map_err(io::Error::other)? else {
                 break;
             };
@@ -378,7 +375,7 @@ mod tests {
         tungstenite::{client::IntoClientRequest, http::Uri},
     };
 
-    async fn sockets(origin: &'static str, path: &'static str) -> Option<(Socket, Socket, bool)> {
+    async fn sockets(origin: &'static str, path: &'static str) -> Option<(Socket, Socket)> {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let mut req = Uri::builder()
@@ -401,8 +398,8 @@ mod tests {
             },
             async { accept(listener.accept().await.unwrap().0).await }
         );
-        let (socket, _, windowed) = server?;
-        Some((client?, socket, windowed))
+        let (socket, _) = server?;
+        Some((client?, socket))
     }
 
     #[tokio::test]
@@ -412,28 +409,20 @@ mod tests {
                 .await
                 .is_none()
         );
-        assert!(sockets("null", "/v3").await.is_none());
+        assert!(sockets("null", "/v3/window").await.is_none());
     }
 
     #[tokio::test]
     async fn windowed_stream_resumes_on_credit_and_can_reset_at_zero_credit() {
         let (host, client, conn, remote) = test_pair().await;
         let sessions = Sessions::default();
-        let (mut commands, bridge, windowed) =
-            sockets("https://app.okou.ai", "/v3/window").await.unwrap();
+        let (mut commands, bridge) = sockets("https://app.okou.ai", "/v3/window").await.unwrap();
         let stop = CancellationToken::new();
-        let server = serve(
-            bridge,
-            &client,
-            conn,
-            sessions.clone(),
-            stop.clone(),
-            windowed,
-        );
+        let server = serve(bridge, &client, conn, sessions.clone(), stop.clone());
         let exchange = async {
             let ready = read::<serde_json::Value>(&mut commands).await.unwrap();
             let session: Uuid = serde_json::from_value(ready["session"].clone()).unwrap();
-            let (mut ws, socket, _) = sockets("https://app.okou.ai", "/v3/window").await.unwrap();
+            let (mut ws, socket) = sockets("https://app.okou.ai", "/v3/window").await.unwrap();
             sessions
                 .lock()
                 .await
@@ -486,10 +475,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn legacy_upload_fin_still_allows_a_reply() {
+    async fn upload_fin_still_allows_a_reply() {
         let (host, client, conn, remote) = test_pair().await;
-        let (mut ws, socket, windowed) = sockets("https://app.okou.ai", "/v3").await.unwrap();
-        let stream = Arc::new(StreamControl::new(windowed));
+        let (mut ws, socket) = sockets("https://app.okou.ai", "/v3/window").await.unwrap();
+        let stream = Arc::new(StreamControl::new());
         let id = Uuid::new_v4();
         let pump = forward(&conn, socket, Uuid::new_v4(), id, stream);
         let exchange = async {

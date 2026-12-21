@@ -264,6 +264,7 @@ pub(super) async fn execute_reused_sandbox(
         .await;
     }
     let reuse_result = start.reuse_result;
+    let home_reuse_result = start.home_reuse_result;
     let attempt = execute_prepared_sandbox_attempt(
         PreparedSandboxRun {
             prepared_guest_runtime,
@@ -273,7 +274,7 @@ pub(super) async fn execute_reused_sandbox(
         config,
         start,
         telemetry,
-        inputs,
+        inputs.with_session_restore(context, run.params, home_reuse_result),
     )
     .await;
     if attempt.retry_inputs.is_some() {

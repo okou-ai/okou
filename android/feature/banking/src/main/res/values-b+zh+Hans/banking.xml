@@ -25,5 +25,4 @@
     <string name="banking_revoke">撤销</string>
     <string name="banking_revoke_title">撤销银行访问权限？</string>
     <string name="banking_revoke_body">Okou 将无法访问此工作区中所选的账户。银行连接将保留。</string>
-    <string name="banking_month">30 天</string>
 </resources>

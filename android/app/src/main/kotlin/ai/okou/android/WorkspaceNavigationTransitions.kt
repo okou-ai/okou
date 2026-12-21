@@ -372,18 +372,6 @@ internal fun appendDismissedComposerOption(
     return ((current - composerKey) + composerKey).takeLast(limit)
 }
 
-private fun settingsParentDestination(
-    settings: SettingsDestination?,
-    settingsReturnDirectly: Boolean,
-): SettingsDestination? =
-    when (settings) {
-        SettingsDestination.OpenSourceLicenseDetail -> SettingsDestination.OpenSourceLicenses
-        SettingsDestination.FeatureSwitches -> SettingsDestination.DeveloperOptions
-        null,
-        SettingsDestination.Overview -> null
-        else -> SettingsDestination.Overview.takeUnless { settingsReturnDirectly }
-    }
-
 internal sealed interface WorkspaceBackStep {
     data object CloseFind : WorkspaceBackStep
 
@@ -443,6 +431,12 @@ internal fun resolveWorkspaceBackStep(
                     resetReturnDirectly = true,
                     clearModelAccountsFailure = false,
                 )
+            SettingsDestination.MemberCreditBalances ->
+                WorkspaceBackStep.NavigateSettings(
+                    next = SettingsDestination.CreditBalance,
+                    resetReturnDirectly = false,
+                    clearModelAccountsFailure = false,
+                )
             SettingsDestination.Overview ->
                 WorkspaceBackStep.NavigateSettings(
                     next = null,
@@ -451,7 +445,7 @@ internal fun resolveWorkspaceBackStep(
                 )
             else ->
                 WorkspaceBackStep.NavigateSettings(
-                    next = settingsParentDestination(settings, settingsReturnDirectly),
+                    next = SettingsDestination.Overview.takeUnless { settingsReturnDirectly },
                     resetReturnDirectly = true,
                     clearModelAccountsFailure = false,
                 )
@@ -828,6 +822,16 @@ internal fun buildOuterBackStack(
                             overview,
                             WorkspaceScreen.Settings(
                                 SettingsDestination.DeveloperOptions,
+                                workspaceDepth,
+                            ),
+                        )
+                    SettingsDestination.MemberCreditBalances ->
+                        listOfNotNull(
+                            workflowBase,
+                            base,
+                            overview,
+                            WorkspaceScreen.Settings(
+                                SettingsDestination.CreditBalance,
                                 workspaceDepth,
                             ),
                         )

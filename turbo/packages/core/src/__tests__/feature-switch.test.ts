@@ -25,11 +25,10 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.Computers,
     FeatureSwitchKey.ChatForms,
     FeatureSwitchKey.ChatRunActivity,
-    FeatureSwitchKey.EnterprisePlanCard,
-    FeatureSwitchKey.ToolsSettingsCards,
+    FeatureSwitchKey.ThreadNodes,
+    FeatureSwitchKey.ForYouInnerVoice,
     FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.RealtimeDrafts,
-    FeatureSwitchKey.SessionOutputRpc,
     FeatureSwitchKey.MarkdownFootnotes,
     FeatureSwitchKey.RunEstimate,
     FeatureSwitchKey.WebsiteMotionPreviews,
@@ -50,9 +49,23 @@ describe("isFeatureEnabled", () => {
     }
   });
 
+  it.each([FeatureSwitchKey.CloudflareApi, FeatureSwitchKey.SessionRestore])(
+    "keeps %s opt-in even for staff",
+    (key) => {
+      const orgId = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
+      expect(getFeatureSwitchMetadata()[key].rolloutStage).toBe("alpha");
+      expect(isFeatureEnabled(key, {})).toBe(false);
+      expect(isFeatureEnabled(key, { orgId })).toBe(false);
+      expect(isFeatureEnabled(key, { orgId, overrides: { [key]: true } })).toBe(
+        true,
+      );
+    },
+  );
+
   it.each([
     [FeatureSwitchKey.ArtifactThreePointTiming, "internal"],
     [FeatureSwitchKey.OnDemandConnectorSkills, "released"],
+    [FeatureSwitchKey.SessionOutputRpc, "released"],
     [FeatureSwitchKey.RemoteBatchApproval, "released"],
     [FeatureSwitchKey.MailBatchSend, "released"],
     [FeatureSwitchKey.MailBounceStatus, "released"],
@@ -282,9 +295,7 @@ describe("getFeatureSwitchMetadata", () => {
     expect(metadata[FeatureSwitchKey.Banking].rolloutStage).toBe("alpha");
     expect(metadata[FeatureSwitchKey.Computers].rolloutStage).toBe("beta");
     expect(metadata[FeatureSwitchKey.RealtimeDrafts].rolloutStage).toBe("beta");
-    expect(metadata[FeatureSwitchKey.SessionOutputRpc].rolloutStage).toBe(
-      "beta",
-    );
+    expect(metadata[FeatureSwitchKey.ThreadNodes].rolloutStage).toBe("beta");
   });
 });
 

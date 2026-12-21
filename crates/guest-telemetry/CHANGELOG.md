@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.312](https://github.com/okou-ai/okou/compare/guest-telemetry-v0.3.311...guest-telemetry-v0.3.312) (2026-12-20)
+
+## [0.3.311](https://github.com/okou-ai/okou/compare/guest-telemetry-v0.3.310...guest-telemetry-v0.3.311) (2026-12-20)
+
+## [0.3.310](https://github.com/okou-ai/okou/compare/guest-telemetry-v0.3.309...guest-telemetry-v0.3.310) (2026-12-20)
+
 ## [0.3.309](https://github.com/okou-ai/okou/compare/guest-telemetry-v0.3.308...guest-telemetry-v0.3.309) (2026-12-20)
 
 ## [0.3.308](https://github.com/okou-ai/okou/compare/guest-telemetry-v0.3.307...guest-telemetry-v0.3.308) (2026-12-20)

@@ -287,7 +287,6 @@ export const clientDescriptorManifest = [
       "cronRunEstimatesContract",
       "cronSnapshotChatEventsContract",
       "cronSteerRunTimeBudgetContract",
-      "cronSyncSkillsContract",
       "cronTelegramCleanupContract",
     ],
   },
@@ -572,7 +571,7 @@ export const clientDescriptorManifest = [
   },
   {
     module: "node-tunnel",
-    contracts: ["nodeTunnelContract"],
+    contracts: ["nodeTunnelContract", "threadNodeContract"],
   },
   {
     module: "notifications",
@@ -694,8 +693,8 @@ export const clientDescriptorManifest = [
     contracts: ["runnerBrowserContract"],
   },
   {
-    module: "runner-home-backups",
-    contracts: ["runnerHomeBackupsContract"],
+    module: "runner-session-backups",
+    contracts: ["runnerSessionBackupsContract"],
   },
   {
     module: "runner-startup",

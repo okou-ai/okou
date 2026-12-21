@@ -152,7 +152,7 @@ sha2 = { version = "0.11", default-features = false }
 sigstore-verify = { version = "0.18", default-features = false }
 struson = { version = "0.8", default-features = false }
 subtle = { version = "2.6", default-features = false }
-sysinfo = { version = "0.39", default-features = false }
+sysinfo = { version = "0.40", default-features = false }
 tar = { version = "0.4", default-features = false }
 tempfile = { version = "3", default-features = false }
 thiserror = { version = "2", default-features = false }
@@ -172,7 +172,7 @@ unicode-normalization = { version = "0.1", default-features = false }
 ureq = { version = "3", default-features = false }
 url = { version = "2", default-features = false }
 uuid = { version = "1", default-features = false }
-vt100 = { version = "0.17", default-features = false }
+vt100 = { version = "0.18", default-features = false }
 wasm-bindgen = { version = "0.2.130", default-features = false }
 wasm-bindgen-futures = { version = "0.4.80", default-features = false }
 webpki-roots = { version = "1", default-features = false }

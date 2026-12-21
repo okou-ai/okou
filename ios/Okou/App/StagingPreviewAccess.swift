@@ -7,8 +7,8 @@
       apiURL: URL, bypass: String?, storage: HTTPCookieStorage = .shared
     ) {
       guard apiURL.scheme == "https", let host = apiURL.host,
-        host == "staging-api.vm6.ai"
-          || host.wholeMatch(of: #/pr-[0-9]+-api\.vm6\.ai/#) != nil,
+        host == "okou-api-preview-staging.vm0.workers.dev"
+          || host.wholeMatch(of: #/okou-api-preview-pr-[1-9][0-9]*\.vm0\.workers\.dev/#) != nil,
         let bypass, !bypass.isEmpty,
         let cookie = HTTPCookie(properties: [
           .name: "x-vercel-protection-bypass", .value: bypass,

@@ -9,8 +9,10 @@ import ai.okou.android.chat.projectHistory
 import ai.okou.android.state.DirectoryOpeningRow
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
@@ -33,6 +35,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
@@ -43,8 +46,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -171,7 +177,82 @@ class DirectoryReturnFocusTest {
     }
 
     @Test
-    fun touchModeMissingRowFocusesNearestAlternativeOrFinishesWithoutFocusingFallback() {
+    fun touchReturnTracksARefreshingRowWithoutRequestingFocus() {
+        val returns = DirectoryReturnFocus()
+        returns.returningFrom("row", InputMode.Touch, keyboardOnly = false)
+        val request = checkNotNull(returns.pending)
+        val row = DirectoryReturnFocus.RowPosition("row", 3)
+        fun restore(refreshRow: DirectoryReturnFocus.RowPosition?) {
+            returns.restore(
+                request,
+                InputMode.Touch,
+                requestFocus = { error("Touch should not focus the row") },
+                requestFallback = { error("Touch should not focus the fallback") },
+                refreshRow = refreshRow,
+            )
+        }
+
+        restore(row)
+        assertSame(request, returns.pending)
+        assertSame(row, request.refreshRow)
+        restore(null)
+        assertNull(returns.pending)
+    }
+
+    @Test
+    fun draggingDuringRefreshKeepsTheNewReadingPositionWhenTheOpeningRowMoves() {
+        val returns = DirectoryReturnFocus()
+        returns.returningFrom("row-8", InputMode.Touch, keyboardOnly = false, rowOffset = 0)
+        val position = LazyListState()
+        var rows by mutableStateOf(List(60) { "row-$it" })
+        var refreshing by mutableStateOf(true)
+        compose.setContent {
+            val row = remember { FocusRequester() }
+            val fallback = remember { FocusRequester() }
+            val target = returns.pending?.rowKey
+            Column(
+                Modifier.restoreDirectoryFocus(
+                    returns,
+                    ready = true,
+                    position = position,
+                    row = row,
+                    fallback = fallback,
+                    rowEnabled = true,
+                    revealRow =
+                        target?.let { DirectoryReturnFocus.RowPosition(it, rows.indexOf(it)) },
+                    refreshInProgress = refreshing,
+                ),
+            ) {
+                LazyColumn(Modifier.height(200.dp).testTag("directory"), state = position) {
+                    items(rows, key = { it }) { key ->
+                        val focus = if (key == target) Modifier.focusRequester(row) else Modifier
+                        Button(onClick = {}, modifier = focus) { Text(key) }
+                    }
+                }
+            }
+        }
+
+        compose.onNodeWithText("row-8").assertIsDisplayed().assertIsNotFocused()
+        compose.runOnIdle { assertEquals("row-8", returns.pending?.refreshRow?.key) }
+        compose.onNodeWithTag("directory").performTouchInput { swipeUp() }
+        fun firstVisible() =
+            rows[position.firstVisibleItemIndex] to position.firstVisibleItemScrollOffset
+        val afterDrag = compose.runOnIdle {
+            assertTrue(position.firstVisibleItemIndex > 8)
+            firstVisible()
+        }
+        compose.runOnIdle {
+            rows = listOf("new") + rows
+            refreshing = false
+        }
+        compose.runOnIdle {
+            assertEquals(afterDrag, firstVisible())
+            assertNull(returns.pending)
+        }
+    }
+
+    @Test
+    fun touchModeMissingRowLeavesBothTheNearestAlternativeAndFallbackUnfocused() {
         val returnFocus = DirectoryReturnFocus()
         var rows by mutableStateOf(listOf("row-0", "row-1", "row-2"))
         compose.setContent {
@@ -241,7 +322,8 @@ class DirectoryReturnFocusTest {
                 previousIndex = 2,
             )
         }
-        compose.onNodeWithTag("row-2").assertIsFocused()
+        for (key in rows) compose.onNodeWithTag(key).assertIsNotFocused()
+        compose.onNodeWithTag("fallback").assertIsNotFocused()
         compose.runOnIdle { assertNull(returnFocus.pending) }
 
         compose.runOnIdle {
@@ -322,6 +404,64 @@ class DirectoryReturnFocusTest {
             compose.waitUntil(5_000) { compose.runOnIdle { visit.results?.isEmpty() == true } }
             compose.onNodeWithTag("conversation_find_query").assertIsFocused()
         }
+
+    @Test
+    fun hubKeywordChangeCancelsDirectoryReturnFocusClearsOpeningRowsAndResetsScroll() {
+        var keyword by mutableStateOf("alpha")
+        val workflowFocus = pendingReturn()
+        val connectorFocus = pendingReturn()
+        val computersFocus = pendingReturn()
+        var workflowOpening: DirectoryOpeningRow? = DirectoryOpeningRow(3, 12)
+        var connectorOpening: DirectoryOpeningRow? = DirectoryOpeningRow(4, 24)
+        var computersOpening: DirectoryOpeningRow? = DirectoryOpeningRow(5, 36)
+        lateinit var workflowPos: LazyListState
+        lateinit var connectorPos: LazyListState
+        lateinit var computersPos: LazyListState
+
+        compose.setContent {
+            workflowPos = rememberLazyListState(initialFirstVisibleItemIndex = 3)
+            connectorPos = rememberLazyListState(initialFirstVisibleItemIndex = 4)
+            computersPos = rememberLazyListState(initialFirstVisibleItemIndex = 5)
+            ResetHubDirectoriesOnKeywordChange(
+                keyword = keyword,
+                workflowReturnFocus = workflowFocus,
+                clearWorkflowOpeningRow = { workflowOpening = null },
+                workflowPosition = workflowPos,
+                connectorReturnFocus = connectorFocus,
+                clearConnectorOpeningRow = { connectorOpening = null },
+                connectorPosition = connectorPos,
+                computersReturnFocus = computersFocus,
+                clearComputersOpeningRow = { computersOpening = null },
+                computersPosition = computersPos,
+            )
+        }
+
+        // Initial composition with unchanged keyword keeps pending return state intact.
+        compose.runOnIdle {
+            assertEquals("row", workflowFocus.pending?.rowKey)
+            assertEquals("row", connectorFocus.pending?.rowKey)
+            assertEquals("row", computersFocus.pending?.rowKey)
+            assertEquals(DirectoryOpeningRow(3, 12), workflowOpening)
+            assertEquals(DirectoryOpeningRow(4, 24), connectorOpening)
+            assertEquals(DirectoryOpeningRow(5, 36), computersOpening)
+        }
+
+        // Changing the search keyword cancels all three return focuses, clears opening rows,
+        // and resets scroll positions to index 0.
+        compose.runOnIdle { keyword = "beta" }
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(null, workflowFocus.pending)
+            assertEquals(null, connectorFocus.pending)
+            assertEquals(null, computersFocus.pending)
+            assertEquals(null, workflowOpening)
+            assertEquals(null, connectorOpening)
+            assertEquals(null, computersOpening)
+            assertEquals(0, workflowPos.firstVisibleItemIndex)
+            assertEquals(0, connectorPos.firstVisibleItemIndex)
+            assertEquals(0, computersPos.firstVisibleItemIndex)
+        }
+    }
 
     private fun singleEventTranscript(event: HistoryEvent) =
         listOf(event) to

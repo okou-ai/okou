@@ -3,6 +3,7 @@ import {
   literal,
   union,
   number,
+  record,
   object,
   string,
   url,
@@ -13,6 +14,7 @@ import {
 
 import { authHeadersSchema, initContract } from "./base";
 import { loopbackChallengeSchema } from "../validators/computer-use";
+import { ablyTokenRequestSchema } from "./realtime";
 import { apiErrorSchema } from "./errors";
 
 export const NODE_SERVICE_CAPABILITY = "node.service.v1";
@@ -37,7 +39,12 @@ export function supportsV3ServiceSessions(capabilities: readonly string[]) {
   );
 }
 
+// Hosts and sandboxes can report the entire directory returned by the API.
+export const MAX_IROH_RELAY_URLS = 16;
 export const irohRelayUrlSchema = url();
+const registeredRelayUrls = array(irohRelayUrlSchema)
+  .max(MAX_IROH_RELAY_URLS)
+  .default([]);
 
 export const irohEndpointIdSchema = string().regex(/^[0-9a-f]{64}$/);
 
@@ -45,22 +52,18 @@ export const irohHostTransportSchema = object({
   endpointId: irohEndpointIdSchema,
   endpointProof: string().regex(/^[A-Za-z0-9_-]{86}$/),
   proofTimestamp: number().int().positive(),
-  relayUrls: array(irohRelayUrlSchema).max(8).default([]),
+  relayUrls: registeredRelayUrls,
   directAddrs: array(string().min(1).max(128)).max(16).default([]),
 });
 
-export const irohSandboxTransportSchema = object({
-  endpointId: irohEndpointIdSchema,
-  endpointProof: string().regex(/^[A-Za-z0-9_-]{86}$/),
-  proofTimestamp: number().int().positive(),
-  relayUrls: array(irohRelayUrlSchema).max(8).default([]),
-  directAddrs: array(string().min(1).max(128)).max(16).default([]),
-});
+export const irohSandboxTransportSchema = object(irohHostTransportSchema.shape);
 
 export const nodeTunnelV3TargetSchema = object({
   nodeId: string(),
   endpointId: irohEndpointIdSchema,
   relayUrls: array(irohRelayUrlSchema),
+  /** Display region codes keyed by the authorized relay hosts for this dial. */
+  relayRegions: record(string(), string()).optional(),
   /** Short-lived signed Ed25519 token (`okr1.`) for the selected relays. */
   relayToken: string().min(1).optional(),
   directAddrs: array(string().min(1)),
@@ -129,6 +132,36 @@ const sandboxTargetSchema = union([
     }),
 ]);
 
+// The API derives the Thread, Run and assignment from the authenticated
+// dispatch. Service publication stays local to the endpoint.
+export const threadNodeRegistrationSchema = object({
+  irohTransport: irohHostTransportSchema,
+}).strict();
+
+// A Thread dial names one exact target. It cannot carry device operations,
+// a caller-selected Run, a bridge challenge or a replacement endpoint.
+export const threadNodeConnectSchema = object({
+  threadId: uuid(),
+  target: sandboxTargetSchema.brand<"ThreadNodeTarget">(),
+}).strict();
+
+export type ThreadNodeConnectRequest = zInfer<typeof threadNodeConnectSchema>;
+
+// Select the narrower schema from the authenticated principal, never from
+// a client-provided role. A custom agent publisher cannot serve Context.
+export const threadNodeBrowserConnectSchema = threadNodeConnectSchema.extend({
+  target: literal("svc:agent:context"),
+});
+
+export const threadNodeConnectResponseSchema = nodeTunnelV3ConnectResponseSchema
+  .pick({ ticket: true, ticketExp: true })
+  .extend({
+    target: nodeTunnelV3TargetSchema.extend({
+      nodeId: uuid(), // Stable Thread identity
+      runId: uuid(),
+    }),
+  });
+
 const sandboxErrors = {
   400: apiErrorSchema,
   401: apiErrorSchema,
@@ -151,6 +184,17 @@ const sandboxOfferSchema = sandboxLease.extend({
   irohRelays: array(irohRelayUrlSchema).min(1),
   irohRelayToken: string().min(1),
 });
+export const threadNodeRegistrationResponseSchema = sandboxOfferSchema
+  .pick({
+    runId: true,
+    nodeId: true,
+    keys: true,
+    subject: true,
+    irohRelays: true,
+    irohRelayToken: true,
+  })
+  .extend({ v3Channel: string().min(1) });
+
 const sandboxClaimSchema = object({
   authorization: sandboxAuthorizationSchema,
   v3: sandboxV3ConnectSchema,
@@ -250,7 +294,8 @@ export const nodeTunnelContract = initContract().router({
       ...sandboxErrors,
       503: apiErrorSchema,
     },
-    summary: "Pair one interactive stream on a live browser Control session",
+    summary:
+      "Retired iOS operation. Authenticated callers receive HOST_UNSUPPORTED",
   },
   connectV3: {
     method: "POST",
@@ -287,3 +332,43 @@ export type NodeTunnelV3ConnectResponse = zInfer<
 >;
 
 export type NodeTunnelService = zInfer<typeof nodeTunnelServiceSchema>;
+
+// Keep the installed device clients' view of connectV3 unchanged. The server
+// validates both shapes and dispatches by service before issuing credentials.
+const registeredEndpoint = object({
+  endpointId: irohEndpointIdSchema,
+}).strict();
+const threadErrors = { ...sandboxErrors, 503: apiErrorSchema };
+export const threadNodeContract = initContract().router({
+  register: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/register",
+    headers: authHeadersSchema,
+    body: threadNodeRegistrationSchema,
+    responses: { 200: threadNodeRegistrationResponseSchema, ...threadErrors },
+    summary: "Register the current Run's endpoint for its Thread",
+  },
+  unregister: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/unregister",
+    headers: authHeadersSchema,
+    body: registeredEndpoint,
+    responses: { 200: object({ ok: literal(true) }), ...threadErrors },
+    summary: "Withdraw this Run's matching endpoint",
+  },
+  realtimeToken: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/realtime-token",
+    headers: authHeadersSchema,
+    body: registeredEndpoint,
+    responses: { 200: ablyTokenRequestSchema, ...threadErrors },
+    summary: "Authenticate presence for this Run's registered endpoint",
+  },
+  connectV3: {
+    ...nodeTunnelContract.connectV3,
+    query: object({ service: literal("sandbox") }).strict(),
+    body: threadNodeConnectSchema,
+    responses: { 200: threadNodeConnectResponseSchema, ...threadErrors },
+    summary: "Authorize one exact target on a Thread's current Run",
+  },
+});

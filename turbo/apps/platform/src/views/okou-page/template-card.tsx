@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { DOMAttributes, ReactElement, ReactNode } from "react";
 import { Button, Skeleton } from "@okouai/ui";
 import { cn } from "@okouai/ui/lib/utils";
 import {
@@ -29,12 +29,14 @@ export const TEMPLATE_CARD = cn(
 /** A template card's cover in the picker's frame, then its name under it. */
 export function TemplateCardFace({
   title,
+  caption,
   ratio,
   selected,
   className,
   children,
 }: {
   readonly title: string;
+  readonly caption?: ReactNode;
   /** The frame's aspect ratio utility, such as `aspect-video`. */
   readonly ratio: string;
   /**
@@ -67,24 +69,32 @@ export function TemplateCardFace({
         </span>
       )}
       <span className={TEMPLATE_TILE_CAPTION}>
-        <span className={TEMPLATE_TILE_NAME}>{title}</span>
+        {caption ?? <span className={TEMPLATE_TILE_NAME}>{title}</span>}
       </span>
     </>
   );
 }
 
+export type TemplatePreviewEvents = Pick<
+  DOMAttributes<HTMLButtonElement>,
+  "onPointerEnter" | "onPointerLeave" | "onFocus" | "onBlur"
+>;
+
 /** A template card whose whole surface starts the template. */
 export function TemplateCard({
   title,
+  caption,
   label,
   description,
   slot,
   ratio,
   children,
   opensDialog = false,
+  previewEvents,
   onSelect,
 }: {
   readonly title: string;
+  readonly caption?: ReactNode;
   /** The accessible name, where it says more than the title. */
   readonly label?: string;
   readonly description?: string;
@@ -93,6 +103,7 @@ export function TemplateCard({
   readonly children: ReactNode;
   /** The card opens a dialog, such as its template's preview, instead of acting at once. */
   readonly opensDialog?: boolean;
+  readonly previewEvents?: TemplatePreviewEvents | undefined;
   readonly onSelect: () => void;
 }) {
   return (
@@ -105,8 +116,9 @@ export function TemplateCard({
       aria-haspopup={opensDialog ? "dialog" : undefined}
       className={TEMPLATE_CARD}
       onClick={onSelect}
+      {...previewEvents}
     >
-      <TemplateCardFace title={title} ratio={ratio}>
+      <TemplateCardFace title={title} caption={caption} ratio={ratio}>
         {children}
       </TemplateCardFace>
     </Button>
@@ -149,7 +161,7 @@ export function templateCardSkeletons({
   readonly columns: number;
   readonly leadingCount: number;
   readonly ratio: string;
-}): readonly ReactNode[] {
+}): readonly ReactElement[] {
   const count = Math.max(columns, columns * 2 - leadingCount);
   return Array.from({ length: count }, (_, index) => {
     return (

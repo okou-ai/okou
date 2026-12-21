@@ -155,6 +155,10 @@ export const apiIntegrationsTelegramHandlers = [
       if (status) {
         return respond(200, {
           linked: false,
+          readinessError:
+            status.id === "official" && !status.domainConfigured
+              ? "domain_not_verified"
+              : undefined,
           installation: {
             id: status.id,
             botUsername: status.username ?? "telegram_bot",

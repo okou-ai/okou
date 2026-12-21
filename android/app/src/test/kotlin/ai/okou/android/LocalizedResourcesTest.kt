@@ -2,7 +2,6 @@ package ai.okou.android
 
 import ai.okou.android.chat.WorkDuration
 import ai.okou.android.chat.formatWorkDuration
-import ai.okou.android.connectors.formatConnectorPolicyDuration
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
@@ -30,9 +29,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [28, 35])
+@Config(sdk = [35])
 class LocalizedResourcesTest {
     @Test
+    @Config(sdk = [28, 35])
     fun nativeLocaleMatchingSupportsEveryLanguageAndChineseScriptFallback() {
         val cases =
             listOf(
@@ -173,13 +173,14 @@ class LocalizedResourcesTest {
     }
 
     @Test
+    @Config(sdk = [28, 35])
     fun connectorPolicyDurationShowsDaysAndOmitsZeroParts() {
-        assertEquals("7 days", formatConnectorPolicyDuration(Locale.US, 7.days - 1.milliseconds))
-        assertEquals("1 hour", formatConnectorPolicyDuration(Locale.US, 1.hours))
-        assertEquals("1 minute", formatConnectorPolicyDuration(Locale.US, 1.seconds))
-        val withHours = formatConnectorPolicyDuration(Locale.US, 6.days + 23.hours + 16.minutes)
+        assertEquals("7 days", formatRemainingDuration(Locale.US, 7.days - 1.milliseconds))
+        assertEquals("1 hour", formatRemainingDuration(Locale.US, 1.hours))
+        assertEquals("1 minute", formatRemainingDuration(Locale.US, 1.seconds))
+        val withHours = formatRemainingDuration(Locale.US, 6.days + 23.hours + 16.minutes)
         assertTrue(withHours.contains("6 days") && withHours.contains("23 hours"))
-        val withMinutes = formatConnectorPolicyDuration(Locale.US, 1.hours + 3.minutes)
+        val withMinutes = formatRemainingDuration(Locale.US, 1.hours + 3.minutes)
         assertTrue(withMinutes.contains("1 hour") && withMinutes.contains("3 minutes"))
         assertEquals(
             "允许 · 剩余 7天",

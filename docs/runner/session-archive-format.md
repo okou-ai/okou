@@ -46,9 +46,17 @@ ustar limits) containing **exactly one regular file**:
 
 Export safety ceilings:
 
-- Compressed archive limit: `5 GiB - 5 MiB` (R2 single-`PutObject` limit)
-- Extracted single Session file limit: `min(image_len, 4 GiB)` (guards against
-  hostile sparse files inside an untrusted ext4 image)
+- Uncompressed single Session file limit: `256 MiB`
+  (`guest_contracts::session_source::SESSION_BACKUP_MAX_EXTRACTED_BYTES`,
+  shared between Host offline export and Guest cold restore; enforced in
+  `pack_extracted_session_archive` after `SessionSource::copy_to`). This is the
+  stored size of the single native file inside the tar, including Codex's own
+  zstd encoding when present.
+- Compressed `.tar.zst` archive limit: `5 GiB - 5 MiB` (R2 single-`PutObject`
+  platform limit; no separate compressed cap below the platform ceiling)
+- Raw ext4 extraction ceiling: `min(image_len, 4 GiB)` (guards against hostile
+  sparse files inside an untrusted ext4 image while allowing `> 256 MiB`
+  Sessions to be staged for offline pruning)
 
 ## 3. Lock-scoped extraction and export
 
@@ -69,17 +77,80 @@ Export safety ceilings:
      regular target without following symlinks, rejects non-empty Antigravity
      rollback journals and files exceeding `min(image_len, 4 GiB)` before
      copying to host scratch, and preserves `mtime`.
-   - Validates and consolidates the Session via `SessionSource::copy_to`, then
-     streams the single file into the `.tar.zst` output while computing
-     `compressed_bytes` and `compressed_sha256`.
+   - Validates and consolidates the Session via `SessionSource::copy_to`.
+     Files at or below the limit pass through without a pruning scan. Larger
+     files are eligible only after offline pruning and revalidation.
+   - Streams the accepted file into the `.tar.zst` output while computing
+     `compressed_bytes` and `compressed_sha256`. The stored file length and
+     `session_sha256` always describe the exact bytes in the tar.
 
-## 4. Failure outcomes
+## 4. Oversized Sessions
+
+Pruning operates on the private validated copy after releasing the cache lock.
+The original Home, Run finalization and local disk recovery remain unchanged.
+The exporter keeps the canonical filename, native encoding, identity and mtime.
+It repeats `SessionSource::copy_to` on the result and checks the limit before
+emitting archive bytes.
+
+- Claude Code retains the latest compact boundary, linked summary and subsequent
+  history with resolvable UUID parents and complete tool pairs.
+- Codex retains the canonical header, the entire turn containing the latest
+  native replacement history and all subsequent records. Native zstd rollouts
+  are decoded and re-encoded as streams.
+- Pi v3 retains the active branch from the latest compaction's first kept
+  entry, carrying forward model, thinking and name state. A cut that loses
+  extension data, labels or required targets is ineligible.
+- Antigravity requires the supported SQLite v1 schema and a standalone
+  trajectory. The exporter clears generation and executor metadata and vacuums
+  the copy. Only if it still exceeds the limit may it remove steps preceding
+  the latest completed native checkpoint. Step indices stay unchanged. Each
+  vacuum requires a successful integrity check and no sidecars.
+
+JSONL selection bounds individual records at 16 MiB and Pi's entry index at
+100,000 entries. An unsupported or incomplete cut skips export. The exporter
+never falls back to an older boundary or generates a summary. Pruning telemetry
+reports the framework, sizes, elapsed time and outcome without Session content,
+paths or identifiers.
+
+## 5. Failure outcomes
 
 | Error variant                          | Meaning                                                                   | Published state                |
 | -------------------------------------- | ------------------------------------------------------------------------- | ------------------------------ |
 | `SessionArchiveError::Invalid`         | Corrupt/dirty ext4 image, invalid canonical path, or validation failure   | Temp files removed             |
-| `SessionArchiveError::LimitExceeded`   | Compressed archive exceeded R2 limit or ext4 file exceeded extraction cap | Temp files removed             |
+| `SessionArchiveError::LimitExceeded`   | Extraction or archive limit exceeded, or no safe in-budget Session exists | Temp files removed             |
 | `SessionArchiveError::Io`              | Host filesystem I/O error                                                 | Temp files removed             |
 | `HomeArchiveError::EntryBusy`          | Entry lock held by active Run, handoff, promotion, or GC                  | Existing cache entry untouched |
 | `HomeArchiveError::NotFound`           | Cached Home metadata or backing generation image does not exist           | Existing cache entry untouched |
 | `HomeArchiveError::GenerationMismatch` | Cached `imageGeneration` does not match expected `sourceRunId`            | Existing cache entry untouched |
+
+## 6. Cold-start restore
+
+Keep the normal finalizing-predecessor handoff, Sandbox lookup and local Home
+checkout. The API evaluates `sessionRestore` at Run admission. Unless
+`featureFlags.sessionRestore` is true, the Runner skips both the grant request
+and the download. Only a continuation with a reuse key and a local Home miss
+on a cold or blank Sandbox can request a backup. The official Runner sends one
+`read` to `POST /api/runners/session-backups` with the current Run, profile,
+Runner ID and heartbeat generation. The API resolves the predecessor from
+the active Run and Thread and compares it with the committed object's metadata.
+The Runner also checks any source required by its local handoff. A pending PUT
+does not block the read. No listing or older generation is involved.
+
+The grant request has a two-second budget. The Runner passes the grant on
+stdin to the unprivileged Guest helper. Its single HTTPS GET uses the signed
+`If-Match`, a six-second deadline and no redirects. Require HTTP 200, matching
+`x-amz-meta-source-run-id` (ETags can repeat) and a complete bounded body.
+The helper streams one frame with a maximum window log of 27 to private staging
+on the mounted Home. It checks the tar end, canonical path, mode and native
+file, restores mtime and installs without replacing a file or following links.
+The normal terminal path can later promote the whole Home.
+
+Missing, unauthorized, stale (including 412), timed-out or invalid objects
+leave the Guest fresh after staging cleanup. User cancellation drains accepted
+writes. The outer ten-second helper timeout also covers native validation and
+cleanup. If the Guest report is missing or invalid, continue on the same
+Sandbox and mounted Home without retrying. The CLI may find a complete
+Session if the atomic install finished before the report was lost. An
+interrupted helper can leave private staging files outside the CLI's
+Session directory. See [Runner operations](../../crates/runner/README.md#execution-transports)
+for rollout and rollback.

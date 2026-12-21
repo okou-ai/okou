@@ -187,9 +187,14 @@ import {
   TemplateCategoryBody,
   type TemplatePage,
   TemplateCategoryFilter,
+  TemplateSearchResults,
+  templatePageQuery,
 } from "./template-category-filter.tsx";
-import { TemplateCoverImage } from "./website-motion-preview.tsx";
-import { bindAmbientClip$ } from "../../signals/okou-page/website-motion-preview.ts";
+import { matchesTemplateQuery } from "./template-search.ts";
+import {
+  TemplateCoverImage,
+  useAmbientClipEvents,
+} from "./website-motion-preview.tsx";
 import { ComposerRail } from "./composer-rail.tsx";
 import {
   TEMPLATE_CARD,
@@ -221,6 +226,7 @@ import {
   TEMPLATE_DETAIL_FOOTER,
   TEMPLATE_DETAIL_GRID,
   TEMPLATE_DETAIL_GRID_SINGLE_COLUMN,
+  TemplatePictureGallery,
   TEMPLATE_DETAIL_STAGE,
   TEMPLATE_DETAIL_STAGE_SINGLE_COLUMN,
   TemplateDetailFilmstrip,
@@ -1791,7 +1797,13 @@ export function ComposerPresentationRecommendations({
   readonly signals: ComposerSignals;
 }) {
   const { t } = useTranslation();
-  const custom = useCustomTemplateRecommendations(signals, "presentation");
+  const query = templatePageQuery(page);
+  const custom = useCustomTemplateRecommendations(
+    signals,
+    "presentation",
+  ).filter((template) => {
+    return matchesTemplateQuery(query, template.title);
+  });
   const { isLoading, panels } = usePresentationTemplatePanels();
   const label = t(($) => {
     return $.chat.taskChips.presentationTemplates;
@@ -1813,6 +1825,9 @@ export function ComposerPresentationRecommendations({
       >
         {panels.map((panel) => {
           const all = panel.value === "all";
+          const items = panel.items.filter((item) => {
+            return matchesTemplateQuery(query, item.title, [item.slug]);
+          });
           return (
             <TabsContent
               key={panel.value}
@@ -1820,14 +1835,21 @@ export function ComposerPresentationRecommendations({
               className="min-w-0 @max-sm:[&_[data-rail-track]]:grid-cols-2"
             >
               <TemplateCategoryBody page={page}>
-                <PresentationRail
-                  page={!!page}
-                  signals={signals}
-                  items={panel.items}
-                  custom={custom}
-                  all={all}
+                <TemplateSearchResults
+                  page={page}
                   isLoading={isLoading}
-                />
+                  count={items.length + (all ? custom.length : 0)}
+                >
+                  <PresentationRail
+                    page={!!page}
+                    signals={signals}
+                    items={items}
+                    custom={custom}
+                    all={all}
+                    isLoading={isLoading}
+                    searching={query !== ""}
+                  />
+                </TemplateSearchResults>
               </TemplateCategoryBody>
             </TabsContent>
           );
@@ -1844,6 +1866,7 @@ function PresentationRail({
   all,
   isLoading,
   page,
+  searching,
 }: {
   readonly signals: ComposerSignals;
   readonly items: readonly PresentationTemplateItem[];
@@ -1851,6 +1874,7 @@ function PresentationRail({
   readonly all: boolean;
   readonly isLoading: boolean;
   readonly page: boolean;
+  readonly searching: boolean;
 }) {
   const { t } = useTranslation();
   const selection = useComposerTemplateSelection(signals);
@@ -1859,16 +1883,21 @@ function PresentationRail({
   const presentationSelection =
     usePresentationTemplatePreviewSelection(signals);
   const setMode = useSet(signals.create.setMode$);
-  const bindClip = useSet(bindAmbientClip$);
+  const clipEvents = useAmbientClipEvents();
   const leading = all
     ? [
-        <TemplateImportCard
-          key="import"
-          signals={signals}
-          onImported={() => {
-            setMode(null);
-          }}
-        />,
+        // Importing answers no search, so a search sets it aside.
+        ...(searching
+          ? []
+          : [
+              <TemplateImportCard
+                key="import"
+                signals={signals}
+                onImported={() => {
+                  setMode(null);
+                }}
+              />,
+            ]),
         ...custom.map((template) => {
           return (
             <TemplateSuggestionCard
@@ -1921,6 +1950,7 @@ function PresentationRail({
               key={item.slug}
               title={item.title}
               page={page}
+              previewEvents={showcase && !previewOpen ? clipEvents : undefined}
               previewTone={
                 lightPresentationCovers.has(item.slug) ? "light" : "dark"
               }
@@ -1937,7 +1967,7 @@ function PresentationRail({
               <TemplateCoverImage
                 coverUrl={presentationTemplateCoverImage(item)}
                 previewVideoUrl={previewOpen ? undefined : showcase?.clip}
-                hoverVideoRef={bindClip}
+                ambient
               />
               {showcase && all && (
                 <span className="pointer-events-none absolute bottom-2 left-2 rounded-md bg-[rgb(0_0_0/0.55)] px-1.5 py-0.5 text-xs text-[#ffffff]">
@@ -1957,6 +1987,46 @@ function PresentationRail({
       itemWidth={200}
       items={cards}
     />
+  );
+}
+
+function BrandGuideGallery({
+  signals,
+  title,
+  pages,
+}: {
+  readonly signals: ComposerSignals;
+  readonly title: string;
+  readonly pages: readonly string[];
+}) {
+  const index = useGet(signals.template.imagePage$);
+  const select = useSet(signals.template.imagePage$);
+  const startSwipe = useSet(signals.template.swipeStart$);
+  const endSwipe = useSet(signals.template.swipeImagePage$);
+  const focus = useSet(signals.template.focusTemplatePreviewRef$);
+  return (
+    <div className={TEMPLATE_DETAIL_BODY}>
+      <div className={TEMPLATE_DETAIL_GRID_SINGLE_COLUMN}>
+        <TemplatePictureGallery
+          title={title}
+          pictures={pages}
+          singleColumn
+          requestedIndex={index}
+          selectPage={select}
+          focusRef={focus}
+          onTouchStart={(event) => {
+            startSwipe(
+              event.touches.length === 1 ? event.touches.item(0) : null,
+            );
+          }}
+          onTouchEnd={(event) => {
+            endSwipe(
+              event.touches.length === 0 ? event.changedTouches.item(0) : null,
+            );
+          }}
+        />
+      </div>
+    </div>
   );
 }
 
@@ -2011,18 +2081,32 @@ function BuiltInTemplatePreviewDialog({
                 {image.attachment.title}
               </DialogTitle>
             </DialogHeader>
-            <div className="flex min-h-0 flex-1 items-center justify-center bg-muted">
-              {image.url ? (
-                <img
-                  src={image.url}
-                  alt={image.attachment.title}
-                  className="size-full object-contain"
-                />
-              ) : (
-                <ImageIcon aria-hidden />
-              )}
-            </div>
-            <div className="flex shrink-0 justify-end p-4">
+            {image.pages ? (
+              <BrandGuideGallery
+                signals={signals}
+                title={image.attachment.title}
+                pages={image.pages}
+              />
+            ) : (
+              <div className="flex min-h-0 flex-1 items-center justify-center bg-muted">
+                {image.url ? (
+                  <img
+                    src={image.url}
+                    alt={image.attachment.title}
+                    className="size-full object-contain"
+                  />
+                ) : (
+                  <ImageIcon aria-hidden />
+                )}
+              </div>
+            )}
+            <div
+              className={
+                image.pages
+                  ? TEMPLATE_DETAIL_FOOTER
+                  : "flex shrink-0 justify-end p-4"
+              }
+            >
               <Button
                 onClick={() => {
                   detach(

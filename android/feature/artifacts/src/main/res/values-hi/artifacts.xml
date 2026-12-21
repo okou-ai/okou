@@ -1,8 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="chat_resources_empty">अभी कोई चैट संसाधन नहीं है</string>
+    <string name="chat_resources">चैट के संसाधन</string>
+    <string name="chat_resources_back">चैट के संसाधनों पर वापस जाएँ</string>
+    <string name="artifact_title">आर्टिफ़ैक्ट</string>
+    <string name="chat_resources_syncing">चैट संसाधन सिंक हो रहे हैं</string>
+    <string name="chat_resources_related">संबंधित चैट</string>
+    <string name="chat_resources_related_access_lost">संबंधित चैट अब उपलब्ध नहीं हैं</string>
+    <string name="chat_resources_origin">स्रोत</string>
+    <string name="chat_resources_workflows">पहले ट्रिगर हुए वर्कफ़्लो</string>
     <string name="artifact_scope_document_media">दस्तावेज़ का मीडिया</string>
     <string name="artifact_type_filter">आर्टिफ़ैक्ट के प्रकार से फ़िल्टर करें</string>
-    <string name="artifact_all">सभी</string>
     <string name="artifact_filter_files">फ़ाइलें</string>
     <string name="artifact_filter_sites">वेबसाइटें</string>
     <string name="artifact_filter_images">चित्र</string>
@@ -42,7 +50,6 @@
     <string name="artifact_link_load_failed">लिंक के ऐक्सेस की जाँच नहीं हो सकी</string>
     <string name="artifact_link_save_failed">ऐक्सेस की पुष्टि नहीं हो पाई।</string>
     <string name="artifact_link_handoff_failed">Android शेयर पैनल नहीं खुल सका</string>
-    <string name="artifact_link_who_can_access">किसे ऐक्सेस है</string>
     <string name="artifact_workspace_link_hint">%1$s के सदस्य और आमंत्रित लोग यह लिंक खोल सकते हैं।</string>
     <string name="artifact_workspace_unnamed_hint">मूल वर्कस्पेस के सदस्य और आमंत्रित लोग यह लिंक खोल सकते हैं।</string>
     <string name="artifact_workspace_role_hint">वर्कस्पेस की पिछली भूमिका बदलने के लिए एक भूमिका चुनें।</string>
@@ -154,4 +161,10 @@
     <string name="artifact_sqlite_truncated_columns_exportable">पहले %1$s कॉलम दिखाए जा रहे हैं। पूरी तालिका देखने के लिए फ़ाइल सहेजें या खोलें।</string>
     <string name="artifact_sqlite_truncated_rows_and_columns">पहली %1$s पंक्तियाँ और %2$s कॉलम दिखाए जा रहे हैं।</string>
     <string name="artifact_sqlite_truncated_rows_and_columns_exportable">पहली %1$s पंक्तियाँ और %2$s कॉलम दिखाए जा रहे हैं। पूरी तालिका देखने के लिए फ़ाइल सहेजें या खोलें।</string>
+    <string name="artifact_table_sort_ascending">आरोही क्रम में क्रमबद्ध करें</string>
+    <string name="artifact_table_sort_descending">अवरोही क्रम में क्रमबद्ध करें</string>
+    <string name="artifact_table_sort_clear">क्रमबद्धता साफ़ करें</string>
+    <string name="artifact_table_sorted_ascending">आरोही क्रम में क्रमबद्ध</string>
+    <string name="artifact_table_sorted_descending">अवरोही क्रम में क्रमबद्ध</string>
+    <string name="artifact_table_not_sorted">क्रमबद्ध नहीं</string>
 </resources>

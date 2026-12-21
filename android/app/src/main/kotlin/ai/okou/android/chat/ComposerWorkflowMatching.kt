@@ -1,6 +1,6 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.generated.ComposerWorkflowsItem
+import ai.okou.android.workflows.ComposerWorkflow
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.text.TextRange
 
@@ -76,7 +76,7 @@ internal fun sentWorkflowNames(text: String): Set<String> {
 }
 
 internal data class WorkflowMatch(
-    val workflow: ComposerWorkflowsItem,
+    val workflow: ComposerWorkflow,
     val ranges: List<IntRange>,
     val rank: Int,
 )

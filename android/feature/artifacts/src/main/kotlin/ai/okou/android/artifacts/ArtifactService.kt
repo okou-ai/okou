@@ -178,41 +178,45 @@ sealed interface ArtifactContent {
 
     data class Pdf(val source: ArtifactPdfFile, val prepared: Boolean = false) : ArtifactContent
 
-    data object PreparedZip : ArtifactContent
+    data object PreparedFile : ArtifactContent
 
-    data class LocalZip(val file: java.io.File, val index: ZipArchiveIndex) : ArtifactContent
+    sealed interface FilePreview : ArtifactContent
+
+    sealed interface ReadyFile : FilePreview {
+        val file: File
+        val source: PinnedDiskFile?
+        val prepared: Boolean
+    }
 
     data class Zip(
-        val source: ArtifactZipFile,
+        override val file: File,
         val index: ZipArchiveIndex,
-        val prepared: Boolean = false,
-    ) : ArtifactContent
+        override val source: PinnedDiskFile? = null,
+        override val prepared: Boolean = false,
+    ) : ReadyFile
 
-    data object ZipEmpty : ArtifactContent
+    data object ZipEmpty : FilePreview
 
-    data object ZipOversized : ArtifactContent
+    data object ZipOversized : FilePreview
 
-    data object ZipTooManyEntries : ArtifactContent
+    data object ZipTooManyEntries : FilePreview
 
-    data object ZipUnsafe : ArtifactContent
+    data object ZipUnsafe : FilePreview
 
-    data object ZipInvalid : ArtifactContent
-
-    data object PreparedSqlite : ArtifactContent
-
-    data class LocalSqlite(val file: File, val index: SqliteDatabaseIndex) : ArtifactContent
+    data object ZipInvalid : FilePreview
 
     data class Sqlite(
-        val source: PinnedDiskFile,
+        override val file: File,
         val index: SqliteDatabaseIndex,
-        val prepared: Boolean = false,
-    ) : ArtifactContent
+        override val source: PinnedDiskFile? = null,
+        override val prepared: Boolean = false,
+    ) : ReadyFile
 
-    data object SqliteEmpty : ArtifactContent
+    data object SqliteEmpty : FilePreview
 
-    data object SqliteOversized : ArtifactContent
+    data object SqliteOversized : FilePreview
 
-    data object SqliteInvalid : ArtifactContent
+    data object SqliteInvalid : FilePreview
 
     data class WebsiteCover(val image: Image?) : ArtifactContent {
         val bitmap: Bitmap?
@@ -235,7 +239,7 @@ sealed interface ArtifactContent {
         val stream: MediaStream = MediaStream(url, video, cacheKey, posterUrl)
     }
 
-    data object Unsupported : ArtifactContent
+    data object Unsupported : FilePreview
 }
 
 val ArtifactContent.previewBitmap: Bitmap?

@@ -1,5 +1,45 @@
 # Changelog
 
+## [1.37.2](https://github.com/okou-ai/okou/compare/desktop-v1.37.1...desktop-v1.37.2) (2026-12-21)
+
+
+### Refactoring
+
+* replace node lifecycle and idle address polling with events ([#58032](https://github.com/okou-ai/okou/issues/58032)) ([e60203f](https://github.com/okou-ai/okou/commit/e60203f1287ca1d3f4821a5b3522af5408ed9cc0))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.37.1](https://github.com/okou-ai/okou/compare/desktop-v1.37.0...desktop-v1.37.1) (2026-12-20)
+
+
+### Refactoring
+
+* require current node, desktop and web clients and retire quic stream pairing ([#58008](https://github.com/okou-ai/okou/issues/58008)) ([706aaf4](https://github.com/okou-ai/okou/commit/706aaf469a4435acf8d63e5edabb1befcafc1073))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.37.0](https://github.com/okou-ai/okou/compare/desktop-v1.36.9...desktop-v1.37.0) (2026-12-20)
+
+
+### Features
+
+* **api:** use workers for previews, add lab routing and fix app store connect signing ([#57936](https://github.com/okou-ai/okou/issues/57936)) ([2f15667](https://github.com/okou-ai/okou/commit/2f15667d817dff79edd7cf024f76602ddd297c07))
+
+## [1.36.9](https://github.com/okou-ai/okou/compare/desktop-v1.36.8...desktop-v1.36.9) (2026-12-20)
+
+
+### Refactoring
+
+* retire legacy device access and simplify tunnel streams and skill parsing ([#57897](https://github.com/okou-ai/okou/issues/57897)) ([081268e](https://github.com/okou-ai/okou/commit/081268e6bde6a009acddcb6236840ca2085b319e))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.36.8](https://github.com/okou-ai/okou/compare/desktop-v1.36.7...desktop-v1.36.8) (2026-12-20)
 
 ### Release Dependencies

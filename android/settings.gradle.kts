@@ -50,6 +50,8 @@ include(":core:api-workflows")
 
 include(":core:auth")
 
+include(":core:chat")
+
 include(":core:markdown")
 
 include(":core:media")

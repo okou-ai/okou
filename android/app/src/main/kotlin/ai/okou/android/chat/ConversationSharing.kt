@@ -128,7 +128,8 @@ internal fun HistoryBlock.sharedFilename(names: Map<String, String> = emptyMap()
 internal fun List<ConversationMessage>.sharedAttachmentNames(): Map<String, String> {
     val first = mutableMapOf<String, Long>()
     val names = mutableMapOf<String, String>()
-    for ((message) in this) {
+    for (row in this) {
+        val message = row.message
         val seq = message.sourceSeqId ?: continue
         for (block in message.blocks) {
             val id = block.sharedFileId ?: continue
@@ -182,8 +183,7 @@ internal fun HistoryMessage.eligibleForConversationShare(history: HistoryTranscr
                         else -> false
                     }
                 }
-            HistoryRole.Assistant ->
-                blocks.any { it.kind == HistoryBlockKind.Text && it.text.isNotBlank() }
+            HistoryRole.Assistant -> hasCopyableReplyText()
             HistoryRole.System -> false
         }
 
@@ -192,15 +192,26 @@ internal fun conversationShareRows(
     replyId: String? = null,
 ): List<ConversationMessage> {
     val messages = conversationTurns(history.messages, history.liveRunIds.toSet()).messages
-    val eligible = messages.filter {
-        it.summary?.phase != ReplyPhase.Replying && it.message.eligibleForConversationShare(history)
+    val target =
+        if (replyId == null) null
+        else
+            messages.firstNotNullOfOrNull {
+                it.turnActions?.reply?.takeIf { target -> target.message.id == replyId }
+            } ?: return emptyList()
+    // A single reply includes all its visible results. The picker can select them individually.
+    val eligible = buildList {
+        for (row in messages) {
+            if (target != null && row.message.id != replyId && row.message.id != target.promptId)
+                continue
+            if (row.summary?.phase == ReplyPhase.Replying) continue
+            for (result in row.results) {
+                if (result.eligibleForConversationShare(history))
+                    add(if (row.results.size == 1) row else ConversationMessage(result))
+            }
+        }
     }
-    if (replyId == null) return eligible
-    val target = messages.firstNotNullOfOrNull {
-        it.turnActions?.reply?.takeIf { target -> target.message.id == replyId }
-    }
-    if (target == null || eligible.none { it.message.id == replyId }) return emptyList()
-    return eligible.filter { it.message.id == replyId || it.message.id == target.promptId }
+    if (replyId != null && eligible.none { it.message.id == replyId }) return emptyList()
+    return eligible
 }
 
 /** Selection and write identity belong to one authorized conversation visit. */

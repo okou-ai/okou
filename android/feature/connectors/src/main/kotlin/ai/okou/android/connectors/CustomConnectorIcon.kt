@@ -2,15 +2,13 @@ package ai.okou.android.connectors
 
 import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouCategoricalPalette
+import ai.okou.android.OkouMonogramAvatar
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -22,11 +20,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImagePainter
 import coil3.compose.LocalPlatformContext
@@ -198,25 +193,11 @@ private fun CustomConnectorMonogram(
             customConnectorMonogramColors(id, dark, colorScheme)
         }
     val letter = remember(displayName) { customConnectorMonogram(displayName) }
-    val fontSize = with(LocalDensity.current) { (size * 0.45f).coerceAtLeast(10.dp).toSp() }
-    Box(
-        modifier
-            .size(size)
-            .clip(CircleShape)
-            .background(monogramColors.container)
-            .testTag("custom-connector-icon-monogram")
-            .clearAndSetSemantics {},
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = letter,
-            color = monogramColors.content,
-            fontSize = fontSize,
-            lineHeight = fontSize,
-            fontWeight = FontWeight.Medium,
-            letterSpacing = 0.sp,
-            maxLines = 1,
-            softWrap = false,
-        )
-    }
+    OkouMonogramAvatar(
+        initial = letter,
+        size = size,
+        contentColor = monogramColors.content,
+        containerColor = monogramColors.container,
+        modifier = modifier.testTag("custom-connector-icon-monogram"),
+    )
 }

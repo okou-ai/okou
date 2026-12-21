@@ -26,7 +26,7 @@ try {
       if (
         dependency.external &&
         !(
-          dependency.kind === "import-statement" &&
+          dependency.kind === "require-call" &&
           /^\.\/[\w-]+\.js$/.test(dependency.path) &&
           Object.hasOwn(
             result.metafile.outputs,

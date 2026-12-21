@@ -102,7 +102,6 @@ import { cronRenewGoogleWorkspaceEventSubscriptionsRoutes } from "./routes/cron-
 import { cronRetainChatEventsRoutes } from "./routes/cron-retain-chat-events";
 import { cronSnapshotChatEventsRoutes } from "./routes/cron-snapshot-chat-events";
 import { cronSteerRunTimeBudgetRoutes } from "./routes/cron-steer-run-time-budget";
-import { cronSyncSkillsRoutes } from "./routes/cron-sync-skills";
 import { cronTelegramCleanupRoutes } from "./routes/cron-telegram-cleanup";
 import { customConnectorsRoutes } from "./routes/custom-connectors";
 import { desktopUpdateRoutes } from "./routes/desktop-updates";
@@ -206,7 +205,7 @@ import { runResourceRoutes } from "./routes/run-resources";
 import { runPhaseTimingRoutes } from "./routes/run-phase-timing";
 import { runnerBrowserRoutes } from "./routes/runner-browser";
 import { runnerCancellationRoutes } from "./routes/runner-cancellation";
-import { runnerHomeBackupRoutes } from "./routes/runner-home-backups";
+import { runnerSessionBackupRoutes } from "./routes/runner-session-backups";
 import { runnersRoutes } from "./routes/runners";
 import { runsRoutes } from "./routes/runs";
 import { runsCancelRoutes } from "./routes/runs-cancel";
@@ -336,7 +335,6 @@ export const ROUTES: readonly RouteEntry[] = [
   ...cronPruneMemoryVersionsRoutes,
   ...cronBrowserReconcileRoutes,
   ...cronSteerRunTimeBudgetRoutes,
-  ...cronSyncSkillsRoutes,
   ...cronTelegramCleanupRoutes,
   ...emailUnsubscribeRoutes,
   ...composerDraftRoutes,
@@ -527,5 +525,5 @@ export const ROUTES: readonly RouteEntry[] = [
   ...usageSubscriptionTokensRoutes,
   ...runnersRoutes,
   ...runnerCancellationRoutes,
-  ...runnerHomeBackupRoutes,
+  ...runnerSessionBackupRoutes,
 ];

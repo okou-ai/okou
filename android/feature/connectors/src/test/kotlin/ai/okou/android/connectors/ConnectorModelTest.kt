@@ -58,6 +58,8 @@ internal abstract class ConnectorModelTestFixture {
         clock: TimeSource = TimeSource.Monotonic,
         isAuthorized: () -> Boolean = { true },
         permissionInvalidations: Flow<ConnectorPermissionInvalidation> = emptyFlow(),
+        realtimeInvalidations: Flow<ConnectorRealtimeInvalidation> = emptyFlow(),
+        onAccountChanged: ((ConnectorTarget, String?) -> Unit)? = null,
         onPermissionsSaved: () -> Unit = {},
         onSessionFailure: (Exception) -> Unit = {
             throw AssertionError("Unexpected session failure", it)
@@ -82,6 +84,8 @@ internal abstract class ConnectorModelTestFixture {
                                                 clock = clock,
                                                 snapshotClock = clock,
                                                 permissionInvalidations = permissionInvalidations,
+                                                realtimeInvalidations = realtimeInvalidations,
+                                                onAccountChanged = onAccountChanged,
                                                 onPermissionsSaved = onPermissionsSaved,
                                                 sessionFailure = onSessionFailure,
                                             )
@@ -712,6 +716,64 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
             }
             assertNull(model.await { it.browse.data != null }.browse.failureRound)
         }
+
+    @Test
+    fun overlappingDirectoryRefreshQueuesTrailingReadForBrowseConnectedAndCustom() = runBlocking {
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { main ->
+            withMainModel(main = main) { fixture, model ->
+                val firstBrowse = CountDownLatch(1)
+                fixture.discoveryRequested = firstBrowse
+                val browseGate = CountDownLatch(1)
+                val connectedGate = CountDownLatch(1)
+                val customGate = CountDownLatch(1)
+                fixture.discoveryGate = browseGate
+                fixture.overviewReplyGate = connectedGate
+                fixture.customConnectorsReplyGate = customGate
+                try {
+                    model.setOpen(true)
+                    model.await {
+                        it.browse.startedAt != null &&
+                            it.connected.startedAt != null &&
+                            it.customConnectors.startedAt != null
+                    }
+                    firstBrowse.awaitReady()
+                    withTimeout(5_000) {
+                        while (fixture.overviewRequests.get() < 1) {
+                            kotlinx.coroutines.delay(10)
+                        }
+                    }
+
+                    // Trigger an overlapping refresh while all three reads are active.
+                    model.enterDirectoryTab(ConnectorDirectoryScope.All)
+
+                    val secondBrowse = CountDownLatch(1)
+                    fixture.discoveryRequested = secondBrowse
+                    fixture.discoveryGate = null
+                    fixture.overviewReplyGate = null
+                    fixture.customConnectorsReplyGate = null
+                    browseGate.countDown()
+                    connectedGate.countDown()
+                    customGate.countDown()
+
+                    secondBrowse.awaitReady()
+                    withTimeout(5_000) {
+                        while (
+                            fixture.overviewRequests.get() < 2 ||
+                                fixture.customConnectorRequests.get() < 2
+                        ) {
+                            kotlinx.coroutines.delay(10)
+                        }
+                    }
+                    assertEquals(2, fixture.overviewRequests.get())
+                    assertEquals(2, fixture.customConnectorRequests.get())
+                } finally {
+                    browseGate.countDown()
+                    connectedGate.countDown()
+                    customGate.countDown()
+                }
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)

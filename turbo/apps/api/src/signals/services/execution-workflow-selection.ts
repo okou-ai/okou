@@ -18,7 +18,7 @@ export interface CapturedExecutionPackages {
 }
 
 export interface ExecutionPackageMounts {
-  readonly seedSkillBundles: readonly NamedSkillBundle[];
+  readonly connectorSkillBundles: readonly NamedSkillBundle[];
 }
 
 export function resolveOrdinaryAutomationWorkflowName(
@@ -90,23 +90,21 @@ export function selectExecutionPackages(
 
 export function prepareRunPackageMounts(sources: {
   readonly customConnectorSkills: readonly NamedSkillBundle[];
-  readonly systemSkills: readonly NamedSkillBundle[];
   readonly builtinConnectorSkills: readonly NamedSkillBundle[];
 }): ExecutionPackageMounts {
-  const seedSkills = new Map<string, NamedSkillBundle>();
-  // Built-in connector Skills win over system Skills, then custom connector
-  // Skills. Reinsert a winner to keep its position in the source order.
+  const connectorSkills = new Map<string, NamedSkillBundle>();
+  // Built-in connectors win over custom connectors. Reinsert the winner
+  // to keep its position in the source order.
   for (const group of [
     sources.customConnectorSkills,
-    sources.systemSkills,
     sources.builtinConnectorSkills,
   ]) {
     for (const bundle of group) {
-      seedSkills.delete(bundle.name);
-      seedSkills.set(bundle.name, bundle);
+      connectorSkills.delete(bundle.name);
+      connectorSkills.set(bundle.name, bundle);
     }
   }
   return {
-    seedSkillBundles: [...seedSkills.values()],
+    connectorSkillBundles: [...connectorSkills.values()],
   };
 }

@@ -48,6 +48,7 @@ pub fn link_accepts(link: &LinkKind, claims: &TicketClaims) -> bool {
     match link {
         LinkKind::Sandbox(publication) => {
             claims.service.is_none()
+                && publication.run_id() == claims.thread.as_ref().map(|binding| binding.run_id)
                 && claims.endpoint_id.is_some()
                 && claims.sub == publication.subject()
                 && publication.endpoint_id() == claims.endpoint_id.as_deref()
@@ -193,10 +194,7 @@ impl SessionPolicy {
             .as_deref()
             .and_then(|op| service.operation(op))
             .ok_or_else(invalid)?;
-        if open.authorization.is_some() && open.pair_id.is_some()
-            || (open.pair_id.is_some() || open.authorization.is_some())
-                && !matches!(scope, SCOPE_SCREEN | SCOPE_TERMINAL)
-        {
+        if open.authorization.is_some() && !matches!(scope, SCOPE_SCREEN | SCOPE_TERMINAL) {
             return Err(invalid());
         }
         let target = match (scope, open.address.as_deref()) {
@@ -227,6 +225,7 @@ mod tests {
 
     fn claims(owner: bool, sub: &str, scope: &[&str]) -> TicketClaims {
         TicketClaims {
+            thread: None,
             service: Some(Service::Control),
             owner,
             sub: sub.into(),
@@ -275,7 +274,6 @@ mod tests {
             target: "svc:control".into(),
             operation: Some(op.into()),
             address: None,
-            pair_id: None,
             authorization: None,
             reason: None,
             thread_id: None,

@@ -1,6 +1,6 @@
 [package]
 name = "guest-agent"
-version = "0.139.0"
+version = "0.141.0"
 edition.workspace = true
 
 [features]
@@ -61,6 +61,7 @@ nix = { workspace = true, features = ["fs"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 guest-contracts = { workspace = true, features = ["session-files"] }
+ureq = { workspace = true, features = ["platform-verifier", "rustls"] }
 
 [target.'cfg(unix)'.dev-dependencies]
 nix = { workspace = true, features = ["inotify", "resource"] }

@@ -1,6 +1,7 @@
 import { integrationsHeartbeatContract } from "../contracts/integrations-heartbeat";
 import { runnerRealtimeTokenContract } from "../contracts/realtime";
 import { runnerBrowserContract } from "../contracts/runner-browser";
+import { runnerSessionBackupsContract } from "../contracts/runner-session-backups";
 import { runnersRunStartupContract } from "../contracts/runner-startup";
 import {
   runnersCancellationContract,
@@ -29,6 +30,11 @@ export interface RustRouteBinding {
 
 export const rustRouteBindings = [
   {
+    route: runnerSessionBackupsContract.access,
+    rustModulePath: ["runners", "session_backups"],
+    rustConstName: "ACCESS",
+  },
+  {
     route: runnersRunStartupContract.setStartup,
     rustModulePath: ["runners", "runs", "by_run_id", "startup"],
     rustConstName: "SET_STARTUP",
@@ -55,6 +61,11 @@ export const rustRouteBindings = [
     route: runInnerVoiceContract.connectors,
     rustModulePath: ["runs", "current", "inner_voice"],
     rustConstName: "CONNECTORS",
+  },
+  {
+    route: runInnerVoiceContract.suggestions,
+    rustModulePath: ["runs", "current", "inner_voice"],
+    rustConstName: "SUGGESTIONS",
   },
   {
     route: runnersSteerContract.next,

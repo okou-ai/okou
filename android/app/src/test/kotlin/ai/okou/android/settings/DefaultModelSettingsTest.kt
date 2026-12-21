@@ -17,6 +17,7 @@ import androidx.datastore.preferences.core.*
 import java.net.NoRouteToHostException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.TimeSource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.test.*
@@ -147,6 +148,7 @@ class DefaultModelSettingsTest {
             store,
             { true },
             { currentTime },
+            clock = TimeSource.Monotonic,
             onFailure = onFailure,
         )
 
@@ -339,7 +341,10 @@ class DefaultModelSettingsTest {
                 assertNull(m.ui.pending)
                 owner.cancelAndJoin()
                 assertEquals("GPT 5.6 Sol", store.load(api.identity).confirmedLabel)
-                val key = stringPreferencesKey(api.identity.workspaceStorageKey())
+                val key =
+                    stringPreferencesKey(
+                        "${api.identity.workspaceStorageKey()}-${api.identity.authorizationScope}",
+                    )
                 prefs.edit { values ->
                     val record = Json.parseToJsonElement(checkNotNull(values[key])).jsonObject
                     assertFalse("edit" in record)
@@ -370,6 +375,12 @@ class DefaultModelSettingsTest {
                 reopened.load(api.identity.copy(workspaceId = "other")).confirmed.selectedModel,
             )
             assertNull(reopened.load(api.identity.copy(userId = "other")).confirmed.selectedModel)
+            assertNull(
+                reopened
+                    .load(api.identity.copy(authorizationScope = "other-scope"))
+                    .confirmed
+                    .selectedModel,
+            )
             val m = model(api, reopened, identity = api.identity.copy(sessionId = "renewed"))
             val restored = m.await { it.record != null }
             assertEquals(GPT, restored.selectedModel)
@@ -754,5 +765,26 @@ class DefaultModelSettingsTest {
             listOf(jp("priority"), jp("priority"), JsonNull),
             fixture.writes.map { it["serviceTier"] },
         )
+    }
+
+    @Test
+    fun read403EvictsConfirmedRecordFromMemoryAndStore() = withDefaultModel { api, _ ->
+        val store = temporary.modelStore(backgroundScope)
+        var failRead = false
+        val service =
+            api.service.onModels {
+                if (failRead) throw http(403) else api.service.userModels()
+            }
+        val m = model(api, store = store, service = service, onFailure = {})
+        assertEquals(GPT, m.openAfterSync().selectedModel)
+        assertEquals(GPT, store.load(api.identity).confirmed.selectedModel)
+
+        failRead = true
+        m.foreground(false)
+        m.foreground(true)
+        val evicted = m.await { it.catalogUnavailable && it.record == null }
+        assertNull(evicted.options)
+        assertNull(evicted.record)
+        assertNull(store.load(api.identity).confirmed.selectedModel)
     }
 }

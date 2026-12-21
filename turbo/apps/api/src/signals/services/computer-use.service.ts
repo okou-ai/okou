@@ -244,16 +244,24 @@ type AvailabilityHost = Pick<
   keyof typeof hostAvailabilityFields
 >;
 
+export function requiredHostUpgrade(
+  host: Pick<AvailabilityHost, "sessionId" | "appVersion">,
+) {
+  return checkMinimumHostVersion(
+    host.appVersion,
+    hostMinimumSupportedVersion(host.sessionId),
+  );
+}
+
 function presenceAuthority(
   host: AvailabilityHost,
 ): ComputerUseHostAuthority | undefined {
-  const minimum = hostMinimumSupportedVersion(host.sessionId);
   if (
     !host.sessionId ||
     host.status !== "online" ||
     host.revokedAt !== null ||
     !supportsTunnelV3(host.supportedCapabilities) ||
-    (minimum !== null && !desktopVersionIsSupported(host.appVersion, minimum))
+    requiredHostUpgrade(host)
   ) {
     return undefined;
   }
@@ -301,7 +309,7 @@ export const computerUseHostAvailability$ = command(
       return { online: false };
     }
     // Renewal and stream authorization still require the current host authority.
-    // New dials and legacy pairing still check live Ably presence.
+    // New dials still check live Ably presence.
     if (options?.established) {
       return { online: true };
     }

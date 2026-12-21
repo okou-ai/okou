@@ -308,7 +308,6 @@ describe("node tunnel session", () => {
       expect(head.startsWith("GET /v1/fs/list?path=%2Ftmp HTTP/1.1\r\n")).toBe(
         true,
       );
-      expect(head).toContain("Authorization: Bearer ticket\r\n");
       expect(head).toContain("X-Okou-Reason: Browse folders\r\n");
       expect(head).toContain("X-Okou-Thread-Id: thread-1\r\n");
       expect(head).toContain("X-Okou-Thread-Title: 检查日志\r\n");

@@ -22,6 +22,7 @@ import {
   type infer as zInfer,
 } from "zod";
 
+import { runnerHeartbeatGenerationSchema } from "@okouai/api-contracts/contracts/runner-primitives";
 import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-identity";
 
 import { env } from "../../lib/env";
@@ -29,6 +30,7 @@ import { now } from "../../lib/time";
 import { safeJsonParse } from "../utils";
 import {
   AgentAuth,
+  NodeAssignment,
   CliAuth,
   FirewallAuth,
   SandboxAuth,
@@ -51,6 +53,7 @@ const RUN_CONTROL_TOKEN_TTL_SECONDS = 3 * 60 * 60;
 
 const CONDITIONAL_CAPABILITIES = [
   ["banking:read", FeatureSwitchKey.Banking],
+  ["subscription-usage:read", FeatureSwitchKey.UsageSubscriptionTokens],
   ["lark:write", FeatureSwitchKey.LarkIntegration],
   ["lark:read", FeatureSwitchKey.LarkOfficialBot],
   ["wechat:read", FeatureSwitchKey.WechatIntegration],
@@ -123,6 +126,10 @@ const okouTokenPayloadSchema = jwtBaseSchema.extend({
   runId: string().min(1),
   orgId: string().min(1),
   chatThreadId: uuid().optional(),
+  nodeAssignment: object({
+    runnerId: uuid(),
+    heartbeatGeneration: runnerHeartbeatGenerationSchema,
+  }).optional(),
   capabilities: agentCapabilitiesSchema,
   cloudBrowserEnabled: literal(true).optional(),
   customConnectorSourceIds: record(uuid(), uuid()).optional(),
@@ -341,6 +348,33 @@ export function verifyFirewallToken(token: string): FirewallAuth | null {
   };
 }
 
+// Only dispatch knows the selected owner. Preserve the admitted identity,
+// capabilities and expiry across candidates without mutating the shared input.
+export function bindNodeAssignment(
+  token: string,
+  runId: string,
+  { runnerId, heartbeatGeneration }: NodeAssignment,
+): string {
+  const parsed = okouTokenPayloadSchema.safeParse(
+    verifyPrefixedToken(token, SANDBOX_TOKEN_PREFIX),
+  );
+  if (
+    !parsed.success ||
+    parsed.data.runId !== runId ||
+    parsed.data.nodeAssignment ||
+    !parsed.data.capabilities.includes("sandbox-node:publish")
+  ) {
+    throw new Error("Expected an unassigned Node-capable Run token");
+  }
+  return (
+    SANDBOX_TOKEN_PREFIX +
+    signJwt({
+      ...parsed.data,
+      nodeAssignment: { runnerId, heartbeatGeneration },
+    })
+  );
+}
+
 export function verifyOkouToken(token: string): AgentAuth | null {
   const parsed = okouTokenPayloadSchema.safeParse(
     verifyPrefixedToken(token, SANDBOX_TOKEN_PREFIX),
@@ -356,6 +390,9 @@ export function verifyOkouToken(token: string): AgentAuth | null {
     orgId: parsed.data.orgId,
     ...(parsed.data.chatThreadId
       ? { chatThreadId: parsed.data.chatThreadId }
+      : {}),
+    ...(parsed.data.nodeAssignment
+      ? { nodeAssignment: parsed.data.nodeAssignment }
       : {}),
     capabilities: parsed.data.capabilities,
     ...(parsed.data.cloudBrowserEnabled

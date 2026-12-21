@@ -89,7 +89,7 @@ fn helper() -> io::Result<Command> {
     Err(io::ErrorKind::Unsupported.into())
 }
 
-pub(super) fn clipboard_helper() -> io::Result<Command> {
+fn clipboard_helper() -> io::Result<Command> {
     #[cfg(target_os = "macos")]
     {
         let mut cmd = helper()?;
@@ -138,10 +138,33 @@ fn decode_header(mut header: [u8; 5], flags: u8) -> io::Result<([u8; 5], Size, u
     Ok((header, size, codec, !embedded_only))
 }
 
+// The screen owns its clipboard helper. Dropping the screen closes queued streams.
+async fn clipboard(mut streams: tokio::sync::mpsc::Receiver<super::session::TunnelStream>) {
+    while let Some(stream) = streams.recv().await {
+        let _ = clipboard_link(stream).await;
+    }
+}
+
+async fn clipboard_link(stream: super::session::TunnelStream) -> io::Result<()> {
+    let staging = tempfile::tempdir()?;
+    let mut child = clipboard_helper()?
+        .arg(staging.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()?;
+    let mut output = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
+    let mut input = child.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
+    let (mut recv, mut send) = stream.into_inner();
+    tokio::select! {
+        result = tokio::io::copy(&mut recv, &mut input) => result.map(|_| ()),
+        result = tokio::io::copy(&mut output, &mut send) => result.map(|_| ()),
+    }
+}
+
 pub(super) async fn serve(
     mut stream: impl AsyncRead + AsyncWrite + Unpin,
     streams: mpsc::Receiver<super::session::TunnelStream>,
-    auth: super::desktop::InteractiveAuth,
     connection: iroh::endpoint::Connection,
 ) -> io::Result<()> {
     stream.write_all(b"OKS2").await?;
@@ -170,7 +193,7 @@ pub(super) async fn serve(
             let _ = child.kill().await;
         }
     });
-    serve_after_flags(stream, flags, input, output, streams, auth, connection).await
+    serve_after_flags(stream, flags, input, output, streams, connection).await
 }
 
 async fn serve_after_flags(
@@ -179,7 +202,6 @@ async fn serve_after_flags(
     mut input: impl AsyncWrite + Unpin,
     mut output: impl AsyncRead + Unpin,
     streams: mpsc::Receiver<super::session::TunnelStream>,
-    auth: super::desktop::InteractiveAuth,
     connection: iroh::endpoint::Connection,
 ) -> io::Result<()> {
     input.write_all(format!("{flags}\n").as_bytes()).await?;
@@ -203,7 +225,7 @@ async fn serve_after_flags(
     input.write_all(b"V\n").await?;
     let (reader, writer) = tokio::io::split(stream);
     tokio::select! {
-        _ = super::desktop::clipboard(streams, auth) => Ok(()),
+        _ = clipboard(streams) => Ok(()),
         result = events(reader, input, size, pending, requests, feedback) => result,
         result = frames(output, writer, sent, next_frame) => result,
     }
@@ -417,15 +439,7 @@ mod tests {
         let (input, mut commands) = duplex(64);
         let (mut helper, output) = duplex(64);
         let (_sender, streams) = mpsc::channel(1);
-        let capture = serve_after_flags(
-            host,
-            flags,
-            input,
-            output,
-            streams,
-            crate::node::desktop::InteractiveAuth::Quic(uuid::Uuid::new_v4()),
-            server.clone(),
-        );
+        let capture = serve_after_flags(host, flags, input, output, streams, server.clone());
         let client = async {
             helper.write_all(&[0, 8, 0, 8, AVC]).await.unwrap();
             let mut header = [0; 6];

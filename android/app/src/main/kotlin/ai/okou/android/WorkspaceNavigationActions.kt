@@ -8,7 +8,6 @@ import ai.okou.android.artifacts.ArtifactPreviewEdge
 import ai.okou.android.artifacts.ArtifactPreviewMode
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.ArtifactQuery
-import ai.okou.android.artifacts.parseArtifactLink
 import ai.okou.android.artifacts.previewMode
 import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ComposerPrefillResult
@@ -414,7 +413,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
         val activeSearchHost = state.searchHost
         resetHubTransientState(artifactId = artifactId)
         activeSearchHost.reset()
-        chrome.restoreSearchFocus = true
+        chrome.restoreSearchFocus = platform.returnInputMode.inputMode == InputMode.Keyboard
         state.navigation = state.navigation.copy(search = SearchRoute.Closed, artifacts = null)
     }
 
@@ -683,18 +682,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
 
     fun handleDeletedHubComputer(deletedId: String) {
         if (state.computersDirectory.deviceId != deletedId) return
-        platform.focus.clearFocus()
-        platform.keyboard?.hide()
-        if (state.activeHubSearch.type == WorkspaceSearchType.Computers) {
-            chrome.computersReturnFocus.returningFrom(
-                computerRowKey(deletedId),
-                platform.returnInputMode.inputMode,
-                keyboardOnly = false,
-                previousIndex = chrome.computersOpeningRow?.index,
-                rowOffset = chrome.computersOpeningRow?.offset,
-            )
-        }
-        clearComputerSelection()
+        closeHubComputerDetail()
     }
 
     fun resetSearchOnExit(next: SearchRoute, leftWorkflowChat: Boolean = false) {
@@ -958,7 +946,7 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
                             state.navigation.chatResourcesId == null &&
                             triggerFocusMessage(source.key) == null
                     ) {
-                        models.chatArtifacts?.parseArtifactLink(link)
+                        models.chatArtifacts?.parseArtifact(link)?.previewLink
                     } else null
                 if (artifactLink != null) {
                     openChatArtifact(artifactLink, "link/${source.key}")
@@ -1400,7 +1388,27 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
 
     fun openSettingsPage(page: SettingsDestination) {
         chrome.restoreModelAccountsFailureId = null
-        state.navigation = state.navigation.copy(settings = page, settingsReturnDirectly = false)
+        val current = state.navigation
+        val keepReturnDirectly =
+            (current.settings == SettingsDestination.CreditBalance &&
+                page == SettingsDestination.MemberCreditBalances) ||
+                (current.settings == SettingsDestination.MemberCreditBalances &&
+                    page == SettingsDestination.CreditBalance) ||
+                (current.settings == SettingsDestination.OpenSourceLicenses &&
+                    page == SettingsDestination.OpenSourceLicenseDetail)
+        state.navigation =
+            current.copy(
+                settings = page,
+                settingsReturnDirectly = keepReturnDirectly && current.settingsReturnDirectly,
+            )
+    }
+
+    fun openUsageChat(threadId: String): Boolean {
+        if (models.listOwner == null) return false
+        val chat = models.threadsState.value.visibleChat(threadId) ?: return false
+        val leftWorkflowChat = leaveWorkflowChat()
+        openChat(chat, leftWorkflowChat = leftWorkflowChat)
+        return true
     }
 
     fun openModelAccountsRecovery(failureId: String, restoreFocus: Boolean) {
@@ -1792,22 +1800,13 @@ internal class WorkspaceNavigationActions(private val state: WorkspaceState) {
 
     fun selectComputerItem(device: RemoteDeviceItem) {
         guardHubEdit {
-            val activeHubSearch = state.activeHubSearch
-            activeHubSearch.cancelComposition()
-            chrome.computersReturnFocus.cancel()
-            clearHubDetails(keepComputer = true)
-            val rowKey = computerRowKey(device.id)
-            val row =
-                chrome.computersPosition.layoutInfo.visibleItemsInfo.firstOrNull {
-                    it.key == rowKey
-                }
-            chrome.computersOpeningRow = row?.let { DirectoryOpeningRow(it.index, it.offset) }
-            if (
-                state.listWidth == null || platform.returnInputMode.inputMode != InputMode.Keyboard
-            ) {
-                platform.focus.clearFocus()
-            }
-            platform.keyboard?.hide()
+            chrome.computersOpeningRow =
+                prepareDirectorySelection(
+                    returnFocus = chrome.computersReturnFocus,
+                    position = chrome.computersPosition,
+                    rowKey = computerRowKey(device.id),
+                    clearDetails = { clearHubDetails(keepComputer = true) },
+                )
             state.computersDirectory.deviceId = device.id
             models.computers?.select(device.id)
         }

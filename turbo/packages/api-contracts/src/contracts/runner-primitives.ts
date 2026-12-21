@@ -31,6 +31,7 @@ export type SandboxReuseResult = zInfer<typeof sandboxReuseResultSchema>;
 export const homeReuseResultSchema = zEnum([
   "reused",
   "sandboxReused",
+  "sessionRestored",
   "cacheMiss",
   "noReuseKey",
   "invalidWorkingDir",

@@ -200,7 +200,6 @@ test("personal-usage-tab-008 An administrator sees Theo's assigned package and i
   });
   context.mocks.api(billingUsagePackCatalogContract.get, ({ respond }) => {
     return respond(200, {
-      supportsFreeMembers: true,
       teamBasePriceUsd: 160,
       usagePacks: [
         {
@@ -217,7 +216,6 @@ test("personal-usage-tab-008 An administrator sees Theo's assigned package and i
     return respond(200, {
       tier: "pro",
       currentPeriodEnd: expiry,
-      supportsFreeMembers: true,
       supportsMemberAdditions: true,
       allocations: [
         {

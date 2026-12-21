@@ -11,6 +11,7 @@ import ai.okou.android.chat.LocalConversationMermaidRenderer
 import ai.okou.android.chat.LocalMarkdownHtmlPreview
 import ai.okou.android.chat.MarkdownHtmlPreviewHost
 import ai.okou.android.chat.deleteWorkspaceProject
+import ai.okou.android.chat.observeComposerWorkflowOutsidePress
 import ai.okou.android.chat.startChatWebView
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.settings.OpenSourceLicenseDetail
@@ -18,8 +19,7 @@ import ai.okou.android.settings.OpenSourceLicensesList
 import ai.okou.android.settings.OpenSourceLicensesReadStatus
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkspaceTarget
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
@@ -37,9 +37,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -55,6 +52,9 @@ internal fun settingsTitle(destination: SettingsDestination, licenseName: String
         SettingsDestination.ModelUsage -> stringResource(SettingsR.string.settings_model_usage)
         SettingsDestination.CreditBalance ->
             stringResource(SettingsR.string.settings_credit_balance)
+        SettingsDestination.MemberCreditBalances ->
+            stringResource(SettingsR.string.settings_credit_member_balances)
+        SettingsDestination.CreditUsage -> stringResource(SettingsR.string.settings_credit_usage)
         SettingsDestination.ProactiveServices ->
             stringResource(SettingsR.string.settings_proactive_services)
         SettingsDestination.BuiltInTools -> stringResource(SettingsR.string.settings_built_in_tools)
@@ -104,8 +104,10 @@ internal fun WorkspaceSettingsScreenHost(
         (
             SettingsDestination,
             viewportHeight: Dp,
+            scroll: ScrollState,
             open: (SettingsDestination) -> Unit,
             close: () -> Unit,
+            openChat: (String) -> Boolean,
         ) -> Unit,
 ) {
     val onBack = { state.actions.back(backStep) }
@@ -151,8 +153,10 @@ internal fun WorkspaceSettingsScreenHost(
                     settingsContent(
                         destination,
                         viewport,
+                        scroll,
                         state.actions::openSettingsPage,
                         onBack,
+                        state.actions::openUsageChat,
                     )
                 }
         }
@@ -300,19 +304,7 @@ internal fun WorkspaceScaffoldHost(
         LocalMarkdownHtmlPreview provides markdownHtmlPreview,
     ) {
         Scaffold(
-            modifier =
-                Modifier.fillMaxSize()
-                    .onGloballyPositioned { workflowOverlay.contentCoordinates = it }
-                    .pointerInput(workflowOverlay) {
-                        awaitEachGesture {
-                            val down =
-                                awaitFirstDown(
-                                    requireUnconsumed = false,
-                                    pass = PointerEventPass.Initial,
-                                )
-                            workflowOverlay.onContentPress(down.position)
-                        }
-                    },
+            modifier = Modifier.fillMaxSize().observeComposerWorkflowOutsidePress(workflowOverlay),
             containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets.safeDrawing,
             snackbarHost = {

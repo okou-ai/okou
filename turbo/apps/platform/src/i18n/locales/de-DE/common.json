@@ -2670,7 +2670,38 @@
       }
     },
     "templates": {
+      "brandGuides": {
+        "alder-fell": "Hotellerie · Alder Fell",
+        "axiom": "Architektur · AXIOM",
+        "bytebloom": "Floristik · bytebloom",
+        "cairn": "Verlag · cairn",
+        "coda": "Theater · Coda",
+        "deka": "Industriedesign · Deka",
+        "fallow": "Wein · Fallow",
+        "folio": "Software · Folio",
+        "iriel": "Schmuck · IRIEL",
+        "kiln": "Keramik · Kiln",
+        "kumo": "Handel · kumo",
+        "limone": "Gastronomie · limone",
+        "mingle": "Software · mingle",
+        "noctelle": "Oper · NOCTELLE",
+        "onda": "Glas · Onda",
+        "orika": "Floristik · Orika",
+        "pace": "Software · PACE",
+        "parall": "Optik · Parall",
+        "phase": "Software · Phase",
+        "pomp": "Design · POMP",
+        "puffin": "Wohnen · Puffin",
+        "relai": "Radsport · Relai",
+        "revia": "Tanz · Revia",
+        "selo": "Textilien · Selo",
+        "sovra": "Musik · SOVRA",
+        "tally": "Software · Tally",
+        "twice": "Ausstellungen · TWICE",
+        "velin": "Parfüm · Velin"
+      },
       "categories": {
+        "brandGuides": "Markenrichtlinien",
         "illustration": "Illustration",
         "poster": "Plakat",
         "presentation": "Präsentation",
@@ -2681,10 +2712,13 @@
         "website": "Webseite",
         "workflow": "Workflow"
       },
+      "noMatches": "Keine passenden Vorlagen",
       "previewTemplate": "Vorschauvorlage {{title}}",
       "removeTemplate": "Vorlage {{title}} entfernen",
       "removeWebsite": "Website-Vorlage {{title}} entfernen",
       "removeWorkflow": "Workflow-Vorlage {{title}} entfernen",
+      "search": "Vorlagen suchen",
+      "searchCharts": "Diagramme suchen",
       "socialFormats": {
         "articleCover": "Artikelbild",
         "cover": "Titelbild",
@@ -2926,7 +2960,6 @@
     "workspace": {
       "back": "Zurück",
       "browseFailed": "Ordner konnten nicht geladen werden.",
-      "browseTimeout": "Zeitüberschreitung beim Lesen der Ordner.",
       "chooseComputer": "Computer wählen",
       "computerOffline": "Computer ist offline.",
       "enterPath": "Pfad eingeben",
@@ -5341,9 +5374,11 @@
       "memoryUsage": "Speicherauslastung",
       "memoryUsed": "Belegter Arbeitsspeicher",
       "network": "Netzwerk",
+      "relay": "Relay",
       "relayRegions": {
         "ap-cn2": "Asien-Pazifik CN2",
         "apac": "Asien-Pazifik",
+        "cn-beijing": "Peking",
         "eeur": "Osteuropa",
         "enam": "Nordamerika Ost",
         "sam": "Südamerika",
@@ -5723,7 +5758,6 @@
       "description": "Diese Tools verbrauchen integrierte Credits, und Okou nutzt sie automatisch bei der Bearbeitung deiner Aufgaben. Wenn du ein Tool deaktivierst, verwendet Okou es nicht.",
       "disabledForCreation": "{{tool}} ist für dich deaktiviert",
       "imageModel": {
-        "description": "Die integrierte Bildgenerierung verwendet dieses Modell für deine Aufgaben.",
         "label": "Modell",
         "saveError": "Dein Bildmodell wurde nicht gespeichert."
       },
@@ -5732,8 +5766,6 @@
       "openSettings": "Einstellungen öffnen",
       "saveError": "Deine Änderung wurde nicht gespeichert.",
       "saving": "Wird gespeichert…",
-      "scope": "Diese Einstellungen gelten nur für dich in {{workspace}}.",
-      "timing": "Änderungen gelten für zukünftige Ausführungen. Laufende oder bereits vorbereitete Aufgaben können die bisherigen Einstellungen behalten.",
       "title": "Integrierte Tools",
       "tools": {
         "image-generation": {

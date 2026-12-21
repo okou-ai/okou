@@ -112,6 +112,37 @@ class AssistantRecoveryModel(
         updateActivity()
     }
 
+    internal fun onChatChanges(changes: ChatChanges) {
+        if (closed || !authorized() || !active) return
+        if (!changes.resync && !changes.billing && !changes.runModels) return
+        val current = mutable.value
+        val selected = selection() ?: return
+        if (current.selection != selected) {
+            refresh()
+            return
+        }
+        when (current.phase) {
+            ChatReadPhase.Failed -> refresh()
+            ChatReadPhase.Loading ->
+                if (job?.isActive == true) {
+                    refresh()
+                } else if (current.data == null) {
+                    launchRead(selected, revision, ++readTicket, reportFailureState = true)
+                }
+            ChatReadPhase.Ready -> {
+                val data = current.data ?: return
+                val relevant =
+                    when {
+                        changes.resync || changes.billing -> data.hasRefreshableDetails()
+                        changes.runModels -> data.hasRunModelRefreshableDetails()
+                        else -> false
+                    }
+                if (relevant) refreshInPlace()
+            }
+            ChatReadPhase.Idle -> Unit
+        }
+    }
+
     private fun updateActivity() {
         val current = active
         if (current == wasActive) return
@@ -440,8 +471,10 @@ class AssistantRecoveryModel(
 }
 
 private fun FailureRecoveryData.hasRefreshableDetails(): Boolean =
-    classification.kind == FailureKind.Billing ||
-        classification.kind == FailureKind.Unavailable ||
+    classification.kind == FailureKind.Billing || hasRunModelRefreshableDetails()
+
+private fun FailureRecoveryData.hasRunModelRefreshableDetails(): Boolean =
+    classification.kind == FailureKind.Unavailable ||
         classification.kind == FailureKind.Usage && selection.model != null ||
         failure is AssistantFailure.Output &&
             selection.model != null &&

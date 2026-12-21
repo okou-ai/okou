@@ -1,6 +1,6 @@
 {
   "name": "@okouai/db",
-  "version": "3.44.1",
+  "version": "3.47.2",
   "private": true,
   "type": "module",
   "exports": {
@@ -71,7 +71,7 @@
     "postgres": "^3.4.9"
   },
   "devDependencies": {
-    "@aws-sdk/client-s3": "^3.1184.0",
+    "@aws-sdk/client-s3": "^3.1192.0",
     "@okouai/eslint-config": "workspace:*",
     "@okouai/eslint-rules": "workspace:*",
     "@okouai/typescript-config": "workspace:*",

@@ -53,28 +53,19 @@ fun rememberArtifactImageViewerState(
                 },
                 restore = { values ->
                     val point =
-                        when {
+                        if (
                             values.size == 3 &&
                                 values[0] is Float &&
                                 values[1] is Float &&
-                                values[2] is Float ->
-                                ArtifactImageViewpoint(
-                                    values[0] as Float,
-                                    values[1] as Float,
-                                    values[2] as Float,
-                                )
-                            // Earlier builds prefixed the saved viewpoint with an expanded flag.
-                            values.size == 4 &&
-                                values[0] is Boolean &&
-                                values[1] is Float &&
-                                values[2] is Float &&
-                                values[3] is Float ->
-                                ArtifactImageViewpoint(
-                                    values[1] as Float,
-                                    values[2] as Float,
-                                    values[3] as Float,
-                                )
-                            else -> null
+                                values[2] is Float
+                        ) {
+                            ArtifactImageViewpoint(
+                                values[0] as Float,
+                                values[1] as Float,
+                                values[2] as Float,
+                            )
+                        } else {
+                            null
                         }
                     ArtifactImageViewerState(point)
                 },

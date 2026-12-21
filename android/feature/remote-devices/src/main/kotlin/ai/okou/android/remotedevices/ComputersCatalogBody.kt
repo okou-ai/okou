@@ -17,16 +17,17 @@ import ai.okou.android.PaneFeedbackFailure
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.PaneReadFeedbackHost
 import ai.okou.android.PaneReadNotice
-import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceToolDirectoryRow
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.directoryReturnRowFocus
 import ai.okou.android.feature.remotedevices.R
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberExpiryClock
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
@@ -77,8 +78,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -99,7 +98,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import kotlin.time.Clock
 import kotlin.time.Instant
 
 const val CloudComputersItemKey = "cloud-computers"
@@ -225,12 +223,8 @@ fun ComputersCatalogBody(
         remember(sections) {
             if (sections == null) emptyList() else sections.mine + sections.shared
         }
-    val expiries =
-        remember(visibleDevices) {
-            val anchor = Clock.System.now()
-            visibleDevices.flatMap { it.activeExpiries(anchor) }
-        }
-    val now = rememberRemoteDeviceExpiryClock(expiries)
+    val expiries = remember(visibleDevices) { visibleDevices.flatMap { it.timedExpiries() } }
+    val now = rememberExpiryClock(expiries)
     val dates = rememberLocalActivityDates()
 
     val showDirectorySkeleton =
@@ -340,25 +334,16 @@ fun ComputersCatalogBody(
 
             @Composable
             fun focusableRowModifier(rowKey: String, stillPresent: () -> Boolean): Modifier =
-                when {
-                    returnRow?.key == rowKey ->
-                        Modifier.then(PreserveReturnRowPosition)
-                            .focusRequester(restoreFocus)
-                            .onFocusChanged {
-                                if (
-                                    !it.hasFocus &&
-                                        returnRequest.refreshRow?.key == rowKey &&
-                                        stillPresent()
-                                ) {
-                                    returnFocus.finish(returnRequest)
-                                }
-                            }
-                    canChooseAlternative ->
-                        with(returnFocus) {
-                            PreserveReturnRowPosition.alternativeRow(rowKey)
-                        }
-                    else -> Modifier
-                }.testTag(rowKey)
+                Modifier.directoryReturnRowFocus(
+                        returnFocus = returnFocus,
+                        rowKey = rowKey,
+                        returnRowKey = returnRow?.key,
+                        requester = restoreFocus,
+                        canChooseAlternative = canChooseAlternative,
+                        request = returnRequest,
+                        rowStillPresent = stillPresent,
+                    )
+                    .testTag(rowKey)
 
             @Composable
             fun rowModifier(device: RemoteDeviceItem): Modifier =
@@ -1035,7 +1020,8 @@ private fun ComputerDirectoryRow(
         leading = {
             Icon(
                 painterResource(
-                    if (device.sharedWithMe) R.drawable.ic_group else UiR.drawable.okou_ic_computer,
+                    if (device.sharedWithMe) UiR.drawable.okou_ic_group
+                    else UiR.drawable.okou_ic_computer,
                 ),
                 contentDescription = null,
                 modifier = Modifier.size(20.dp),

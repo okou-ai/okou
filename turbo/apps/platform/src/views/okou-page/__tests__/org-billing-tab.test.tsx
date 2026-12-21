@@ -1,5 +1,3 @@
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { orgMembersContract } from "@okouai/api-contracts/contracts/org-member-routes";
 import { createDeferredPromise } from "../../../signals/utils.ts";
 import userEvent from "@testing-library/user-event";
@@ -117,35 +115,20 @@ test("Plan chooser hides fallback prices and Pro slot counts until billing and c
   expect(pro).toHaveTextContent("2 cloud computers for you");
   expect(team).toHaveTextContent("from $420/month · 21,234 credits");
 });
-async function openPlanChooserWithEnterprise(enabled: boolean) {
-  context.mocks.api(featureSwitchesContract.enabled, ({ respond }) => {
-    return respond(200, {
-      enabled: enabled ? [FeatureSwitchKey.EnterprisePlanCard] : [],
-    });
-  });
+test("Enterprise links to sales in a new tab alongside the self-service plans", async () => {
   setBilling(context, () => {
     return billing("limited-free-1");
   });
   packages(context);
   const chooser = await compare();
   await action("Start with Pro", chooser);
-  return chooser;
-}
-test("Enterprise links to sales in a new tab from the plan chooser", async () => {
-  const chooser = await openPlanChooserWithEnterprise(true);
+  await expect(action("Start with Team", chooser)).resolves.toBeEnabled();
   const enterprise = await within(chooser).findByRole("article", {
     name: "Enterprise plan",
   });
   const sales = within(enterprise).getByText("Contact sales");
   expect(sales).toHaveAttribute("href", "https://www.okou.ai/en/support");
   expect(sales).toHaveAttribute("target", "_blank");
-});
-test("The plan chooser keeps the self-service plans when Enterprise is off", async () => {
-  const chooser = await openPlanChooserWithEnterprise(false);
-  await expect(action("Start with Team", chooser)).resolves.toBeEnabled();
-  expect(
-    within(chooser).queryByRole("article", { name: "Enterprise plan" }),
-  ).not.toBeInTheDocument();
 });
 const defaultWorkspacePackages = [
   { memberId: "alex", usagePackUsd: 20 },
@@ -361,7 +344,7 @@ test("org-billing-tab-054 The billing overview omits invoice details", async () 
       tier: "team",
       allocations: [allocation("alex", 200)],
       currentPeriodEnd: april,
-      supportsFreeMembers: true,
+      supportsMemberAdditions: true,
       currentPricing: {
         currency: "usd",
         monthlyAmountCents: 0,
@@ -403,7 +386,7 @@ test("org-billing-tab-052 Keep catalog totals until the discounted confirmation"
     return respond(200, {
       tier: "pro",
       currentPeriodEnd: april,
-      supportsFreeMembers: true,
+      supportsMemberAdditions: true,
       allocations: [allocation("alex", 20)],
       currentPricing: {
         monthlyAmountCents: 0,
@@ -645,7 +628,7 @@ function managedPackages(
     return respond(200, {
       tier,
       currentPeriodEnd,
-      supportsFreeMembers: true,
+      supportsMemberAdditions: true,
       allocations: read(),
     });
   });

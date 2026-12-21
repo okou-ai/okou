@@ -30,16 +30,20 @@ import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkspaceTarget
 import ai.okou.android.updates.UpdateToolbarAction
 import ai.okou.android.workflows.WorkflowModel
+import androidx.compose.foundation.ScrollState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
@@ -72,7 +76,7 @@ internal data class OkouAppConfig(
     val workspaceReady: Boolean = false,
     val workflowDirectoryReadAnnouncements: PaneReadAnnouncements? = null,
     val workflowDetailReadAnnouncements: PaneReadAnnouncements? = null,
-    val workflowTimezone: String = TimeZone.getDefault().id,
+    val workflowTimezone: String? = null,
     val feedbackInOverlay: Boolean = false,
     val debugRunLinksEnabled: Boolean = false,
     val htmlPreviewEnabled: Boolean = false,
@@ -95,14 +99,16 @@ internal data class OkouAppHost(
         (
             SettingsDestination,
             viewportHeight: Dp,
+            scroll: ScrollState,
             open: (SettingsDestination) -> Unit,
             close: () -> Unit,
+            openChat: (String) -> Boolean,
         ) -> Unit,
     val workspaceAvatar: @Composable (() -> Unit)? = null,
     val startupRecovery: @Composable (() -> Unit)? = null,
     val settingsProgress: @Composable (SettingsDestination) -> Unit = {},
     val settingsActions: @Composable (SettingsDestination) -> Unit = {},
-    val settingsVisibility: @Composable (SettingsDestination?) -> Unit = {},
+    val settingsVisibility: @Composable (SettingsDestination?, () -> Boolean) -> Unit = { _, _ -> },
     val conversationDebugVisibility: @Composable (Boolean) -> Unit = {},
     val consumeIncomingShare: (String) -> IncomingShare? = { null },
     val onWorkspaceApplied: (() -> Unit)? = null,
@@ -164,6 +170,11 @@ internal fun OkouApp(
         latestPendingAppEntry?.cancel()
     }
 
+    val timeFormatRevision =
+        LocalSystemTimeFormatRevision.current ?: rememberSystemTimeFormatRevisionState()
+    val workflowTimezone =
+        config.workflowTimezone
+            ?: remember(timeFormatRevision.intValue) { TimeZone.getDefault().id }
     val workspaceModels =
         WorkspaceModels(
             dependencies = models,
@@ -175,7 +186,7 @@ internal fun OkouApp(
             forYouState = forYouState,
             snackbar = snackbar,
             feedbackInOverlay = config.feedbackInOverlay,
-            workflowTimezone = config.workflowTimezone,
+            workflowTimezone = workflowTimezone,
             debugRunLinksEnabled = config.debugRunLinksEnabled,
             htmlPreviewEnabled = config.htmlPreviewEnabled,
             actionOrgId = config.actionOrgId,
@@ -219,7 +230,10 @@ internal fun OkouApp(
                 }
             else null
         }
-    CompositionLocalProvider(LocalVoicePlayback provides voicePlayback) {
+    CompositionLocalProvider(
+        LocalVoicePlayback provides voicePlayback,
+        LocalSystemTimeFormatRevision provides timeFormatRevision,
+    ) {
         WorkspaceDerivedStateHost(state) {
             WorkspaceContentHost(
                 state = state,
@@ -245,10 +259,13 @@ private fun WorkspaceContentHost(
         val currentEpoch = state.deepLinkEpoch
         SideEffect { state.renderedDeepLinkEpoch = currentEpoch }
     }
+    var mountedSettingsScenes by remember { mutableIntStateOf(0) }
+    val settingsMounted = remember { { mountedSettingsScenes > 0 } }
     host.settingsVisibility(
         state.navigation.settings.takeUnless {
             state.showingDirectConnector || state.hub.showingDirectWorkflow
         },
+        settingsMounted,
     )
 
     val session = rememberWorkspaceConversationSession(state)
@@ -305,7 +322,11 @@ private fun WorkspaceContentHost(
                 WorkspaceDirectConnectorHost(page, state, host.startupRecovery)
             is WorkspaceScreen.DirectWorkflow ->
                 WorkspaceDirectWorkflowHost(page.route, state, host.startupRecovery)
-            is WorkspaceScreen.Settings ->
+            is WorkspaceScreen.Settings -> {
+                DisposableEffect(Unit) {
+                    mountedSettingsScenes++
+                    onDispose { mountedSettingsScenes-- }
+                }
                 WorkspaceSettingsScreenHost(
                     destination = page.page,
                     state = state,
@@ -314,6 +335,7 @@ private fun WorkspaceContentHost(
                     settingsActions = host.settingsActions,
                     settingsContent = host.settingsContent,
                 )
+            }
         }
     }
 

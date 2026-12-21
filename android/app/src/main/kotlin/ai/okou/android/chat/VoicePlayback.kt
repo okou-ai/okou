@@ -227,7 +227,7 @@ internal fun VoicePlayer(
     ) {
         Icon(
             painterResource(
-                if (active) MediaR.drawable.ic_pause else MediaR.drawable.ic_play_arrow,
+                if (active) MediaR.drawable.okou_ic_pause else MediaR.drawable.okou_ic_play_arrow,
             ),
             stringResource(if (active) R.string.voice_pause else R.string.voice_play),
             modifier = Modifier.contentFade(active),

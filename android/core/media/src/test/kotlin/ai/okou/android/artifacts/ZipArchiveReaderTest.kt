@@ -2,6 +2,7 @@ package ai.okou.android.artifacts
 
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.charset.Charset
@@ -342,6 +343,18 @@ class ZipArchiveReaderTest {
     }
 
     @Test
+    fun oversizedLocalArchivesAreRejectedBeforeFormatSpecificParsing() {
+        val file = temporary.newFile("oversized")
+        RandomAccessFile(file, "rw").use { it.setLength(MAX_ZIP_BYTES + 1) }
+        for (format in ArchiveFormat.entries) {
+            assertEquals(
+                ZipInspectResult.Oversized,
+                ZipArchiveReader.inspect(file, format = format),
+            )
+        }
+    }
+
+    @Test
     fun returnsEmptyOrCorruptForEmptyAndMalformedArchives() {
         val empty = writeStandardZip("empty.zip", emptyList())
         assertEquals(ZipInspectResult.Empty, ZipArchiveReader.inspect(empty))
@@ -381,6 +394,24 @@ class ZipArchiveReaderTest {
             )
         assertEquals(ZipStreamResult.Ready(payload.size.toLong()), streamResult)
         assertArrayEquals(payload, streamed.toByteArray())
+    }
+
+    @Test
+    fun releasingAnEarlierExtractionKeepsTheReopenedArchiveReadable() {
+        val inner = writeStandardZip("inner.zip", listOf("notes.txt" to "hello".toByteArray()))
+        val outer = writeStandardZip("outer.zip", listOf("inner.zip" to inner.readBytes()))
+        val entry = inspectReady(outer).entries.single()
+        val layer = temporary.newFolder()
+
+        fun extract() =
+            (ZipArchiveReader.extractEntryToFile(outer, entry, layer) as ZipExtractResult.Ready)
+                .file
+
+        val previous = extract()
+        val reopened = extract()
+        // A quick swipe back can reopen the entry before the first inspection releases it.
+        assertTrue(previous.delete())
+        assertEquals("notes.txt", inspectReady(reopened).entries.single().filename)
     }
 
     @Test

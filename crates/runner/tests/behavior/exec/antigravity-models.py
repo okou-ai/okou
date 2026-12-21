@@ -8,7 +8,7 @@ import socket
 import sqlite3
 import tempfile
 import threading
-from contextlib import suppress
+from contextlib import closing, suppress
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -156,6 +156,7 @@ async def prompt_session(
     append_system_prompt,
     prompt,
     reject_effort,
+    check_listing,
 ):
     result, _ = await client.request(
         "initialize",
@@ -170,6 +171,14 @@ async def prompt_session(
         session_id = result["sessionId"]
         assert session_id, result
     else:
+        if check_listing:
+            listed, _ = await client.request("session/list", {"cwd": str(workspace)})
+            assert any(
+                item["sessionId"] == session_id
+                and item["cwd"] == str(workspace)
+                and item.get("updatedAt")
+                for item in listed["sessions"]
+            ), listed
         params["sessionId"] = session_id
         result, _ = await client.request("session/resume", params)
         assert result.get("sessionId", session_id) == session_id, result
@@ -274,6 +283,7 @@ async def run_turn(
     extra_env=None,
     reject_effort=False,
     wait_for_summary=False,
+    check_listing=False,
 ):
     prior_step_count = 0
     if wait_for_summary and not reject_effort and resume is not None:
@@ -325,6 +335,7 @@ async def run_turn(
                         append_system_prompt,
                         prompt,
                         reject_effort,
+                        check_listing,
                     )
                     if wait_for_summary and not reject_effort:
                         await wait_for_settled_summary(
@@ -791,6 +802,105 @@ async def check_resume(server, endpoint):
         )
 
 
+async def check_pruned_resume(server, endpoint):
+    with tempfile.TemporaryDirectory(prefix="agy-pruned-") as root:
+        home = Path(root, "seed")
+        restored = Path(root, "restored")
+        work = Path(root, "workspace")
+        work.mkdir()
+
+        async def turn(home, prompt, resume=None, **options):
+            return await run_turn(
+                "gemini-4-neon",
+                "low",
+                home,
+                endpoint,
+                workspace=work,
+                resume=resume,
+                prompt=prompt,
+                **options,
+            )
+
+        server.reply = "Initial answer"
+        session, _, _ = await turn(home, "Start a conversation.")
+        server.reply = "First native checkpoint"
+        await turn(home, "/compact", session)
+        relative = Path(".gemini/antigravity-cli/conversations", session + ".db")
+        path = restored / relative
+        path.parent.mkdir(parents=True)
+        # Restore just the consolidated DB. No summary index or brain files
+        # from the seed Home should help the CLI find or resume this session.
+        with closing(sqlite3.connect(home / relative)) as source, closing(
+            sqlite3.connect(path)
+        ) as db:
+            source.backup(db)
+            assert db.execute("PRAGMA user_version").fetchone() == (1,)
+            # An added table or column can make the Rust exporter refuse a
+            # future build even when the old DELETE statements still work.
+            columns = {
+                name: " ".join(
+                    col for (col,) in db.execute(
+                        "SELECT name FROM pragma_table_xinfo(?) ORDER BY cid", (name,)
+                    )
+                )
+                for (name,) in db.execute("SELECT name FROM sqlite_schema WHERE type='table'")
+            }
+            assert columns == {
+                "battle_mode_infos": "idx data",
+                "executor_metadata": "idx data",
+                "gen_metadata": "idx data size",
+                "parent_references": "idx data",
+                "steps": (
+                    "idx step_type status has_subtrajectory metadata error_details "
+                    "permissions task_details render_info step_payload step_format"
+                ),
+                "trajectory_meta": "trajectory_id cascade_id trajectory_type source",
+                "trajectory_metadata_blob": "id data",
+            }, columns
+            assert db.execute(
+                "SELECT NOT EXISTS (SELECT 1 FROM battle_mode_infos) "
+                "AND NOT EXISTS (SELECT 1 FROM parent_references) "
+                "AND NOT EXISTS (SELECT 1 FROM steps WHERE has_subtrajectory IS NOT 0)"
+            ).fetchone() == (1,)
+            db.executescript(
+                "PRAGMA journal_mode=DELETE;"
+                "DELETE FROM gen_metadata; DELETE FROM executor_metadata; VACUUM;"
+            )
+            assert db.execute("PRAGMA integrity_check(1)").fetchone() == ("ok",)
+            checkpoint = db.execute(
+                "SELECT max(idx) FROM steps WHERE step_type=23 AND status=3"
+            ).fetchone()[0]
+            assert checkpoint and checkpoint > 0
+            db.executescript(
+                "DELETE FROM steps WHERE idx < ("
+                "SELECT max(idx) FROM steps WHERE step_type=23 AND status=3); VACUUM;"
+            )
+            assert db.execute("PRAGMA integrity_check(1)").fetchone() == ("ok",)
+            assert db.execute("SELECT min(idx) FROM steps").fetchone() == (checkpoint,)
+        assert list(path.parent.iterdir()) == [path]
+
+        tool_file = work / "check.txt"
+        tool_file.write_text("Result from the restored session")
+        server.tool_script = [{"name": "read_file", "args": {"Path": str(tool_file)}}]
+        server.agent_requests.clear()
+        server.reply = "Read the file"
+        _, result, updates = await turn(
+            restored, "Read check.txt.", session, check_listing=True
+        )
+        assert_answer(server, result, updates, server.reply)
+        assert not server.tool_script
+        server.tool_script = None
+        contents = json.dumps(server.agent_requests[-1]["contents"])
+        assert "First native checkpoint" in contents and tool_file.read_text() in contents
+        server.reply = "Second native checkpoint"
+        await turn(restored, "/compact", session)
+        with closing(sqlite3.connect(path)) as db:
+            checkpoints = db.execute(
+                "SELECT idx FROM steps WHERE step_type=23 AND status=3 ORDER BY idx"
+            ).fetchall()
+            assert len(checkpoints) == 2 and checkpoints[0] == (checkpoint,), checkpoints
+
+
 async def check_tools(server, endpoint):
     for family in ("neon", "carbon", "hydrogen"):
         with tempfile.TemporaryDirectory(prefix="agy-tools-") as root:
@@ -1023,6 +1133,7 @@ async def main():
             await check_executor_failures(server, endpoint)
             await check_tool_policy(server, endpoint)
             await check_resume(server, endpoint)
+            await check_pruned_resume(server, endpoint)
             await check_tools(server, endpoint)
             await check_skills(server, endpoint)
             await check_idle_nudge(server, endpoint)

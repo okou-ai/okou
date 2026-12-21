@@ -23,7 +23,6 @@
     <string name="conversation_work_hours">%1$d h</string>
     <string name="conversation_work_minutes_seconds">%1$d min %2$d s</string>
     <string name="conversation_work_hours_minutes">%1$d h %2$d min</string>
-    <string name="conversation_feedback_pair">%1$s · %2$s</string>
     <plurals name="conversation_reply_steps">
         <item quantity="one">%d etapa</item>
         <item quantity="many">%d de etapas</item>
@@ -60,7 +59,6 @@
     </plurals>
     <string name="conversation_link_unavailable">Este link de conversa não está disponível</string>
     <string name="chat_model_save_failed">Não foi possível confirmar a alteração do modelo deste chat.</string>
-    <string name="conversation_table">Tabela</string>
     <string name="conversation_feedback_suggestion">Sugestão</string>
     <string name="conversation_feedback_email_draft">um rascunho de e-mail</string>
     <string name="conversation_feedback_sent_email">um e-mail enviado</string>
@@ -82,8 +80,6 @@
         <item quantity="many">%1$d partes encaminhadas de “%2$s”</item>
         <item quantity="other">%1$d partes encaminhadas de “%2$s”</item>
     </plurals>
-    <string name="conversation_task_completed">Concluído</string>
-    <string name="conversation_task_incomplete">Não concluído</string>
     <string name="conversation_selection_quote">Citar</string>
     <string name="conversation_selection_fork">Ramificar</string>
     <string name="composer_quote_note_hint">Pergunte ou comente sobre esta citação</string>

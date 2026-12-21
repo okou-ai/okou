@@ -15,7 +15,8 @@ export const WEBSITE_EXAMPLE_CATEGORIES = [
   "shop",
 ] as const;
 
-type WebsiteExampleCategory = (typeof WEBSITE_EXAMPLE_CATEGORIES)[number];
+export type WebsiteExampleCategory =
+  (typeof WEBSITE_EXAMPLE_CATEGORIES)[number];
 
 // Only presentation metadata. The API catalog owns the templates, order and
 // media; a catalog website is an example once it has a purpose here and its

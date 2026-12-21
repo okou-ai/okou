@@ -364,6 +364,16 @@ pub mod runners {
             }
         }
     }
+
+    /// Generated route bindings under `runners::session_backups`.
+    pub mod session_backups {
+        /// Publish or read the single private Session backup for a Thread.
+        /// Route contract: `POST /api/runners/session-backups`.
+        pub const ACCESS: crate::Route = crate::Route {
+            method: crate::Method::Post,
+            path: "/api/runners/session-backups",
+        };
+    }
 }
 
 /// Generated route bindings under `runs`.
@@ -377,6 +387,13 @@ pub mod runs {
             pub const CONNECTORS: crate::Route = crate::Route {
                 method: crate::Method::Post,
                 path: "/api/runs/current/inner-voice/connectors",
+            };
+
+            /// Return an Inner Voice reminder about For You suggestions linked to this thread.
+            /// Route contract: `POST /api/runs/current/inner-voice/suggestions`.
+            pub const SUGGESTIONS: crate::Route = crate::Route {
+                method: crate::Method::Post,
+                path: "/api/runs/current/inner-voice/suggestions",
             };
         }
     }

@@ -52,7 +52,7 @@ security, and testing conventions, see the
 | [Artifacts and viewers](features/artifacts-and-viewers.md)    | Artifact catalog, continuous browsing, document/code/ZIP/image/media/PDF/deck views |
 | [Sharing](features/sharing.md)                                | Shared link-visibility contract, conversation snapshots, artifact export & access   |
 | [Settings](features/settings.md)                              | Overview, preferences & sync, Personal Instructions, time zone, tools, licenses     |
-| [Models and usage](features/models-and-usage.md)              | Model picker, model accounts & quota, subscription token usage, and credit balance  |
+| [Models and usage](features/models-and-usage.md)              | Model picker, model accounts & quota, subscription token usage, credit balance, and credit usage |
 | [Notifications](features/notifications.md)                    | Notification setting, permission timing, tray appearance, tap routing, and sync     |
 | [Developer options](features/developer-options.md)            | Debug-gated build commit, push diagnostics, recent push records, and feature switches |
 | [Home screen](features/home-screen.md)                        | Quick-entry routing, App Shortcuts, Quick Settings Tiles, and home-screen widgets   |

@@ -373,6 +373,12 @@ internal abstract class WorkflowModelTestFixture {
             rulesRead = { listOf(automationItem(rule)) }
         }
 
+        override suspend fun composerWorkflows() = error("unused")
+
+        override suspend fun recentComposerWorkflows() = error("unused")
+
+        override suspend fun recordComposerWorkflowUse(ids: List<String>) = error("unused")
+
         override suspend fun workflows(): List<WorkflowSummary> {
             catalogReads++
             return catalogRead()
@@ -1577,6 +1583,8 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         assertNull(ui.detail)
 
         val paused = active.copy(enabled = false)
+        val trailingRules = service.holdRules()
+        val trailingConnections = service.holdConnections()
         completeAndRun(rules, listOf(service.automationItem(paused)))
         assertNull(ui.connections)
         assertEquals(listOf(active), rulesFor())
@@ -1585,11 +1593,16 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         assertEquals(emptySet<String>(), ui.connections)
         assertEquals(listOf(active), rulesFor())
 
+        completeAndRun(trailingRules, listOf(service.automationItem(active)))
+        completeAndRun(trailingConnections, emptySet())
+        assertEquals(listOf(active), rulesFor())
+
         selectAndRun()
         assertEquals(listOf(active), automations)
         assertEquals(2, service.detailReads)
         advanceTimeBy(600_000)
         val refreshedDetail = service.holdDetail()
+        service.rulesRead = { listOf(service.automationItem(paused)) }
         reforeground()
         assertEquals(listOf(paused), rulesFor())
         assertEquals(listOf(paused), automations)
@@ -1622,11 +1635,15 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         selectAndRun()
         assertEquals(published.displayName, ui.detail?.displayName)
         model.select(null)
+        val trailingCatalog = service.holdCatalog()
         completeAndRun(catalog, summaryList)
+        assertEquals(listOf(published.toCatalogItem()), ui.catalog)
+        completeAndRun(trailingCatalog, listOf(published))
         assertEquals(listOf(published.toCatalogItem()), ui.catalog)
 
         model.visibilityChanged(false)
         advanceTimeBy(600_000)
+        service.catalogRead = { summaryList }
         showDirectory()
         assertEquals(catalogList, ui.catalog)
     }
@@ -1649,7 +1666,10 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         assertEquals(listOf(other.toCatalogItem()), ui.catalog)
         model.select(null)
 
+        val trailingCatalog = service.holdCatalog()
         completeAndRun(catalog, previous)
+        assertEquals(listOf(other.toCatalogItem()), ui.catalog)
+        completeAndRun(trailingCatalog, listOf(other))
         assertEquals(listOf(other.toCatalogItem()), ui.catalog)
     }
 
@@ -1675,6 +1695,31 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
         assertEquals(2, service.detailReads)
         assertNull(ui.detail)
         assertEquals(WorkflowReadFailure.Unavailable, ui.detailFailure)
+    }
+
+    @Test
+    fun overlappingCatalogRefreshQueuesTrailingReadInsteadOfDroppingIt() = workflowTest {
+        val firstCatalog = CompletableDeferred<List<WorkflowSummary>>()
+        val updatedSummary = service.summary.copy(displayName = "Updated daily brief")
+        var reads = 0
+        service.catalogRead = {
+            reads++
+            if (reads == 1) firstCatalog.await() else listOf(updatedSummary)
+        }
+
+        showDirectory()
+        assertEquals(1, reads)
+
+        // Navigating into detail and back while the first catalog read is still in flight triggers
+        // an overlapping refresh(directoryScopes) that must run one trailing catalog read.
+        model.select(workflowId)
+        model.select(null)
+        runCurrent()
+        assertEquals(1, reads)
+
+        completeAndRun(firstCatalog, summaryList)
+        assertEquals(2, reads)
+        assertEquals(listOf(updatedSummary.toCatalogItem()), ui.catalog)
     }
 }
 

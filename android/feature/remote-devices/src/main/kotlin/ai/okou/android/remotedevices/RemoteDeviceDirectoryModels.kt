@@ -49,6 +49,11 @@ enum class RemoteDeviceDuration(val wireValue: String) {
 
     companion object {
         val defaultChoices: List<RemoteDeviceDuration> = listOf(HOUR_1, HOURS_24, DAYS_7, ALWAYS)
+
+        fun availableFor(accessDurations: List<String>?): List<RemoteDeviceDuration> {
+            val allowed = accessDurations ?: return defaultChoices
+            return entries.filter { it.wireValue in allowed }
+        }
     }
 }
 
@@ -105,10 +110,7 @@ data class RemoteDeviceItem(
             else RemoteDeviceAccessTarget.CONTROL
 
     val availableDurations: List<RemoteDeviceDuration>
-        get() {
-            val allowed = accessDurations ?: return RemoteDeviceDuration.defaultChoices
-            return RemoteDeviceDuration.entries.filter { it.wireValue in allowed }
-        }
+        get() = RemoteDeviceDuration.availableFor(accessDurations)
 
     val latestConnectionSeenAt: String?
         get() = latestRemoteDeviceTimestamp(connections.map { it.lastSeenAt })
@@ -167,17 +169,17 @@ data class RemoteDeviceItem(
             connections.any { it.displayName.contains(trimmed, ignoreCase = true) }
     }
 
-    fun activeExpiries(now: Instant): List<Instant> = buildList {
+    fun timedExpiries(): List<Instant> = buildList {
         services?.forEach { policy ->
             if (policy.action == RemoteDevicePolicyAction.ALLOW) {
-                parseRemoteDeviceInstant(policy.expiresAt)?.takeIf { it > now }?.let(::add)
+                parseRemoteDeviceInstant(policy.expiresAt)?.let(::add)
             }
         }
         if (resourcePolicy?.action == RemoteDevicePolicyAction.ALLOW) {
-            parseRemoteDeviceInstant(resourcePolicy.expiresAt)?.takeIf { it > now }?.let(::add)
+            parseRemoteDeviceInstant(resourcePolicy.expiresAt)?.let(::add)
         }
         if (services == null && accessAllowed) {
-            parseRemoteDeviceInstant(accessExpiresAt)?.takeIf { it > now }?.let(::add)
+            parseRemoteDeviceInstant(accessExpiresAt)?.let(::add)
         }
     }
 }

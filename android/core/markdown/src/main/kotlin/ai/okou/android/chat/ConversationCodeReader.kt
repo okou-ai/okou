@@ -14,6 +14,7 @@ import ai.okou.android.core.markdown.R
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.okouAnimateContentSize
 import ai.okou.android.rememberPreparationSkeleton
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberMermaidSourceExpansion
@@ -133,6 +134,7 @@ fun ConversationCodeCard(
         val action = copyConversationCode(source.text, it.feedback)
         ({ if (latestInteractive) action() })
     }
+    val inputMode = LocalInputModeManager.current
     val focus = remember { FocusRequester() }
     val horizontal = rememberScrollState()
     val openFullCode = reader?.open
@@ -189,7 +191,7 @@ fun ConversationCodeCard(
         if (reader != null && returning != null && expandable) {
             sourceExpansion?.value = true
             horizontal.scrollTo(returning.previewOffsetPx)
-            if (focus.requestFocus()) reader.restored(returning)
+            if (focus.restoreFocusIfKeyboard(inputMode)) reader.restored(returning)
         }
     }
     Surface(
@@ -227,7 +229,7 @@ fun ConversationCodeCard(
                             animateSource = true
                             sourceExpansion?.value = !sourceExpanded
                         },
-                        modifier = Modifier.focusProperties { canFocus = interactive },
+                        modifier = Modifier.focusProperties { if (!interactive) canFocus = false },
                         treatment = OkouActionTreatment.Text,
                     )
                 }
@@ -266,6 +268,7 @@ fun ConversationCodeCard(
                             .pagerAwareHorizontalScroll(horizontal),
                         enabled = interactive,
                         onFocus = retainSource,
+                        findPath = path,
                     )
                     if (
                         openFullCode != null &&
@@ -324,7 +327,7 @@ private fun CodePreviewFooter(
                 onClick = open,
                 modifier =
                     Modifier.focusRequester(focus)
-                        .focusProperties { canFocus = interactive }
+                        .focusProperties { if (!interactive) canFocus = false }
                         .onFocusChanged { if (it.isFocused) onFocus() },
                 treatment = OkouActionTreatment.Text,
             )
@@ -528,6 +531,7 @@ private fun CodeText(
     retainedField: TextFieldState? = null,
     enabled: Boolean = true,
     onFocus: () -> Unit = {},
+    findPath: String? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val display = remember(source) { codeDisplayText(source) }
@@ -545,14 +549,25 @@ private fun CodeText(
                         },
                 )
         }
+    val match =
+        if (findPath != null) {
+            LocalMarkdownFind.current?.decorate(
+                findPath,
+                remember(display) { AnnotatedString(display) },
+            )
+        } else null
+    val foundText = match?.text
     val syntax =
-        remember(highlighted, language, colors, background) {
+        remember(highlighted, language, colors, background, foundText) {
             OutputTransformation {
                 val styled = highlighted.value
                 if (
                     styled != null && styled.matches(language, colors, background, asCharSequence())
                 ) {
                     styled.text.spanStyles.forEach { addStyle(it.item, it.start, it.end) }
+                }
+                if (foundText != null && foundText.text.contentEquals(asCharSequence())) {
+                    foundText.spanStyles.forEach { addStyle(it.item, it.start, it.end) }
                 }
             }
         }
@@ -584,11 +599,11 @@ private fun CodeText(
                 outputTransformation = syntax,
                 modifier =
                     Modifier.testTag("conversation_code_source")
+                        .then(match?.modifier ?: Modifier)
                         .onFocusChanged { if (it.isFocused) onFocus() }
                         .updateFocusOutline(
                             MaterialTheme.shapes.extraSmall,
                             colors.onSurface,
-                            keyboardOnly = true,
                         ),
                 enabled = enabled,
                 readOnly = true,
@@ -601,6 +616,7 @@ private fun CodeText(
                     ),
                 onTextLayout = { getResult ->
                     if (vertical != null) measured = getResult()?.layoutInput?.text?.text
+                    if (match != null) getResult()?.let(match.onTextLayout)
                 },
             )
         }

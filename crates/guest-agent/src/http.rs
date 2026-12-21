@@ -856,14 +856,17 @@ impl HttpClient {
         Ok(())
     }
 
-    /// Connector discovery is best effort and cannot delay or fail a Run.
-    pub(crate) async fn connector_whisper(self) -> Option<String> {
-        self.fetch_connector_whisper().await.ok().flatten()
+    /// Passive discovery is best effort and cannot delay or fail a Run.
+    pub(crate) async fn passive_whisper(self, route: api_contracts::Route) -> Option<String> {
+        self.fetch_passive_whisper(route).await.ok().flatten()
     }
 
     /// One bounded request to the Okou API. Only the API contacts the selector.
-    async fn fetch_connector_whisper(&self) -> Result<Option<String>, AgentError> {
-        let url = urls::connector_whisper_url(&self.api_config()?.base_url);
+    async fn fetch_passive_whisper(
+        &self,
+        route: api_contracts::Route,
+    ) -> Result<Option<String>, AgentError> {
+        let url = route.url(&self.api_config()?.base_url);
         let response = self
             .post_json_bytes_with_timeout(
                 &url,

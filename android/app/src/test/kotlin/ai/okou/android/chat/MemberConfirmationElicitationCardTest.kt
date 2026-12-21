@@ -4,6 +4,9 @@ import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.connectors.MemberConfirmationCallback
+import ai.okou.android.connectors.MemberConfirmationForm
+import ai.okou.android.connectors.MemberConfirmationSource
 import ai.okou.android.resolvePalette
 import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
@@ -123,15 +126,15 @@ class MemberConfirmationElicitationCardTest {
 
     @Test
     fun loadFailureUsesSupportingColorAndAllowsRetry() {
-        backend.onRead = { _, _ -> throw ApiFailure.Network(IOException("offline")) }
+        backend.onRead = { _, _ -> throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0L) }
         render { ElicitationActionCard(request) }
         await("View details")
         compose.onNodeWithText("View details").performClick()
 
-        await("Could not load this request.")
+        await("Couldn’t load this request.")
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         compose
-            .onNode(hasText("Could not load this request.") and inCard, useUnmergedTree = true)
+            .onNode(hasText("Couldn’t load this request.") and inCard, useUnmergedTree = true)
             .assertTextColor(colors.onSurfaceVariant)
 
         backend.onRead = { _, _ ->
@@ -192,14 +195,23 @@ class MemberConfirmationElicitationCardTest {
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         compose
             .onNode(
-                hasText("Couldn’t submit your response. Try again.") and inCard,
+                hasText("Couldn’t send the follow-up.") and inCard,
                 useUnmergedTree = true,
             )
             .assertTextColor(colors.error)
+        compose.onNodeWithText("Couldn’t submit your response. Try again.").assertDoesNotExist()
         compose.onNodeWithText("Decline to answer").assertDoesNotExist()
 
-        composer.send = {}
+        val retryGate = CompletableDeferred<Unit>()
+        composer.send = { retryGate.await() }
         compose.onNodeWithText("Send saved approval to chat").performClick()
+        try {
+            await("Sending…")
+            compose.onNodeWithText("Sending…").assertIsNotEnabled()
+            compose.onNodeWithText("Submitting…").assertDoesNotExist()
+        } finally {
+            retryGate.complete(Unit)
+        }
         await("Response submitted")
         compose.runOnIdle {
             assertEquals(1, backend.reverifyCount)

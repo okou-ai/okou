@@ -1,13 +1,13 @@
 import {
   array,
   boolean,
+  discriminatedUnion,
   enum as zEnum,
   literal,
   number,
   object,
   record,
   string,
-  union,
   type infer as zInfer,
 } from "zod";
 import {
@@ -41,24 +41,6 @@ export const runContextStorageMountSchema = object({
   archiveBytes: number().int().nonnegative().optional(),
 });
 
-const runContextSanitizedFirewallSchema = object({
-  name: string(),
-  apis: array(
-    object({
-      base: string(),
-      permissions: array(
-        object({
-          name: string(),
-          description: string().optional(),
-          rules: array(string()),
-        }),
-      ).optional(),
-    }),
-  ),
-});
-
-// Keep name/apis at the top level so the previous web client can parse a new
-// inline response through runContextSanitizedFirewallSchema during rollout.
 const runContextExecutionInlineFirewallSchema =
   executionFirewallInlineEntrySchema.shape.firewall.extend({
     kind: literal("inline"),
@@ -67,10 +49,9 @@ const runContextExecutionInlineFirewallSchema =
     sourceId: executionFirewallInlineEntrySchema.shape.sourceId,
   });
 
-const runContextFirewallSchema = union([
+const runContextFirewallSchema = discriminatedUnion("kind", [
   executionFirewallBuiltinEntrySchema,
   runContextExecutionInlineFirewallSchema,
-  runContextSanitizedFirewallSchema,
 ]);
 
 /**

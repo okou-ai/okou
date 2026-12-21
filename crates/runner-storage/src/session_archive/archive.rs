@@ -5,15 +5,15 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-use guest_contracts::session_source::SessionSource;
+use guest_contracts::session_source::{
+    SESSION_BACKUP_MAX_COMPRESSED_BYTES, SESSION_BACKUP_MAX_EXTRACTED_BYTES, SessionSource,
+};
 use sha2::{Digest, Sha256};
 
 use super::{SessionArchiveError, SessionArchiveExport, create_scratch_dir};
 
 const ZSTD_LEVEL: i32 = 3;
 const MAX_USTAR_OCTAL_VALUE: u64 = 0o77_777_777_777;
-/// Maximum R2 single-`PutObject` size (`5 GiB - 5 MiB`).
-const MAX_COMPRESSED_BYTES: u64 = 5 * 1024 * 1024 * 1024 - 5 * 1024 * 1024;
 
 /// Validate an extracted Session directory via `SessionSource::copy_to` and stream into `.tar.zst`.
 pub fn pack_extracted_session_archive<W: Write>(
@@ -22,8 +22,26 @@ pub fn pack_extracted_session_archive<W: Write>(
     scratch_dir: &Path,
     writer: W,
 ) -> Result<SessionArchiveExport, SessionArchiveError> {
+    pack_extracted_session_archive_with_limits(
+        extracted_home,
+        selected_session,
+        scratch_dir,
+        writer,
+        SESSION_BACKUP_MAX_EXTRACTED_BYTES,
+        SESSION_BACKUP_MAX_COMPRESSED_BYTES,
+    )
+}
+
+pub(super) fn pack_extracted_session_archive_with_limits<W: Write>(
+    extracted_home: &Path,
+    selected_session: &SessionSource,
+    scratch_dir: &Path,
+    writer: W,
+    max_extracted_bytes: u64,
+    max_compressed_bytes: u64,
+) -> Result<SessionArchiveExport, SessionArchiveError> {
     let verify_dir = create_scratch_dir(scratch_dir, ".session-verify-")?;
-    let copy = selected_session
+    let mut copy = selected_session
         .copy_to(extracted_home, verify_dir.path())
         .map_err(|e| {
             SessionArchiveError::Invalid(format!(
@@ -31,6 +49,14 @@ pub fn pack_extracted_session_archive<W: Write>(
                 selected_session.framework_name()
             ))
         })?;
+    if copy.bytes > max_extracted_bytes {
+        copy = super::prune::prune(
+            selected_session,
+            copy,
+            verify_dir.path(),
+            max_extracted_bytes,
+        )?;
+    }
     let relative_path = copy
         .relative_path
         .to_str()
@@ -46,7 +72,7 @@ pub fn pack_extracted_session_archive<W: Write>(
         .map_or(0, |d| d.as_secs())
         .min(MAX_USTAR_OCTAL_VALUE);
 
-    let counting = BoundedHashingWriter::new(writer, MAX_COMPRESSED_BYTES);
+    let counting = BoundedHashingWriter::new(writer, max_compressed_bytes);
     let mut encoder = zstd::stream::write::Encoder::new(counting, ZSTD_LEVEL)?;
     encoder.multithread(crate::r2_cache::zstd_workers())?;
     let mut builder = tar::Builder::new(encoder);
@@ -67,18 +93,18 @@ pub fn pack_extracted_session_archive<W: Write>(
     if needs_pax_path {
         builder
             .append_pax_extensions([("path", relative_path.as_bytes())])
-            .map_err(map_write_err)?;
+            .map_err(|err| map_write_err(err, max_compressed_bytes))?;
     }
     hdr.set_cksum();
 
     builder
         .append(&hdr, &mut staged_file.take(copy.bytes))
-        .map_err(map_write_err)?;
+        .map_err(|err| map_write_err(err, max_compressed_bytes))?;
     let counting = builder
         .into_inner()
-        .map_err(map_write_err)?
+        .map_err(|err| map_write_err(err, max_compressed_bytes))?
         .finish()
-        .map_err(map_write_err)?;
+        .map_err(|err| map_write_err(err, max_compressed_bytes))?;
     let (mut inner_writer, compressed_bytes, compressed_sha256) = counting.finish();
     inner_writer.flush()?;
 
@@ -91,10 +117,10 @@ pub fn pack_extracted_session_archive<W: Write>(
     })
 }
 
-fn map_write_err(error: io::Error) -> SessionArchiveError {
+fn map_write_err(error: io::Error, max_compressed_bytes: u64) -> SessionArchiveError {
     if error.kind() == io::ErrorKind::FileTooLarge {
         SessionArchiveError::LimitExceeded(format!(
-            "compressed session archive exceeds max {MAX_COMPRESSED_BYTES} bytes"
+            "compressed session archive exceeds max {max_compressed_bytes} bytes"
         ))
     } else {
         SessionArchiveError::Io(error)

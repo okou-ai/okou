@@ -1,8 +1,10 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
+import ai.okou.android.remotedevices.RemoteDeviceDuration
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -90,8 +92,8 @@ class RemoteDeviceActionModel(
         val deviceName: String?,
         val unifiedAccess: Boolean,
         val available: Boolean,
-        val durations: List<String> = emptyList(),
-        val selectedDuration: String = "1h",
+        val durations: List<RemoteDeviceDuration> = emptyList(),
+        val selectedDuration: RemoteDeviceDuration = RemoteDeviceDuration.HOUR_1,
         val names: Map<String, String> = emptyMap(),
         val granted: Set<RemoteBatchItem> = emptySet(),
         val followup: FollowupState = FollowupState.Idle,
@@ -153,7 +155,7 @@ class RemoteDeviceActionModel(
         val request: RemoteDeviceRequest,
         val approval: ApprovalState = ApprovalState.Idle,
         val followup: FollowupState = FollowupState.Idle,
-        val chosenDuration: String = "1h",
+        val chosenDuration: RemoteDeviceDuration = RemoteDeviceDuration.HOUR_1,
     )
 
     data class Snapshot(
@@ -266,12 +268,14 @@ class RemoteDeviceActionModel(
 
     private fun refreshDirectory() {
         if (!scope.isActive) return
+        var accessDenied = false
         directoryReads.launchCoalesced(
             key = Unit,
-            shouldContinue = { hasVisibleRequest() },
+            shouldContinue = { !accessDenied && hasVisibleRequest() },
         ) {
             mutable.update { it.copy(directoryStatus = DirectoryStatus.Loading) }
             val epoch = directoryEpoch.incrementAndGet()
+            var clearCached = false
             val directory =
                 try {
                     readWithBoundedRetry({ scope.isActive && hasVisibleRequest() }) {
@@ -279,19 +283,31 @@ class RemoteDeviceActionModel(
                     }
                 } catch (failure: ApiFailure) {
                     ensureActive()
+                    clearCached =
+                        failure.isAccessDeniedFailure() || failure.isWorkspaceSessionFailure()
+                    if (clearCached) {
+                        accessDenied = true
+                        directoryReads.clearPending(Unit)
+                    }
                     reportSessionFailure(failure)
                     null
                 }
             ensureActive()
-            val readAgain = isActive && directoryReads.hasPending(Unit) && hasVisibleRequest()
+            val readAgain =
+                !clearCached && isActive && directoryReads.hasPending(Unit) && hasVisibleRequest()
             val now = clock.now()
             mutable.update { snapshot ->
                 val current = epoch >= snapshot.lastPublishedEpoch
                 val devices =
-                    if (directory != null && current) directory.devices.associateBy { it.id }
-                    else snapshot.devices
+                    when {
+                        !current -> snapshot.devices
+                        clearCached -> emptyMap()
+                        directory != null -> directory.devices.associateBy { it.id }
+                        else -> snapshot.devices
+                    }
                 val nextEpoch =
-                    if (directory != null && current) epoch else snapshot.lastPublishedEpoch
+                    if ((directory != null || clearCached) && current) epoch
+                    else snapshot.lastPublishedEpoch
                 val status =
                     when {
                         readAgain -> DirectoryStatus.Loading
@@ -311,11 +327,13 @@ class RemoteDeviceActionModel(
 
     private fun refreshBatchSwitch() {
         if (!scope.isActive) return
+        var accessDenied = false
         batchSwitchReads.launchCoalesced(
             key = Unit,
-            shouldContinue = { hasVisibleBatchRequest() },
+            shouldContinue = { !accessDenied && hasVisibleBatchRequest() },
         ) {
             mutable.update { it.copy(batchSwitchStatus = DirectoryStatus.Loading) }
+            var clearCached = false
             val enabled =
                 try {
                     readWithBoundedRetry({ scope.isActive && hasVisibleBatchRequest() }) {
@@ -323,12 +341,21 @@ class RemoteDeviceActionModel(
                     }
                 } catch (failure: ApiFailure) {
                     ensureActive()
+                    clearCached =
+                        failure.isAccessDeniedFailure() || failure.isWorkspaceSessionFailure()
+                    if (clearCached) {
+                        accessDenied = true
+                        batchSwitchReads.clearPending(Unit)
+                    }
                     reportSessionFailure(failure)
                     null
                 }
             ensureActive()
             val readAgain =
-                isActive && batchSwitchReads.hasPending(Unit) && hasVisibleBatchRequest()
+                !clearCached &&
+                    isActive &&
+                    batchSwitchReads.hasPending(Unit) &&
+                    hasVisibleBatchRequest()
             mutable.update { snapshot ->
                 val status =
                     when {
@@ -338,7 +365,7 @@ class RemoteDeviceActionModel(
                         else -> DirectoryStatus.Ready
                     }
                 snapshot.copy(
-                    batchesEnabled = enabled ?: snapshot.batchesEnabled,
+                    batchesEnabled = if (clearCached) null else enabled ?: snapshot.batchesEnabled,
                     batchSwitchStatus = status,
                 )
             }
@@ -348,9 +375,24 @@ class RemoteDeviceActionModel(
     private suspend fun refreshDirectoryNow(): Map<String, RemoteDeviceDirectoryEntry> {
         val epoch = directoryEpoch.incrementAndGet()
         val fetched =
-            readWithBoundedRetry({ scope.isActive }) { remoteDevices.remoteDeviceDirectory() }
-                .devices
-                .associateBy { it.id }
+            try {
+                readWithBoundedRetry({ scope.isActive }) { remoteDevices.remoteDeviceDirectory() }
+                    .devices
+                    .associateBy { it.id }
+            } catch (failure: ApiFailure) {
+                if (failure.isAccessDeniedFailure() || failure.isWorkspaceSessionFailure()) {
+                    directoryReads.clearPending(Unit)
+                    mutable.update { snapshot ->
+                        if (epoch < snapshot.lastPublishedEpoch) return@update snapshot
+                        snapshot.copy(
+                            devices = emptyMap(),
+                            directoryStatus = DirectoryStatus.Failed,
+                            lastPublishedEpoch = epoch,
+                        )
+                    }
+                }
+                throw failure
+            }
         val now = clock.now()
         mutable.update { snapshot ->
             if (epoch < snapshot.lastPublishedEpoch) return@update snapshot
@@ -366,7 +408,7 @@ class RemoteDeviceActionModel(
         return mutable.value.devices
     }
 
-    fun selectDuration(request: RemoteDeviceRequest, duration: String) {
+    fun selectDuration(request: RemoteDeviceRequest, duration: RemoteDeviceDuration) {
         val current = currentState(request, advanceClock())
         if (!current.canAllow || duration !in current.durations) return
         updateEntry(request) { it.copy(chosenDuration = duration) }
@@ -374,8 +416,8 @@ class RemoteDeviceActionModel(
 
     fun clearChosenDuration(request: RemoteDeviceRequest) {
         val existing = mutable.value.entryFor(request) ?: return
-        if (existing.chosenDuration != "1h") {
-            updateEntry(request) { it.copy(chosenDuration = "1h") }
+        if (existing.chosenDuration != RemoteDeviceDuration.HOUR_1) {
+            updateEntry(request) { it.copy(chosenDuration = RemoteDeviceDuration.HOUR_1) }
         }
     }
 
@@ -386,7 +428,10 @@ class RemoteDeviceActionModel(
         }
     }
 
-    fun allow(request: RemoteDeviceRequest, duration: String = "1h") {
+    fun allow(
+        request: RemoteDeviceRequest,
+        duration: RemoteDeviceDuration = RemoteDeviceDuration.HOUR_1,
+    ) {
         val current = currentState(request, advanceClock())
         if (current.status == Status.Allowed) {
             continueAccess(request)
@@ -415,10 +460,17 @@ class RemoteDeviceActionModel(
                         try {
                             refreshDirectoryNow()
                         } catch (readFailure: ApiFailure) {
-                            if (directoryReads.hasJob(Unit) && hasVisibleRequest()) {
-                                directoryReads.requestPending(Unit)
-                            } else {
-                                mutable.update { it.copy(directoryStatus = DirectoryStatus.Failed) }
+                            val clearCached =
+                                readFailure.isAccessDeniedFailure() ||
+                                    readFailure.isWorkspaceSessionFailure()
+                            if (!clearCached) {
+                                if (directoryReads.hasJob(Unit) && hasVisibleRequest()) {
+                                    directoryReads.requestPending(Unit)
+                                } else {
+                                    mutable.update {
+                                        it.copy(directoryStatus = DirectoryStatus.Failed)
+                                    }
+                                }
                             }
                             if (!publishRecorded(request)) {
                                 updateEntry(request) { it.copy(approval = ApprovalState.Idle) }
@@ -505,7 +557,10 @@ class RemoteDeviceActionModel(
         when {
             prompt == null ->
                 updateEntry(request) {
-                    it.copy(approval = ApprovalState.Idle, chosenDuration = "1h")
+                    it.copy(
+                        approval = ApprovalState.Idle,
+                        chosenDuration = RemoteDeviceDuration.HOUR_1,
+                    )
                 }
             publishRecorded(request) -> Unit
             else -> sendFollowup(request, prompt)
@@ -573,7 +628,7 @@ class RemoteDeviceActionModel(
                         updated.approval == ApprovalState.Unavailable ||
                         updated.followup != FollowupState.Idle
                 ) {
-                    updated.copy(chosenDuration = "1h")
+                    updated.copy(chosenDuration = RemoteDeviceDuration.HOUR_1)
                 } else {
                     updated
                 }
@@ -600,7 +655,7 @@ class RemoteDeviceActionModel(
                 entry.approval == ApprovalState.Unavailable ||
                 entry.followup == FollowupState.Failed ||
                 entry.followup.isReceipt ||
-                entry.chosenDuration != "1h"
+                entry.chosenDuration != RemoteDeviceDuration.HOUR_1
         val evicted = retained.keyToEvict(key, retain) ?: return
         mutable.update { it.copy(entries = it.entries - evicted) }
     }
@@ -642,25 +697,26 @@ class RemoteDeviceActionModel(
         val hasLoadedDirectory =
             batchCapabilityLoaded &&
                 (device?.displayName != null || snapshot.directoryStatus == DirectoryStatus.Ready)
+        val activeAccess = policy?.isActiveAt(now) == true && granted.size == items.size
+        val pending =
+            if (items.isEmpty()) listOfNotNull(device)
+            else (items - granted).mapNotNull { snapshot.devices[it.deviceId] }
+        val durations =
+            if (device?.services == null) listOf(RemoteDeviceDuration.HOUR_1)
+            else
+                RemoteDeviceDuration.entries.filter { duration ->
+                    pending.all { host ->
+                        duration in RemoteDeviceDuration.availableFor(host.accessDurations)
+                    }
+                }
         val available =
             (request.batch == null || snapshot.batchesEnabled == true) &&
                 policy != null &&
                 items.all { item ->
                     val host = snapshot.devices[item.deviceId]
                     host != null && host.policyStatus(item.service) != null && host.matches(item)
-                }
-        val activeAccess = policy?.isActiveAt(now) == true && granted.size == items.size
-        val pending =
-            if (items.isEmpty()) listOfNotNull(device)
-            else (items - granted).mapNotNull { snapshot.devices[it.deviceId] }
-        val durations =
-            if (device?.services == null) listOf("1h")
-            else
-                listOf("1h", "24h", "7d", "14d", "30d", "always").filter { d ->
-                    pending.all { host ->
-                        host.accessDurations?.contains(d) ?: (d != "14d" && d != "30d")
-                    }
-                }
+                } &&
+                (activeAccess || durations.isNotEmpty())
         val unifiedAccess =
             !conflicting && request.service == null && device?.isUnifiedAccess() == true
         val approval = existing?.approval ?: ApprovalState.Idle
@@ -696,7 +752,9 @@ class RemoteDeviceActionModel(
             unifiedAccess = unifiedAccess,
             available = available && durations.isNotEmpty(),
             durations = durations,
-            selectedDuration = if (conflicting) "1h" else existing?.chosenDuration ?: "1h",
+            selectedDuration =
+                if (conflicting) RemoteDeviceDuration.HOUR_1
+                else existing?.chosenDuration ?: RemoteDeviceDuration.HOUR_1,
             granted = granted,
             names =
                 items

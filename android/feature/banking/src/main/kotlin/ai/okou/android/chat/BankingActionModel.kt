@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isAllowedTransportUrl
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
@@ -623,21 +624,22 @@ class BankingActionModel(
     ) {
         val disabled = error is ApiFailure.Http && error.status == 403 && error.code == "FORBIDDEN"
         val sessionFailure = !disabled && error.isWorkspaceSessionFailure()
+        val clearCached = sessionFailure || disabled || error.isAccessDeniedFailure()
         val failedWrite = write?.takeUnless { reading || disabled || it == BankingWrite.Continue }
         mutable.update {
             it.copy(
-                status = it.status.takeUnless { sessionFailure || disabled },
-                locallyExpired = !sessionFailure && !disabled && it.locallyExpired,
+                status = it.status.takeUnless { clearCached },
+                locallyExpired = !clearCached && it.locallyExpired,
                 reading = false,
                 failed = reading && !disabled,
                 failedWrite = failedWrite,
                 writeFailedCardId = cardId.takeIf { failedWrite != null },
                 disabled = disabled,
-                editor = it.editor.takeUnless { sessionFailure || disabled },
-                connectLaunch = it.connectLaunch.takeUnless { sessionFailure || disabled },
+                editor = it.editor.takeUnless { clearCached },
+                connectLaunch = it.connectLaunch.takeUnless { clearCached },
             )
         }
-        if (sessionFailure || disabled) reads.clearPending(Unit)
+        if (clearCached) reads.clearPending(Unit)
         if (sessionFailure) onSessionFailure(error)
     }
 }

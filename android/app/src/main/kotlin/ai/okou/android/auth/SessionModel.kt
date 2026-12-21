@@ -47,6 +47,7 @@ import ai.okou.android.remotedevices.RemoteDeviceRealtimeInvalidation
 import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.WorkspaceSettingsCache
 import ai.okou.android.settings.WorkspaceSettingsModel
+import ai.okou.android.settings.WorkspaceSettingsRealtimeInvalidation
 import ai.okou.android.share.IncomingShareInbox
 import ai.okou.android.web.AuthenticatedWebProfileStore
 import ai.okou.android.workflows.WorkflowModel
@@ -1658,6 +1659,7 @@ class SessionModel(
                     catalogChanges = chats.artifactCatalogChanges,
                     unavailableThreads = chats.history.unavailableThreads,
                     onCatalogDenied = onCatalogDenied,
+                    authorized = { current(ticket, snapshot) },
                 ) {
                     workspaceFailure(ticket, snapshot, it)
                 }
@@ -1669,6 +1671,7 @@ class SessionModel(
                 onCatalogRefreshed = search::catalogRefreshed,
                 sharedInlineImages = chatArtifacts.inlineImages,
                 sharedLinkEditors = chatArtifacts.linkEditors,
+                authorized = { current(ticket, snapshot) },
             ) {
                 workspaceFailure(ticket, snapshot, it)
             }
@@ -1704,6 +1707,18 @@ class SessionModel(
                     cache = settingsCache,
                     onFeedSourcesChanged = chats::invalidateForYou,
                     workspaceFeatureSwitches = featureSwitches,
+                    realtimeInvalidations =
+                        chats.chatChanges.mapNotNull { changes ->
+                            if (!changes.resync && !changes.billing && !changes.runModels) {
+                                null
+                            } else {
+                                WorkspaceSettingsRealtimeInvalidation(
+                                    billing = changes.billing,
+                                    runModels = changes.runModels,
+                                    resync = changes.resync,
+                                )
+                            }
+                        },
                 )
                 .also { it.defaultModel.foreground(foreground.value) }
         }

@@ -76,12 +76,13 @@ fun ModelUsagePage(
     val activated = rememberDestinationActivated(model)
     val active = rememberDestinationResumed()
     if (activated) {
-        DisposableEffect(model) {
-            model.show(timezone = timezone, foreground = active)
-            onDispose { model.hide() }
-        }
+        DisposableEffect(model) { onDispose { model.hide() } }
         DisposableEffect(model, active) {
-            model.setForeground(active)
+            if (active) {
+                model.show(timezone = timezone, foreground = true)
+            } else {
+                model.setForeground(false)
+            }
             onDispose { model.setForeground(false) }
         }
         LaunchedEffect(model, timezone) { model.setTimezone(timezone) }
@@ -335,7 +336,7 @@ private fun ModelUsageModelRow(
         )
     val rowModifier =
         Modifier.fillMaxWidth()
-            .updateFocusOutline(shape, colors.onSurface, keyboardOnly = true)
+            .updateFocusOutline(shape, colors.onSurface)
             .then(if (highlighted) Modifier.background(colors.surfaceContainer) else Modifier)
             .semantics(mergeDescendants = true) { selected = highlighted }
             .clickable(

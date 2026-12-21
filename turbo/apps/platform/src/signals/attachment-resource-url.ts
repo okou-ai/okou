@@ -64,6 +64,7 @@ function withFragment(url: string, fragment: string): string {
 function createArtifactReferencePresignedToken$(
   reference: ArtifactReference,
   refreshVersion$: State<number>,
+  showErrorToast: boolean,
 ): Computed<Promise<AttachmentPresignedToken | null>> {
   return computed(async (get) => {
     get(refreshVersion$);
@@ -73,6 +74,8 @@ function createArtifactReferencePresignedToken$(
         fetchOptions: { cache: "no-store" },
       }),
       [200],
+      undefined,
+      { showErrorToast },
     );
     return {
       token: withFragment(response.body.url, reference.fragment),
@@ -96,6 +99,7 @@ function createArtifactReferencePresignedToken$(
 function createWebFilePresignedToken$(
   fileId: string,
   refreshVersion$: State<number>,
+  showErrorToast: boolean,
 ): Computed<Promise<AttachmentPresignedToken | null>> {
   return computed(async (get) => {
     get(refreshVersion$);
@@ -106,6 +110,8 @@ function createWebFilePresignedToken$(
         fetchOptions: { cache: "no-store" },
       }),
       [200],
+      undefined,
+      { showErrorToast },
     );
     return {
       token: response.body.url,
@@ -127,14 +133,23 @@ function isEditableHostedSiteUrl(source: URL): boolean {
 function createAttachmentPresignedToken$(
   url: string,
   refreshVersion$: State<number>,
+  showErrorToast: boolean,
 ): Computed<Promise<AttachmentPresignedToken | null>> {
   const reference = parseArtifactReference(url, location.origin);
   if (reference) {
-    return createArtifactReferencePresignedToken$(reference, refreshVersion$);
+    return createArtifactReferencePresignedToken$(
+      reference,
+      refreshVersion$,
+      showErrorToast,
+    );
   }
   const file = authenticatedWebFile(url);
   if (file) {
-    return createWebFilePresignedToken$(file.id, refreshVersion$);
+    return createWebFilePresignedToken$(
+      file.id,
+      refreshVersion$,
+      showErrorToast,
+    );
   }
   if (URL.canParse(url)) {
     const source = new URL(url);
@@ -226,6 +241,7 @@ function resolveBrowserImageUrl(source: AttachmentThumbnailSource): string {
 
 interface AttachmentPreviewOptions {
   readonly contentType?: string;
+  readonly showErrorToast?: boolean;
   readonly resolvedToken?: AttachmentPresignedToken;
   readonly refreshOnArtifactChange?: boolean;
   readonly thumbnailSize?: AttachmentThumbnailSize;
@@ -239,6 +255,7 @@ export function createAttachmentPreviewSignals(
   const {
     contentType,
     resolvedToken,
+    showErrorToast = true,
     refreshOnArtifactChange = true,
     // 2x Retina default for the w-[200px] aspect-[10/9] inline Markdown thumbnail.
     thumbnailSize = { width: 400, height: 360 },
@@ -259,7 +276,7 @@ export function createAttachmentPreviewSignals(
     ? computed(() => {
         return Promise.resolve(resolvedToken);
       })
-    : createAttachmentPresignedToken$(url, refreshVersion$);
+    : createAttachmentPresignedToken$(url, refreshVersion$, showErrorToast);
   const refreshOnOpen$ = command(
     async (
       { get, set },

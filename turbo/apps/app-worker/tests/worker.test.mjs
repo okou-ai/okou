@@ -298,7 +298,7 @@ assert.deepEqual(faviconEntries(favicon), [
   { bitDepth: 32, height: 256, width: 256 },
 ]);
 const sharedThreadId = "10000000-0000-4000-8000-000000000001";
-const previewOrigin = "https://pr-25304-api.vm6.ai";
+const previewOrigin = "https://okou-api-preview-pr-25304.vm0.workers.dev";
 const clerkJsVersion = "6.25.8";
 const previewClerkHost = "informed-calf-6.clerk.accounts.dev";
 const productionClerkHost = "clerk.okou.ai";
@@ -2262,7 +2262,10 @@ for (const identity of ["pr-25304", "staging"]) {
     });
     assert.equal(apiRequests.length, 4);
     for (const { url, headers } of apiRequests) {
-      assert.equal(url.origin, `https://${identity}-api.vm6.ai`);
+      assert.equal(
+        url.origin,
+        `https://okou-api-preview-${identity}.vm0.workers.dev`,
+      );
       assert.equal(headers.get("Origin"), publicOrigin);
       assert.equal(headers.get("Cookie"), "__session=public-preview-session");
     }
@@ -2496,7 +2499,7 @@ for (const scenario of [
       requestUrl:
         "https://staging-app.omby.ai/connectors/github/callback?error=access_denied&state=android-https-v1:deadbeef",
       expectedLocation:
-        "https://staging-api.vm6.ai/api/connectors/github/callback?error=access_denied&state=android-https-v1:deadbeef",
+        "https://okou-api-preview-staging.vm0.workers.dev/api/connectors/github/callback?error=access_denied&state=android-https-v1:deadbeef",
     },
   ]) {
     const redirected = await worker.fetch(new Request(scenario.requestUrl), {});

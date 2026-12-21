@@ -9,17 +9,20 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
 import ai.okou.android.SettingsSheetFeedbackPlacement
 import ai.okou.android.artifacts.AnimatedImageBadge
-import ai.okou.android.artifacts.ArtifactOpenResult
 import ai.okou.android.artifacts.ArtifactSaveResult
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.artifacts.LocalFileState
+import ai.okou.android.artifacts.PreviewHandoffKind
 import ai.okou.android.artifacts.copyLocalFileToOutput
-import ai.okou.android.artifacts.launchExternalOpenIntent
+import ai.okou.android.artifacts.executeExportOpen
 import ai.okou.android.artifacts.localVideoFrameRequest
 import ai.okou.android.artifacts.openDocumentOutputStream
+import ai.okou.android.artifacts.openOriginalFile
 import ai.okou.android.artifacts.rememberLocalAnimatedImage
 import ai.okou.android.artifacts.rememberLocalDocumentSave
 import ai.okou.android.artifacts.rememberPackageOpenConfirmation
+import ai.okou.android.artifacts.rememberPreviewHandoff
+import ai.okou.android.artifacts.toOpenFailureMessageRes
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R as ArtifactsR
@@ -27,6 +30,7 @@ import ai.okou.android.isShortWindowHeight
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberPendingInteraction
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.showFeedbackFailure
 import ai.okou.android.showFeedbackResult
 import ai.okou.android.state.rememberDraftAttachmentPreview
@@ -82,6 +86,8 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -132,11 +138,12 @@ internal fun ChatDraftAttachments(
     LaunchedEffect(dismissToken) {
         if (dismissToken > 0) openFileKey = null
     }
+    val inputMode = LocalInputModeManager.current
     val panelFocus = remember { FocusRequester() }
     val fallbackFocus =
         if (resumed && restoreImage != null && attachments.none { it.key == restoreImage })
             Modifier.focusRequester(panelFocus).focusable().onGloballyPositioned {
-                if (panelFocus.requestFocus()) onImageFocusRestored()
+                if (panelFocus.restoreFocusIfKeyboard(inputMode)) onImageFocusRestored()
             }
         else Modifier
     BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -383,7 +390,7 @@ private fun ChatDraftAttachmentCard(
             .border(1.dp, colors.outlineVariant, shape)
             .testTag("chat-draft-attachment")
     val failed = stringResource(R.string.chat_attachment_failed)
-    val retry = stringResource(UiR.string.retry)
+    val retry = stringResource(UiR.string.okou_retry)
     val retryStatus = attachmentRetryStatus(failed, retry)
     val reselect = stringResource(R.string.chat_attachment_reselect)
     val oversized = stringResource(R.string.chat_attachment_too_large)
@@ -408,6 +415,7 @@ private fun ChatDraftAttachmentCard(
         }
     val summaryColor = if (attachment.failure == null) colors.onSurfaceVariant else colors.error
     val removeLabel = stringResource(R.string.chat_attachment_remove, attachment.filename)
+    val inputMode = LocalInputModeManager.current
     val actionShape = RoundedCornerShape(8.dp)
     val primaryAction =
         Modifier.clickable(
@@ -431,7 +439,7 @@ private fun ChatDraftAttachmentCard(
         val imageFocus =
             if (restoreFocus)
                 Modifier.focusRequester(focus).onGloballyPositioned {
-                    if (focus.requestFocus()) onFocusRestored()
+                    if (focus.restoreFocusIfKeyboard(inputMode)) onFocusRestored()
                 }
             else Modifier
         Box(card) {
@@ -560,7 +568,7 @@ private fun ChatDraftAttachmentCard(
         val cardFocus =
             if (restoreFocus)
                 Modifier.focusRequester(focus).onGloballyPositioned {
-                    if (focus.requestFocus()) onFocusRestored()
+                    if (focus.restoreFocusIfKeyboard(inputMode)) onFocusRestored()
                 }
             else Modifier
         Box(card) {
@@ -600,7 +608,7 @@ private fun ChatDraftAttachmentCard(
                                 )
                             if (!frameReady)
                                 Icon(
-                                    painterResource(MediaR.drawable.ic_videocam),
+                                    painterResource(MediaR.drawable.okou_ic_videocam),
                                     null,
                                     Modifier.size(20.dp),
                                     tint = colors.onSurfaceVariant,
@@ -685,7 +693,7 @@ internal fun attachmentSummary(type: String, size: Long?, filename: String = "")
     return if (size == null) label
     else
         stringResource(
-            R.string.chat_attachment_type_size,
+            UiR.string.artifact_metadata,
             label,
             Formatter.formatShortFileSize(LocalContext.current, size),
         )
@@ -693,7 +701,7 @@ internal fun attachmentSummary(type: String, size: Long?, filename: String = "")
 
 internal fun attachmentIcon(type: String, filename: String = "") =
     when {
-        type.isAttachmentVideo -> MediaR.drawable.ic_videocam
+        type.isAttachmentVideo -> MediaR.drawable.okou_ic_videocam
         type.isAttachmentAudio -> UiR.drawable.okou_ic_audio_file
         type.isAttachmentImage -> UiR.drawable.okou_ic_image
         type.isAttachmentPdf -> UiR.drawable.okou_ic_description
@@ -715,19 +723,19 @@ internal fun ChatAttachmentFilePreview(
     close: () -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val savedMessage = stringResource(MediaR.string.artifact_saved)
     val saveDeniedMessage = stringResource(MediaR.string.artifact_save_denied)
     val saveFailedMessage = stringResource(MediaR.string.artifact_save_failed)
-    val openNoAppMessage = stringResource(MediaR.string.artifact_open_no_app)
-    val openFailedMessage = stringResource(MediaR.string.artifact_open_denied)
     val mediaType = normalizeExportMediaType(contentType, filename)
     val safeFilename = sanitizeAttachmentFilename(filename)
     val readyFile = (file as? LocalFileState.Ready)?.file?.takeUnless { tooLarge }
     val currentReadyFile by rememberUpdatedState(readyFile)
     val loading = !tooLarge && file is LocalFileState.Loading
     val unavailable = !tooLarge && file is LocalFileState.Unavailable
+    val openKey = "$safeFilename:$contentType:${readyFile?.path.orEmpty()}"
     val pickerTargetState = rememberLocalFileSaveTarget()
     val documentSave =
         rememberLocalDocumentSave(
@@ -751,16 +759,32 @@ internal fun ChatAttachmentFilePreview(
                 }
             },
         )
+    val currentSaveBusy by rememberUpdatedState(documentSave.busy)
+    val isSaveBusyNow: () -> Boolean = { currentSaveBusy || pickerTargetState.value != null }
+    val handoff =
+        rememberPreviewHandoff(
+            activeKey = openKey,
+            canStart = { !isSaveBusyNow() && currentReadyFile != null },
+            onStarted = { snackbar.currentSnackbarData?.dismiss() },
+            onFailure = { _, messageRes ->
+                scope.launch { snackbar.showFeedbackFailure(resources.getString(messageRes)) }
+            },
+        )
     val packageConfirmation =
         rememberPackageOpenConfirmation(
-            activeKey = "$safeFilename:$contentType:${readyFile?.path.orEmpty()}",
-            enabled = readyFile != null && !documentSave.busy,
-            canConfirm = { currentReadyFile != null && !documentSave.busy },
+            activeKey = openKey,
+            enabled = readyFile != null && !isSaveBusyNow() && !handoff.active,
+            canConfirm = { currentReadyFile != null && !isSaveBusyNow() && !handoff.active },
         )
-    val actionsEnabled = !documentSave.busy && !packageConfirmation.active
+    val actionsEnabled = !isSaveBusyNow() && !handoff.active && !packageConfirmation.active
+    val handleClose: () -> Unit = {
+        packageConfirmation.dismiss()
+        handoff.cancel()
+        close()
+    }
     SettingsSheet(
         title = filename,
-        onDismiss = close,
+        onDismiss = handleClose,
         titleMaxLines = 1,
         pinActions = true,
         animateSize = true,
@@ -782,7 +806,8 @@ internal fun ChatAttachmentFilePreview(
                         label = stringResource(UiR.string.instructions_save),
                         onClick = {
                             if (
-                                documentSave.busy ||
+                                isSaveBusyNow() ||
+                                    handoff.active ||
                                     packageConfirmation.active ||
                                     currentReadyFile == null
                             ) {
@@ -803,34 +828,27 @@ internal fun ChatAttachmentFilePreview(
                         onClick = {
                             packageConfirmation.request(safeFilename, contentType) {
                                 allowPackageInstall ->
-                                val currentFile = currentReadyFile ?: return@request
-                                snackbar.currentSnackbarData?.dismiss()
-                                val uri =
-                                    FileProvider.getUriForFile(
-                                        context,
-                                        "${context.packageName}.chat-attachments",
-                                        currentFile,
-                                        safeFilename,
-                                    )
-                                when (
-                                    launchExternalOpenIntent(
-                                        context = context,
-                                        uri = uri,
-                                        filename = safeFilename,
-                                        contentType = contentType,
-                                        allowPackageInstall = allowPackageInstall,
-                                    )
-                                ) {
-                                    ArtifactOpenResult.Opened -> Unit
-                                    ArtifactOpenResult.NoApp ->
-                                        scope.launch {
-                                            snackbar.showFeedbackFailure(openNoAppMessage)
+                                val targetFile = currentReadyFile ?: return@request
+                                handoff.start(PreviewHandoffKind.Open, openKey) {
+                                    executeExportOpen {
+                                        openOriginalFile(
+                                            context = context,
+                                            filename = safeFilename,
+                                            contentType = contentType,
+                                            canCommit = {
+                                                currentReadyFile == targetFile && !isSaveBusyNow()
+                                            },
+                                            allowPackageInstall = allowPackageInstall,
+                                        ) { copy ->
+                                            val copied =
+                                                copyLocalFileToOutput(targetFile) {
+                                                    copy.outputStream()
+                                                }
+                                            if (currentReadyFile == targetFile) copied
+                                            else ArtifactSaveResult.Failed
                                         }
-                                    ArtifactOpenResult.Denied,
-                                    ArtifactOpenResult.Failed ->
-                                        scope.launch {
-                                            snackbar.showFeedbackFailure(openFailedMessage)
-                                        }
+                                    }
+                                        .toOpenFailureMessageRes()
                                 }
                             }
                         },
@@ -840,7 +858,7 @@ internal fun ChatAttachmentFilePreview(
                 }
                 OkouActionButton(
                     label = stringResource(UiR.string.updates_close),
-                    onClick = close,
+                    onClick = handleClose,
                     treatment = OkouActionTreatment.Text,
                 )
             }

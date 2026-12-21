@@ -384,4 +384,27 @@ internal class RemoteDevicePresenceAndQueueTest : RemoteDeviceDirectoryFixture()
             layoutCloudConcurrencySegments(0f, 2f, listOf(1), rtl = true).isEmpty(),
         )
     }
+
+    @Test
+    fun hostPresence403EvictsStaleLastSeenAtAndInvalidatesDirectorySnapshot() = runHarness { h ->
+        val healthy = ownedDevice(id = "dev-ok", hostIds = listOf("host-ok"))
+        val denied = ownedDevice(id = "dev-403", hostIds = listOf("host-403"))
+        h.service.listDevicesHandler = { listOf(healthy, denied) }
+        h.service.hostStatusHandler = { hostId ->
+            if (hostId == "host-403") throw ApiFailure.Http(403, null, "Forbidden", null)
+            RemoteDeviceHostPresence(RemoteDeviceHostLiveState.Online, "2026-12-18T12:00:00Z")
+        }
+
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+
+        val state = h.model.uiState.value
+        assertNull(state.directoryConfirmedAt)
+        assertEquals(RemoteDeviceHostLiveState.Online, state.presenceFor(healthy)?.state)
+        val deniedDevice = checkNotNull(state.deviceById("dev-403"))
+        val deniedPresence = checkNotNull(state.presenceFor(deniedDevice))
+        assertEquals(RemoteDeviceHostLiveState.Unavailable, deniedPresence.state)
+        assertNull(deniedPresence.lastSeenAt)
+        assertNull(state.presenceByHostId["host-403"]?.lastSeenAt)
+    }
 }

@@ -18,7 +18,7 @@ fn retiring_factory(overrides: Arc<sandbox_mock::MockSandboxOverrides>) -> MockS
     MockSandboxFactory::with_overrides(overrides)
 }
 
-fn full_filesystem(
+pub(super) fn full_filesystem(
     overrides: &sandbox_mock::MockSandboxOverrides,
     filesystem: DiskCleanupFilesystem,
 ) {
@@ -43,7 +43,7 @@ fn both_filesystems_full(overrides: &sandbox_mock::MockSandboxOverrides) {
     });
 }
 
-fn cleanup_report(
+pub(super) fn cleanup_report(
     overrides: &sandbox_mock::MockSandboxOverrides,
     filesystem: DiskCleanupFilesystem,
     available_bytes_after: u64,

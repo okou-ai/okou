@@ -5,38 +5,17 @@ plugins {
 
 android {
     namespace = "ai.okou.android.feature.connectors"
-    compileSdk = 37
-    compileSdkMinor = 2
-    buildToolsVersion = "37.0.0"
-    defaultConfig { minSdk = 28 }
-    buildFeatures {
-        compose = true
-        buildConfig = false
-        resValues = false
-    }
     testFixtures { enable = true }
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-    lint {
-        warningsAsErrors = true
-        // Upstream releases can change version suggestions without a source change.
-        informational += "NewerVersionAvailable"
-        informational += "GradleDependency"
-        informational += "AndroidGradlePluginVersion"
-    }
     testOptions {
         unitTests.isIncludeAndroidResources = true
         animationsDisabled = true
     }
 }
 
-kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
-
 dependencies {
     api(project(":core:network"))
     api(project(":core:ui"))
+    api(libs.lifecycle.viewmodel.ktx)
     implementation(project(":core:api-connectors"))
     implementation(libs.activity.compose)
     implementation(libs.coil.compose)
@@ -45,7 +24,6 @@ dependencies {
     implementation(libs.coroutines.android)
     implementation(libs.coroutines.play.services)
     implementation(libs.exifinterface)
-    implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.play.services.auth)
     implementation(libs.play.services.base)
     debugImplementation(libs.compose.ui.test.manifest)

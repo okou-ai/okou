@@ -1,7 +1,9 @@
 package ai.okou.android.widget
 
+import ai.okou.android.LocalActivityDates
 import ai.okou.android.OkouApplication
 import ai.okou.android.R
+import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.entry.AppEntryAction
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -18,14 +20,9 @@ import android.text.style.StyleSpan
 import android.util.SizeF
 import android.view.View
 import android.widget.RemoteViews
-import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
-import java.util.Locale
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 internal enum class StatusChatsWidgetSize {
@@ -43,18 +40,7 @@ internal fun formatWidgetClockTime(context: Context, millis: Long): String =
 
 internal fun formatWidgetRowTime(context: Context, sortAtMillis: Long, nowMillis: Long): String {
     if (sortAtMillis <= 0L) return ""
-    val nowCal = Calendar.getInstance().apply { timeInMillis = nowMillis }
-    val rowCal = Calendar.getInstance().apply { timeInMillis = sortAtMillis }
-    val sameYear = nowCal.get(Calendar.YEAR) == rowCal.get(Calendar.YEAR)
-    val sameDay = sameYear && nowCal.get(Calendar.DAY_OF_YEAR) == rowCal.get(Calendar.DAY_OF_YEAR)
-    if (sameDay) {
-        return formatWidgetClockTime(context, sortAtMillis)
-    }
-    val locale =
-        context.resources.configuration.locales.takeIf { !it.isEmpty }?.get(0)
-            ?: Locale.getDefault()
-    val pattern = DateFormat.getBestDateTimePattern(locale, if (sameYear) "MMMd" else "yMMMd")
-    return SimpleDateFormat(pattern, locale).format(Date(sortAtMillis))
+    return LocalActivityDates.forContext(context, nowMillis).compactTimestamp(sortAtMillis)
 }
 
 internal fun formatWidgetBusySummary(
@@ -66,7 +52,7 @@ internal fun formatWidgetBusySummary(
     return when {
         unreadCount > 0 && workingCount > 0 ->
             context.getString(
-                R.string.widget_summary_unread_working,
+                UiR.string.artifact_metadata,
                 resources.getQuantityString(
                     R.plurals.widget_summary_unread,
                     unreadCount,
@@ -337,7 +323,8 @@ class StatusChatsWidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray,
         explicitOptions: Bundle? = null,
     ) {
-        val store = (context.applicationContext as? OkouApplication)?.widgetSnapshotStore
+        val app = context.applicationContext as? OkouApplication
+        val store = app?.widgetSnapshotStore
         if (store == null || store.hasCachedValue) {
             updateWidgets(
                 context,
@@ -359,22 +346,45 @@ class StatusChatsWidgetProvider : AppWidgetProvider() {
             )
             return
         }
-        providerScope.launch {
-            try {
-                val snapshot = store.read()
-                updateWidgets(context, appWidgetManager, appWidgetIds, snapshot, explicitOptions)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: RuntimeException) {
-                // Best-effort launcher IPC must never crash the broadcast process.
-            } finally {
-                pendingResult.finish()
-            }
-        }
+        launchUncachedUpdate(
+            app = app,
+            context = context,
+            appWidgetManager = appWidgetManager,
+            appWidgetIds = appWidgetIds,
+            store = store,
+            explicitOptions = explicitOptions,
+            onFinish = pendingResult::finish,
+        )
     }
 
     companion object {
-        private val providerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        internal fun launchUncachedUpdate(
+            app: OkouApplication,
+            context: Context,
+            appWidgetManager: AppWidgetManager,
+            appWidgetIds: IntArray,
+            store: WidgetSnapshotStore,
+            explicitOptions: Bundle? = null,
+            onFinish: () -> Unit,
+        ): Job =
+            app.applicationScope.launch {
+                try {
+                    val snapshot = store.read()
+                    updateWidgets(
+                        context,
+                        appWidgetManager,
+                        appWidgetIds,
+                        snapshot,
+                        explicitOptions,
+                    )
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: RuntimeException) {
+                    // Best-effort launcher IPC must never crash the broadcast process.
+                } finally {
+                    onFinish()
+                }
+            }
 
         internal fun updateWidgets(
             context: Context,

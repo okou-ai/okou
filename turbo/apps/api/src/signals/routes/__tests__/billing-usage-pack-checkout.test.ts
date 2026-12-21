@@ -378,7 +378,6 @@ describe("POST /api/billing/usage-pack-checkout", () => {
 
     expect(response.body).toStrictEqual({
       teamBasePriceUsd: 400,
-      supportsFreeMembers: true,
       usagePacks: [
         {
           usagePackUsd: 20,

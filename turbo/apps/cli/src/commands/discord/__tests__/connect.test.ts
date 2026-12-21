@@ -72,6 +72,14 @@ describe("okou discord connect", () => {
 
   it.each([
     { api: "https://api.okou.ai", app: "https://app.okou.ai" },
+    {
+      api: "https://okou-api-preview-staging.vm0.workers.dev",
+      app: "https://staging-app.omby.ai",
+    },
+    {
+      api: "https://okou-api-preview-pr-123.vm0.workers.dev",
+      app: "https://pr-123-app.omby.ai",
+    },
     { api: "https://staging-api.vm6.ai", app: "https://staging-app.omby.ai" },
     { api: "https://pr-123-api.vm6.ai", app: "https://pr-123-app.omby.ai" },
   ])("reuses canonical API-to-App mapping for $api", async ({ api, app }) => {

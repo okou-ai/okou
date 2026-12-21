@@ -1,6 +1,9 @@
 //! Only the installed service follows the official release feed. A candidate
 //! must prove its provenance, start its runtime and report the expected version
 //! before promotion.
+mod worker;
+pub use worker::answer_worker_probe;
+
 use crate::{
     config::{NODE_VERSION, config_path, home_dir},
     instance::{self, Instance, Status},

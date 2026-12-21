@@ -111,28 +111,34 @@ function context(event = "pull_request", sameRepo = true) {
   };
 }
 
-test("API job keeps auxiliary Worker steps non-blocking after Vercel deployment", () => {
+test("API preview consumers receive the verified Worker deployment", () => {
   const names = [
-    "Deploy API to Vercel",
-    "Check API health",
-    "Create API Vercel Alias",
-    "Post API preview URL",
     contractName,
     workerName,
+    "Verify API Worker health and serving revision",
+    "Post API preview URL",
   ];
+  assert.match(
+    deploy,
+    /preview-url: \$\{\{ steps.api-worker-deploy.outputs.worker-url \}\}/,
+  );
+  assert.match(
+    stepNamed("Post API preview URL"),
+    /API preview: \$\{\{ steps.api-worker-deploy.outputs.worker-url \}\}/,
+  );
   const indices = names.map((name) => deploySteps.indexOf(stepNamed(name)));
   assert.deepEqual(
     indices,
     [...indices].sort((a, b) => a - b),
   );
-  for (const name of [contractName, workerName]) {
+  for (const name of names.slice(0, 3)) {
     const owners = Object.entries(turboJobs).flatMap(([jobName, job]) =>
       steps(job)
         .filter((step) => step.startsWith(`        name: ${name}\n`))
         .map(() => jobName),
     );
     assert.deepEqual(owners, ["deploy-api"], name);
-    assert.equal(field(stepNamed(name), "continue-on-error", 8), "true");
+    assert.doesNotMatch(stepNamed(name), /^        (continue-on-error|if):/m);
   }
   assert.doesNotMatch(deploy, /^    continue-on-error: (?!false\s*$)/m);
   assert.match(
@@ -153,7 +159,58 @@ test("API job keeps auxiliary Worker steps non-blocking after Vercel deployment"
   assert.deepEqual(executionOwners, ["deploy-api"]);
 });
 
-test("production release keeps Worker deployment non-blocking and verifies its deployed revision", () => {
+test("preview health requires the correct origin and live revision before advertising it", () => {
+  const sha = "a".repeat(40);
+  const url = "https://okou-api-preview-pr-42.vm0.workers.dev";
+  const verify = (overrides = {}) =>
+    spawnSync(
+      "bash",
+      [
+        "-c",
+        `
+      sleep() { :; }
+      curl() {
+        echo "probe" >&2
+        read -r header
+        [[ "$header" == "x-vercel-protection-bypass: fixture-only" ]] || return 1
+        case "$*" in
+          *"$API_PREVIEW_URL/health") echo '{"status":"ok"}' ;;
+          *"$API_PREVIEW_URL/api/build-info") printf '{"commitSha":"%s"}' "$SERVED_SHA" ;;
+          *) return 1 ;;
+        esac
+      }
+      source .github/scripts/verify-api-worker-preview.sh
+    `,
+      ],
+      {
+        encoding: "utf8",
+        cwd: root,
+        env: {
+          PATH: process.env.PATH,
+          JOB_REF: "pr-42",
+          API_PREVIEW_URL: url,
+          WORKER_URL: url,
+          GITHUB_SHA: sha,
+          WORKER_SOURCE_SHA: sha,
+          SERVED_SHA: sha,
+          VERCEL_AUTOMATION_BYPASS_SECRET: "fixture-only",
+          ...overrides,
+        },
+      },
+    );
+
+  const current = verify();
+  assert.equal(current.status, 0, current.stderr);
+  const stale = verify({ SERVED_SHA: "b".repeat(40) });
+  assert.equal(stale.status, 1);
+  assert.match(stale.stdout, /did not serve/);
+  const other = url.replace("pr-42", "pr-43");
+  const mismatched = verify({ WORKER_URL: other, API_PREVIEW_URL: other });
+  assert.equal(mismatched.status, 1);
+  assert.doesNotMatch(mismatched.stderr, /probe/);
+});
+
+test("production release requires a verified API Worker before reporting success", () => {
   const production = jobs(read("release-please.yml"))["promote-api-production"];
   const productionSteps = steps(production);
   const byId = (id) => {
@@ -198,16 +255,8 @@ test("production release keeps Worker deployment non-blocking and verifies its d
   );
   assert.doesNotMatch(production, /^    continue-on-error: (?!false\s*$)/m);
   assert.doesNotMatch(byId("deploy"), /^        continue-on-error: true/m);
-  for (const id of [
-    "api-worker-checks",
-    "api-worker-deploy",
-    "api-worker-verify",
-  ]) {
-    const step = byId(id);
-    assert.equal(field(step, "continue-on-error", 8), "true");
-    assert.ok(
-      productionSteps.indexOf(step) > productionSteps.indexOf(byId("deploy")),
-    );
+  for (const step of [byId("api-worker-checks"), worker, verify]) {
+    assert.doesNotMatch(step, /^        (continue-on-error|if):/m);
   }
   assert.equal(
     field(worker, "API_ENV_FILE", 10),
@@ -260,27 +309,30 @@ esac
     };
     const requests = path.join(directory, "requests");
     const summary = path.join(directory, "summary");
-    const result = spawnSync("bash", ["-eu", "-c", field(verify, "run", 8)], {
-      encoding: "utf8",
-      env: {
-        ...process.env,
-        PATH: `${directory}${path.delimiter}${process.env.PATH}`,
-        WORKER_URL: render(field(verify, "WORKER_URL", 10), data),
-        EXPECTED_SOURCE_SHA: render(
-          field(verify, "EXPECTED_SOURCE_SHA", 10),
-          data,
-        ),
-        FIXTURE_SHA: sha,
-        REQUESTS_FILE: requests,
-        GITHUB_STEP_SUMMARY: summary,
-      },
-    });
+    const probe = (servedSha) =>
+      spawnSync("bash", ["-eu", "-c", field(verify, "run", 8)], {
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          PATH: `${directory}${path.delimiter}${process.env.PATH}`,
+          WORKER_URL: render(field(verify, "WORKER_URL", 10), data),
+          EXPECTED_SOURCE_SHA: render(
+            field(verify, "EXPECTED_SOURCE_SHA", 10),
+            data,
+          ),
+          FIXTURE_SHA: servedSha,
+          REQUESTS_FILE: requests,
+          GITHUB_STEP_SUMMARY: summary,
+        },
+      });
+    const result = probe(sha);
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(fs.readFileSync(requests, "utf8").trim().split("\n"), [
       `${url}/health`,
       `${url}/api/build-info`,
     ]);
     assert.ok(fs.readFileSync(summary, "utf8").includes(sha));
+    assert.equal(probe("5".repeat(40)).status, 1);
   } finally {
     fs.rmSync(directory, { recursive: true, force: true });
   }
@@ -455,7 +507,6 @@ test("API deployments validate their final environment before migrating or deplo
   assertOrdered(deploySteps, [
     "Use Stripe CLI webhook secret for PR API preview",
     "Validate API runtime environment",
-    "Deploy API to Vercel",
     workerName,
   ]);
 
@@ -475,37 +526,30 @@ test("API deployments validate their final environment before migrating or deplo
     "Validate API production environment",
     "Run Production Migrations",
     "Deploy API Production",
+    "Check API Worker production deployment contracts",
     "Build and deploy API Worker production",
+    "Verify API Worker production release",
+    "Finish GitHub Deployment",
+    "Notify Slack - Success",
   ]);
 });
 
-test("both Worker steps run only for same-repository PRs and main pushes", () => {
-  for (const name of [contractName, workerName]) {
-    const step = stepNamed(name);
-    assert.match(step, /^        if: (?:\||>-)\n/m);
-    const condition = field(step, "if", 8);
-    for (const [event, sameRepo, expected] of [
-      ["pull_request", true, true],
-      ["pull_request", false, false],
-      ["push", true, true],
-      ["merge_group", true, false],
-      ["workflow_dispatch", true, false],
-    ]) {
-      assert.equal(
-        evaluate(condition, context(event, sameRepo)),
-        expected,
-        `${name}/${event}/${sameRepo}`,
-      );
-    }
-    const nonMain = context("push");
-    nonMain.github.ref = "refs/heads/other";
-    assert.equal(evaluate(condition, nonMain), false, name);
-  }
-  const deployCondition = field(stepNamed(workerName), "if", 8);
-  for (const outcome of ["failure", "skipped", "cancelled"]) {
-    const data = context();
-    data.steps["api-worker-checks"].outcome = outcome;
-    assert.equal(evaluate(deployCondition, data), false, outcome);
+test("only same-repo PRs, merge groups and main pushes deploy the preview API", () => {
+  const condition = field(deploy, "if");
+  for (const [event, sameRepo, branch, expected] of [
+    ["pull_request", true, "main", true],
+    ["pull_request", false, "main", false],
+    ["push", true, "main", true],
+    ["push", true, "other", false],
+    ["merge_group", true, "main", true],
+    ["workflow_dispatch", true, "main", false],
+  ]) {
+    const data = context(event, sameRepo);
+    data.github.ref = `refs/heads/${branch}`;
+    data.github.event.head_commit = { message: "feat: change api" };
+    data.needs.prepare.outputs["api-changed"] = "true";
+    data.startsWith = (value, prefix) => value.startsWith(prefix);
+    assert.equal(evaluate(condition, data), expected, event);
   }
 });
 
@@ -558,14 +602,10 @@ test("Worker reuses API setup, environment and sole shared database owner", () =
   assert.ok(
     worker.includes("API_ENV_FILE: ${{ steps.api-deploy-env.outputs.file }}"),
   );
-  assert.ok(
-    stepNamed("Deploy API to Vercel").includes(
-      "environment-file: ${{ steps.api-deploy-env.outputs.file }}",
-    ),
-  );
   for (const binding of [
     "JOB_REF: ${{ needs.prepare.outputs.job-ref }}",
     "EXPECTED_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}",
+    "PREVIEW_MERGE_REF: ${{ github.event.merge_group.head_ref }}",
     "NEON_API_KEY: ${{ secrets.NEON_API_KEY }}",
     "NEON_PROJECT_ID: ${{ vars.NEON_PROJECT_ID }}",
     "CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_WORKER_DEPLOY_API_TOKEN }}",
@@ -859,5 +899,29 @@ test("actual gate shell propagates API job failure and cancellation, retaining a
       if (expectedStatus !== 0)
         assert.match(output.stdout, /::error::deploy-api:/);
     }
+  }
+});
+
+test("stale Worker collection shares the deployment lock and runs independently of Neon", () => {
+  const stale = jobs(read("cleanup-stale.yml"));
+  const plan = stale["find-api-previews"];
+  const sweep = stale["cleanup-api-worker"];
+  assert.equal(field(sweep, "needs"), "find-api-previews");
+  const number = 123;
+  const lock = render(field(sweep, "group", 6), {
+    matrix: { preview: { number } },
+  });
+  assert.equal(lock, render(field(deploy, "group", 6), context()));
+  assert.equal(field(sweep, "cancel-in-progress", 6), "false");
+  assert.equal(
+    evaluate(field(plan, "if"), { inputs: { "runner-pr-numbers": "123" } }),
+    false,
+  );
+  for (const job of [plan, sweep]) {
+    assert.match(
+      job,
+      /ref: \$\{\{ github.event.repository.default_branch \}\}/,
+    );
+    assert.doesNotMatch(job, /NEON_API_KEY|NEON_PROJECT_ID/);
   }
 });

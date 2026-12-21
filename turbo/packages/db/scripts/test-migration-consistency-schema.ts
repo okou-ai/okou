@@ -72,6 +72,7 @@ import { validatePermanentConnectorDeletionAudit } from "./test-connector-deleti
 import { validateChatRelations } from "./test-chat-relations-permanent";
 import { validatePermanentChatThreadStorage } from "./test-chat-thread-storage-permanent";
 import { validatePermanentComputerUseHostStorage } from "./test-computer-use-host-storage-permanent";
+import { validateIrohRelayStorage } from "./test-iroh-relay-storage-permanent";
 import { validatePermanentConnectorCatalogColumns } from "./test-connector-catalog-columns-permanent";
 import { validatePermanentDiscordChat } from "./test-discord-chat-permanent";
 import { validatePermanentDiscordFoundation } from "./test-discord-foundation-permanent";
@@ -2869,6 +2870,7 @@ async function main(): Promise<void> {
     await validateRetiredRemoteAuthSchema(dbUrl1);
     await validatePermanentMemberMetadata(dbUrl1);
     await validatePermanentComputerUseHostStorage(dbUrl1);
+    await validateIrohRelayStorage(dbUrl1);
     await validateTeamsIdentityRetirement(dbUrl1);
     await validatePermanentPlatformGenerationReceipts(dbUrl1);
     await validateChatRelations(dbUrl1);
@@ -2924,6 +2926,7 @@ async function main(): Promise<void> {
     await validatePermanentArtifactThreadCatalog(dbUrl2);
     await validatePermanentMemberMetadata(dbUrl2);
     await validatePermanentComputerUseHostStorage(dbUrl2);
+    await validateIrohRelayStorage(dbUrl2);
     await validateCanonicalBillingSources(dbUrl2);
     await validateTeamsIdentityRetirement(dbUrl2);
     await validatePermanentPlatformGenerationReceipts(dbUrl2);

@@ -1903,6 +1903,7 @@ impl SandboxReuseResult {
 pub enum HomeReuseResult {
     Reused,
     SandboxReused,
+    SessionRestored,
     CacheMiss,
     NoReuseKey,
     InvalidWorkingDir,
@@ -1921,6 +1922,7 @@ impl HomeReuseResult {
         match self {
             Self::Reused => "reused",
             Self::SandboxReused => "sandboxReused",
+            Self::SessionRestored => "sessionRestored",
             Self::CacheMiss => "cacheMiss",
             Self::NoReuseKey => "noReuseKey",
             Self::InvalidWorkingDir => "invalidWorkingDir",

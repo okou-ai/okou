@@ -8,7 +8,6 @@ import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
-import ai.okou.android.api.generated.ComposerWorkflowsItem
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
@@ -27,6 +26,7 @@ import ai.okou.android.state.rememberComposerDestinationPanel
 import ai.okou.android.state.rememberDraftAttachmentsOpen
 import ai.okou.android.state.rememberJournalEditor
 import ai.okou.android.state.rememberUploadedAttachmentReturn
+import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workspaceListPaneWidth
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -89,6 +89,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -101,6 +102,7 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -704,6 +706,7 @@ internal fun ChatComposerField(
     val workflowOpen = suggestionsAvailable && workflowToken != null && workflowHeight != null
     if (workflowPresentation != null)
         SideEffect { workflowPresentation.commit(displayedWorkflowState, visible = workflowOpen) }
+    val inputMode = LocalInputModeManager.current
     val workflowPosition = rememberLazyListState()
     var highlightedWorkflow by
         remember(workflowOpen, workflowPresentation, workflowState.accessGeneration) {
@@ -777,7 +780,7 @@ internal fun ChatComposerField(
             onDispose { workflowOverlay.unregister(workflowOwner) }
         }
     }
-    fun chooseWorkflow(item: ComposerWorkflowsItem, token: WorkflowToken?) {
+    fun chooseWorkflow(item: ComposerWorkflow, token: WorkflowToken?) {
         if (!editingEnabled) return
         val currentController = latestActiveController
         currentController.synchronize()
@@ -830,6 +833,12 @@ internal fun ChatComposerField(
     val mentionPosition = if (mentionOpen) remember { LazyListState() } else null
     var highlightedMention by
         remember(target.key, mentionToken) { mutableStateOf<ComposerMentionTarget?>(null) }
+    if (suggestionOpen && inputMode.inputMode == InputMode.Touch) {
+        LaunchedEffect(Unit) {
+            highlightedWorkflow = null
+            highlightedMention = null
+        }
+    }
     val workflowVisitToken =
         compactWorkflow?.token ?: workflowToken.takeUnless { suggestionDismissed }
     val workflowStart = workflowVisitToken?.range?.start
@@ -935,7 +944,9 @@ internal fun ChatComposerField(
     LaunchedWhenInteractive(restoreSendFocus, activeEditorReady) {
         if (restoreSendFocus && (sendEnabled || activeEditorReady)) {
             withFrameNanos {}
-            if (sendEnabled) sendFocus.requestFocus() else latestActiveFocus.requestFocus()
+            if (inputMode.inputMode == InputMode.Keyboard) {
+                if (sendEnabled) sendFocus.requestFocus() else latestActiveFocus.requestFocus()
+            }
             restoreSendFocus = false
         }
     }
@@ -955,7 +966,7 @@ internal fun ChatComposerField(
         val returning =
             model.consumeDraftPreviewReturn(target.key, draftKey) ?: return@LaunchedWhenInteractive
         if (returning.restoreKeyboard) input.keyboardRequested = true
-        else returnImage = returning.returnKey
+        else if (inputMode.inputMode == InputMode.Keyboard) returnImage = returning.returnKey
     }
     LaunchedWhenInteractive(returnImage, attachments.isEmpty()) {
         if (returnImage != null && attachments.isEmpty()) {
@@ -1099,17 +1110,22 @@ internal fun ChatComposerField(
             }
             PendingComposerEntryKind.TakePhoto -> {
                 val picker = attachmentPicker
-                if (editingEnabled && picker != null && picker.canTakePhoto) {
-                    picker.takePhoto(draftKey, target.key) {
-                        conversationSnackbar?.let { snackbar ->
-                            feedbackScope.launch {
-                                snackbar.showFeedbackFailure(cameraUnavailable)
+                when {
+                    editingEnabled && picker != null && picker.canTakePhoto ->
+                        picker.takePhoto(draftKey, target.key) {
+                            conversationSnackbar?.let { snackbar ->
+                                feedbackScope.launch {
+                                    snackbar.showFeedbackFailure(cameraUnavailable)
+                                }
                             }
                         }
-                    }
-                } else {
-                    conversationSnackbar?.let { snackbar ->
-                        feedbackScope.launch { snackbar.showFeedbackFailure(cameraUnavailable) }
+                    editingEnabled && picker != null ->
+                        conversationSnackbar?.let { snackbar ->
+                            feedbackScope.launch { snackbar.showFeedbackFailure(cameraUnavailable) }
+                        }
+                    editAvailable -> {
+                        latestActiveFocus.requestFocus()
+                        keyboard?.show()
                     }
                 }
             }

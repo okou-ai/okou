@@ -14,7 +14,7 @@ import ai.okou.android.connectors.PermissionDuration
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.connectors.R as ConnectorsR
 import ai.okou.android.okouFormFooterAllowance
-import android.text.format.DateUtils
+import ai.okou.android.rememberShortDateTime
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -27,7 +27,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -294,12 +293,7 @@ internal fun PermissionReviewSheet(
                     )
                 }
                 row.grant?.expiresAt?.let { expiry ->
-                    val formatted =
-                        DateUtils.formatDateTime(
-                            LocalContext.current,
-                            expiry.toEpochMilliseconds(),
-                            DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_TIME,
-                        )
+                    val formatted = rememberShortDateTime(expiry.toEpochMilliseconds())
                     ConversationActionText(
                         stringResource(R.string.chat_connector_grant_expires, formatted),
                     )

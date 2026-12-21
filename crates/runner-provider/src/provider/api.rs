@@ -237,6 +237,10 @@ impl ApiProvider {
         self.connector_runtime_sync.clone()
     }
 
+    pub fn session_backup_reader(&self, identity: RunnerProcessIdentity) -> SessionBackupReader {
+        SessionBackupReader::new(self.api.clone(), identity)
+    }
+
     async fn ensure_ably_supervisor_started(&self) {
         let mut ably_supervisor = self.ably_supervisor.lock().await;
         if ably_supervisor.is_some() {
@@ -620,6 +624,89 @@ fn log_heartbeat_recovery(state: &HeartbeatState, recovery: DegradationRecovery)
 // ---------------------------------------------------------------------------
 // ApiClient (HTTP transport)
 // ---------------------------------------------------------------------------
+
+/// The official Runner token and process identity stay on the Host.
+pub struct SessionBackupReader {
+    api: ApiClient,
+    identity: RunnerProcessIdentity,
+}
+
+impl SessionBackupReader {
+    pub fn new(api: ApiClient, identity: RunnerProcessIdentity) -> Self {
+        Self { api, identity }
+    }
+
+    /// The API resolves the predecessor from the active Run and checks the
+    /// committed object's metadata. Encode the scoped grant for helper stdin
+    /// without forwarding the Runner credential or the entire API response.
+    pub async fn read(
+        &self,
+        context: &ExecutionContext,
+        profile: &str,
+        required_source: Option<RunId>,
+    ) -> Option<Vec<u8>> {
+        #[derive(Deserialize)]
+        #[serde(tag = "action", rename_all = "camelCase")]
+        enum Grant {
+            Read {
+                url: String,
+                headers: Headers,
+                metadata: Metadata,
+            },
+        }
+        #[derive(Deserialize)]
+        struct Headers {
+            #[serde(rename = "if-match")]
+            if_match: String,
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Metadata {
+            source_run_id: uuid::Uuid,
+        }
+
+        let response = self
+            .api
+            .http
+            .request_route(routes::runners::session_backups::ACCESS, &self.api.token)
+            .json(&serde_json::json!({
+                "action": "read",
+                "runId": context.run_id,
+                "profile": profile,
+                "runnerId": self.identity.runner_id(),
+                "heartbeatGeneration": self.identity.heartbeat_generation(),
+            }))
+            .send("read session backup")
+            .await
+            .ok()?;
+        if response.status() != StatusCode::OK {
+            return None;
+        }
+        let Grant::Read {
+            url,
+            headers,
+            metadata,
+        } = response.json().await.ok()?;
+        let source = RunId::from(metadata.source_run_id);
+        // If-Match also permits a wildcard or a list. Only one strong R2
+        // ETag pins the version selected by the authorization request.
+        let tag = headers.if_match.strip_prefix('"')?.strip_suffix('"')?;
+        if source == context.run_id
+            || required_source.is_some_and(|expected| expected != source)
+            || tag.is_empty()
+            || tag.contains('"')
+        {
+            return None;
+        }
+        serde_json::to_vec(&guest_contracts::session_backup::RestoreRequest {
+            url,
+            if_match: headers.if_match,
+            source_run_id: metadata.source_run_id,
+            framework: context.cli_agent_type.clone(),
+        })
+        .ok()
+    }
+}
 
 /// Low-level HTTP client for the runner API endpoints.
 #[derive(Clone)]

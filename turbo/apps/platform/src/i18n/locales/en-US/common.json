@@ -2670,7 +2670,38 @@
       }
     },
     "templates": {
+      "brandGuides": {
+        "alder-fell": "Hospitality · Alder Fell",
+        "axiom": "Architecture · AXIOM",
+        "bytebloom": "Floristry · bytebloom",
+        "cairn": "Publishing · cairn",
+        "coda": "Theater · Coda",
+        "deka": "Industrial design · Deka",
+        "fallow": "Wine · Fallow",
+        "folio": "Software · Folio",
+        "iriel": "Jewelry · IRIEL",
+        "kiln": "Ceramics · Kiln",
+        "kumo": "Retail · kumo",
+        "limone": "Dining · limone",
+        "mingle": "Software · mingle",
+        "noctelle": "Opera · NOCTELLE",
+        "onda": "Glass · Onda",
+        "orika": "Floristry · Orika",
+        "pace": "Software · PACE",
+        "parall": "Optics · Parall",
+        "phase": "Software · Phase",
+        "pomp": "Design · POMP",
+        "puffin": "Home · Puffin",
+        "relai": "Cycling · Relai",
+        "revia": "Dance · Revia",
+        "selo": "Textiles · Selo",
+        "sovra": "Music · SOVRA",
+        "tally": "Software · Tally",
+        "twice": "Exhibitions · TWICE",
+        "velin": "Fragrance · Velin"
+      },
       "categories": {
+        "brandGuides": "Brand guides",
         "illustration": "Illustration",
         "poster": "Poster",
         "presentation": "Presentation",
@@ -2681,10 +2712,13 @@
         "website": "Website",
         "workflow": "Workflow"
       },
+      "noMatches": "No matching templates",
       "previewTemplate": "Preview template {{title}}",
       "removeTemplate": "Remove template {{title}}",
       "removeWebsite": "Remove website template {{title}}",
       "removeWorkflow": "Remove workflow template {{title}}",
+      "search": "Search templates",
+      "searchCharts": "Search charts",
       "socialFormats": {
         "articleCover": "Article cover",
         "cover": "Page cover",
@@ -2926,7 +2960,6 @@
     "workspace": {
       "back": "Back",
       "browseFailed": "Couldn’t load folders.",
-      "browseTimeout": "Timed out reading folders.",
       "chooseComputer": "Choose computer",
       "computerOffline": "Computer is offline.",
       "enterPath": "Enter path",
@@ -5339,9 +5372,11 @@
       "memoryUsage": "Memory usage",
       "memoryUsed": "Memory used",
       "network": "Network",
+      "relay": "Relay",
       "relayRegions": {
         "ap-cn2": "Asia Pacific CN2",
         "apac": "Asia Pacific",
+        "cn-beijing": "Beijing",
         "eeur": "Eastern Europe",
         "enam": "Eastern North America",
         "sam": "South America",
@@ -5721,7 +5756,6 @@
       "description": "These tools use built-in credits, and Okou uses them automatically as it works on your tasks. Turn a tool off and Okou won't use it.",
       "disabledForCreation": "{{tool}} is off for you",
       "imageModel": {
-        "description": "Built-in image generation uses this model for your tasks.",
         "label": "Model",
         "saveError": "Your image model was not saved."
       },
@@ -5730,8 +5764,6 @@
       "openSettings": "Open settings",
       "saveError": "Your change was not saved.",
       "saving": "Saving…",
-      "scope": "These settings apply only to you in {{workspace}}.",
-      "timing": "Changes apply to future runs. Tasks already running or prepared may keep their previous settings.",
       "title": "Built-in tools",
       "tools": {
         "image-generation": {

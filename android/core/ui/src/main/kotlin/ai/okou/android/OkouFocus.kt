@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -22,6 +23,7 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -78,24 +80,31 @@ fun WithButtonFocusOutline(
     )
 }
 
+/** A touch return is complete once revealed. Only keyboard navigation needs a focus transfer. */
+fun FocusRequester.restoreFocusIfKeyboard(input: InputModeManager): Boolean =
+    input.inputMode == InputMode.Touch || requestFocus()
+
 /** Custom surfaces without Material focus indication can draw an inset 2dp focus outline. */
 @Composable
 fun Modifier.updateFocusOutline(
     shape: Shape,
     color: Color,
-    keyboardOnly: Boolean = false,
     outlineInset: Dp = 2.dp,
 ): Modifier {
     val focused = remember { mutableStateOf(false) }
-    val showOutline = !keyboardOnly || LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    val input = LocalInputModeManager.current
     return onFocusChanged { focused.value = it.isFocused }
-        .drawFocusOutline(shape, color, outlineInset) { focused.value && showOutline }
+        .drawFocusOutline(shape, color, outlineInset) {
+            input.inputMode.isKeyboardFocus(focused.value)
+        }
 }
 
 @Composable
 fun Modifier.keyboardReadingScroll(scroll: ScrollState): Modifier {
     val focused = remember { mutableStateOf(false) }
-    val scrollable = scroll.canScrollForward || scroll.canScrollBackward
+    val scrollable =
+        (scroll.canScrollForward || scroll.canScrollBackward) &&
+            LocalInputModeManager.current.inputMode == InputMode.Keyboard
     val color = MaterialTheme.colorScheme.onSurface
     return drawFocusOutline(RectangleShape, color, 2.dp) { focused.value && scrollable }
         .verticalScroll(scroll)

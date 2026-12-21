@@ -165,7 +165,7 @@ class ConversationUsageMotionTest {
                     ConversationReplyActions(
                         actions =
                             ResolvedTurnActions(
-                                copyReply = reply,
+                                copyReply = listOf(reply),
                                 shareReplyId = reply.id,
                                 usageRunId = reply.runId,
                                 usageResult = result.value,

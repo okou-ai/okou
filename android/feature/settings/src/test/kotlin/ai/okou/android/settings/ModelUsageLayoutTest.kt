@@ -10,7 +10,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
@@ -91,15 +90,9 @@ class ModelUsageLayoutTest {
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun narrowWidthAndLargeTextWrapModelLabelAndMetricsInBothThemes() {
-        val dark = mutableStateOf(false)
+    fun narrowWidthAndLargeTextWrapModelLabelAndMetrics() {
         val longModel = "Claude Sonnet 4 Extended Context Preview"
-        renderUsage(
-            sampleUsage(modelLabel = longModel),
-            dark = { dark.value },
-            fontScale = 2f,
-            widthDp = 320,
-        )
+        renderUsage(sampleUsage(modelLabel = longModel), fontScale = 2f, widthDp = 320)
         // Open the inline bucket detail strip for the first non-zero bucket (09:00) so stacked
         // detail strip rows are also verified at 320dp + 200% font scale.
         val chart = compose.onNodeWithContentDescription("Today: 125K tokens").performScrollTo()
@@ -107,32 +100,28 @@ class ModelUsageLayoutTest {
         chart.performKeyInput { pressKey(Key.DirectionRight) }
         compose.onNodeWithText("09:00").performScrollTo().assertIsDisplayed()
 
-        for (isDark in listOf(false, true)) {
-            compose.runOnIdle { dark.value = isDark }
-            for (text in listOf("Total tokens", "Cache hit rate", "09:00", longModel)) {
-                val nodes = compose.onAllNodesWithText(text, useUnmergedTree = true)
-                val count = nodes.fetchSemanticsNodes().size
-                assertTrue("Expected at least one node for '$text'", count >= 1)
-                for (index in 0 until count) {
-                    val layouts = mutableListOf<TextLayoutResult>()
-                    nodes[index].performScrollTo().assertIsDisplayed().performSemanticsAction(
-                        SemanticsActions.GetTextLayoutResult,
-                    ) {
-                        assertTrue(it(layouts))
-                    }
-                    val layout = layouts.single()
-                    assertFalse(
-                        "Text '$text'[$index] overflowed (dark=$isDark, w=${layout.didOverflowWidth}, h=${layout.didOverflowHeight}, lines=${layout.lineCount}, size=${layout.size})",
-                        layout.hasVisualOverflow,
-                    )
+        for (text in listOf("Total tokens", "Cache hit rate", "09:00", longModel)) {
+            val nodes = compose.onAllNodesWithText(text, useUnmergedTree = true)
+            val count = nodes.fetchSemanticsNodes().size
+            assertTrue("Expected at least one node for '$text'", count >= 1)
+            for (index in 0 until count) {
+                val layouts = mutableListOf<TextLayoutResult>()
+                nodes[index].performScrollTo().assertIsDisplayed().performSemanticsAction(
+                    SemanticsActions.GetTextLayoutResult,
+                ) {
+                    assertTrue(it(layouts))
                 }
+                val layout = layouts.single()
+                assertFalse(
+                    "Text '$text'[$index] overflowed (w=${layout.didOverflowWidth}, h=${layout.didOverflowHeight}, lines=${layout.lineCount}, size=${layout.size})",
+                    layout.hasVisualOverflow,
+                )
             }
         }
     }
 
     private fun renderUsage(
         usage: ModelUsageSnapshot,
-        dark: (() -> Boolean)? = null,
         fontScale: Float? = null,
         widthDp: Int? = null,
     ) {
@@ -142,30 +131,28 @@ class ModelUsageLayoutTest {
                     .verticalScroll(rememberScrollState())
                     .padding(24.dp)
             val content: @Composable () -> Unit = {
-                Column(columnModifier, verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                    ModelUsageContent(
-                        workspaceName = "Acme",
-                        state =
-                            ModelUsageState(
-                                selectedRange = ModelUsageRange.Today,
-                                timezone = "UTC",
-                                data = SettingsRead(usage),
-                            ),
-                        onSelectRange = {},
-                    )
+                OkouTheme {
+                    Column(columnModifier, verticalArrangement = Arrangement.spacedBy(24.dp)) {
+                        ModelUsageContent(
+                            workspaceName = "Acme",
+                            state =
+                                ModelUsageState(
+                                    selectedRange = ModelUsageRange.Today,
+                                    timezone = "UTC",
+                                    data = SettingsRead(usage),
+                                ),
+                            onSelectRange = {},
+                        )
+                    }
                 }
-            }
-            val themed: @Composable () -> Unit = {
-                if (dark != null) OkouTheme(dark = dark(), content = content)
-                else OkouTheme(content = content)
             }
             if (fontScale != null) {
                 CompositionLocalProvider(
                     LocalDensity provides Density(LocalDensity.current.density, fontScale),
-                    content = themed,
+                    content = content,
                 )
             } else {
-                themed()
+                content()
             }
         }
     }

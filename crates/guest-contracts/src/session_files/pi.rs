@@ -41,13 +41,20 @@ fn has_record(input: &mut impl BufRead) -> io::Result<bool> {
     Ok(false)
 }
 
-pub(super) fn validate(mut input: impl BufRead, id: &str, staged: &Path) -> io::Result<()> {
+pub(super) fn validate(
+    mut input: impl BufRead,
+    expected: Option<&str>,
+    staged: &Path,
+) -> io::Result<()> {
     if !has_record(&mut input)? {
         return Err(invalid());
     }
     let header = read_record(&mut input, &["type", "id", "version"])?;
+    // Pi filenames are opaque. Only a live SDK observation supplies an independent ID.
+    let id = header.get("id").and_then(Field::text).ok_or_else(invalid)?;
     if header.get("type").and_then(Field::text) != Some("session")
-        || header.get("id").and_then(Field::text) != Some(id)
+        || !super::is_valid_cli_agent_session_id(id)
+        || expected.is_some_and(|expected| expected != id)
     {
         return Err(invalid());
     }

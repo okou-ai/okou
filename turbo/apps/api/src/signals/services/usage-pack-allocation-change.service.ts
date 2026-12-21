@@ -532,7 +532,6 @@ function usagePackManagementResponse(
   }
   return {
     tier: context.subscription.tier,
-    supportsFreeMembers: true,
     currentPeriodEnd:
       context.subscription.currentPeriodEnd?.toISOString() ?? null,
     supportsMemberAdditions: true,

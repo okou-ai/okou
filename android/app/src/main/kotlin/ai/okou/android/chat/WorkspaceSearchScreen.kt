@@ -25,19 +25,19 @@ import ai.okou.android.artifacts.ArtifactItem
 import ai.okou.android.artifacts.ArtifactPreviewVisit
 import ai.okou.android.artifacts.artifactVisit
 import ai.okou.android.artifacts.label
+import ai.okou.android.awaitUserDrag
 import ai.okou.android.connectors.ConnectorDirectoryStatus
 import ai.okou.android.connectors.customConnectorSubtitle
 import ai.okou.android.contentFade
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.feature.connectors.R as ConnectorsR
-import ai.okou.android.feature.remotedevices.R as RemoteDevicesR
 import ai.okou.android.observeReturnFocus
 import ai.okou.android.rememberContentReadFeedbackAfter
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.rememberExpiryClock
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.rememberPaneReadFeedback
-import ai.okou.android.remotedevices.rememberRemoteDeviceExpiryClock
 import ai.okou.android.remotedevices.remoteDeviceSummaryText
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.searchClearAction
@@ -542,6 +542,7 @@ internal fun WorkspaceSearchScreen(
                             onSelectType = { type ->
                                 if (
                                     selectType(type) &&
+                                        inputMode.inputMode == InputMode.Keyboard &&
                                         (type != WorkspaceSearchType.Messages ||
                                             search.keyword.isNotEmpty())
                                 ) {
@@ -883,13 +884,9 @@ private fun SearchResults(
     val computerExpiries =
         remember(computers) {
             if (computers.isEmpty()) emptyList()
-            else {
-                val anchor = kotlin.time.Clock.System.now()
-                computers.flatMap { it.device.activeExpiries(anchor) }
-            }
+            else computers.flatMap { it.device.timedExpiries() }
         }
-    val computerNow =
-        if (computers.isNotEmpty()) rememberRemoteDeviceExpiryClock(computerExpiries) else null
+    val computerNow = if (computers.isNotEmpty()) rememberExpiryClock(computerExpiries) else null
     val topMatches =
         remember(grouped, keyword, workflows, connectors, computers) {
             if (grouped) topSearchMatches(keyword, workflows, connectors, computers)
@@ -1079,9 +1076,17 @@ private fun SearchResults(
     val anchor = search.pendingAnchor
     val inputMode = LocalInputModeManager.current
     val activeRestoreResultFocus = restoreResultFocus && resumed
-    val request = search.returnFocus.pending.takeIf { activeRestoreResultFocus }
+    val pendingReturn = search.returnFocus.pending
+    val request = pendingReturn.takeIf { activeRestoreResultFocus }
     val pendingFocus = request?.rowKey
     val position = search.position
+    if (resumed && (pendingReturn != null || anchor != null)) {
+        LaunchedEffect(search, pendingReturn, anchor) {
+            position.awaitUserDrag()
+            pendingReturn?.let(search.returnFocus::finish)
+            if (search.pendingAnchor === anchor) search.restorePosition(null)
+        }
+    }
     val (wasAtTop, previousPosition, firstResult) =
         Snapshot.withoutReadObservation {
             val previous = search.savedAnchor()
@@ -1172,7 +1177,6 @@ private fun SearchResults(
                 .updateFocusOutline(
                     RectangleShape,
                     MaterialTheme.colorScheme.onSurface,
-                    keyboardOnly = true,
                 )
                 .focusable()
                 .testTag("chat_search_results"),
@@ -1366,7 +1370,7 @@ private fun SearchResults(
                             activeRestoreResultFocus,
                             highlightedSearchText(hit.displayName, keyword),
                             icon =
-                                if (hit.sharedWithMe) RemoteDevicesR.drawable.ic_group
+                                if (hit.sharedWithMe) UiR.drawable.okou_ic_group
                                 else UiR.drawable.okou_ic_computer,
                             badge =
                                 if (row in topMatches) R.string.chat_search_computer_match

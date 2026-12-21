@@ -9,6 +9,7 @@ import type { ComposerSignals } from "../../signals/okou-page/composer-signals.t
 import {
   WEBSITE_EXAMPLE_CATEGORIES,
   WEBSITE_EXAMPLE_PURPOSES,
+  type WebsiteExampleCategory,
   hasWebsiteExampleCopy,
 } from "../../signals/okou-page/composer-website-examples.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -23,7 +24,9 @@ import {
   TemplateCategoryBody,
   type TemplatePage,
   TemplateCategoryFilter,
+  TemplateSearchEmpty,
 } from "./template-category-filter.tsx";
+import { matchesTemplateQuery } from "./template-search.ts";
 
 const EXAMPLE_GRID =
   "grid grid-cols-2 gap-x-3 gap-y-4 @lg:grid-cols-3 @2xl:grid-cols-4";
@@ -50,9 +53,16 @@ export function ComposerWebsiteExamples({
   const filters = signals.taskChips.websiteExamples;
   const category = useGet(filters.category$);
   const setCategory = useSet(filters.category$);
-  const query = useGet(filters.query$);
+  const trayQuery = useGet(filters.query$);
   const resetFilters = useSet(filters.resetFilters$);
-  const matches = useWebsiteExampleMatches(catalog?.websites ?? [], filters);
+  // A page searches from its first line, like every other type; the legacy
+  // tray keeps its own field on the purposes' line.
+  const query = page ? page.query : trayQuery;
+  const matches = useWebsiteExampleMatches(
+    catalog?.websites ?? [],
+    category,
+    query,
+  );
 
   return (
     <section
@@ -90,6 +100,8 @@ export function ComposerWebsiteExamples({
                     return $.templates.loadFailed;
                   })}
                 </p>
+              ) : matches.length === 0 && page ? (
+                <TemplateSearchEmpty message={copy.empty} />
               ) : matches.length === 0 ? (
                 <div className="flex flex-col items-center gap-2 py-8">
                   <p role="status" className="text-sm text-muted-foreground">
@@ -142,11 +154,13 @@ export function ComposerWebsiteExamples({
 
 /**
  * The catalog's websites that have example copy, under the chosen purpose,
- * whose titles, descriptions or example copy contain every word of the search.
+ * that answer the search (see `matchesTemplateQuery`) by their example title
+ * or their template's title, slug, description, example prompt or purpose.
  */
 function useWebsiteExampleMatches(
   websites: readonly BuiltinWebsiteTemplateItem[],
-  filters: ComposerSignals["taskChips"]["websiteExamples"],
+  category: WebsiteExampleCategory,
+  query: string,
 ) {
   const { t } = useTranslation();
   const copy = t(
@@ -155,9 +169,6 @@ function useWebsiteExampleMatches(
     },
     { returnObjects: true },
   );
-  const category = useGet(filters.category$);
-  const query = useGet(filters.query$);
-  const words = query.trim().toLocaleLowerCase().split(/\s+/u).filter(Boolean);
   return websites.flatMap((item) => {
     if (!hasWebsiteExampleCopy(item.slug)) {
       return [];
@@ -167,19 +178,13 @@ function useWebsiteExampleMatches(
     if (category !== "all" && category !== purpose) {
       return [];
     }
-    const searchable = [
+    return matchesTemplateQuery(query, example.title, [
       item.title,
       item.slug,
       item.description,
-      example.title,
       example.prompt,
       copy.categories[purpose],
-    ]
-      .join(" ")
-      .toLocaleLowerCase();
-    return words.every((word) => {
-      return searchable.includes(word);
-    })
+    ])
       ? [{ item, title: example.title, prompt: example.prompt }]
       : [];
   });

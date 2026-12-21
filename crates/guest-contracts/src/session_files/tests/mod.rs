@@ -4,6 +4,8 @@ use serde_json::{Value, json};
 use std::fs;
 use std::os::unix::fs::symlink;
 
+mod restore;
+
 const ID: &str = "cf2018b1-3f81-43fe-911f-0599b57bfec9";
 const CODEX: &str =
     ".codex/sessions/2026/12/14/rollout-2026-12-14T10-00-00-cf2018b13f8143fe911f0599b57bfec9.jsonl";

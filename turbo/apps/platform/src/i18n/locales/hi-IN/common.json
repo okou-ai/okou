@@ -2670,7 +2670,38 @@
       }
     },
     "templates": {
+      "brandGuides": {
+        "alder-fell": "होटल · Alder Fell",
+        "axiom": "वास्तुकला · AXIOM",
+        "bytebloom": "फूल · bytebloom",
+        "cairn": "प्रकाशन · cairn",
+        "coda": "रंगमंच · Coda",
+        "deka": "औद्योगिक डिज़ाइन · Deka",
+        "fallow": "वाइन · Fallow",
+        "folio": "सॉफ़्टवेयर · Folio",
+        "iriel": "आभूषण · IRIEL",
+        "kiln": "चीनी मिट्टी · Kiln",
+        "kumo": "खुदरा · kumo",
+        "limone": "भोजन · limone",
+        "mingle": "सॉफ़्टवेयर · mingle",
+        "noctelle": "ओपेरा · NOCTELLE",
+        "onda": "काँच · Onda",
+        "orika": "फूल · Orika",
+        "pace": "सॉफ़्टवेयर · PACE",
+        "parall": "प्रकाशिकी · Parall",
+        "phase": "सॉफ़्टवेयर · Phase",
+        "pomp": "डिज़ाइन · POMP",
+        "puffin": "घर · Puffin",
+        "relai": "साइकिल · Relai",
+        "revia": "नृत्य · Revia",
+        "selo": "वस्त्र · Selo",
+        "sovra": "संगीत · SOVRA",
+        "tally": "सॉफ़्टवेयर · Tally",
+        "twice": "प्रदर्शनी · TWICE",
+        "velin": "इत्र · Velin"
+      },
       "categories": {
+        "brandGuides": "ब्रांड गाइड",
         "illustration": "चित्रण",
         "poster": "पोस्टर",
         "presentation": "प्रस्तुति",
@@ -2681,10 +2712,13 @@
         "website": "वेबसाइट",
         "workflow": "वर्कफ़्लो"
       },
+      "noMatches": "कोई मिलता-जुलता टेम्पलेट नहीं मिला",
       "previewTemplate": "पूर्वावलोकन टेम्पलेट {{title}}",
       "removeTemplate": "टेम्प्लेट {{title}} हटाएँ",
       "removeWebsite": "वेबसाइट टेम्पलेट {{title}} हटाएँ",
       "removeWorkflow": "वर्कफ़्लो टेम्पलेट {{title}} हटाएँ",
+      "search": "टेम्पलेट खोजें",
+      "searchCharts": "चार्ट खोजें",
       "socialFormats": {
         "articleCover": "लेख का कवर",
         "cover": "पेज कवर",
@@ -2926,7 +2960,6 @@
     "workspace": {
       "back": "वापस",
       "browseFailed": "फ़ोल्डर लोड नहीं हो सके।",
-      "browseTimeout": "फ़ोल्डर पढ़ने में समय समाप्त हो गया।",
       "chooseComputer": "कंप्यूटर चुनें",
       "computerOffline": "कंप्यूटर ऑफ़लाइन है।",
       "enterPath": "पाथ दर्ज करें",
@@ -5341,9 +5374,11 @@
       "memoryUsage": "मेमोरी उपयोग",
       "memoryUsed": "इस्तेमाल की गई मेमोरी",
       "network": "नेटवर्क",
+      "relay": "रिले",
       "relayRegions": {
         "ap-cn2": "एशिया प्रशांत CN2",
         "apac": "एशिया प्रशांत",
+        "cn-beijing": "बीजिंग",
         "eeur": "पूर्वी यूरोप",
         "enam": "पूर्वी उत्तरी अमेरिका",
         "sam": "दक्षिण अमेरिका",
@@ -5723,7 +5758,6 @@
       "description": "ये टूल बिल्ट-इन क्रेडिट खर्च करते हैं, और Okou आपके कार्यों पर काम करते समय ज़रूरत के अनुसार इन्हें अपने आप इस्तेमाल करता है। किसी टूल को बंद करने पर Okou उसका इस्तेमाल नहीं करेगा।",
       "disabledForCreation": "{{tool}} आपके लिए बंद है",
       "imageModel": {
-        "description": "अंतर्निहित इमेज जनरेशन आपके कार्यों के लिए इस मॉडल का उपयोग करता है।",
         "label": "मॉडल",
         "saveError": "आपका इमेज मॉडल सेव नहीं हुआ।"
       },
@@ -5732,8 +5766,6 @@
       "openSettings": "सेटिंग खोलें",
       "saveError": "आपका बदलाव सेव नहीं हुआ।",
       "saving": "सेव हो रहा है…",
-      "scope": "ये सेटिंग {{workspace}} में केवल आप पर लागू होती हैं।",
-      "timing": "बदलाव आगे के रन पर लागू होंगे। चल रहे या पहले से तैयार कार्यों में पिछली सेटिंग बनी रह सकती हैं।",
       "title": "बिल्ट-इन टूल",
       "tools": {
         "image-generation": {

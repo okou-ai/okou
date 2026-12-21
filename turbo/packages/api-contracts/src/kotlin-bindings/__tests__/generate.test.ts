@@ -433,6 +433,10 @@ describe("selected Kotlin wire generation", () => {
     expect(connectorsApi).toContain('@GET("/api/connector-catalog/discovery")');
     expect(connectorsApi).toContain('@PUT("/api/connector-permissions")');
     expect(connectorsApi).toContain('@GET("/api/custom-connectors")');
+    expect(connectorsApi).toContain('@GET("/api/mcp-connectors/tools/form")');
+    expect(connectorsApi).toContain(
+      '@POST("/api/mcp-connectors/tools/answer")',
+    );
     expect(connectorsApi).toContain(
       '@POST("/api/custom-connectors/{id}/oauth2/start")',
     );
@@ -449,6 +453,15 @@ describe("selected Kotlin wire generation", () => {
       "sealed interface CustomConnectorOauthStart",
     );
     expect(connectorsModels).toContain("data class ConnectorDiscovery(");
+    expect(connectorsModels).toContain("sealed interface McpToolConfirmation");
+    expect(connectorsModels).toContain("data class McpToolCallback(");
+    expect(connectorsModels).toContain("data class McpToolAnswerRequest(");
+    expect(connectorsModels).toContain(
+      "typealias McpToolConfirmationPayload = Map<String, JsonElement>",
+    );
+    expect(connectorsModels).toContain(
+      "typealias McpToolAnswerContent = Map<String, JsonElement>",
+    );
     expect(connectorsModels).not.toContain("data object CanonicalTrue");
 
     expect(mailApi).toContain("package ai.okou.android.api.generated.mail");
@@ -528,6 +541,8 @@ describe("selected Kotlin wire generation", () => {
     expect(settingsApi).toContain('@GET("/api/billing/status")');
     expect(settingsApi).toContain('@GET("/api/billing/usage-pack-credits")');
     expect(settingsApi).toContain('@GET("/api/usage/subscription-tokens")');
+    expect(settingsApi).toContain('@GET("/api/usage/record")');
+    expect(settingsApi).toContain('@GET("/api/usage/members")');
     expect(settingsApi).toContain(
       '@POST("/api/me/model-provider-accounts/{id}/activate")',
     );
@@ -560,6 +575,9 @@ describe("selected Kotlin wire generation", () => {
     expect(workflowsApi).toContain("interface WorkflowsApi {");
     expect(workflowsApi).toContain('@GET("/api/connectors/connected")');
     expect(workflowsApi).toContain('@GET("/api/workflows")');
+    expect(workflowsApi).toContain('@GET("/api/workflows/for-composer")');
+    expect(workflowsApi).toContain('@GET("/api/workflows/recent")');
+    expect(workflowsApi).toContain('@POST("/api/workflows/recent/use")');
     expect(workflowsApi).toContain('@PATCH("/api/workflows/{workflowId}")');
     expect(workflowsApi).toContain('@GET("/api/workflow-automations")');
     expect(workflowsApi).toContain(
@@ -591,6 +609,14 @@ describe("selected Kotlin wire generation", () => {
     );
     expect(workflowsModels).toContain("data class ConnectedConnectors(");
     expect(workflowsModels).toContain("data class WorkflowSummary(");
+    expect(workflowsModels).toContain("typealias ComposerWorkflows =");
+    expect(workflowsModels).toContain("data class RecentComposerWorkflows(");
+    expect(workflowsModels).toContain(
+      "data class RecordComposerWorkflowUseRequest(",
+    );
+    expect(workflowsModels).toContain(
+      "data class RecordedComposerWorkflowUse(",
+    );
     expect(workflowsModels).toContain("sealed interface WorkflowAutomation");
     expect(workflowsModels).toContain("data class WorkflowDetail(");
     expect(workflowsModels).not.toContain("data object CanonicalTrue");
@@ -598,9 +624,6 @@ describe("selected Kotlin wire generation", () => {
       "sealed interface CanonicalOptional<out T>",
     );
 
-    expect(coreApi).toContain('@GET("/api/workflows/for-composer")');
-    expect(coreApi).toContain('@GET("/api/workflows/recent")');
-    expect(coreApi).toContain('@POST("/api/workflows/recent/use")');
     expect(coreApi).toContain('@GET("/api/web/file-url")');
     expect(coreApi).toContain('@POST("/api/wallet/connect/status")');
     expect(coreApi).toContain('@POST("/api/wallet/spend/status")');
@@ -619,10 +642,11 @@ describe("selected Kotlin wire generation", () => {
     expect(coreApi).not.toContain("/api/billing/status");
     expect(coreApi).not.toContain("/api/billing/usage-pack-credits");
     expect(coreApi).not.toContain("/api/usage/subscription-tokens");
+    expect(coreApi).not.toContain("/api/usage/record");
+    expect(coreApi).not.toContain("/api/usage/members");
     expect(coreApi).not.toContain("/api/me/model-provider-accounts");
     expect(coreApi).not.toContain("/api/connectors/connected");
-    expect(coreApi).not.toContain('@GET("/api/workflows")');
-    expect(coreApi).not.toContain("/api/workflows/{workflowId}");
+    expect(coreApi).not.toContain("/api/workflows");
     expect(coreApi).not.toContain("/api/workflow-automations");
     expect(coreApi).not.toContain("/api/artifacts/catalog");
     expect(coreApi).not.toContain("/api/artifacts/{artifactId}/visibility");
@@ -636,12 +660,13 @@ describe("selected Kotlin wire generation", () => {
     expect(coreApi).not.toContain("/api/connector-account-access");
     expect(coreApi).not.toContain("/api/connector-permissions");
     expect(coreApi).not.toContain("/api/custom-connectors");
+    expect(coreApi).not.toContain("/api/mcp-connectors/tools/");
     expect(coreApi).not.toContain("/api/mail/");
     expect(coreApi).not.toContain("/api/android-push-registrations");
     expect(coreApi).not.toContain("/api/android-notifications/reconcile");
     expect(coreApi).not.toContain("/api/remote-devices");
     expect(coreApi).not.toContain("/remote-connection-approval");
-    expect(coreModels).toContain("typealias ComposerWorkflows =");
+    expect(coreModels).not.toContain("ComposerWorkflow");
     expect(coreModels).toContain("data class ChatUploadedFile(");
     expect(coreModels).not.toContain("data class ConnectedConnectors(");
     expect(coreModels).not.toContain("data class WorkflowSummary(");
@@ -666,6 +691,7 @@ describe("selected Kotlin wire generation", () => {
     expect(coreModels).not.toContain("data class BrowserAuthorizationResult(");
     expect(coreModels).not.toContain("data class BrowserSessionQuery(");
     expect(coreModels).not.toContain("data class ConnectorDiscovery(");
+    expect(coreModels).not.toContain("McpTool");
     expect(coreModels).not.toContain(
       "sealed interface CustomConnectorOauthStart",
     );

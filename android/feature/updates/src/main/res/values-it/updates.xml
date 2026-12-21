@@ -23,7 +23,6 @@
     <string name="updates_not_needed">Aggiornata</string>
     <string name="updates_status_check_failed">Verifica non riuscita</string>
     <string name="updates_package_size">Pacchetto: %1$s</string>
-    <string name="updates_check_in_progress">Verifica in corso…</string>
     <string name="updates_version">Nuova versione: %1$s</string>
     <string name="updates_error_check">Impossibile cercare aggiornamenti.</string>
     <string name="updates_error_download">Il download non è terminato.</string>

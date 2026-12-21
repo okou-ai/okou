@@ -44,7 +44,12 @@ export function createAgentActivity(
     const row = await get(saved.activity$);
     return row?.runId === activeId ? row.activity?.panel.tasks : undefined;
   });
-  const stream = createAgentStream(liveRunId$, activeRunId$, visible$);
+  const stream = createAgentStream(
+    threadId,
+    liveRunId$,
+    activeRunId$,
+    visible$,
+  );
   const setup$ = createActivitySetup(
     threadId,
     visible$,

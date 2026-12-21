@@ -1,17 +1,21 @@
+mod prune;
+
 use std::ffi::OsString;
 use std::fs::{self, File};
 use std::io::{self, Cursor, Read, Seek, SeekFrom, Write};
 use std::os::unix::ffi::OsStringExt;
-use std::os::unix::fs::{FileExt, symlink};
+use std::os::unix::fs::{FileExt, PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use ext4_view::Ext4;
-use guest_contracts::session_source::SessionSource;
+use guest_contracts::session_files::restore_session_archive;
+use guest_contracts::session_source::{SESSION_BACKUP_MAX_EXTRACTED_BYTES, SessionSource};
 use rusqlite::Connection;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
+use super::archive::pack_extracted_session_archive_with_limits;
 use super::{
     SessionArchiveError, SessionArchiveExport, create_scratch_dir, extract_ext4_session_files,
     pack_extracted_session_archive,
@@ -171,7 +175,7 @@ fn populate_all_four_cli_sessions(root: &Path) -> (Vec<SessionSource>, Connectio
 }
 
 #[test]
-fn session_archive_exports_all_four_clis_as_single_file_tar_zst() {
+fn session_archive_round_trips_all_four_clis_from_ext4_into_fresh_homes() {
     let work = tempfile::tempdir().unwrap();
     let scratch = work.path().join("scratch");
     fs::create_dir_all(&scratch).unwrap();
@@ -212,14 +216,48 @@ fn session_archive_exports_all_four_clis_as_single_file_tar_zst() {
             hex::encode(Sha256::digest(&payload))
         );
 
+        // A second Runner sees only the object. Its mounted Home has its own
+        // capacity and defaults, independent of the 32 MiB source image.
+        let home = tempfile::tempdir().unwrap();
+        write_file(home.path(), ".bashrc", b"local defaults");
+        fs::create_dir(home.path().join("workspace")).unwrap();
+        let report = restore_session_archive(
+            archive.as_slice(),
+            exported.compressed_bytes,
+            session.framework_name(),
+            home.path(),
+        )
+        .unwrap();
+        assert!(report.restored, "{session:?}");
+        assert_eq!(report.downloaded_bytes, exported.compressed_bytes);
+        let restored = home.path().join(&entry_path);
+        assert_eq!(fs::read(&restored).unwrap(), payload);
+        let metadata = restored.metadata().unwrap();
+        assert_eq!(metadata.permissions().mode() & 0o7777, 0o600);
+        assert_eq!(
+            metadata
+                .modified()
+                .unwrap()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_secs(),
+            mtime
+        );
+        assert_eq!(
+            fs::read(home.path().join(".bashrc")).unwrap(),
+            b"local defaults"
+        );
+        assert_eq!(
+            fs::read_dir(home.path().join("workspace")).unwrap().count(),
+            0
+        );
+
         match session {
             SessionSource::ClaudeCode(_) => assert_eq!(mtime, expected_mtime_secs),
             SessionSource::Codex(id) if id == CODEX_ZST_ID => assert!(entry_path.len() > 100),
             SessionSource::Pi { .. } => assert!(entry_path.len() > 100),
             SessionSource::Antigravity(_) => {
-                let check_db = work.path().join("check-agy.db");
-                fs::write(&check_db, &payload).unwrap();
-                let count: i64 = Connection::open(&check_db)
+                let count: i64 = Connection::open(&restored)
                     .unwrap()
                     .query_row(
                         "SELECT COUNT(*) FROM events WHERE body = 'wal-only-committed-row'",
@@ -240,6 +278,50 @@ fn session_archive_exports_all_four_clis_as_single_file_tar_zst() {
         export_ext4_session_archive(&src_img, &claude, &scratch, &mut Vec::new()).unwrap();
     assert_eq!(direct.session_sha256, from_ext4.session_sha256);
     assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
+}
+
+#[test]
+fn large_session_restores_intact_without_a_pruning_boundary() {
+    let producer = tempfile::tempdir().unwrap();
+    let consumer = tempfile::tempdir().unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+    let source = SessionSource::Antigravity(AGY_ID.to_owned());
+    let relative = format!(".gemini/antigravity-cli/conversations/{AGY_ID}.db");
+    let db = producer.path().join(&relative);
+    fs::create_dir_all(db.parent().unwrap()).unwrap();
+    Connection::open(&db)
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE events(body BLOB);
+         INSERT INTO events VALUES (zeroblob(70 * 1024 * 1024));",
+        )
+        .unwrap();
+    let mut archive = Vec::new();
+    let export =
+        pack_extracted_session_archive(producer.path(), &source, scratch.path(), &mut archive)
+            .unwrap();
+    let report = restore_session_archive(
+        archive.as_slice(),
+        export.compressed_bytes,
+        source.framework_name(),
+        consumer.path(),
+    )
+    .unwrap();
+    assert!(report.restored);
+    let mut restored = File::open(consumer.path().join(relative)).unwrap();
+    let mut hash = Sha256::new();
+    let bytes = restored.metadata().unwrap().len();
+    let mut buffer = vec![0u8; 64 * 1024];
+    loop {
+        let n = restored.read(&mut buffer).unwrap();
+        if n == 0 {
+            break;
+        }
+        hash.update(&buffer[..n]);
+    }
+    assert!(bytes > 70 * 1024 * 1024);
+    assert_eq!(bytes, db.metadata().unwrap().len());
+    assert_eq!(hex::encode(hash.finalize()), export.session_sha256);
 }
 
 #[test]
@@ -594,5 +676,69 @@ fn rejects_corrupt_dirty_ext4_and_invalid_sources_with_zero_leftovers() {
         export_ext4_session_archive(&sparse_img, &claude, &scratch, &mut Vec::new()).unwrap_err(),
         SessionArchiveError::LimitExceeded(_)
     ));
+    assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
+}
+
+#[test]
+fn enforces_session_backup_size_limits() {
+    assert_eq!(SESSION_BACKUP_MAX_EXTRACTED_BYTES, 256 * 1024 * 1024);
+
+    let work = tempfile::tempdir().unwrap();
+    let scratch = work.path().join("scratch");
+    fs::create_dir_all(&scratch).unwrap();
+
+    let claude_rel = format!(".claude/projects/-home-user-workspace/{CLAUDE_ID}.jsonl");
+    let claude = SessionSource::ClaudeCode(CLAUDE_ID.to_owned());
+
+    // Post-`copy_to` uncompressed limit (`SESSION_BACKUP_MAX_EXTRACTED_BYTES`) and streaming
+    // `.tar.zst` platform ceiling enforce exact inclusive boundaries and clean up scratch on error.
+    let pack_src = work.path().join("pack-src");
+    let claude_body = format!(
+        "{}\n",
+        json!({"type": "user", "sessionId": CLAUDE_ID, "message": {"role": "user", "content": "limit boundary payload"}})
+    );
+    write_file(&pack_src, &claude_rel, claude_body.as_bytes());
+    let baseline =
+        pack_extracted_session_archive(&pack_src, &claude, &scratch, &mut Vec::new()).unwrap();
+    assert_eq!(baseline.stored_bytes, claude_body.len() as u64);
+
+    let exact = pack_extracted_session_archive_with_limits(
+        &pack_src,
+        &claude,
+        &scratch,
+        &mut Vec::new(),
+        baseline.stored_bytes,
+        baseline.compressed_bytes,
+    )
+    .unwrap();
+    assert_eq!(exact, baseline);
+
+    let extracted_cap_err = pack_extracted_session_archive_with_limits(
+        &pack_src,
+        &claude,
+        &scratch,
+        &mut Vec::new(),
+        baseline.stored_bytes - 1,
+        baseline.compressed_bytes,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&extracted_cap_err, SessionArchiveError::LimitExceeded(_)),
+        "unexpected post-copy_to limit error: {extracted_cap_err:?}"
+    );
+
+    let compressed_cap_err = pack_extracted_session_archive_with_limits(
+        &pack_src,
+        &claude,
+        &scratch,
+        &mut Vec::new(),
+        baseline.stored_bytes,
+        baseline.compressed_bytes - 1,
+    )
+    .unwrap_err();
+    assert!(
+        matches!(&compressed_cap_err, SessionArchiveError::LimitExceeded(msg) if msg.contains("compressed session archive")),
+        "unexpected compressed-limit error: {compressed_cap_err:?}"
+    );
     assert_eq!(fs::read_dir(&scratch).unwrap().count(), 0);
 }

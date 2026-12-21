@@ -1,6 +1,5 @@
 import { command, computed, state, type Computed } from "ccstate";
 import type { Protocol } from "devtools-protocol";
-import { createDeferredPromise, type DeferredPromise } from "../../utils.ts";
 import type { CdpClient, CdpEvent } from "../cdp/client.ts";
 import { isRecord } from "../cdp/errors.ts";
 import type { ViewerHistory, ViewerNavigation } from "../viewer/types.ts";
@@ -12,33 +11,47 @@ function cancelled(): DOMException {
   );
 }
 
-function createNavigationState(
+function createAttachment(
   client: CdpClient,
+  sessionId: string,
+  signal: AbortSignal,
+) {
+  return {
+    async readHistory(requestSignal?: AbortSignal) {
+      const owner = requestSignal
+        ? AbortSignal.any([signal, requestSignal])
+        : signal;
+      const history = await client.request(
+        "Page.getNavigationHistory",
+        undefined,
+        sessionId,
+        undefined,
+        owner,
+      );
+      owner.throwIfAborted();
+      return history;
+    },
+  };
+}
+
+function createNavigationState(
   sessionId: string,
   admitted$: Computed<boolean>,
 ) {
   return {
-    client,
     sessionId,
     admitted$,
     scope: Object.freeze({}),
     document$: state<ViewerNavigation | null>(null),
     initialRevision$: state(0),
-    attachment$: state<{ readonly ended: DeferredPromise<never> } | null>(null),
+    attachment$: state<ReturnType<typeof createAttachment> | null>(null),
     historyVersion$: state(0),
   };
 }
 type NavigationState = ReturnType<typeof createNavigationState>;
 
 function createNavigationReads(graph: NavigationState) {
-  const {
-    client,
-    sessionId,
-    admitted$,
-    document$,
-    attachment$,
-    historyVersion$,
-  } = graph;
+  const { admitted$, document$, attachment$, historyVersion$ } = graph;
   const navigation$ = computed((get) => {
     return get(admitted$) ? get(document$) : null;
   });
@@ -48,10 +61,7 @@ function createNavigationReads(graph: NavigationState) {
     if (!attachment || !get(admitted$) || !get(document$)) {
       return null;
     }
-    const history = await Promise.race([
-      client.request("Page.getNavigationHistory", undefined, sessionId),
-      attachment.ended.promise,
-    ]);
+    const history = await attachment.readHistory();
     if (!get(admitted$)) {
       throw cancelled();
     }
@@ -66,16 +76,7 @@ function createNavigationReads(graph: NavigationState) {
     if (!attachment || !get(admitted$)) {
       throw cancelled();
     }
-    const history = await Promise.race([
-      client.request(
-        "Page.getNavigationHistory",
-        undefined,
-        sessionId,
-        undefined,
-        signal,
-      ),
-      attachment.ended.promise,
-    ]);
+    const history = await attachment.readHistory(signal);
     signal.throwIfAborted();
     if (!get(admitted$)) {
       throw cancelled();
@@ -160,7 +161,7 @@ export function createNavigationData(
   sessionId: string,
   admitted$: Computed<boolean>,
 ) {
-  const graph = createNavigationState(client, sessionId, admitted$);
+  const graph = createNavigationState(sessionId, admitted$);
   const { observe$, ...observation } = createNavigationObservation(graph);
   const frameId$ = computed((get) => {
     return get(graph.document$)?.frameId ?? null;
@@ -168,7 +169,7 @@ export function createNavigationData(
   const start$ = command(
     async ({ get, set }, signal: AbortSignal): Promise<void> => {
       signal.throwIfAborted();
-      const attachment = { ended: createDeferredPromise<never>(signal) };
+      const attachment = createAttachment(client, sessionId, signal);
       set(graph.attachment$, attachment);
       let observed = false;
       while (!observed) {
@@ -195,11 +196,7 @@ export function createNavigationData(
       }
     },
   );
-  const dispose$ = command(({ get, set }) => {
-    const attachment = get(graph.attachment$);
-    if (attachment && !attachment.ended.settled()) {
-      attachment.ended.reject(cancelled());
-    }
+  const dispose$ = command(({ set }) => {
     set(graph.attachment$, null);
     set(graph.document$, null);
   });

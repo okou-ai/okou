@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.27.0](https://github.com/okou-ai/okou/compare/runner-types-v0.26.9...runner-types-v0.27.0) (2026-12-20)
+
+
+### Features
+
+* **runner:** restore the previous session in a fresh guest after local reuse misses ([#57998](https://github.com/okou-ai/okou/issues/57998)) ([cfa43e5](https://github.com/okou-ai/okou/commit/cfa43e5f8e08c591248425673d04e647f5532181))
+
+## [0.26.9](https://github.com/okou-ai/okou/compare/runner-types-v0.26.8...runner-types-v0.26.9) (2026-12-20)
+
+## [0.26.8](https://github.com/okou-ai/okou/compare/runner-types-v0.26.7...runner-types-v0.26.8) (2026-12-20)
+
 ## [0.26.7](https://github.com/okou-ai/okou/compare/runner-types-v0.26.6...runner-types-v0.26.7) (2026-12-20)
 
 ## [0.26.6](https://github.com/okou-ai/okou/compare/runner-types-v0.26.5...runner-types-v0.26.6) (2026-12-20)

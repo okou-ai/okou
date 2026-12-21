@@ -2,7 +2,7 @@ import { runDataRouterRequestContract } from "../contracts/data-router";
 import { integrationsHeartbeatContract } from "../contracts/integrations-heartbeat";
 import { runnerRealtimeTokenContract } from "../contracts/realtime";
 import { runnersRunStartupContract } from "../contracts/runner-startup";
-import { runnerHomeBackupsContract } from "../contracts/runner-home-backups";
+import { runnerSessionBackupsContract } from "../contracts/runner-session-backups";
 import {
   runnersBuiltinFirewallCatalogContract,
   runnersConnectorRuntimeSyncContract,
@@ -48,9 +48,9 @@ export interface RuntimeApiRouteBinding {
 
 const runtimeServiceRouteBindings = [
   {
-    id: "runners.homeBackups.access",
+    id: "runners.sessionBackups.access",
     owner: "runner",
-    route: runnerHomeBackupsContract.access,
+    route: runnerSessionBackupsContract.access,
   },
   {
     id: "runners.runs.startup",

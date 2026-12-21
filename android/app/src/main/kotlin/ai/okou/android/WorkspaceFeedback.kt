@@ -29,7 +29,6 @@ import ai.okou.android.chat.runIdsFor
 import ai.okou.android.chat.visibleQueueIds
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -78,7 +77,7 @@ private fun rememberChatUndoFeedback(
                     ),
                 )
             LaunchedEffect(snackbar) {
-                snackbar.showSnackbar(
+                snackbar.showFeedbackVisuals(
                     ChatFeedbackSnackbar(content, undoTime, undoThreadId = undo.threadId) {
                         keyboardFocused ->
                         val current = currentUndo.value
@@ -288,7 +287,7 @@ internal fun WorkspaceChatFeedback(
                         val message = stringResource(messageId)
                         val model = checkNotNull(runControls)
                         LaunchedEffect(model, conversationSnackbar, receipt, message) {
-                            conversationSnackbar.showFeedbackFailure(
+                            conversationSnackbar.showFeedbackVisuals(
                                 ControlFailureSnackbar(message, receipt.value.kind),
                             )
                             model.consumeActionFailure(receipt)
@@ -359,7 +358,7 @@ internal fun WorkspaceChatFeedback(
             listOfNotNull(
                     list.listRefreshFailureOrder
                         ?.takeIf { hasUsableContent }
-                        ?.let { it to R.string.chat_list_sync_failed },
+                        ?.let { it to R.string.chat_search_saved_chats },
                     list.indicatorsRefreshFailureOrder
                         ?.takeIf { hasUsableContent }
                         ?.let { it to R.string.chat_refresh_failed },
@@ -582,7 +581,3 @@ private fun ChatRowFailureFeedback(
         }
     }
 }
-
-private suspend fun SnackbarHostState.showFeedbackFailure(
-    visuals: SnackbarVisuals,
-): SnackbarResult = showSnackbar(visuals)

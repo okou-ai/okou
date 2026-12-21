@@ -89,40 +89,15 @@ internal sealed interface ConversationActionBlock {
     }
 }
 
-private const val ComputerUseAuthorizationPath = "/computer-use/authorize/"
-private const val DesktopShellAuthorizationPath = "/computer-use/shell/authorize/"
-
 private val escapedChatUploadedFilePath = Regex.escape(ApiHeaders.CHAT_UPLOADED_FILE_PATH)
-private val relativeUrlHints =
-    (TrustedPlatformUrls.relativePrefixes + BankingAccessPath).joinToString("|") {
-        Regex.escape(it)
-    }
-private val urlHintRegex = Regex("[Hh][Tt][Tt][Pp][Ss]?://|[Ww][Ww][Ww]\\.|$relativeUrlHints")
 
 private val artifactHintRegex =
     Regex(
         "[\\[<]|[Hh][Tt][Tt][Pp][Ss]?://|/(?:artifacts|f)/|$escapedChatUploadedFilePath\\?",
     )
 
-internal fun mayContainUrlCandidate(source: String): Boolean = urlHintRegex.containsMatchIn(source)
-
 internal fun mayContainArtifactCandidate(source: String): Boolean =
     artifactHintRegex.containsMatchIn(source)
-
-internal fun isRetiredRemoteAuthorizationUrl(url: HttpUrl): Boolean =
-    url.encodedPath.startsWith(DesktopShellAuthorizationPath) ||
-        url.encodedPath.startsWith(ComputerUseAuthorizationPath)
-
-internal fun isRemoteDeviceApprovalUrl(url: HttpUrl): Boolean {
-    val path = url.encodedPath
-    if (path == RemoteBatchPath) return true
-    if (!remoteDeviceApprovalPath.matches(path)) return false
-    val params = url.withFormQuerySpaces().queryParameterNames
-    return "remoteConnectionApproval" in params || "remoteDeviceApproval" in params
-}
-
-internal fun isGmailAttachmentFragment(url: HttpUrl): Boolean =
-    url.encodedFragment == GmailAttachmentFragment
 
 private fun parseRemoteService(value: String?): RemoteDeviceService? =
     when (value) {
@@ -136,10 +111,6 @@ private fun parseRemoteService(value: String?): RemoteDeviceService? =
         else -> null
     }
 
-private val strictUuidPattern =
-    Regex(
-        "^(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-    )
 private val connectorSlugPattern = Regex("^[a-z0-9][a-z0-9-]*$")
 private val customConnectorSlugPattern = Regex("^_[a-z0-9][a-z0-9-]{0,60}[a-z0-9]$")
 private val subscriptionResetPath = Regex("^/subscriptions/([^/]+)/reset$")
@@ -149,9 +120,7 @@ private val connectorActionPath =
     Regex("^/connectors/([^/]+)/(authorize|connect|reconnect/([^/]+))$")
 private val connectorAccountActionPath =
     Regex("^/connectors/accounts/([^/]+)/(select|member-approval)$")
-private val remoteDeviceApprovalPath = Regex("^/chats/([^/]+)/?$")
 private val gmailAttachmentPath = Regex("^/chats/([^/]+)$")
-private const val GmailAttachmentFragment = "gmail-attachment"
 private val browserUserActionPath = Regex("^/browser/actions/([^/]+)$")
 private val browserUserActionTokenPattern = Regex("^vm0_browser_user_action_[A-Za-z0-9_-]{43}$")
 private val permissionExpiresInValues = setOf("1h", "24h", "7d", "always")
@@ -173,15 +142,12 @@ private const val MaxBrowserCallbackPromptLength = 200
 internal fun mailReviewLink(value: String): MailReviewLink? =
     mailReviewLink(value, BuildConfig.WEB_ORIGIN, BuildConfig.API_ORIGIN)
 
-internal fun isStrictUuid(value: String?): Boolean =
-    value != null && strictUuidPattern.matches(value)
-
 private fun chatActionIdMatches(claimedId: String?, authoritativeId: String): Boolean =
     isStrictUuid(claimedId) &&
         isStrictUuid(authoritativeId) &&
         claimedId!!.lowercase(Locale.ROOT) == authoritativeId.lowercase(Locale.ROOT)
 
-private fun isValidConnectorSlug(value: String?): Boolean =
+internal fun isValidConnectorSlug(value: String?): Boolean =
     value != null &&
         value.length in 1..MaxConnectorSlugLength &&
         connectorSlugPattern.matches(value)
@@ -257,10 +223,14 @@ internal fun classifyConversationActionUrl(
     if (
         path == "/" &&
             searchUrl.queryParameterValues("settings") == listOf("billing") &&
-            searchUrl.queryParameterValues("billingView") == listOf("plans") &&
-            "presentationPaywallRun" !in searchUrl.queryParameterNames
+            searchUrl.queryParameterValues("billingView") == listOf("plans")
     ) {
-        return ConversationActionBlock.Handoff(value, ConversationHandoff.Plan(url.toString()))
+        val paywallRuns = searchUrl.queryParameterValues("presentationPaywallRun")
+        val presentationPaywall = paywallRuns.size == 1 && isStrictUuid(paywallRuns[0])
+        return ConversationActionBlock.Handoff(
+            value,
+            ConversationHandoff.Plan(url.toString(), presentationPaywall = presentationPaywall),
+        )
     }
     val invalid = ConversationActionBlock.Unavailable(value)
     if (path.startsWith(ElicitationPath)) {
@@ -663,8 +633,6 @@ private fun permissionBatchItems(raw: String?): List<Permission>? {
     }
     return items.distinct().sortedWith(compareBy(Permission::slug, Permission::name))
 }
-
-private const val RemoteBatchPath = "/remote/permissions/batch"
 
 private fun remoteItems(raw: String): List<RemoteBatchItem>? {
     val rows =

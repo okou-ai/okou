@@ -263,7 +263,6 @@ import {
   cronRunEstimatesContract as OriginalCronRunEstimatesContract,
   cronSnapshotChatEventsContract as OriginalCronSnapshotChatEventsContract,
   cronSteerRunTimeBudgetContract as OriginalCronSteerRunTimeBudgetContract,
-  cronSyncSkillsContract as OriginalCronSyncSkillsContract,
   cronTelegramCleanupContract as OriginalCronTelegramCleanupContract,
 } from "../contracts/cron";
 import {
@@ -298,7 +297,6 @@ import {
   cronRunEstimatesContract,
   cronSnapshotChatEventsContract,
   cronSteerRunTimeBudgetContract,
-  cronSyncSkillsContract,
   cronTelegramCleanupContract,
 } from "./cron";
 import {
@@ -532,8 +530,11 @@ import { modelsV2Contract as OriginalModelsV2Contract } from "../contracts/model
 import { modelsV2Contract } from "./models";
 import { morningBriefPreferenceContract as OriginalMorningBriefPreferenceContract } from "../contracts/morning-brief-preference";
 import { morningBriefPreferenceContract } from "./morning-brief-preference";
-import { nodeTunnelContract as OriginalNodeTunnelContract } from "../contracts/node-tunnel";
-import { nodeTunnelContract } from "./node-tunnel";
+import {
+  nodeTunnelContract as OriginalNodeTunnelContract,
+  threadNodeContract as OriginalThreadNodeContract,
+} from "../contracts/node-tunnel";
+import { nodeTunnelContract, threadNodeContract } from "./node-tunnel";
 import { notificationsContract as OriginalNotificationsContract } from "../contracts/notifications";
 import { notificationsContract } from "./notifications";
 import {
@@ -629,8 +630,8 @@ import { runWssContract as OriginalRunWssContract } from "../contracts/run-wss";
 import { runWssContract } from "./run-wss";
 import { runnerBrowserContract as OriginalRunnerBrowserContract } from "../contracts/runner-browser";
 import { runnerBrowserContract } from "./runner-browser";
-import { runnerHomeBackupsContract as OriginalRunnerHomeBackupsContract } from "../contracts/runner-home-backups";
-import { runnerHomeBackupsContract } from "./runner-home-backups";
+import { runnerSessionBackupsContract as OriginalRunnerSessionBackupsContract } from "../contracts/runner-session-backups";
+import { runnerSessionBackupsContract } from "./runner-session-backups";
 import { runnersRunStartupContract as OriginalRunnersRunStartupContract } from "../contracts/runner-startup";
 import { runnersRunStartupContract } from "./runner-startup";
 import {
@@ -1033,7 +1034,6 @@ export const clientDescriptorContracts: readonly (readonly [
   [cronRunEstimatesContract, OriginalCronRunEstimatesContract],
   [cronSnapshotChatEventsContract, OriginalCronSnapshotChatEventsContract],
   [cronSteerRunTimeBudgetContract, OriginalCronSteerRunTimeBudgetContract],
-  [cronSyncSkillsContract, OriginalCronSyncSkillsContract],
   [cronTelegramCleanupContract, OriginalCronTelegramCleanupContract],
   [customConnectorByIdContract, OriginalCustomConnectorByIdContract],
   [customConnectorOAuth2Contract, OriginalCustomConnectorOAuth2Contract],
@@ -1234,6 +1234,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [modelsV2Contract, OriginalModelsV2Contract],
   [morningBriefPreferenceContract, OriginalMorningBriefPreferenceContract],
   [nodeTunnelContract, OriginalNodeTunnelContract],
+  [threadNodeContract, OriginalThreadNodeContract],
   [notificationsContract, OriginalNotificationsContract],
   [onboardingCompleteContract, OriginalOnboardingCompleteContract],
   [onboardingDraftContract, OriginalOnboardingDraftContract],
@@ -1282,7 +1283,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [runsQueueContract, OriginalRunsQueueContract],
   [runWssContract, OriginalRunWssContract],
   [runnerBrowserContract, OriginalRunnerBrowserContract],
-  [runnerHomeBackupsContract, OriginalRunnerHomeBackupsContract],
+  [runnerSessionBackupsContract, OriginalRunnerSessionBackupsContract],
   [runnersRunStartupContract, OriginalRunnersRunStartupContract],
   [runInnerVoiceContract, OriginalRunInnerVoiceContract],
   [

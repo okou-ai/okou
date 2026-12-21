@@ -1,167 +1,105 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.auth.WorkspaceFeatureSwitches
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
 import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.emptyFlow
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.test.StandardTestDispatcher
-import kotlinx.coroutines.test.TestScope
-import kotlinx.coroutines.test.advanceUntilIdle
-import kotlinx.coroutines.test.resetMain
-import kotlinx.coroutines.test.runCurrent
-import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-@OptIn(ExperimentalCoroutinesApi::class)
 class MailDraftConcurrencyTest {
     @Test
-    fun retryBackoffReleasesReadPermitsSoOtherDraftsProceedImmediately() =
-        runMailDraftTest { store ->
-            val failingIds =
-                listOf(
-                    "aa9b63e4-1b2c-41c3-8b45-3fc523c23101",
-                    "aa9b63e4-1b2c-41c3-8b45-3fc523c23102",
-                    "aa9b63e4-1b2c-41c3-8b45-3fc523c23103",
-                    "aa9b63e4-1b2c-41c3-8b45-3fc523c23104",
-                )
-            val healthyId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23105"
-            val healthyDraft = mailDraft("Healthy draft")
-            val service =
-                mailDraftService(
-                    get = { id ->
-                        if (id == healthyId) {
-                            healthyDraft
-                        } else {
-                            throw ApiFailure.Http(503, null, null, 30)
-                        }
-                    },
-                )
-            val model = createModel(store, service)
-
-            model.activate(failingIds)
-            runCurrent()
-            // All four failing drafts are now waiting on their 30s Retry-After backoff.
-            model.activate(listOf(healthyId))
-            runCurrent()
-
-            assertEquals(healthyDraft, model.state.value[healthyId]?.draft)
-        }
-
-    @Test
-    fun batchSwitchRetriesTransientFailureAndCoalescesResyncDuringRead() =
-        runMailDraftTest { store ->
-            val changes = MutableSharedFlow<ChatChanges>()
-            val holdSecondRead = CompletableDeferred<Unit>()
-            var switchReads = 0
-            val model =
-                createModel(
-                    store,
-                    mailDraftService(),
-                    switches = {
-                        switchReads++
-                        when (switchReads) {
-                            1 -> throw ApiFailure.Network(IOException("Transient offline"))
-                            2 -> {
-                                holdSecondRead.await()
-                                emptySet()
-                            }
-                            else -> setOf("mailBatchSend", "mailBounceStatus")
-                        }
-                    },
-                    changes = changes,
-                )
-
-            model.observeSwitches()
-            // First attempt fails transiently; virtual time advances to the bounded retry, which
-            // suspends on holdSecondRead.
-            runCurrent()
-            assertEquals(1, switchReads)
-            assertNull(model.switches.value.batchEnabled)
-
-            // Resync arrives while the retry is in flight after advancing into attempt 2.
-            testScheduler.advanceTimeBy(10_000)
-            runCurrent()
-            assertEquals(2, switchReads)
-            changes.emit(ChatChanges(resync = true))
-            runCurrent()
-            holdSecondRead.complete(Unit)
-            advanceUntilIdle()
-
-            assertEquals(3, switchReads)
-            assertEquals(true, model.switches.value.batchEnabled)
-            assertTrue(model.switches.value.bounceEnabled)
-        }
-
-    @Test
-    fun sendingOutcomeAndWriteSessionFailureDoNotTriggerImmediateReadback() =
-        runMailDraftTest { store ->
-            val reads = mutableListOf<String>()
-            val sessionFailures = mutableListOf<ApiFailure>()
-            val outlookDraft = mailDraft("Outlook", MailDraftProvider.OUTLOOK)
-            val gmailDraft = mailDraft("Gmail", MailDraftProvider.GMAIL)
-            val drafts = mutableMapOf(firstMailId to outlookDraft, secondMailId to gmailDraft)
-            val service =
-                mailDraftService(
-                    get = { id ->
-                        reads += id
-                        drafts.getValue(id)
-                    },
-                    send = { id ->
-                        if (id == firstMailId) {
-                            outlookDraft.copy(status = MailDraftStatus.SENDING).also {
-                                drafts[id] = it
-                            }
-                        } else {
-                            throw ApiFailure.Unauthenticated()
-                        }
-                    },
-                )
-            val model = createModel(store, service, onSessionFailure = { sessionFailures += it })
-
-            model.activate(listOf(firstMailId, secondMailId))
-            runCurrent()
-            model.send(firstMailId, outlookDraft)
-            model.send(secondMailId, gmailDraft)
-            advanceUntilIdle()
-
-            // Initial read + preflight read only; neither canonical SENDING nor a workspace
-            // session failure fires an unsolicited readback.
-            assertEquals(2, reads.count { it == firstMailId })
-            assertEquals(MailDraftStatus.SENDING, model.state.value[firstMailId]?.draft?.status)
-            assertEquals(
-                MailDraftModel.Error.SendUnconfirmed,
-                model.state.value[firstMailId]?.error,
+    fun retryBackoffReleasesReadPermitsSoOtherDraftsProceedImmediately() = mailTest {
+        val failingIds =
+            listOf(
+                "aa9b63e4-1b2c-41c3-8b45-3fc523c23101",
+                "aa9b63e4-1b2c-41c3-8b45-3fc523c23102",
+                "aa9b63e4-1b2c-41c3-8b45-3fc523c23103",
+                "aa9b63e4-1b2c-41c3-8b45-3fc523c23104",
             )
-            assertEquals(2, reads.count { it == secondMailId })
-            assertEquals(1, sessionFailures.size)
-            assertTrue(sessionFailures.single() is ApiFailure.Unauthenticated)
+        val healthyId = "aa9b63e4-1b2c-41c3-8b45-3fc523c23105"
+        val healthyDraft = mailDraft("Healthy draft")
+        fixture.onGet = { id ->
+            if (id == healthyId) healthyDraft else throw httpFailure(503, retryAfter = 30)
         }
 
+        step { model.activate(failingIds) }
+        // All four failing drafts are now waiting on their 30s Retry-After backoff.
+        activate(healthyId)
+
+        assertEquals(healthyDraft, entryOf(healthyId).draft)
+    }
+
     @Test
-    fun partAndDownloadPartReportWorkspaceSessionFailures() = runMailDraftTest { store ->
+    fun batchSwitchRetriesTransientFailureAndCoalescesResyncDuringRead() = mailTest {
+        val holdSecondRead = CompletableDeferred<Unit>()
+        var switchReads = 0
+        fixture.onSwitches = {
+            switchReads++
+            when (switchReads) {
+                1 -> throw ApiFailure.Network(IOException("Transient offline"))
+                2 -> {
+                    holdSecondRead.await()
+                    emptySet()
+                }
+                else -> setOf("mailBatchSend", "mailBounceStatus")
+            }
+        }
+
+        // First attempt fails transiently; virtual time advances to the bounded retry, which
+        // suspends on holdSecondRead.
+        step { model.observeSwitches() }
+        assertEquals(1, switchReads)
+        assertNull(model.switches.value.batchEnabled)
+
+        // Resync arrives while the retry is in flight after advancing into attempt 2.
+        advanceTimeBy(10_000)
+        runCurrent()
+        assertEquals(2, switchReads)
+        step { fixture.changes.emit(ChatChanges(resync = true)) }
+        idle { holdSecondRead.complete(Unit) }
+
+        assertEquals(3, switchReads)
+        assertEquals(true, model.switches.value.batchEnabled)
+        assertTrue(model.switches.value.bounceEnabled)
+    }
+
+    @Test
+    fun sendingOutcomeAndWriteSessionFailureDoNotTriggerImmediateReadback() = mailTest {
+        fixture.onSessionFailure = {}
+        val outlook = outlookDraft("Outlook")
+        val gmail = mailDraft("Gmail", MailDraftProvider.GMAIL)
+        fixture[firstMailId] = outlook
+        fixture[secondMailId] = gmail
+        fixture.onSend = {
+            if (it.provider == MailDraftProvider.OUTLOOK) it.copy(status = MailDraftStatus.SENDING)
+            else throw ApiFailure.Unauthenticated()
+        }
+
+        activate(firstMailId, secondMailId)
+        model.send(firstMailId, outlook)
+        model.send(secondMailId, gmail)
+        advanceUntilIdle()
+
+        // Initial read + preflight read only; neither canonical SENDING nor a workspace
+        // session failure fires an unsolicited readback.
+        assertEquals(2, fixture.reads.count { it == firstMailId })
+        assertEquals(MailDraftStatus.SENDING, statusOf(firstMailId))
+        assertEquals(MailDraftModel.Error.SendUnconfirmed, errorOf(firstMailId))
+        assertEquals(2, fixture.reads.count { it == secondMailId })
+        assertEquals(1, fixture.sessionFailures.size)
+        assertTrue(fixture.sessionFailures.single() is ApiFailure.Unauthenticated)
+    }
+
+    @Test
+    fun partAndDownloadPartReportWorkspaceSessionFailures() = mailTest {
         val temp = File.createTempFile("mail-part-session", ".part")
         try {
-            val sessionFailures = mutableListOf<ApiFailure>()
-            val service =
-                mailDraftService(
-                    part = { _, _, _ -> throw ApiFailure.Unauthenticated() },
-                    downloadPart = { _, _, _, _ -> throw ApiFailure.Http(401, null, null, null) },
-                )
-            val model = createModel(store, service, onSessionFailure = { sessionFailures += it })
+            fixture.onSessionFailure = {}
+            fixture.onPart = { _, _, _ -> throw ApiFailure.Unauthenticated() }
+            fixture.onDownloadPart = { _, _, _, _ -> throw httpFailure(401) }
 
             assertTrue(
                 runCatching { model.part(firstMailId, "1", 1024) }.exceptionOrNull()
@@ -171,9 +109,9 @@ class MailDraftConcurrencyTest {
                 runCatching { model.downloadPart(firstMailId, "1", temp, 1024) }.exceptionOrNull()
                     is ApiFailure.Http,
             )
-            assertEquals(2, sessionFailures.size)
-            assertTrue(sessionFailures[0] is ApiFailure.Unauthenticated)
-            assertTrue(sessionFailures[1] is ApiFailure.Http)
+            assertEquals(2, fixture.sessionFailures.size)
+            assertTrue(fixture.sessionFailures[0] is ApiFailure.Unauthenticated)
+            assertTrue(fixture.sessionFailures[1] is ApiFailure.Http)
         } finally {
             temp.delete()
         }
@@ -181,144 +119,76 @@ class MailDraftConcurrencyTest {
 
     @Test
     fun singleDraftWriteIsBlockedWhileBulkSendIsActiveAndDeactivationPreservesQueuedDiscards() =
-        runMailDraftTest { store ->
+        mailTest {
             val first = mailDraft("First")
-            val second = mailDraft("Second")
-            val drafts = mutableMapOf(firstMailId to first, secondMailId to second)
-            val singleSends = mutableListOf<String>()
-            val deletes = mutableListOf<String>()
+            fixture[firstMailId] = first
+            fixture[secondMailId] = mailDraft("Second")
             val releaseSend = CompletableDeferred<Unit>()
             val releaseFirstDelete = CompletableDeferred<Unit>()
-            val service =
-                mailDraftService(
-                    get = drafts::getValue,
-                    getBatch = { mailBatch(drafts) },
-                    send = { id ->
-                        singleSends += id
-                        drafts.getValue(id).copy(status = MailDraftStatus.SENT)
-                    },
-                    sendBatch = { ids ->
-                        releaseSend.await()
-                        MailDraftBatchSendResponse(
-                            ids.map { id ->
-                                MailDraftBatchSendResult(
-                                    mailDraftId = id,
-                                    outcome = MailDraftBatchSendOutcome.NOT_STARTED,
-                                )
-                            },
-                        )
-                    },
-                    delete = { id ->
-                        deletes += id
-                        if (id == firstMailId) releaseFirstDelete.await()
-                        drafts[id] =
-                            drafts
-                                .getValue(id)
-                                .copy(status = MailDraftStatus.DELETED, detailAvailable = false)
-                    },
+            fixture.onSendBatch = { ids ->
+                releaseSend.await()
+                MailDraftBatchSendResponse(
+                    ids.map { id -> sendResult(id, MailDraftBatchSendOutcome.NOT_STARTED) },
                 )
-            val model = createModel(store, service)
+            }
+            fixture.beforeDelete = {
+                if (fixture.deletes.lastOrNull() == firstMailId) releaseFirstDelete.await()
+            }
 
-            model.activateBatch(mailBatchId)
-            model.activate(listOf(firstMailId, secondMailId))
-            runCurrent()
-
-            model.sendBatch(mailBatchId, listOf(firstMailId))
-            runCurrent()
+            activateWithBatch(firstMailId, secondMailId)
+            step { model.sendBatch(mailBatchId, listOf(firstMailId)) }
             assertTrue(model.batchActions.value[mailBatchId]?.busy == true)
             // Single-draft send on an item locked by an active bulk send must be ignored.
-            model.send(firstMailId, first)
-            runCurrent()
-            assertTrue(singleSends.isEmpty())
+            step { model.send(firstMailId, first) }
+            assertTrue(fixture.sends.isEmpty())
 
-            releaseSend.complete(Unit)
-            advanceUntilIdle()
+            idle { releaseSend.complete(Unit) }
             assertTrue(model.batchActions.value[mailBatchId]?.busy != true)
 
             // Deactivating panel observers mid-bulk discard must not evict remaining queued
             // items before their sequential delete executes.
-            model.discardBatch(mailBatchId, listOf(firstMailId, secondMailId))
-            runCurrent()
-            assertEquals(listOf(firstMailId), deletes)
-            model.deactivate(listOf(firstMailId, secondMailId))
+            step { model.discardBatch(mailBatchId, listOf(firstMailId, secondMailId)) }
+            assertEquals(listOf(firstMailId), fixture.deletes)
+            deactivate(firstMailId, secondMailId)
             model.deactivateBatch(mailBatchId)
-            releaseFirstDelete.complete(Unit)
-            advanceUntilIdle()
+            idle { releaseFirstDelete.complete(Unit) }
 
-            assertEquals(listOf(firstMailId, secondMailId), deletes)
+            assertEquals(listOf(firstMailId, secondMailId), fixture.deletes)
         }
 
-    private fun runMailDraftTest(block: suspend TestScope.(ViewModelStore) -> Unit) = runTest {
-        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
-        val store = ViewModelStore()
-        try {
-            block(store)
-        } finally {
-            store.clear()
-            Dispatchers.resetMain()
+    @Test
+    fun forbidden403EvictsSwitchesAndDraftCacheWithoutRequestingReadback() = mailTest {
+        var switchStatus403 = false
+        val draft = mailDraft("Protected draft")
+        fixture[firstMailId] = draft
+        fixture.onSwitches = {
+            if (switchStatus403) throw httpFailure(403)
+            setOf("mailBatchSend", "mailBounceStatus")
         }
-    }
+        fixture.onSend = { throw httpFailure(403) }
 
-    private fun mailDraftService(
-        get: suspend (String) -> MailDraft = { error("Unexpected get") },
-        getBatch: suspend (String) -> MailDraftBatch = { error("Unexpected batch") },
-        send: suspend (String) -> MailDraft = { error("Unexpected send") },
-        sendBatch: suspend (List<String>) -> MailDraftBatchSendResponse = {
-            error("Unexpected batch send")
-        },
-        delete: suspend (String) -> Unit = { error("Unexpected delete") },
-        part: suspend (String, String, Long) -> ByteArray = { _, _, _ -> error("Unexpected part") },
-        downloadPart: suspend (String, String, File, Long) -> Unit = { _, _, _, _ ->
-            error("Unexpected download")
-        },
-    ): MailDraftService =
-        object : MailDraftService {
-            override suspend fun get(id: String) = get(id)
+        model.observeSwitches()
+        activate(firstMailId)
+        assertEquals(true, model.switches.value.batchEnabled)
+        assertTrue(model.switches.value.bounceEnabled)
+        assertEquals(draft, entryOf(firstMailId).draft)
 
-            override suspend fun getBatch(id: String) = getBatch(id)
+        switchStatus403 = true
+        model.onChatChanges(ChatChanges(resync = true))
+        advanceUntilIdle()
+        assertNull(model.switches.value.batchEnabled)
+        assertTrue(model.switches.value.failed)
 
-            override fun reviewBatch(id: String) = error("Unexpected batch review")
+        val check = model.confirmBatchSendEnabled()
+        assertEquals(MailDraftModel.BatchSendSwitchCheck.Failed, check)
+        assertNull(model.switches.value.batchEnabled)
 
-            override suspend fun send(id: String) = send(id)
-
-            override suspend fun sendBatch(ids: List<String>) = sendBatch(ids)
-
-            override suspend fun delete(id: String) = delete(id)
-
-            override suspend fun part(id: String, partId: String, maxBytes: Long) =
-                part(id, partId, maxBytes)
-
-            override suspend fun downloadPart(
-                id: String,
-                partId: String,
-                file: File,
-                maxBytes: Long,
-            ) = downloadPart(id, partId, file, maxBytes)
-        }
-
-    private fun createModel(
-        store: ViewModelStore,
-        service: MailDraftService,
-        switches: suspend () -> Set<String> = { setOf("mailBatchSend") },
-        onSessionFailure: (ApiFailure) -> Unit = { throw AssertionError(it) },
-        changes: Flow<ChatChanges> = emptyFlow(),
-    ): MailDraftModel {
-        val featureSwitches = WorkspaceFeatureSwitches(switches).also { store.put("switches", it) }
-        val owner =
-            object : ViewModel() {
-                val mailDrafts =
-                    MailDraftModel(
-                        service,
-                        featureSwitches = featureSwitches,
-                        onSessionFailure = onSessionFailure,
-                        scope = viewModelScope,
-                    )
-
-                init {
-                    viewModelScope.launch { changes.collect(mailDrafts::onChatChanges) }
-                }
-            }
-        store.put("mail", owner)
-        return owner.mailDrafts
+        val readsBeforeSend = fixture.reads.size
+        model.send(firstMailId, draft)
+        advanceUntilIdle()
+        // Preflight get + send 403: no follow-up readback, draft evicted, unavailable set.
+        assertEquals(readsBeforeSend + 1, fixture.reads.size)
+        assertNull(entryOf(firstMailId).draft)
+        assertTrue(entryOf(firstMailId).unavailable)
     }
 }

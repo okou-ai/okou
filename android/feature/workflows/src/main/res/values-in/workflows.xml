@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="workflow_add_automation">Tambah otomatisasi</string>
-    <string name="workflow_all">Semua</string>
     <string name="workflow_automations">Otomatisasi</string>
     <string name="workflow_last_run">Terakhir dijalankan · %1$s</string>
     <string name="workflow_view_rule">Lihat aturan</string>
@@ -91,7 +90,6 @@
     <string name="workflow_notion_updated">Halaman Notion diperbarui</string>
     <string name="workflow_pause">Jeda</string>
     <string name="workflow_paused">Otomatisasi dijeda</string>
-    <string name="workflow_private">Hanya saya</string>
     <string name="workflow_purpose">Tujuan</string>
     <string name="workflow_resume_provider">Hubungkan %1$s untuk melanjutkan aturan ini.</string>
     <string name="workflow_refresh_failed">Pembaruan gagal. Menampilkan data terakhir.</string>

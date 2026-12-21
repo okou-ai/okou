@@ -151,6 +151,7 @@ import { createCatalogPublicationFixture } from "./helpers/catalog-publication-f
 import { createChatEventSnapshotFixture } from "./helpers/chat-event-snapshot-fixture";
 import {
   createChatEventsFixture,
+  eventBackedContents,
   executionEnvironment,
 } from "./helpers/chat-events-fixture";
 import { createCodexRefreshFixture } from "./helpers/codex-refresh-fixture";
@@ -553,6 +554,235 @@ describe("chat event snapshots", () => {
     const published = await accept(snapshot(), [200]);
     expect(published.body.lastEventId).toBe(rows.at(-1)?.id);
   });
+});
+
+describe("chat event search projection", () => {
+  const context = testContext();
+  const fixture = createChatEventsFixture(context);
+  const bdd = createBddApi(context);
+
+  async function startSearchProjectionRun(prompt: string) {
+    const actor = fixture.bdd.user();
+    fixture.api.acceptTelemetryIngest();
+    mockOptionalEnv("OPENROUTER_API_KEY", undefined);
+    fixture.chatCallbacks.disableVapid();
+    await fixture.api.configureRunnerGroup();
+    await bdd.bootstrapLimitedFreeOnboarding(actor);
+
+    const run = await fixture.sendChatRun(actor, { prompt, model: null });
+    return { actor, ...run };
+  }
+
+  it(
+    "cron-project-chat-event-search-002 withdraws recalled queued messages while another input is published",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      // Search projection scans and advances watermarks across every tenant.
+      const operator = await setupApp({
+        context,
+        routes: [...cronProjectChatEventSearchRoutes, ...chatThreadRoutes],
+        isolatePg: true,
+      });
+      const chatSearchClient = operator(chatSearchContract);
+      const cronSearchClient = operator(cronProjectChatEventSearchContract);
+      const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
+      const projectSearch = async () => {
+        await accept(cronSearchClient.project({ headers: cronHeaders }), [200]);
+      };
+
+      const { actor, threadId } = await startSearchProjectionRun(
+        "Hold the thread open while testing recall",
+      );
+
+      const firstKeyword = `recallalpha${randomUUID().replaceAll("-", "").slice(0, 10)}`;
+      const secondKeyword = `recallbeta${randomUUID().replaceAll("-", "").slice(0, 10)}`;
+      const firstEventId = randomUUID();
+
+      await fixture.chat.requestSendEvent(
+        actor,
+        {
+          threadId,
+          prompt: `Queued ${firstKeyword} message`,
+          clientEventId: firstEventId,
+        },
+        [201],
+      );
+      await flushWaitUntilForTest();
+      await projectSearch();
+
+      const beforeRevoke = await accept(
+        chatSearchClient.search({
+          headers: fixture.sessionHeaders(actor),
+          query: { keyword: firstKeyword },
+        }),
+        [200],
+      );
+      expect(
+        beforeRevoke.body.results.map((item) => {
+          return item.chatThreadId;
+        }),
+      ).toStrictEqual([threadId]);
+
+      await fixture.chat.requestSendEvent(
+        actor,
+        {
+          threadId,
+          revokesEventId: firstEventId,
+        },
+        [201],
+      );
+      await flushWaitUntilForTest();
+      await projectSearch();
+
+      const afterRevoke = await accept(
+        chatSearchClient.search({
+          headers: fixture.sessionHeaders(actor),
+          query: { keyword: firstKeyword },
+        }),
+        [200],
+      );
+      expect(afterRevoke.body.results).toStrictEqual([]);
+
+      const secondEventId = randomUUID();
+      await fixture.chat.requestSendEvent(
+        actor,
+        {
+          threadId,
+          prompt: `Queued again ${firstKeyword}`,
+          clientEventId: secondEventId,
+        },
+        [201],
+      );
+      await flushWaitUntilForTest();
+      await projectSearch();
+
+      await Promise.all([
+        fixture.chat.requestSendEvent(
+          actor,
+          {
+            threadId,
+            revokesEventId: secondEventId,
+          },
+          [201],
+        ),
+        fixture.chat.requestSendEvent(
+          actor,
+          {
+            threadId,
+            prompt: `Surviving ${secondKeyword} message`,
+          },
+          [201],
+        ),
+      ]);
+      await flushWaitUntilForTest();
+      await projectSearch();
+
+      const [revokedSearch, survivingSearch] = await Promise.all([
+        accept(
+          chatSearchClient.search({
+            headers: fixture.sessionHeaders(actor),
+            query: { keyword: firstKeyword },
+          }),
+          [200],
+        ),
+        accept(
+          chatSearchClient.search({
+            headers: fixture.sessionHeaders(actor),
+            query: { keyword: secondKeyword },
+          }),
+          [200],
+        ),
+      ]);
+      expect(revokedSearch.body.results).toStrictEqual([]);
+      expect(
+        survivingSearch.body.results.map((item) => {
+          return item.chatThreadId;
+        }),
+      ).toStrictEqual([threadId]);
+    },
+  );
+
+  it(
+    "run-lifecycle-chat-events.bdd-002 publishes authenticated assistant output to its chat thread",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      // Search projection scans and advances watermarks across every tenant.
+      const operator = await setupApp({
+        context,
+        routes: [
+          ...cronProjectChatEventSearchRoutes,
+          ...chatThreadRoutes,
+          ...webhooksAgentEventsRoutes,
+        ],
+        isolatePg: true,
+      });
+      const chatSearchClient = operator(chatSearchContract);
+      const cronSearchClient = operator(cronProjectChatEventSearchContract);
+      const webhookEventsClient = operator(webhookEventsContract);
+
+      const { actor, runId, threadId } = await startSearchProjectionRun(
+        "Publish authenticated assistant output",
+      );
+      const execution = await fixture.api.executionInput(runId);
+
+      await accept(
+        webhookEventsClient.send({
+          headers: { authorization: `Bearer ${execution.sandboxToken}` },
+          body: {
+            runId,
+            events: [
+              {
+                type: "assistant",
+                sequenceNumber: 1,
+                message: {
+                  content: [
+                    {
+                      type: "text",
+                      text: "authenticated assistant output",
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        }),
+        [200],
+      );
+      await flushWaitUntilForTest();
+
+      const { events } = await fixture.chat.listThreadEvents(actor, threadId);
+      const outputs = eventBackedContents(events, runId);
+      expect(outputs).toHaveLength(1);
+      expect(outputs[0]?.content).toBe("authenticated assistant output");
+
+      await accept(
+        cronSearchClient.project({
+          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+        }),
+        [200],
+      );
+
+      const searched = await accept(
+        chatSearchClient.search({
+          headers: fixture.sessionHeaders(actor),
+          query: { keyword: "authenticated assistant output" },
+        }),
+        [200],
+      );
+
+      expect(searched.body.results).toContainEqual(
+        expect.objectContaining({
+          chatThreadId: threadId,
+          matchedMessage: expect.objectContaining({
+            chatThreadId: threadId,
+            role: "assistant",
+            runId,
+            content: "authenticated assistant output",
+          }),
+        }),
+      );
+    },
+  );
 });
 
 describe("chat thread run estimates", () => {
@@ -2529,6 +2759,24 @@ describe("Connector tool catalog promotion", () => {
     expect(body.grants).toMatchObject([
       { permission: "create_filter", action: "allow" },
     ]);
+    const inventory = setupApp({ context, routes: runConnectorAccountRoutes })(
+      runConnectorAccountsContract,
+    );
+    const expanded = await accept(
+      inventory.list({ headers: agent, query: { include: "permissions" } }),
+      [200],
+    );
+    const metadata = expanded.body.permissionMetadata;
+    expect(metadata).toContainEqual(permissions);
+    expect(
+      metadata?.flatMap((detail) => {
+        return detail.permissions.some(({ name }) => {
+          return name === "create_filter";
+        })
+          ? [detail.connectorSlug]
+          : [];
+      }),
+    ).toStrictEqual(["gmail"]);
     const grantedAgain = await accept(
       grants.apply({
         headers,
@@ -4757,12 +5005,9 @@ describe("Morning Brief dispatch", () => {
         })
       )(cronCleanupSandboxesContract);
       mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
-      const { actor, chats, runs, group, visibleThreadId, member, sendPrompt } =
+      const { actor, chats, runs, group, visibleThreadId, sendPrompt } =
         await startMorningBriefWorkspace();
       const visible = await runs.nextReceivedExecution(group);
-      await updateFeatureSwitchesForUser(context, member, {
-        [FeatureSwitchKey.SessionOutputRpc]: true,
-      });
       // The blocked user input is ahead of Morning Brief in the org queue.
       const waitingThreadId = await sendPrompt("Wait for workspace capacity");
       await dispatchMorningBrief();

@@ -5,6 +5,7 @@ package ai.okou.android.api.generated.settings
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
@@ -137,6 +138,18 @@ interface SettingsApi {
         @QueryMap parameters: Map<String, String>,
     ): Response<UsageSubscriptionTokens>
 
+    @GET("/api/usage/record")
+    suspend fun `usageRecordWire`(
+        @Header("Authorization") token: String,
+        @QueryMap parameters: Map<String, String>,
+    ): Response<UsageRecord>
+
+    @GET("/api/usage/members")
+    suspend fun `usageMembersWire`(
+        @Header("Authorization") token: String,
+        @QueryMap parameters: Map<String, String>,
+    ): Response<UsageMembers>
+
     @POST("/api/me/model-provider-accounts/{id}/activate")
     suspend fun `activateModelAccount`(
         @Header("Authorization") token: String,
@@ -201,6 +214,78 @@ fun SubscriptionTokenUsageQuery.toQueryParameters(): Map<String, String> {
             .count { it } == 1,
     ) {
         "Invalid SubscriptionTokenUsageQuery"
+    }
+    return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
+}
+
+suspend fun SettingsApi.`usageRecord`(
+    token: String,
+    query: UsageRecordQuery,
+): Response<UsageRecord> = `usageRecordWire`(token, query.toQueryParameters())
+
+fun UsageRecordQuery.toQueryParameters(): Map<String, String> {
+    val value = Json.encodeToJsonElement(UsageRecordQuery.serializer(), this) as JsonObject
+    require(
+        listOf(
+                (value.keys.all { it in setOf("page", "pageSize", "scope", "range", "tz") } &&
+                    value["page"].let { field ->
+                        (field is JsonPrimitive &&
+                            !field.isString &&
+                            field.doubleOrNull?.let {
+                                it.isFinite() &&
+                                    it % 1.0 == 0.0 &&
+                                    it <= 9007199254740991.0 &&
+                                    it > 0.0
+                            } == true)
+                    } &&
+                    value["pageSize"].let { field ->
+                        (field is JsonPrimitive &&
+                            !field.isString &&
+                            field.doubleOrNull?.let {
+                                it.isFinite() && it % 1.0 == 0.0 && it <= 100.0 && it > 0.0
+                            } == true)
+                    } &&
+                    value["scope"].let { field ->
+                        (field is JsonPrimitive &&
+                            field.isString &&
+                            field.content in setOf("mine", "team"))
+                    } &&
+                    value["range"].let { field ->
+                        (field is JsonPrimitive &&
+                            field.isString &&
+                            field.content in
+                                setOf("today", "yesterday", "24h", "7d", "billingPeriod"))
+                    } &&
+                    value["tz"].let { field -> (field is JsonPrimitive && field.isString) }),
+            )
+            .count { it } == 1,
+    ) {
+        "Invalid UsageRecordQuery"
+    }
+    return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
+}
+
+suspend fun SettingsApi.`usageMembers`(
+    token: String,
+    query: UsageMembersQuery,
+): Response<UsageMembers> = `usageMembersWire`(token, query.toQueryParameters())
+
+fun UsageMembersQuery.toQueryParameters(): Map<String, String> {
+    val value = Json.encodeToJsonElement(UsageMembersQuery.serializer(), this) as JsonObject
+    require(
+        listOf(
+                (value.keys.all { it in setOf("range", "tz") } &&
+                    value["range"].let { field ->
+                        (field is JsonPrimitive &&
+                            field.isString &&
+                            field.content in
+                                setOf("today", "yesterday", "24h", "7d", "billingPeriod"))
+                    } &&
+                    value["tz"].let { field -> (field is JsonPrimitive && field.isString) }),
+            )
+            .count { it } == 1,
+    ) {
+        "Invalid UsageMembersQuery"
     }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }

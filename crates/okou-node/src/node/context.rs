@@ -50,6 +50,7 @@ pub struct NodeState {
 }
 
 pub struct NodeContext {
+    pub(super) thread_services: std::sync::OnceLock<Arc<super::sandbox::Services>>,
     pub kind: NodeKind,
     pub desktop_version: Option<String>,
     pub keys: Arc<TicketKeys>,
@@ -88,6 +89,7 @@ impl NodeContext {
         let (goaway, _) = watch::channel(None);
         let shutdown = CancellationToken::new();
         Arc::new(Self {
+            thread_services: Default::default(),
             kind: options.kind,
             desktop_version: options.desktop_version,
             keys: options.keys,

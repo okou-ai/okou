@@ -3290,11 +3290,23 @@ function prepareRunnerLaunch(input: {
         FeatureSwitchKey.SessionOutputRpc,
         args.featureSwitchContext,
       ),
+      [FeatureSwitchKey.SessionRestore]: isFeatureEnabled(
+        FeatureSwitchKey.SessionRestore,
+        args.featureSwitchContext,
+      ),
       [FeatureSwitchKey.ArtifactThreePointTiming]: isFeatureEnabled(
         FeatureSwitchKey.ArtifactThreePointTiming,
         args.featureSwitchContext,
       ),
       [FeatureSwitchKey.OnDemandConnectorSkills]: input.onDemandConnectorSkills,
+      [FeatureSwitchKey.ForYouInnerVoice]: isFeatureEnabled(
+        FeatureSwitchKey.ForYouInnerVoice,
+        args.featureSwitchContext,
+      ),
+      [FeatureSwitchKey.ThreadNodes]: isFeatureEnabled(
+        FeatureSwitchKey.ThreadNodes,
+        args.featureSwitchContext,
+      ),
       agentLiveProgress: isFeatureEnabled(
         FeatureSwitchKey.ChatRunActivity,
         args.featureSwitchContext,

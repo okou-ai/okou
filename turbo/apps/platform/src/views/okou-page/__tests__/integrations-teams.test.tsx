@@ -33,6 +33,8 @@ test("integrations-teams-010 a connected card retains its status during a focus 
       isAdmin: true,
       linkedAccounts: [],
       pendingInstallation: false,
+      tenantId: null,
+      tenantName: "Harbor",
       installUrl: null,
       connectUrl: "/api/teams/oauth/connect?flow=connect",
     });
@@ -108,6 +110,9 @@ test("integrations-teams-005 returning focus recovers only the unavailable Teams
           isConnected: false,
           linkedAccounts: [],
           pendingInstallation: false,
+          tenantId: null,
+          tenantName: null,
+          connectUrl: "/api/teams/oauth/connect?flow=connect",
           installUrl: "/api/teams/oauth/connect?flow=install",
         })
       : respond(503, {
@@ -131,7 +136,7 @@ test("integrations-teams-005 returning focus recovers only the unavailable Teams
 });
 
 test("integrations-teams-006 the preview installation keeps the prompt and access value on the API host", async () => {
-  const origin = "https://pr-749-api.vm6.ai";
+  const origin = "https://okou-api-preview-pr-749.vm0.workers.dev";
   mockTeams(context, {
     installUrl: origin + "/api/teams/oauth/connect?flow=install",
   });
@@ -201,12 +206,13 @@ test("Works shows a busy Teams card only before the first status and revalidates
     return respond(200, {
       isInstalled: true,
       isConnected: connected,
+      tenantId: null,
       tenantName: "Harbor",
       isAdmin: true,
       linkedAccounts: [],
       pendingInstallation: false,
       installUrl: null,
-      connectUrl: "/api/teams/oauth/connect?flow=connect",
+      connectUrl: connected ? null : "/api/teams/oauth/connect?flow=connect",
     });
   });
   const page = await startPage({ context, path: "/works" });

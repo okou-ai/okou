@@ -80,6 +80,15 @@ internal class WorkspaceNavigationTransitionsTest {
         check(null, SettingsDestination.Overview, clear = true)
         check(SettingsDestination.Overview, SettingsDestination.ModelAccounts)
         check(null, SettingsDestination.ModelAccounts, direct = true)
+        check(
+            SettingsDestination.CreditBalance,
+            SettingsDestination.MemberCreditBalances,
+            direct = true,
+            reset = false,
+        )
+        check(null, SettingsDestination.CreditBalance, direct = true)
+        check(SettingsDestination.Overview, SettingsDestination.CreditBalance)
+        check(SettingsDestination.Overview, SettingsDestination.CreditUsage)
     }
 
     @Test

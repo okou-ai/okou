@@ -10,13 +10,13 @@ import ai.okou.android.LocalCalendarDay
 import ai.okou.android.ObserveCommittedSearchInput
 import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.OkouSkeletonBlock
-import ai.okou.android.PreserveReturnRowPosition
 import ai.okou.android.R
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceSearchBackButton
 import ai.okou.android.WorkspaceSearchGroupHeading
 import ai.okou.android.WorkspaceSearchInput
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.directoryReturnRowFocus
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
@@ -548,6 +548,7 @@ private fun HistoryMessage.findText(
     actionContext: ConversationActionContext? = null,
     timeFormat: MarkdownTimeFormat? = null,
 ): FindText {
+    if (isWorkflowRecap) return FindText(normalizeFindText(blocks.single().text), emptyList())
     val buffer = StringBuilder()
     val passages = buildList {
         if (role == HistoryRole.Assistant) {
@@ -804,16 +805,14 @@ internal fun ConversationFind(
                     }
                     itemsIndexed(matches, key = { _, it -> it.id }) { index, result ->
                         val focusModifier =
-                            when {
-                                returnRow?.key == result.id ->
-                                    Modifier.then(PreserveReturnRowPosition)
-                                        .focusRequester(resultFocus)
-                                canChooseAlternative ->
-                                    with(visit.returnFocus) {
-                                        PreserveReturnRowPosition.alternativeRow(result.id)
-                                    }
-                                else -> Modifier
-                            }
+                            Modifier.directoryReturnRowFocus(
+                                returnFocus = visit.returnFocus,
+                                rowKey = result.id,
+                                returnRowKey = returnRow?.key,
+                                requester = resultFocus,
+                                canChooseAlternative = canChooseAlternative,
+                                request = returnRequest,
+                            )
                         FindResultRow(
                             result,
                             SegmentedRowPosition(index, matches.size),

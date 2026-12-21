@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.connectors.PermissionDuration
+import java.util.Locale
 import org.commonmark.node.Link
 import org.commonmark.node.Node
 import org.commonmark.node.StrongEmphasis
@@ -228,16 +229,53 @@ class ConversationUrlScannerTest {
                     "https://api.okou.ai",
                 ),
             )
+            for (runId in listOf(threadId, threadId.uppercase(Locale.ROOT))) {
+                val paywallUrl = "$url&presentationPaywallRun=$runId"
+                assertEquals(
+                    ConversationActionBlock.Handoff(
+                        paywallUrl,
+                        ConversationHandoff.Plan(paywallUrl, presentationPaywall = true),
+                    ),
+                    classifyConversationActionUrl(
+                        paywallUrl,
+                        context,
+                        "https://app.okou.ai",
+                        "https://api.okou.ai",
+                    ),
+                )
+            }
         }
         assertNull(
             classifyConversationActionUrl("https://platform.okou.ai.example.org$upgrade", context),
         )
         assertNull(
             classifyConversationActionUrl(
-                "https://pr-42-platform.vm7.ai${upgrade}&presentationPaywallRun=$threadId",
+                "https://platform.okou.ai.example.org$upgrade&presentationPaywallRun=$threadId",
                 context,
             ),
         )
+        for (malformed in
+            listOf(
+                "https://pr-42-platform.vm7.ai$upgrade&presentationPaywallRun=not-a-uuid",
+                "https://pr-42-platform.vm7.ai$upgrade&presentationPaywallRun=",
+                "https://pr-42-platform.vm7.ai$upgrade&presentationPaywallRun=$threadId&presentationPaywallRun=$actionId",
+            )) {
+            assertEquals(
+                malformed,
+                ConversationActionBlock.Handoff(
+                    malformed,
+                    ConversationHandoff.Plan(malformed, presentationPaywall = false),
+                ),
+                classifyConversationActionUrl(
+                    malformed,
+                    context,
+                    "https://app.okou.ai",
+                    "https://api.okou.ai",
+                ),
+            )
+        }
+        val relativePaywall = "$upgrade&presentationPaywallRun=$threadId"
+        assertEquals(listOf(relativePaywall), bareLinks(relativePaywall).map { it.destination })
     }
 
     @Test

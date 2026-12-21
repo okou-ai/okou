@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.R
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.restoreFocusIfKeyboard
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -25,6 +26,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -37,6 +39,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 private const val TriggerFocusPrefix = "trigger_source_"
+
+internal fun triggerFocusKey(messageId: String) = TriggerFocusPrefix + messageId
 
 internal fun triggerFocusMessage(key: String?): String? =
     key?.takeIf { it.startsWith(TriggerFocusPrefix) }?.removePrefix(TriggerFocusPrefix)
@@ -54,7 +58,7 @@ internal fun ConversationTriggerSource(
     origin: HistoryTriggerOrigin,
     links: ConversationLinkActions?,
 ) {
-    val key = TriggerFocusPrefix + messageId
+    val key = triggerFocusKey(messageId)
     val candidate = remember(origin) { origin.destination() }
     val destination = candidate?.takeIf {
         links != null && links.canOpen(it) && links.canOpenTrigger(it)
@@ -113,6 +117,7 @@ internal fun ConversationTriggerSource(
         }
     val navigable = destination != null && links != null
     val currentNavigable by rememberUpdatedState(navigable)
+    val inputMode = LocalInputModeManager.current
     val focus = remember(key) { FocusRequester() }
     var focused by remember(key) { mutableStateOf(false) }
     var heldNavigableFocus by remember(key) { mutableStateOf(false) }
@@ -150,7 +155,7 @@ internal fun ConversationTriggerSource(
     }
     if (restore) {
         LaunchedWhenInteractive(key) {
-            if (focus.requestFocus()) links.restored()
+            if (focus.restoreFocusIfKeyboard(inputMode)) links.restored()
         }
     }
     LaunchedEffect(key, navigable) {
@@ -158,7 +163,7 @@ internal fun ConversationTriggerSource(
     }
     LaunchedWhenInteractive(key, navigable, heldNavigableFocus) {
         if (!navigable && heldNavigableFocus) {
-            if (!restore) focus.requestFocus()
+            if (!restore) focus.restoreFocusIfKeyboard(inputMode)
             heldNavigableFocus = false
         }
     }
@@ -196,8 +201,7 @@ private fun TriggerSourceLabel(
 
 @Composable
 private fun namedTrigger(label: String, title: String?): String =
-    if (title.isNullOrBlank()) label
-    else stringResource(R.string.conversation_trigger_named, label, title)
+    if (title.isNullOrBlank()) label else stringResource(UiR.string.artifact_metadata, label, title)
 
 @Composable
 internal fun ConversationTriggerBody(

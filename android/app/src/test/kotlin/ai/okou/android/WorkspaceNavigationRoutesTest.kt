@@ -56,6 +56,24 @@ internal class WorkspaceNavigationRoutesTest {
             WorkspaceDetailPage.Resources("thread-1").key,
             WorkspaceDetailPage.Resources("thread-1", retainedPreviewVisit = null).key,
         )
+        assertEquals(
+            WorkspacePageDirection.Push,
+            workspaceScreenDirection(
+                WorkspaceScreen.Settings(SettingsDestination.CreditBalance, baseDepth = 0),
+                WorkspaceScreen.Settings(SettingsDestination.MemberCreditBalances, baseDepth = 0),
+            ),
+        )
+        assertEquals(
+            WorkspacePageDirection.Push,
+            workspaceScreenDirection(
+                WorkspaceScreen.Settings(SettingsDestination.Overview, baseDepth = 0),
+                WorkspaceScreen.Settings(SettingsDestination.CreditUsage, baseDepth = 0),
+            ),
+        )
+        assertEquals(
+            2,
+            WorkspaceScreen.Settings(SettingsDestination.CreditUsage, baseDepth = 0).depth,
+        )
     }
 
     @Test

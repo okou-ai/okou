@@ -23,7 +23,6 @@
     <string name="conversation_work_hours">%1$d시간</string>
     <string name="conversation_work_minutes_seconds">%1$d분 %2$d초</string>
     <string name="conversation_work_hours_minutes">%1$d시간 %2$d분</string>
-    <string name="conversation_feedback_pair">%1$s · %2$s</string>
     <plurals name="conversation_reply_steps">
         <item quantity="other">%d단계</item>
     </plurals>
@@ -56,7 +55,6 @@
     </plurals>
     <string name="conversation_link_unavailable">이 대화 링크를 사용할 수 없습니다</string>
     <string name="chat_model_save_failed">이 채팅의 모델 변경을 확인하지 못했습니다.</string>
-    <string name="conversation_table">표</string>
     <string name="conversation_feedback_suggestion">제안</string>
     <string name="conversation_feedback_email_draft">이메일 초안</string>
     <string name="conversation_feedback_sent_email">보낸 이메일</string>
@@ -72,8 +70,6 @@
     <plurals name="conversation_feedback_forward_many">
         <item quantity="other">“%2$s”에서 %1$d개 부분 전달됨</item>
     </plurals>
-    <string name="conversation_task_completed">완료됨</string>
-    <string name="conversation_task_incomplete">미완료</string>
     <string name="conversation_selection_quote">인용</string>
     <string name="conversation_selection_fork">분기</string>
     <string name="composer_quote_note_hint">이 인용에 대해 질문하거나 댓글을 남기세요</string>

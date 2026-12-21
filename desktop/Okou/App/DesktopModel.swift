@@ -95,7 +95,7 @@ final class DesktopModel: ObservableObject {
   private var sessionStarted = false
   private var startupComplete = false
   private var authTask: Task<Void, Never>?
-  private var refreshTask: Task<Void, Never>?
+  private var localStateTask: Task<Void, Never>?
   private var subscriptionSyncTask: Task<Void, Never>?
   private var lastSessionIdentity: DesktopSessionIdentity?
   private var awakeAssertion: IOPMAssertionID = 0
@@ -256,17 +256,12 @@ final class DesktopModel: ObservableObject {
       preparing = sessionCoordinator.state.preparing
       didChange?()
       if ready { Task { await startHostIfSupported() } }
-      refreshTask = Task {
-        var ticks = 0
+      localStateTask = Task {
         while !Task.isCancelled {
           do {
             try await Task.sleep(for: .seconds(5))
             if !busy { await refreshPermissions() }
             remoteActivityWatcher.refreshIfUnwatched()
-            ticks += 1
-            if ticks % 6 == 0 {
-              await sessionCoordinator.synchronize()
-            }
           } catch { return }
         }
       }
@@ -461,12 +456,18 @@ final class DesktopModel: ObservableObject {
     sessionCoordinator.setOnlineIntent(false)
     perform { await self.host.stop() }
   }
-  func refreshPermissions() async {
+  private func refreshPermissions() async {
     let value = await permissionsProvider.state()
+    guard !Task.isCancelled, permissions != value else { return }
+    let wasReady = permissionsReady
     permissions = value
     await host.updatePermissions(value)
     didChange?()
-    if online && !permissionsReady { await host.stop() }
+    if wasReady && !permissionsReady {
+      await host.stop()
+    } else if permissionsReady && !preparing && !busy {
+      Task { await startHostIfSupported() }
+    }
   }
   func requestPermission(screenRecording: Bool) {
     let key = screenRecording ? "screenRecording" : "accessibility"
@@ -478,7 +479,6 @@ final class DesktopModel: ObservableObject {
       if !granted && alreadyPrompted {
         self.openPermissionSettings(screenRecording ? "ScreenCapture" : "Accessibility")
       }
-      if self.ready && !self.online { Task { await self.startHostIfSupported() } }
     }
   }
   func openPermissionSettings(_ pane: String) {
@@ -602,7 +602,7 @@ final class DesktopModel: ObservableObject {
     sessionCoordinator.setOnlineIntent(false)
     compatibilityTask?.cancel()
     authTask?.cancel()
-    refreshTask?.cancel()
+    localStateTask?.cancel()
     subscriptionSyncTask?.cancel()
     subscriptionSyncTask = nil
     accessTickerTask?.cancel()

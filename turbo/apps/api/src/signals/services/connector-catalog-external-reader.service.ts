@@ -980,19 +980,27 @@ function connectorCatalogStatusResponse(
   return { connectors };
 }
 
-export function publicConnectorCatalogPermissionDetailFromSource(
-  args: ExternalCatalogConnectorReadArgs<CatalogPermissionConnector> & {
-    readonly grantsByName: readonly { name: string }[];
+export function publicConnectorCatalogPermissionDetailsFromSource(
+  args: ExternalCatalogSourceArgs<CatalogPermissionConnector> & {
+    readonly toolsBySlug: ReadonlyMap<string, readonly { name: string }[]>;
   },
-): PublicConnectorCatalogPermissionDetail | null {
-  const effective = effectiveConnectors(args);
-  const entry = effective.find((connector) => {
-    return connector.connector.slug === args.connectorSlug;
+): PublicConnectorCatalogPermissionDetail[] {
+  return effectiveConnectors(args).flatMap((entry) => {
+    const detail = permissionDetail(
+      entry,
+      args.toolsBySlug.get(entry.connector.slug) ?? [],
+    );
+    return detail ? [detail] : [];
   });
+}
+
+function permissionDetail(
+  entry: EffectiveConnector<CatalogPermissionConnector>,
+  grantsByName: readonly { name: string }[],
+): PublicConnectorCatalogPermissionDetail | null {
   if (
-    !entry ||
-    (onlyServiceRoutes(entry.connector.mcp) &&
-      entry.connector.firewall.kind !== "mcp")
+    onlyServiceRoutes(entry.connector.mcp) &&
+    entry.connector.firewall.kind !== "mcp"
   ) {
     return null;
   }
@@ -1009,7 +1017,7 @@ export function publicConnectorCatalogPermissionDetailFromSource(
     return withToolPermissions(
       identity,
       firewall,
-      args.grantsByName,
+      grantsByName,
       !onlyServiceRoutes(entry.connector.mcp),
     );
   }

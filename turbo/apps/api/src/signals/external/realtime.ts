@@ -169,7 +169,7 @@ export async function computerUseHostPresence(
     : { online: present, ablyLatencyMs };
 }
 
-export async function createComputerUseHostRealtimeToken(
+export function createComputerUseHostRealtimeToken(
   target: {
     readonly userId: string;
     readonly orgId: string;
@@ -178,17 +178,46 @@ export async function createComputerUseHostRealtimeToken(
   },
   signal: AbortSignal,
 ): Promise<Ably.TokenRequest> {
-  signal.throwIfAborted();
   const channelName = computerUseHostChannelName(
     target.userId,
     target.orgId,
     target.hostId,
     target.connectionGeneration,
   );
+  return createNodePresenceToken(channelName, target.userId, signal);
+}
+
+export async function threadNodeEpoch(
+  channelName: string,
+  userId: string,
+  signal: AbortSignal,
+) {
+  const items = await queryChannelPresenceWithTimeout(
+    channelName,
+    userId,
+    "Node presence is temporarily unavailable",
+    signal,
+  );
+  const data: unknown = items[0]?.data;
+  return data &&
+    typeof data === "object" &&
+    "epoch" in data &&
+    typeof data.epoch === "string" &&
+    /^[0-9a-f]{32}$/.test(data.epoch)
+    ? data.epoch
+    : null;
+}
+
+export async function createNodePresenceToken(
+  channelName: string,
+  userId: string,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted();
   const token = await ablyClient().auth.createTokenRequest({
     capability: { [channelName]: ["subscribe", "presence"] },
     ttl: 60 * 60 * 1000,
-    clientId: target.userId,
+    clientId: userId,
   });
   signal.throwIfAborted();
   return token;
@@ -403,6 +432,17 @@ export async function requestComputerUpdate(target: ComputerUseHostTarget) {
   );
   await ablyClient().channels.get(channel).publish(event, null);
   return true;
+}
+
+export function publishRequiredComputerUpdateSafely(
+  target: ComputerUseHostTarget,
+): void {
+  publishComputerUseHostEventSafely(
+    target,
+    computerUseUpdateRequestedEvent,
+    null,
+    "Unable to notify a computer of a required update",
+  );
 }
 
 /** Notify an online host immediately when its active workspaces change. */

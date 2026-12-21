@@ -1,18 +1,12 @@
 package ai.okou.android.chat
 
-import ai.okou.android.api.generated.ChatArchive
-import ai.okou.android.api.generated.ChatEvents
-import ai.okou.android.api.generated.ChatSnapshot
 import ai.okou.android.api.generated.Indicators
-import ai.okou.android.api.generated.ProjectArchive
-import ai.okou.android.api.generated.ProjectEvents
-import ai.okou.android.api.generated.ProjectSnapshot
 import ai.okou.android.api.generated.ReadState
 import ai.okou.android.api.generated.ReorderProjectRequest
 import ai.okou.android.api.generated.SetThreadModelRequest
 
 /** The workspace list reads and explicit row commands. */
-interface ChatListService : ConversationHistoryService {
+interface ChatListService : ConversationHistoryService, ChatMetadataReader, ProjectMetadataReader {
     suspend fun markUnread(threadId: String): ReadState
 
     suspend fun markAllRead()
@@ -51,19 +45,7 @@ interface ChatListService : ConversationHistoryService {
 
     suspend fun historyCatchUp(cursors: Map<String, HistoryCursor>): HistoryBatch
 
-    suspend fun chatSnapshot(): ChatSnapshot
-
-    suspend fun chatArchive(url: String): ChatArchive
-
-    suspend fun chatEvents(since: Long?): ChatEvents
-
     suspend fun indicators(): Indicators
 
     suspend fun draftThreadIds(): List<String>
-
-    suspend fun projectSnapshot(): ProjectSnapshot
-
-    suspend fun projectArchive(url: String): ProjectArchive
-
-    suspend fun projectEvents(since: Long): ProjectEvents
 }

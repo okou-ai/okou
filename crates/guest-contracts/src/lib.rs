@@ -42,6 +42,7 @@ pub mod runtime_paths;
 pub mod sandbox_startup;
 #[cfg(target_os = "linux")]
 pub mod sealed_input;
+pub mod session_backup;
 #[cfg(all(target_os = "linux", feature = "session-files"))]
 pub mod session_files;
 pub mod session_source;

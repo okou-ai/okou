@@ -8,7 +8,8 @@ import { db$ } from "../external/db";
 import { OPENROUTER_TEXT_MODEL } from "../external/openrouter-models";
 import { generateOpenRouterTextWithUsage } from "../external/openrouter-text";
 import { safeJsonParse } from "../utils";
-import { connectorSkillRollout } from "./connector-skill-rollout";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { memberFeatureRollout } from "./member-feature-rollout";
 import { generateAuxiliary } from "./auxiliary-generation.service";
 import { projectUserMessage } from "./chat-user-message.service";
 import { connectorWhisperCandidates } from "./connector-skill.service";
@@ -72,7 +73,7 @@ export function createConnectorWhisper(owner$: Computed<RunOwner>) {
           eq(activeAgentRuns.orgId, owner.orgId),
           eq(activeAgentRuns.userId, owner.userId),
           eq(activeAgentRuns.status, "running"),
-          connectorSkillRollout(owner),
+          memberFeatureRollout(owner, FeatureSwitchKey.OnDemandConnectorSkills),
         ),
       )
       .orderBy(asc(chatEvents.seqId))

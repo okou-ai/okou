@@ -1,5 +1,70 @@
 # Changelog
 
+## [1.12.122](https://github.com/okou-ai/okou/compare/host-worker-v1.12.121...host-worker-v1.12.122) (2026-12-21)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/core bumped to 8.1012.0
+    * @okouai/ui bumped to 1.33.1
+
+## [1.12.121](https://github.com/okou-ai/okou/compare/host-worker-v1.12.120...host-worker-v1.12.121) (2026-12-20)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.86.0
+    * @okouai/core bumped to 8.1011.0
+    * @okouai/ui bumped to 1.33.0
+
+## [1.12.120](https://github.com/okou-ai/okou/compare/host-worker-v1.12.119...host-worker-v1.12.120) (2026-12-20)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.85.0
+    * @okouai/core bumped to 8.1010.0
+    * @okouai/ui bumped to 1.32.29
+
+## [1.12.119](https://github.com/okou-ai/okou/compare/host-worker-v1.12.118...host-worker-v1.12.119) (2026-12-20)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.84.0
+    * @okouai/core bumped to 8.1009.0
+    * @okouai/ui bumped to 1.32.28
+
+## [1.12.118](https://github.com/okou-ai/okou/compare/host-worker-v1.12.117...host-worker-v1.12.118) (2026-12-20)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.83.0
+    * @okouai/core bumped to 8.1008.0
+    * @okouai/ui bumped to 1.32.27
+
+## [1.12.117](https://github.com/okou-ai/okou/compare/host-worker-v1.12.116...host-worker-v1.12.117) (2026-12-20)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.82.0
+    * @okouai/core bumped to 8.1007.0
+    * @okouai/ui bumped to 1.32.26
+
 ## [1.12.116](https://github.com/okou-ai/okou/compare/host-worker-v1.12.115...host-worker-v1.12.116) (2026-12-20)
 
 

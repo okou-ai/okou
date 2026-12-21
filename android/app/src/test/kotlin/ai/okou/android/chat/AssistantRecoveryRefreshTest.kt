@@ -6,6 +6,7 @@ import ai.okou.android.TestOkouApplication
 import ai.okou.android.historyEventWire
 import ai.okou.android.jsonResponse
 import ai.okou.android.settings.SubscriptionResetOutcome
+import androidx.lifecycle.ViewModelStore
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -524,6 +525,77 @@ internal class AssistantRecoveryRefreshTest : AssistantRecoveryTestFixture() {
             assertEquals(2, billingAttempts.get())
             assertTrue(testScheduler.currentTime - before >= 3_000L)
             assertNotNull(result.billing)
+        }
+    }
+
+    @Test
+    fun realtimeBillingAndRunModelsRefreshActiveRecoveryThroughActionCards() {
+        val billingReads = AtomicInteger()
+        recoveryTest(
+            before = { api, remote, _ ->
+                remote.set(
+                    RecoveryApiFixture.input(),
+                    RecoveryApiFixture.failure(reason = "insufficient_credits"),
+                )
+                val previous = api.commandResponse
+                api.commandResponse = { request ->
+                    if (request.requestUrl?.encodedPath == "/api/billing/status") {
+                        if (billingReads.incrementAndGet() >= 2) {
+                            jsonResponse(
+                                RecoveryApiFixture.billing.replace(
+                                    "\"credits\":0",
+                                    "\"credits\":42",
+                                ),
+                            )
+                        } else previous(request)
+                    } else previous(request)
+                }
+            },
+        ) { f ->
+            assertEquals(ChatReadPhase.Ready, f.recovery.uiState.value.phase)
+            assertEquals(1, billingReads.get())
+
+            val cardStore = ViewModelStore()
+            val cards =
+                ConversationActionCards.forTesting(
+                        ConversationActionCardStores(recovery = f.recovery),
+                    )
+                    .also { cardStore.put("cards", it) }
+            try {
+                // Unrelated runModels event does not re-read billing status for a billing failure.
+                cards.onChatChanges(ChatChanges(runModels = true))
+                runCurrent()
+                assertEquals(1, billingReads.get())
+
+                // Billing realtime event refreshes billing recovery in place.
+                cards.onChatChanges(ChatChanges(billing = true))
+                val refreshed = f.recovery.uiState.first { it.data?.billing?.credits == 42.0 }
+                assertEquals(2, billingReads.get())
+                assertEquals(ChatReadPhase.Ready, refreshed.phase)
+            } finally {
+                cardStore.clear()
+            }
+        }
+
+        recoveryTest { f ->
+            assertEquals(2L, f.recovery.uiState.value.data?.account?.subscriptionResetCredits)
+            val cardStore = ViewModelStore()
+            val cards =
+                ConversationActionCards.forTesting(
+                        ConversationActionCardStores(recovery = f.recovery),
+                    )
+                    .also { cardStore.put("cards", it) }
+            try {
+                f.remote.credits = 1
+                cards.onChatChanges(ChatChanges(runModels = true))
+                val refreshed =
+                    f.recovery.uiState.first {
+                        it.data?.account?.subscriptionResetCredits == 1L
+                    }
+                assertEquals(ChatReadPhase.Ready, refreshed.phase)
+            } finally {
+                cardStore.clear()
+            }
         }
     }
 }

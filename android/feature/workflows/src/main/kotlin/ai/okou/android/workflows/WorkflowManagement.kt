@@ -15,6 +15,7 @@ import ai.okou.android.OkouOutlinedTextField
 import ai.okou.android.SettingsMenuTrigger
 import ai.okou.android.SettingsTrigger
 import ai.okou.android.WorkspaceFilterRow
+import ai.okou.android.WorkspaceFormPaneLayout
 import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.api.ApiFailure
@@ -34,6 +35,7 @@ import ai.okou.android.preferences.timezoneLabel
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberSystemTimeFormatRevision
 import ai.okou.android.restoreFormSelection
+import ai.okou.android.workspaceDetailHorizontalInset
 import android.app.TimePickerDialog
 import android.icu.text.ListFormatter
 import android.text.format.DateFormat as AndroidDateFormat
@@ -405,7 +407,7 @@ internal fun WorkflowEditor(
     onConnectionFocusRestored: () -> Unit,
 ) {
     val editor = editing.draft
-    val horizontalPadding = workflowPaneHorizontalInset(wide)
+    val horizontalPadding = workspaceDetailHorizontalInset(wide)
     val colors = MaterialTheme.colorScheme
     val activeRule = editor as? WorkflowEdit.Rule
     val available = !state.writing && detail.canEdit(editor)
@@ -460,7 +462,7 @@ internal fun WorkflowEditor(
             saveFocus.requestFocus()
         }
     }
-    WorkflowPaneLayout(
+    WorkspaceFormPaneLayout(
         minimumBodyHeight = workflowEditorMinimumFieldHeight(),
         feedback = feedback,
         body = {

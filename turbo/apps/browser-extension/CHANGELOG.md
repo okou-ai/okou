@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.5.9](https://github.com/okou-ai/okou/compare/browser-extension-v0.5.8...browser-extension-v0.5.9) (2026-12-20)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/browser-extension-client bumped to 0.4.7
+
 ## [0.5.8](https://github.com/okou-ai/okou/compare/browser-extension-v0.5.7...browser-extension-v0.5.8) (2026-12-15)
 
 

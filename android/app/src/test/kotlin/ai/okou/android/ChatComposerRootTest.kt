@@ -961,7 +961,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
         awaitDurable { it.canSend(ComposerTarget()) }
         input().assertTextContains(early)
         sendButton().assertIsEnabled()
-        text(app.getString(UiR.string.retry)).gone()
+        text(app.getString(UiR.string.okou_retry)).gone()
         val chats = readySession(checkNotNull(activity)).chats
         clickBack()
         // Returning to the list restores the reads used by history warming.
@@ -989,7 +989,7 @@ internal class ChatComposerRootTest : ChatComposerRootTestFixture() {
             input.assertTextContains(prompt)
             mic.gone()
             assertEquals(emptyWidth, input.bounds().width)
-            text(app.getString(UiR.string.retry)).gone()
+            text(app.getString(UiR.string.okou_retry)).gone()
             send.assertIsEnabled().performClick()
             awaitConversation { app.fixture.inputs.size == 1 }
             assertEquals(prompt, app.fixture.inputs.values.single().str("prompt"))

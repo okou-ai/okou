@@ -140,8 +140,13 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 "feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorPermissionsScreen.kt",
                 "suspend fun LegacyPerms(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
             )
+            self.write_source(
+                root,
+                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorExpiryClock.kt",
+                "suspend fun LegacyClock(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
+            )
             findings = MODULE.violations(root)
-            self.assertEqual(10, len(findings))
+            self.assertEqual(11, len(findings))
             self.assertTrue(all("Lifecycle.State.RESUMED" in item for item in findings))
 
     def test_allows_started_lifecycle_apis_in_local_only_allowlist(self) -> None:
@@ -161,11 +166,6 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 root,
                 "core/ui/src/main/kotlin/ai/okou/android/LocalActivityDates.kt",
                 "fun Dates() { LifecycleStartEffect(Unit) { onStopOrDispose {} } }\n",
-            )
-            self.write_source(
-                root,
-                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/ConnectorExpiryClock.kt",
-                "suspend fun Clock(l: Lifecycle) { l.repeatOnLifecycle(Lifecycle.State.STARTED) {} }\n",
             )
             self.assertEqual([], MODULE.violations(root))
 
@@ -359,12 +359,13 @@ class CheckComposeEffectsTest(unittest.TestCase):
                 root,
                 "core/ui/src/main/kotlin/ai/okou/android/WorkspaceFeedbackHost.kt",
                 "fun WorkspaceFeedbackHost(s: SnackbarHostState) { SnackbarHost(s) }\n"
-                "suspend fun SnackbarHostState.showFeedbackAction(m: String) { showSnackbar(m) }\n",
+                "suspend fun SnackbarHostState.showFeedbackAction(m: String) { showSnackbar(m) }\n"
+                "suspend fun SnackbarHostState.showFeedbackVisuals(v: SnackbarVisuals) { showSnackbar(v) }\n",
             )
             self.write_source(
                 root,
                 "app/src/main/kotlin/ai/okou/android/WorkspaceFeedback.kt",
-                "suspend fun showUndo(s: SnackbarHostState) { s.showSnackbar(v) }\n",
+                "suspend fun showUndo(s: SnackbarHostState) { s.showFeedbackVisuals(v) }\n",
             )
             self.write_source(
                 root,
@@ -530,25 +531,41 @@ class CheckComposeEffectsTest(unittest.TestCase):
             root = Path(tmp)
             self.write_source(
                 root,
-                "app/src/main/kotlin/ai/okou/android/GoodScopes.kt",
-                "class Owner {\n"
-                "    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)\n"
-                "    fun ui() {\n"
-                "        val scope = rememberCoroutineScope()\n"
-                "        scope.launch {}\n"
-                "    }\n"
+                "app/src/main/kotlin/ai/okou/android/OkouApplication.kt",
+                "class OkouApplication {\n"
+                "    internal val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)\n"
                 "}\n",
             )
             self.write_source(
                 root,
+                "app/src/main/kotlin/ai/okou/android/GoodScopes.kt",
+                "import kotlinx.coroutines.CoroutineScope\n"
+                "class Consumer(private val scope: CoroutineScope) {\n"
+                "    fun ui() {\n"
+                "        val remembered = rememberCoroutineScope()\n"
+                "        remembered.launch {}\n"
+                "        scope.launch {}\n"
+                "    }\n"
+                "}\n",
+            )
+            self.assertEqual([], MODULE.violations(root))
+            self.write_source(
+                root,
                 "app/src/main/kotlin/ai/okou/android/BadScopes.kt",
+                "class Widget {\n"
+                "    private val providerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)\n"
+                "}\n"
                 "fun BadA() { CoroutineScope(Dispatchers.IO).launch {} }\n"
                 "fun BadB() { CoroutineScope(SupervisorJob() + Dispatchers.IO).async {} }\n"
                 "fun BadC() { val leaked = CoroutineScope(Dispatchers.Default) }\n"
                 "fun BadD() { GlobalScope.launch {} }\n",
             )
             findings = MODULE.violations(root)
-            self.assertEqual(4, len(findings))
+            self.assertTrue(any("BadScopes.kt:2:" in item for item in findings))
+            self.assertTrue(any("BadScopes.kt:4:" in item for item in findings))
+            self.assertTrue(any("BadScopes.kt:5:" in item for item in findings))
+            self.assertTrue(any("BadScopes.kt:6:" in item for item in findings))
+            self.assertTrue(any("BadScopes.kt:7:" in item for item in findings))
             self.assertTrue(all("structured owner scope" in item for item in findings))
 
     def test_rejects_raw_collect_as_state_prefs_sleep_storage_switch_and_exported_receiver(
@@ -607,6 +624,78 @@ class CheckComposeEffectsTest(unittest.TestCase):
             self.assertTrue(any("noBackupFilesDir" in item for item in findings))
             self.assertTrue(any("OkouSwitch" in item for item in findings))
             self.assertTrue(any("RECEIVER_NOT_EXPORTED" in item for item in findings))
+
+    def test_rejects_raw_show_snackbar_in_workspace_feedback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/WorkspaceFeedback.kt",
+                "suspend fun showUndo(s: SnackbarHostState) { s.showSnackbar(v) }\n",
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(1, len(findings))
+            self.assertIn("showFeedbackVisuals", findings[0])
+
+    def test_rejects_raw_external_intents_and_deprecated_configuration_locale(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.write_source(
+                root,
+                "core/ui/src/main/kotlin/ai/okou/android/WebLinks.kt",
+                "import androidx.browser.customtabs.CustomTabsIntent\n"
+                "fun open(ctx: Context, uri: Uri) {\n"
+                "    CustomTabsIntent.Builder().build().launchUrl(ctx, uri)\n"
+                "    ctx.startActivity(Intent(Intent.ACTION_VIEW, uri))\n"
+                "}\n",
+            )
+            self.write_source(
+                root,
+                "core/media/src/main/kotlin/ai/okou/android/artifacts/ArtifactOriginalShare.kt",
+                "fun share() = Intent(Intent.ACTION_VIEW)\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/MainActivity.kt",
+                "fun install() = Intent(Intent.ACTION_VIEW)\n",
+            )
+            self.write_source(
+                root,
+                "feature/connectors/src/main/kotlin/ai/okou/android/connectors/StravaNativeAuthorizer.kt",
+                "fun strava(uri: Uri) = Intent(Intent.ACTION_VIEW, uri)\n",
+            )
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/GoodIntentsAndLocale.kt",
+                "fun incoming(intent: Intent?): Boolean {\n"
+                "    val locale = LocalConfiguration.current.locales[0]\n"
+                "    return intent != null && intent.action == Intent.ACTION_VIEW && "
+                "intent.action != android.content.Intent.ACTION_VIEW\n"
+                "}\n",
+            )
+            self.assertEqual([], MODULE.violations(root))
+
+            self.write_source(
+                root,
+                "app/src/main/kotlin/ai/okou/android/BadIntentsAndLocale.kt",
+                "import androidx.browser.customtabs.CustomTabsIntent\n"
+                "import androidx.browser.customtabs.*\n"
+                "fun bad(uri: Uri) {\n"
+                "    val a = Intent(Intent.ACTION_VIEW, uri)\n"
+                "    val b = Intent(action = ACTION_VIEW)\n"
+                "    val c = Intent().setAction(Intent.ACTION_VIEW)\n"
+                "    val d = Intent().apply { action = Intent.ACTION_VIEW }\n"
+                "    val e = Intent(android.content.Intent.ACTION_VIEW, uri)\n"
+                "    val f = Intent().setAction(android.content.Intent.ACTION_VIEW)\n"
+                "    val g = Intent().apply { action = android.content.Intent.ACTION_VIEW }\n"
+                "    val h = CustomTabsIntent.Builder().build()\n"
+                "    val locale = LocalConfiguration.current.locale\n"
+                "}\n",
+            )
+            findings = MODULE.violations(root)
+            self.assertEqual(11, len(findings))
+            self.assertTrue(any("openWebLink" in item and "EXTERNAL_INTENT_ALLOWED" in item for item in findings))
+            self.assertTrue(any("LocalConfiguration.current.locales[0]" in item for item in findings))
 
 
 if __name__ == "__main__":

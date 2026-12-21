@@ -23,7 +23,6 @@
     <string name="updates_not_needed">Up to date</string>
     <string name="updates_status_check_failed">Check failed</string>
     <string name="updates_package_size">Package: %1$s</string>
-    <string name="updates_check_in_progress">Checking…</string>
     <string name="updates_version">New version: %1$s</string>
     <string name="updates_error_check">Couldn’t check for updates.</string>
     <string name="updates_error_download">The download didn’t finish.</string>

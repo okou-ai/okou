@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import androidx.compose.foundation.focusGroup
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -24,6 +25,7 @@ import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import kotlin.math.abs
+import kotlinx.coroutines.flow.first
 
 fun InputMode.isKeyboardFocus(focused: Boolean): Boolean = this == InputMode.Keyboard && focused
 
@@ -87,7 +89,8 @@ class DirectoryReturnFocus {
         refreshRow: RowPosition? = null,
     ) {
         if (!isCurrent(request, inputMode)) return
-        if (requestFocus()) {
+        // Touch returns still track the row across refreshes, without moving input focus.
+        if (inputMode == InputMode.Touch || requestFocus()) {
             if (refreshRow == null) finish(request) else request.waitForRowRefresh(refreshRow)
         } else if (requestFallback()) {
             finish(request)
@@ -133,7 +136,12 @@ fun Modifier.observeReturnFocus(
     return onFocusChanged(observeFocus).focusGroup()
 }
 
-/** Restores focus after placement, yielding to manual focus moves while waiting for content. */
+/** Programmatic positioning and refreshes leave a pending return intact. */
+suspend fun LazyListState.awaitUserDrag() {
+    interactionSource.interactions.first { it is DragInteraction.Start }
+}
+
+/** Restores focus after placement, yielding to manual navigation while waiting for content. */
 @Composable
 fun Modifier.restoreDirectoryFocus(
     returnFocus: DirectoryReturnFocus,
@@ -148,6 +156,13 @@ fun Modifier.restoreDirectoryFocus(
 ): Modifier {
     if (!rememberDestinationResumed()) return this
     val request = returnFocus.pending ?: return this
+    // A touch return has no focused row to signal that the user has moved on.
+    if (request.inputMode == InputMode.Touch) {
+        LaunchedEffect(request, position) {
+            position.awaitUserDrag()
+            returnFocus.finish(request)
+        }
+    }
     if (!ready) return observeReturnFocus(returnFocus)
     val input = LocalInputModeManager.current
     if (input.inputMode != request.inputMode) {
@@ -192,9 +207,7 @@ fun Modifier.restoreDirectoryFocus(
                     row.requestFocus()
             },
             requestFallback = {
-                (!rowEnabled && requestMissingRowAlternative(request)) ||
-                    (input.inputMode == InputMode.Keyboard && fallback.requestFocus()) ||
-                    input.inputMode != InputMode.Keyboard
+                (!rowEnabled && requestMissingRowAlternative(request)) || fallback.requestFocus()
             },
             refreshRow = revealRow.takeIf { refreshInProgress },
         )
@@ -214,3 +227,35 @@ class ReturnRowPositionNode : Modifier.Node(), BringIntoViewModifierNode {
         boundsProvider: () -> Rect?,
     ) = Unit
 }
+
+/**
+ * Attaches return-row focus handling for a directory item, clearing a pending refresh-return
+ * request when focus leaves a row that is still present in the latest catalog.
+ */
+@Composable
+fun Modifier.directoryReturnRowFocus(
+    returnFocus: DirectoryReturnFocus,
+    rowKey: String,
+    returnRowKey: String?,
+    requester: FocusRequester,
+    canChooseAlternative: Boolean,
+    request: DirectoryReturnFocus.Request? = returnFocus.pending,
+    rowStillPresent: (() -> Boolean)? = null,
+): Modifier =
+    when {
+        request != null && rowKey == returnRowKey -> {
+            val base = then(PreserveReturnRowPosition).focusRequester(requester)
+            if (rowStillPresent == null) {
+                base
+            } else {
+                base.onFocusChanged {
+                    if (!it.hasFocus && request.refreshRow?.key == rowKey && rowStillPresent()) {
+                        returnFocus.finish(request)
+                    }
+                }
+            }
+        }
+        canChooseAlternative ->
+            then(with(returnFocus) { PreserveReturnRowPosition.alternativeRow(rowKey) })
+        else -> this
+    }

@@ -23,6 +23,7 @@ import {
 } from "@okouai/db/schema/sandbox-node";
 import { notFound } from "../../lib/error";
 import { now } from "../../lib/time";
+import type { NodeAssignment } from "../../types/auth";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
@@ -32,7 +33,7 @@ import type { RouteEntry } from "../route-entry";
 import { nodeTicketPublicKeys, signNodeTicket } from "../services/node-ticket";
 import {
   resolveIrohRelaySession$,
-  verifySandboxIrohTransport,
+  verifyIrohTransportRegistration,
 } from "../services/iroh-transport";
 
 const LEASE_SECONDS = 60;
@@ -52,20 +53,32 @@ const occupied = {
   },
 } as const;
 
-function ownedRun(auth: { orgId: string; userId: string }, runId: string) {
+export function ownedRun(
+  auth: Principal,
+  target: string | { threadId: string },
+  assignment?: NodeAssignment,
+) {
   return and(
-    eq(runs.runId, runId),
+    typeof target === "string"
+      ? eq(runs.runId, target)
+      : eq(runs.chatThreadId, target.threadId),
     eq(runs.orgId, auth.orgId),
     eq(runs.userId, auth.userId),
     eq(runs.status, "running"),
     inArray(runs.triggerSource, [...sandboxNodeSources]),
     isNotNull(runs.chatThreadId),
-    isNotNull(runs.runnerId),
-    isNotNull(runs.runnerHeartbeatGeneration),
+    // Keep unbound lease callers (including release$) until pre-claim dispatchers
+    // are excluded from rollback and their last Runners finish finalization.
+    assignment
+      ? eq(runs.runnerId, assignment.runnerId)
+      : isNotNull(runs.runnerId),
+    assignment
+      ? eq(runs.runnerHeartbeatGeneration, assignment.heartbeatGeneration)
+      : isNotNull(runs.runnerHeartbeatGeneration),
   );
 }
 
-const invalidSandboxIroh = {
+export const invalidSandboxIroh = {
   status: 400,
   body: {
     error: {
@@ -75,7 +88,7 @@ const invalidSandboxIroh = {
   },
 } as const;
 
-const irohRelayUnavailable = {
+export const irohRelayUnavailable = {
   status: 503,
   body: {
     error: {
@@ -87,7 +100,7 @@ const irohRelayUnavailable = {
 } as const;
 
 type StoredSandboxIroh = NonNullable<
-  ReturnType<typeof verifySandboxIrohTransport>
+  ReturnType<typeof verifyIrohTransportRegistration>
 >;
 
 type Principal = { readonly userId: string; readonly orgId: string };
@@ -216,7 +229,7 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
   const db = set(writeDb$);
   const runId = auth.runId;
   const instant = now();
-  const verified = verifySandboxIrohTransport(
+  const verified = verifyIrohTransportRegistration(
     irohTransport,
     `sandbox:${runId.toLowerCase()}:${nodeId.toLowerCase()}`,
     Math.floor(instant / 1000),
@@ -230,7 +243,7 @@ const offer$ = command(async ({ get, set }, signal: AbortSignal) => {
       generation: runs.runnerHeartbeatGeneration,
     })
     .from(runs)
-    .where(ownedRun(auth, runId));
+    .where(ownedRun(auth, runId, auth.nodeAssignment));
   signal.throwIfAborted();
   if (!assignment?.runnerId || assignment.generation === null) {
     return unavailable();
@@ -311,17 +324,21 @@ const release$ = command(async ({ get, set }, signal: AbortSignal) => {
     return unavailable();
   }
   const db = set(writeDb$);
-  await db
-    .delete(ports)
-    .where(
-      and(eq(ports.runId, auth.runId), eq(ports.nodeId, body.data.nodeId)),
+  const { runId, nodeAssignment } = auth;
+  // Remove the unbound lease path with the same dispatch drain as ownedRun.
+  const publication = (table: typeof nodes | typeof ports) => {
+    return and(
+      eq(table.runId, runId),
+      eq(table.nodeId, body.data.nodeId),
+      nodeAssignment ? eq(table.runnerId, nodeAssignment.runnerId) : undefined,
+      nodeAssignment
+        ? eq(table.runnerGeneration, nodeAssignment.heartbeatGeneration)
+        : undefined,
     );
+  };
+  await db.delete(ports).where(publication(ports));
   signal.throwIfAborted();
-  await db
-    .delete(nodes)
-    .where(
-      and(eq(nodes.runId, auth.runId), eq(nodes.nodeId, body.data.nodeId)),
-    );
+  await db.delete(nodes).where(publication(nodes));
   signal.throwIfAborted();
   return { status: 200 as const, body: { ok: true as const } };
 });
@@ -364,7 +381,7 @@ const openPort$ = command(async ({ get, set }, signal: AbortSignal) => {
           db
             .select({ id: runs.runId })
             .from(runs)
-            .where(ownedRun(auth, auth.runId)),
+            .where(ownedRun(auth, auth.runId, auth.nodeAssignment)),
         ),
         exists(
           db
@@ -436,7 +453,7 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
           .from(runs)
           .where(
             and(
-              ownedRun(auth, auth.runId),
+              ownedRun(auth, auth.runId, auth.nodeAssignment),
               or(ne(runs.triggerSource, "agent"), inherited),
             ),
           ),

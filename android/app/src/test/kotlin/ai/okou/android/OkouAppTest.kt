@@ -53,7 +53,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -113,7 +112,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.serialization.json.Json
-import okhttp3.mockwebserver.MockResponse
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -279,7 +277,7 @@ class OkouAppTest {
                         Box(Modifier.heightIn(max = contentHeight.value)) {
                             val appHost =
                                 OkouAppHost(
-                                    settingsContent = { destination, _, _, _ ->
+                                    settingsContent = { destination, _, _, _, _, _ ->
                                         val catalogError =
                                             defaultModel
                                                 ?.takeIf {
@@ -826,12 +824,9 @@ class OkouAppTest {
         try {
             ChatListApiFixture().use { api ->
                 DefaultModelApiFixture(api)
-                val defaultResponse = api.commandResponse
                 val failCatalog = AtomicBoolean(false)
-                api.commandResponse = { request ->
-                    if (failCatalog.get() && request.requestUrl?.encodedPath == "/api/v2/models")
-                        MockResponse().setResponseCode(400)
-                    else defaultResponse(request)
+                api.interceptCommandPath("/api/v2/models") {
+                    if (failCatalog.get()) httpStatusResponse(400) else null
                 }
                 val app = compose.activity.application as TestOkouApplication
                 val model =
@@ -1014,15 +1009,7 @@ class OkouAppTest {
     fun newChatKeepsSendReachableWhenTheAvailableHeightShrinks() {
         val density = compose.activity.resources.displayMetrics.density
         setWindowSize(400, 520, beforeContent = true)
-        render(
-            inputModeManager =
-                object : InputModeManager {
-                    override val inputMode = InputMode.Keyboard
-
-                    override fun requestInputMode(inputMode: InputMode) =
-                        this.inputMode == inputMode
-                },
-        )
+        render(inputModeManager = WorkspaceKeyboardInputModeManager)
         compose.onNodeWithText("New chat").performClick()
         val input = compose.onNodeWithTag("message_input").assertIsEnabled()
         val draft = (1..20).joinToString("\n") { "Draft line $it" }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  API_ROUTE_HEADER,
   CLIENT_DISTRIBUTION_HEADER,
   CLIENT_FORCE_UPGRADE_STATUS,
   CLIENT_HEADER_NAMES,
@@ -47,6 +48,7 @@ describe("client header contract", () => {
       CLIENT_DISTRIBUTION_HEADER,
       CLIENT_SESSION_ID_HEADER,
       CLIENT_REQUEST_ID_HEADER,
+      API_ROUTE_HEADER,
     ]);
     expect(CLIENT_HEADER_NAMES).toStrictEqual([
       "X-Client-Version",
@@ -54,6 +56,7 @@ describe("client header contract", () => {
       "X-Client-Distribution",
       "X-Client-Session-Id",
       "X-Client-Request-Id",
+      "X-Okou-API-Route",
     ]);
   });
 
