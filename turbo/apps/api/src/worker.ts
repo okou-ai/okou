@@ -98,7 +98,9 @@ function workerFetch(
       observeHttp(method, route, status) {
         requestSpan.setAttributes({
           "http.request.method": method,
-          "http.route": route,
+          ...("path_template" in route
+            ? { "http.route": route.path_template }
+            : { "okou.request_kind": route.request_kind }),
           "http.response.status_code": status,
           "okou.runtime": "cloudflare-workers",
           "okou.outcome": status >= 500 ? "error" : "success",

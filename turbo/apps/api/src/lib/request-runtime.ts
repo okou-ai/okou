@@ -10,6 +10,10 @@ export interface RequestQuerySpan {
   ) => void;
 }
 
+export type RequestRoute =
+  | { readonly path_template: string }
+  | { readonly request_kind: "cors_preflight" | "client_upgrade" | "unknown" };
+
 /** Only Workers supply this context; Node/Vercel retain their existing owners. */
 export interface RequestRuntime {
   /** Application work, including waitUntil tasks, can outlive the HTTP client. */
@@ -24,7 +28,11 @@ export interface RequestRuntime {
     name: string,
     execute: (span: RequestQuerySpan) => Promise<unknown>,
   ) => Promise<unknown>;
-  readonly observeHttp: (method: string, route: string, status: number) => void;
+  readonly observeHttp: (
+    method: string,
+    route: RequestRoute,
+    status: number,
+  ) => void;
 }
 
 const requestRuntime = singleton(() => {
