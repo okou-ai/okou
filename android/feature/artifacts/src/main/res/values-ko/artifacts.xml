@@ -33,6 +33,11 @@
     <string name="chat_resources_related_load_failed">일시적으로 관련 채팅을 불러올 수 없습니다</string>
     <string name="chat_resources_workflows_load_failed">일시적으로 관련 워크플로를 불러올 수 없습니다</string>
     <string name="artifact_copy_link">링크 복사</string>
+    <string name="artifact_copy_content">내용 복사</string>
+    <string name="artifact_copy_preview">미리보기 복사</string>
+    <string name="artifact_content_copied">내용이 복사됨</string>
+    <string name="artifact_content_copy_failed">내용을 복사할 수 없습니다.</string>
+    <string name="artifact_wrap_lines">자동 줄 바꿈</string>
     <string name="artifact_share_link">링크 공유</string>
     <string name="artifact_manage_access">액세스 관리</string>
     <string name="artifact_link_private">초대받은 사람</string>

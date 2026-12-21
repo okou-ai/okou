@@ -10,6 +10,39 @@ import java.util.Locale
 
 private enum class CodeGrammar(words: String = "", val comment: String? = null) {
     Json("true false null"),
+    Jsonc("true false null", "//"),
+    Proto(
+        "syntax package import public weak option message enum service rpc returns stream " +
+            "oneof reserved repeated optional required map string bytes bool int32 int64 uint32 " +
+            "uint64 double float true false",
+        "//",
+    ),
+    Graphql(
+        "query mutation subscription fragment on schema type input interface implements " +
+            "union enum scalar directive extend true false null",
+        "#",
+    ),
+    Hcl(
+        "terraform provider resource data module variable output locals for in if true false null",
+        "//",
+    ),
+    Dart(
+        "abstract as async await break case catch class const continue default do dynamic else " +
+            "enum export extends false final for if implements import in is late mixin new null " +
+            "override required return static super switch this throw true try var void while yield",
+        "//",
+    ),
+    Php(
+        "abstract as break case catch class const continue default echo else elseif extends false " +
+            "final for foreach function if implements include interface namespace new null private " +
+            "protected public require return static switch throw trait true try use while",
+        "//",
+    ),
+    PowerShell(
+        "begin break catch class continue default do else elseif end exit filter finally for " +
+            "foreach function if in param process return switch throw trap try until while",
+        "#",
+    ),
     Kotlin(
         "as break class continue do else false for fun if in interface is null object package " +
             "return super this throw true try typealias val var when while by catch finally " +
@@ -122,6 +155,9 @@ private enum class CodeGrammar(words: String = "", val comment: String? = null) 
     Diff;
 
     val keywords = words.split(' ').toSet()
+    val json
+        get() = this == Json || this == Jsonc
+
     val blockComments
         get() = comment == "//" || this == Css || this == Sql
 
@@ -129,13 +165,19 @@ private enum class CodeGrammar(words: String = "", val comment: String? = null) 
         get() = this == JavaScript || this == Jsx || this == Go || this == Shell || this == Sql
 
     val tripleQuotes
-        get() = this == Python || this == Kotlin || this == Swift || this == Toml
+        get() =
+            this == Python ||
+                this == Kotlin ||
+                this == Swift ||
+                this == Toml ||
+                this == Graphql ||
+                this == Dart
 
     val keyed
         get() = this == Yaml || this == Toml || this == Css || this == Ini || this == Makefile
 
     val caseInsensitiveKeywords
-        get() = this == Sql || this == Dockerfile
+        get() = this == Sql || this == Dockerfile || this == PowerShell || this == Php
 }
 
 private fun codeLanguage(info: String) =
@@ -157,6 +199,18 @@ private fun codeLanguage(info: String) =
         "rb",
         "ruby" -> "Ruby" to CodeGrammar.Ruby
         "json" -> "JSON" to CodeGrammar.Json
+        "jsonc" -> "JSONC" to CodeGrammar.Jsonc
+        "proto",
+        "protobuf" -> "Protobuf" to CodeGrammar.Proto
+        "graphql",
+        "gql" -> "GraphQL" to CodeGrammar.Graphql
+        "tf",
+        "terraform" -> "Terraform" to CodeGrammar.Hcl
+        "hcl" -> "HCL" to CodeGrammar.Hcl
+        "dart" -> "Dart" to CodeGrammar.Dart
+        "php" -> "PHP" to CodeGrammar.Php
+        "ps1",
+        "powershell" -> "PowerShell" to CodeGrammar.PowerShell
         "java" -> "Java" to CodeGrammar.Java
         "cs",
         "csharp" -> "C#" to CodeGrammar.CSharp
@@ -305,6 +359,8 @@ private fun SyntaxPalette.source(text: String, grammar: CodeGrammar): AnnotatedS
                         null
                     }
                     (lineComment != null && text.startsWith(lineComment, index)) ||
+                        (char == '#' &&
+                            (grammar == CodeGrammar.Hcl || grammar == CodeGrammar.Php)) ||
                         (grammar == CodeGrammar.Ini && char == ';') -> {
                         index = text.lineEnd(start)
                         comment
@@ -327,20 +383,20 @@ private fun SyntaxPalette.source(text: String, grammar: CodeGrammar): AnnotatedS
                         null
                     }
                     char == '"' ||
-                        (char == '\'' && grammar != CodeGrammar.Json) ||
+                        (char == '\'' && !grammar.json) ||
                         char == '`' && grammar.backticks -> {
                         val triple =
                             grammar.tripleQuotes &&
                                 next == char &&
                                 text.getOrNull(index + 2) == char
                         index = text.quotedCodeEnd(index, char, triple)
-                        if (grammar == CodeGrammar.Json && text.afterSpaces(index) == ':') {
+                        if (grammar.json && text.afterSpaces(index) == ':') {
                             keyword
                         } else {
                             string
                         }
                     }
-                    (grammar == CodeGrammar.Json && char == '-' && next?.isDigit() == true) ||
+                    (grammar.json && char == '-' && next?.isDigit() == true) ||
                         char.isDigit() ||
                         (grammar == CodeGrammar.Css && char == '#') -> {
                         index++
@@ -349,7 +405,7 @@ private fun SyntaxPalette.source(text: String, grammar: CodeGrammar): AnnotatedS
                                 (text[index].isLetterOrDigit() ||
                                     text[index] == '_' ||
                                     text[index] == '.' ||
-                                    (grammar == CodeGrammar.Json &&
+                                    (grammar.json &&
                                         (text[index] == '-' || text[index] == '+') &&
                                         (text[index - 1] == 'e' || text[index - 1] == 'E')))
                         ) index++

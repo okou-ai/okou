@@ -15,8 +15,6 @@ import {
   threadNodeBrowserConnectSchema,
   threadNodeContract,
 } from "@okouai/api-contracts/contracts/node-tunnel";
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { activeAgentRuns as runs } from "@okouai/db/schema/active-agent-run";
 import { sandboxNodes } from "@okouai/db/schema/sandbox-node";
 import { notFound } from "../../lib/error";
@@ -29,7 +27,6 @@ import { bodyResultOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import { createNodePresenceToken, threadNodeEpoch } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
-import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import {
   resolveIrohRelaySession$,
   verifyIrohTransportRegistration,
@@ -39,13 +36,10 @@ import {
   invalidSandboxIroh,
   irohRelayUnavailable,
   ownedRun,
+  threadNodesEnabled$,
 } from "./sandbox-node";
 
 const missing = notFound("No matching Thread node");
-const features$ = createUserFeatureSwitchContext(organizationAuthContext$);
-const enabled$ = computed(async (get) => {
-  return isFeatureEnabled(FeatureSwitchKey.ThreadNodes, await get(features$));
-});
 
 // The token carries the dispatch receipt. Never infer the caller's assignment
 // from a later read of the Run, which could already have another owner.
@@ -86,7 +80,7 @@ function matchesEndpoint(endpointId: string) {
 const register$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const dispatch = get(dispatch$);
-  if (!dispatch || !(await get(enabled$))) {
+  if (!dispatch || !(await get(threadNodesEnabled$))) {
     return missing;
   }
   signal.throwIfAborted();
@@ -150,7 +144,7 @@ const register$ = command(async ({ get, set }, signal: AbortSignal) => {
 const unregister$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const dispatch = get(dispatch$);
-  if (!dispatch || !(await get(enabled$))) {
+  if (!dispatch || !(await get(threadNodesEnabled$))) {
     return missing;
   }
   signal.throwIfAborted();
@@ -170,7 +164,7 @@ const unregister$ = command(async ({ get, set }, signal: AbortSignal) => {
 const realtimeToken$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const dispatch = get(dispatch$);
-  if (!dispatch || !(await get(enabled$))) {
+  if (!dispatch || !(await get(threadNodesEnabled$))) {
     return missing;
   }
   signal.throwIfAborted();
@@ -260,7 +254,7 @@ export const connectThreadNode$ = command(
     ) {
       return missing;
     }
-    if (!(await get(enabled$))) {
+    if (!(await get(threadNodesEnabled$))) {
       return missing;
     }
     signal.throwIfAborted();

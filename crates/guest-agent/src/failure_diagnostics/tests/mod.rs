@@ -44,6 +44,7 @@ fn new_provider_classification_does_not_match_unowned_output() {
     ] {
         for message in [
             "Provider finish_reason: content_filter",
+            r#"{"error":{"message":"Provider finish_reason: error"},"native_finish_reason":"SAFETY"}"#,
             r#"{"error":{"code":403,"message":"Output data may contain inappropriate content."}}"#,
             r#"{"error":{"code":403,"message":"SAFETY"}}"#,
             r#"{"error":{"code":403,"message":"Gemini blocked the request: SAFETY. The prompt is blocked due to safety"}}"#,

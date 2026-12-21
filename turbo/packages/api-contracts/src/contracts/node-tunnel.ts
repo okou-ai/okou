@@ -226,6 +226,7 @@ export const nodeTunnelContract = initContract().router({
     responses: {
       200: sandboxClaimSchema,
       ...sandboxErrors,
+      426: apiErrorSchema,
       503: apiErrorSchema,
     },
     summary:

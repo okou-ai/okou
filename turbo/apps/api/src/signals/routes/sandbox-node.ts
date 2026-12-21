@@ -1,7 +1,10 @@
 import { randomUUID } from "node:crypto";
 
 import { sandboxNodeSources } from "../services/run-execution-defaults";
-import { command } from "ccstate";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
+import { command, computed } from "ccstate";
 import {
   and,
   eq,
@@ -28,13 +31,18 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
-import { writeDb$ } from "../external/db";
+import { db$, writeDb$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
 import { nodeTicketPublicKeys, signNodeTicket } from "../services/node-ticket";
 import {
   resolveIrohRelaySession$,
   verifyIrohTransportRegistration,
 } from "../services/iroh-transport";
+
+const features$ = createUserFeatureSwitchContext(organizationAuthContext$);
+export const threadNodesEnabled$ = computed(async (get) => {
+  return isFeatureEnabled(FeatureSwitchKey.ThreadNodes, await get(features$));
+});
 
 const LEASE_SECONDS = 60;
 const offerBody$ = bodyResultOf(nodeTunnelContract.offerSandbox);
@@ -502,6 +510,28 @@ const openContext$ = command(async ({ get, set }, signal: AbortSignal) => {
     });
   signal.throwIfAborted();
   if (!offer) {
+    // An already-open Web tab can still have the pre-GA switch value.
+    // Reload only for an owned Thread publication, never for a missing
+    // legacy offer alone. Retire with the legacy Context claim.
+    if (auth.tokenType === "session") {
+      const [published] = await get(db$)
+        .select({ runId: runs.runId })
+        .from(runs)
+        .where(and(ownedRun(auth, runId), isNotNull(runs.irohTransport)));
+      signal.throwIfAborted();
+      if (published && (await get(threadNodesEnabled$))) {
+        signal.throwIfAborted();
+        return {
+          status: 426 as const,
+          body: {
+            error: {
+              code: "CLIENT_UPGRADE_REQUIRED",
+              message: "Refresh to use Thread Context",
+            },
+          },
+        };
+      }
+    }
     return unavailable();
   }
   const nodeId =

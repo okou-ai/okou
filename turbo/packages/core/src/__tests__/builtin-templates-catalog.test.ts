@@ -79,6 +79,12 @@ describe("builtin templates catalog", () => {
         "image-style:fluted-glass",
         "image-style:soft-textile",
         "image-style:carbon-fiber",
+        "image-style:natural-wood",
+        "image-style:grained-leather",
+        "image-style:frosted-glass",
+        "image-style:silk-satin",
+        "image-style:pearlescent-finish",
+        "image-style:embossed-paper",
       ].map((illustrationStyleId) => {
         return { illustrationStyleId, width: 1122, height: 1402 };
       }),

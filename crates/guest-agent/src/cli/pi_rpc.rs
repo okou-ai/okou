@@ -215,6 +215,7 @@ use tokio_util::sync::CancellationToken;
 use super::session_output::{AssistantTextStream, SessionOutputSender};
 use crate::active_input::{ActiveInputController, ActiveInputFrame, ActiveInputWriter};
 use crate::error::AgentError;
+use crate::provider_failure::PI_GENERIC_STREAM_ERROR;
 use crate::session_metadata::SessionMetadataStore;
 use crate::upstream_error_text::project_model_error_text;
 
@@ -390,7 +391,7 @@ impl PiAssistantTerminal {
                     // The Chat Completions adapter emits this exact fallback for an
                     // upstream stream error with no specific error detail.
                     (message.get("api").and_then(Value::as_str) == Some("openai-completions")
-                        && error_message == Some("Provider finish_reason: error")
+                        && error_message == Some(PI_GENERIC_STREAM_ERROR)
                         && request.http_status == Some(200)
                         && request.transport_failure.is_none())
                     .then_some(FailureReason::ProviderStreamError)

@@ -309,7 +309,7 @@ function instrumentQuery(
       // an unrelated Node SDK provider. Callback-style pool internals above
       // remain untraced so each query is counted only once.
       return runtime
-        .traceQuery(spanName, sql, async (span) => {
+        .traceQuery(spanName, async (span) => {
           const execute = (): Promise<unknown> => {
             return Reflect.apply(original, target, args) as Promise<unknown>;
           };

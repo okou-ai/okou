@@ -33,6 +33,11 @@
     <string name="chat_resources_related_load_failed">फ़िलहाल संबंधित चैट लोड नहीं हो पा रही हैं</string>
     <string name="chat_resources_workflows_load_failed">फ़िलहाल संबंधित वर्कफ़्लो लोड नहीं हो सके</string>
     <string name="artifact_copy_link">लिंक कॉपी करें</string>
+    <string name="artifact_copy_content">सामग्री कॉपी करें</string>
+    <string name="artifact_copy_preview">प्रीव्यू कॉपी करें</string>
+    <string name="artifact_content_copied">सामग्री कॉपी हो गई</string>
+    <string name="artifact_content_copy_failed">सामग्री कॉपी नहीं हो सकी।</string>
+    <string name="artifact_wrap_lines">लाइनों को रैप करें</string>
     <string name="artifact_share_link">लिंक शेयर करें</string>
     <string name="artifact_manage_access">ऐक्सेस मैनेज करें</string>
     <string name="artifact_link_private">आमंत्रित लोग</string>

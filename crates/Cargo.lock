@@ -1906,7 +1906,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent"
-version = "0.141.0"
+version = "0.141.1"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -1955,7 +1955,7 @@ dependencies = [
 
 [[package]]
 name = "guest-agent-tests"
-version = "0.13.2"
+version = "0.13.3"
 dependencies = [
  "api-contracts",
  "base64 0.23.1",
@@ -4374,7 +4374,7 @@ dependencies = [
 
 [[package]]
 name = "runner"
-version = "0.277.2"
+version = "0.277.3"
 dependencies = [
  "api-contracts",
  "async-trait",

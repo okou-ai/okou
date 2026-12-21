@@ -198,6 +198,48 @@ class ArtifactStructuredTextTest {
     }
 
     @Test
+    fun developerDocumentsResolveAcrossDownloadsAttachmentsAndArchives() {
+        val json = ArtifactDocumentFormat.Json
+        val cases =
+            mapOf(
+                "trace.HAR" to json,
+                "routes.geojson" to json,
+                "settings.jsonc" to ArtifactDocumentFormat.Code("jsonc"),
+                "data.proto" to ArtifactDocumentFormat.Code("proto"),
+                "api.graphql" to ArtifactDocumentFormat.Code("graphql"),
+                "query.gql" to ArtifactDocumentFormat.Code("graphql"),
+                "main.tf" to ArtifactDocumentFormat.Code("tf"),
+                "config.hcl" to ArtifactDocumentFormat.Code("hcl"),
+                "sample.dart" to ArtifactDocumentFormat.Code("dart"),
+                "index.php" to ArtifactDocumentFormat.Code("php"),
+                "build.PS1" to ArtifactDocumentFormat.Code("ps1"),
+            )
+        for ((filename, format) in cases) {
+            assertEquals(filename, ZipEntryKind.Document, ZipArchiveReader.classifyEntry(filename))
+            for (type in
+                listOf(
+                    "application/octet-stream",
+                    "text/plain",
+                    ZipArchiveReader.mimeTypeForEntry(filename),
+                )) {
+                assertTrue(filename, isPreviewableDocument(type, filename))
+                assertEquals(filename, format, artifactDocumentFormat(type, filename))
+            }
+        }
+        assertEquals(json, artifactDocumentFormat("application/geo+json", "map"))
+        assertEquals(
+            ArtifactDocumentFormat.Code("graphql"),
+            artifactDocumentFormat("application/graphql", "query"),
+        )
+        assertEquals(
+            ArtifactDocumentFormat.Code("jsonc"),
+            artifactDocumentFormat("application/json", "settings.jsonc"),
+        )
+        assertFalse(isPreviewableDocument("application/x-protobuf", "data.proto"))
+        assertFalse(isPreviewableDocument("video/mp2t", "clip.ts"))
+    }
+
+    @Test
     fun prepareCodeForPreviewNormalizesDisplayPreservesCopyAndEnforcesBudgets() {
         val raw = "fun main() {\r\n\tprintln(\"hi\")\r\n}\r\n"
         val prepared =

@@ -792,6 +792,12 @@ describe("okou generate image command", () => {
     "fluted-glass",
     "soft-textile",
     "carbon-fiber",
+    "natural-wood",
+    "grained-leather",
+    "frosted-glass",
+    "silk-satin",
+    "pearlescent-finish",
+    "embossed-paper",
   ])("prints an R2-backed style packet for %s", async (slug) => {
     await generateCommand.parseAsync([
       "node",

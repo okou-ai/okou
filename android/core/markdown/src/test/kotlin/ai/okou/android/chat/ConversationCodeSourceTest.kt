@@ -69,6 +69,14 @@ class ConversationCodeSourceTest {
                 "env" to "APP_ENV=\"prod\"",
                 "dockerfile" to "FROM alpine:3.20\nRUN echo ok",
                 "makefile" to ".PHONY: build\nbuild: main.c",
+                "jsonc" to "// prefs\n{\"active\": true,}",
+                "proto" to "message Person { string name = 1; }",
+                "graphql" to "query Viewer { viewer { name } }",
+                "tf" to "resource \"example\" \"dev\" {}",
+                "hcl" to "# settings\nenabled = true",
+                "dart" to "final enabled = true;",
+                "php" to "function greet() { echo 'ok'; }",
+                "ps1" to "Function Start { return 1 }",
             )
         val palettes =
             OkouColorPalette.entries.flatMap {
@@ -88,6 +96,29 @@ class ConversationCodeSourceTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun jsoncKeepsCommentDelimitersInStringsAndHighlightsRealComments() {
+        val colors = lightColorScheme()
+        val sample = """{"url":"https://host",/* config */"value":-1e+2,} // preserve"""
+        val styled = codeHighlight(sample, "jsonc", colors, colors.surface)
+        assertEquals(
+            listOf(
+                "\"url\"",
+                "\"https://host\"",
+                "/* config */",
+                "\"value\"",
+                "-1e+2",
+                "// preserve",
+            ),
+            styled.spanStyles.map { sample.substring(it.start, it.end) },
+        )
+        assertEquals(styled.spanStyles[2].item, styled.spanStyles.last().item)
+        assertEquals("JSONC", codeLanguageName("jsonc"))
+        assertEquals("Protobuf", codeLanguageName("proto"))
+        assertEquals("GraphQL", codeLanguageName("gql"))
+        assertEquals("PowerShell", codeLanguageName("ps1"))
     }
 
     @Test

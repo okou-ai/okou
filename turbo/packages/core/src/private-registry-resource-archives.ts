@@ -216,6 +216,19 @@ const PRIVATE_REGISTRY_RESOURCE_ARCHIVE_VERSION_IDS = {
     "be97fd0ab8d3b3f72ae56d1c426dbe34330b9f0ba6886774e64848c111a70f81",
   "image-style:carbon-fiber":
     "eff8b92dfdffd82c73a1c25bed6f8e09fb1ca952e53ae7ad0f1f4547f753603f",
+  // Material & Finish batch 3 (Product & Material) from okou-ai/okou-skills@c4a66a9.
+  "image-style:natural-wood":
+    "df6882bc2cda8be93509cac24afd8a754d66f4e1ad90e907e72936e395906490",
+  "image-style:grained-leather":
+    "2bea129a15943e97558c9a467d4dbe6dc59f00a7ef82bc5d1be4ec72fe89640b",
+  "image-style:frosted-glass":
+    "01d383d306d5b265684dd97bdd419aee28756fc34d2703c02fd3c72edf7949fe",
+  "image-style:silk-satin":
+    "fa16cb1c08a1e8abea4b8455d3d44bb89d6fb1e020e49088e58c6bc1890ea254",
+  "image-style:pearlescent-finish":
+    "ee982a90a7ce1f7985e4f555e70f29990771fe45723ff6c4d66425ec8c8f79a2",
+  "image-style:embossed-paper":
+    "972f67bdfdbc216b4c0d3f42263b464cdb5f04797feb45de3d1d28856ac46599",
   // Emboss & Deboss from vm0-ai/vm0-skills@e696652.
   "image-style:emboss-deboss":
     "e84748dd61e087cc15f12d9f9ecf19d68de790d747e0075b3f9bb6be38975e95",

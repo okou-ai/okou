@@ -203,6 +203,18 @@ export const ILLUSTRATION_REF_ASSET_PATHS: Readonly<Record<string, string>> =
       "930a50c6-d2a7-431a-a758-9c0e8a1fa083/soft-textile.png",
     "refs/carbon-fiber/carbon-fiber.png":
       "823300f6-2227-4309-baf3-437b903eeeb8/carbon-fiber.png",
+    "refs/natural-wood/ref-natural-wood-cube.png":
+      "bac6b212-d394-4645-8097-b8c38ad525e1/ref-natural-wood-cube.png",
+    "refs/grained-leather/ref-grained-leather-cube.png":
+      "82c0c284-ac0c-4fa0-b2f1-a2408db5d53f/ref-grained-leather-cube.png",
+    "refs/frosted-glass/ref-frosted-glass-cube.png":
+      "85acd47f-1046-4763-a48a-94017c1305fb/ref-frosted-glass-cube.png",
+    "refs/silk-satin/ref-silk-satin-cube.png":
+      "0c8c8f95-e48b-4ada-ae20-5bdb33df2279/ref-silk-satin-cube.png",
+    "refs/pearlescent-finish/ref-pearlescent-finish-cube.png":
+      "d18ceb12-2ed3-4b21-96d1-f503681f5da9/ref-pearlescent-finish-cube.png",
+    "refs/embossed-paper/ref-embossed-paper-cube.png":
+      "ce811adb-c8b8-4f4f-9529-4dea84adcd2e/ref-embossed-paper-cube.png",
     "refs/emboss-deboss/ref-sleeping-cat-ivory.jpg":
       "a02bb092-3077-4912-a5be-58d940a0e993/ref-sleeping-cat-ivory.jpg",
     "refs/emboss-deboss/ref-beyond-ivory.jpg":

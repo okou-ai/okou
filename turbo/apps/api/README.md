@@ -154,27 +154,47 @@ without the router header. Preserve the independent OpenAI challenge route.
 
 ## Worker observability
 
-Cloudflare exports structured application, request, lifecycle, operation timing
-and run phase records, plus HTTP and SQL spans. Each request emits distinct
-request and lifecycle records. Count requests using only the request records.
-Vercel retains its SDK log transport and trace exporter.
+Cloudflare exports logs and traces [directly to Axiom](https://developers.cloudflare.com/observability/export/opentelemetry/axiom/).
+Vercel retains its SDK transport. Provision the managed destinations outside CI.
+Use Axiom's OTLP `/v1/logs` and `/v1/traces` endpoints with a separate ingest-only
+credential and `X-Axiom-Dataset` for each destination.
 
-| Worker         | GitHub Actions variable                | Cloudflare destination slug |
-| -------------- | -------------------------------------- | --------------------------- |
-| PR and staging | `CF_API_LOGS_DESTINATION`              | `okou-api-dev-logs`         |
-| PR and staging | `CF_API_TRACES_DESTINATION`            | `okou-api-dev-traces`       |
-| Production     | `CF_API_LOGS_DESTINATION_PRODUCTION`   | `okou-api-prod-logs`        |
-| Production     | `CF_API_TRACES_DESTINATION_PRODUCTION` | `okou-api-prod-traces`      |
+| Worker         | GitHub Actions variable                | Cloudflare destination slug | Axiom dataset         |
+| -------------- | -------------------------------------- | --------------------------- | --------------------- |
+| PR and staging | `CF_API_LOGS_DESTINATION`              | `okou-api-dev-logs`         | `okou-cf-logs-dev`    |
+| PR and staging | `CF_API_TRACES_DESTINATION`            | `okou-api-dev-traces`       | `okou-cf-traces-dev`  |
+| Production     | `CF_API_LOGS_DESTINATION_PRODUCTION`   | `okou-api-prod-logs`        | `okou-cf-logs-prod`   |
+| Production     | `CF_API_TRACES_DESTINATION_PRODUCTION` | `okou-api-prod-traces`      | `okou-cf-traces-prod` |
 
-Provision the two [OTLP destinations](https://developers.cloudflare.com/observability/export/opentelemetry/axiom/)
-per environment outside CI. Each destination owns its ingest-only credential
-and physical dataset. Keep production credentials and datasets isolated.
-`axiom_dataset` identifies the logical record type within the logs dataset.
-A mismatched slug or dataset suffix stops the Worker deployment before build
-or Hyperdrive changes. CI cannot verify the destination's underlying headers.
-Verify delivery by correlating a known request in the logs and traces datasets
-by trace ID and release SHA before routing traffic. Include the native datasets
-in dashboards and alerts that read the Vercel datasets.
+CI checks the slugs and environment suffix before build or Hyperdrive changes.
+Verify the destination URLs, signal types and datasets separately. Keep each
+destination stable while any deployed or rollback version references it.
+
+Application logs have a 100% sampling rate in all environments. Workers use
+[head sampling](https://developers.cloudflare.com/workers/observability/traces/#sampling)
+to trace 10% of production requests and 100% of PR and staging requests.
+Logs can carry a trace ID even when the trace was not sampled. To verify
+delivery, match a sampled `api.request` span to its logs by trace ID and
+release SHA.
+
+Workers redact query strings and disable automatic invocation logs. Request
+records use route templates or `unmatched`. Database spans carry operation
+names and timings without SQL text. Automatic handler and outbound fetch
+spans can still contain URL paths. Keep credentials out of URLs.
+
+- For **request RED**, parse `body` with `parse_json(tostring(body))`. Filter
+  by `resource.cloudflare.script_name`, `okou_runtime` and the logical
+  `request-log` dataset in `axiom_dataset`. Exclude lifecycle events. Group
+  by method and route template to measure request rate, HTTP 5xx rate and
+  `request_time_ms` percentiles.
+- For **SQL RED**, group sampled PostgreSQL spans by operation. Calculate
+  error rates from known `okou.outcome` values. Report the sample size and
+  missing outcomes. Multiply observed counts by ten only for production
+  Worker traces collected at 10%. Keep Vercel and historical data separate.
+  Calculate latency percentiles directly from the sampled durations.
+- For **Run latency**, combine operation records across the native and
+  existing datasets before computing percentiles. Include both log sources
+  in **billing monitors**.
 
 Private run snapshots may contain prompts. These continue to use the dedicated
 run-context store with request-owned background delivery. The Runner upload

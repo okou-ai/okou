@@ -55,10 +55,9 @@ export type ElicitationCardReceiptState =
   "pending" | "submitted" | "unavailable";
 export type ElicitationResponseAction = McpElicitationAction | "notify";
 export type ElicitationInFlightAction = ElicitationResponseAction | null;
-type ElicitationResponse = { readonly question?: boolean } & (
+type ElicitationResponse =
   | { readonly action: "accept"; readonly approvalChoice?: string }
-  | { readonly action: Exclude<ElicitationResponseAction, "accept"> }
-);
+  | { readonly action: Exclude<ElicitationResponseAction, "accept"> };
 
 export interface ElicitationFormSignals {
   readonly threadId: string;
@@ -507,7 +506,6 @@ function createElicitationFormSignals(
     async (
       { set },
       result: McpElicitationResult | "notify",
-      question: boolean,
       signal: AbortSignal,
     ): Promise<void> => {
       signal.throwIfAborted();
@@ -523,7 +521,9 @@ function createElicitationFormSignals(
           threadId,
           callbackPrompt,
           userMessage:
-            question && result !== "notify"
+            result !== "notify" &&
+            !descriptor.confirmation &&
+            isChatQuestion(payload)
               ? questionAnswerDocument(requestId, payload, result)
               : undefined,
           callbackIds: {
@@ -571,8 +571,7 @@ function createElicitationFormSignals(
       }
 
       set(inFlightActionState$, action);
-      const question = response.question === true;
-      await set(performSendOutcome$, result, question, signal).finally(() => {
+      await set(performSendOutcome$, result, signal).finally(() => {
         set(inFlightActionState$, null);
       });
     },
