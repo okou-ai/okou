@@ -17,6 +17,20 @@ Older releases are archived by month:
 - [2025-11](changelog/2025-11/CHANGELOG.md)
 - [2025-08](changelog/2025-08/CHANGELOG.md)
 
+## [8.1015.1](https://github.com/okou-ai/okou/compare/core-v8.1015.0...core-v8.1015.1) (2026-12-21)
+
+
+### Refactoring
+
+* retire sandbox leases in favor of thread nodes (release 3) ([#58031](https://github.com/okou-ai/okou/issues/58031)) ([61248bf](https://github.com/okou-ai/okou/commit/61248bfc57630dee400d2b10203dc68bf62e9ce0))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.89.0
+
 ## [8.1015.0](https://github.com/okou-ai/okou/compare/core-v8.1014.0...core-v8.1015.0) (2026-12-21)
 
 
