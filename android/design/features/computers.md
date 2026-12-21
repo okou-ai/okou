@@ -16,7 +16,7 @@ conversation approval card changes.
   [secondary-filter menu](../shared/components.md#search-bars-and-filters),
   tinting the filter button when narrowed to `My devices` or `Shared with me`.
 - **Default `All` (blank query):** Show [Okou Cloud Computers](#okou-cloud-computers)
-  above `My devices` (with workspace computer quota `used / limit` in the
+  above `My devices` (with linked owned computers `used / limit` in the
   section heading when a workspace limit applies) and `Shared with me`. Hide
   Okou Cloud Computers when a search query is active or when scope is narrowed
   to `My devices` or `Shared with me`.
@@ -38,6 +38,50 @@ conversation approval card changes.
   `Shared with me` is empty (offering `Show all computers` to reset scope to
   `All`), and `No matching computers` with `Clear search` when a search returns
   no matches.
+
+## Connect a computer
+
+Use the same workspace Computers switch as
+[personal remote sessions](#personal-remote-sessions) for setup and Mac
+permission help. Hide both and close setup when the switch turns off.
+
+With a blank query in `All` or `My devices`, offer a trailing `Connect`
+[`TextButton`](../shared/components.md#tool-directories-and-actions) with
+`add` beside the `My devices` heading. Keep this heading when only shared
+computers exist in `All`. In the empty directory, offer `Connect a computer`
+below the existing empty message instead. Keep search and `Shared with me`
+focused on their results.
+
+Open `Connect a computer` in the
+[shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs).
+Confirm the current list before showing installation steps. If the member has
+reached the workspace computer limit, explain that they need to remove a
+computer first. Count each owned computer with a connection once, separately
+from cloud concurrency. Closing the panel returns to the same directory and
+restores focus to the entry action.
+
+- Use `Mac` and `Linux` primary tabs, starting on Mac. Keep the selection
+  during refresh and resize. Ask members to use the same account and workspace
+  as on the phone. Copy links or commands only on request.
+- **Mac:** Give the Okou Desktop download for Apple silicon and macOS 14 or
+  later. In System Settings → Privacy & Security, explain how to enable Screen
+  Recording and Accessibility for Okou and reopen it if prompted. Repeat this
+  guidance in the detail of an owned, offline Mac running Okou Desktop.
+  Offline status alone cannot identify a missing permission.
+- **Linux:** Give separate commands to install Okou Node, sign in via the
+  printed link and start the user service. Explain how to run in the foreground
+  without a systemd user service and that headless servers offer Terminal only.
+- **Check connection:** Compare the current member’s connections with those
+  confirmed at panel entry. Keep that starting point across tabs, retries,
+  foreground returns and live updates. Keep the action in place while checking.
+  Show `No new computer found. Check your workspace and try again.` or
+  `Couldn’t check the connection. Try again.` above the actions, preserving
+  the instructions after a failed check.
+- Show all newly linked computers above the steps, even if a new registration
+  filled the last slot. Use the directory’s status and rows. A linked computer
+  may still be offline. Reconnecting an existing computer or receiving a share
+  does not count. Selecting a result closes setup and opens its detail without
+  granting access. Leaving Computers ends the check.
 
 ## Okou Cloud Computers
 
@@ -228,6 +272,9 @@ the screen private in system previews.
 
 ## Verification
 
+- Check first and additional computer setup, shared-only and filtered lists,
+  both systems, Mac permission help, quota, retry, concurrent registrations,
+  offline results and return to the original directory.
 - Check per-connection mode availability, owner vs. shared access, verification,
   Back, mode switching, revocation and reconnect without stale frames or input.
 - Exercise desktop pointer positions at zoom, keyboard, touchpad and view-only

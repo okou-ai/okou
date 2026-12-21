@@ -65,8 +65,15 @@ data class RemoteDeviceRealtimeInvalidation(
     val resync: Boolean = false,
 )
 
+data class ComputerSetupState(
+    val initialHostIds: Set<String>? = null,
+    val linux: Boolean = false,
+    val checked: Boolean = false,
+)
+
 data class RemoteDeviceDirectoryUiState(
     val devices: List<RemoteDeviceItem>? = null,
+    val setup: ComputerSetupState? = null,
     val directoryConfirmedAt: TimeMark? = null,
     val directoryRefreshing: Boolean = false,
     val directoryStartedAt: TimeMark? = null,
@@ -97,6 +104,17 @@ data class RemoteDeviceDirectoryUiState(
 
     val sharedDevices: List<RemoteDeviceItem>
         get() = devices?.filter { it.sharedWithMe }.orEmpty()
+
+    val linkedComputerCount: Int
+        get() = devices?.count { !it.sharedWithMe && it.connections.isNotEmpty() } ?: 0
+
+    val newComputers: List<RemoteDeviceItem>
+        get() {
+            val initial = setup?.initialHostIds ?: return emptyList()
+            return devices.orEmpty().filter { device ->
+                !device.sharedWithMe && device.connections.any { it.id !in initial }
+            }
+        }
 
     val hasUsableDirectory: Boolean
         get() = devices != null
@@ -230,6 +248,13 @@ class RemoteDeviceDirectoryModel(
 
     init {
         viewModelScope.launch {
+            featureSwitches.snapshot.collect { switches ->
+                if (switches["computers"] != true && mutableState.value.setup != null) {
+                    dismissComputerSetup()
+                }
+            }
+        }
+        viewModelScope.launch {
             realtimeInvalidations.collect { invalidation ->
                 handleRealtimeInvalidation(invalidation)
             }
@@ -302,6 +327,38 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
+    fun openComputerSetup() {
+        if (
+            !canLoad() ||
+                !catalogOpen ||
+                sessionSwitches.value["computers"] != true ||
+                mutableState.value.setup != null
+        )
+            return
+        mutableState.update { it.copy(setup = ComputerSetupState()) }
+        // A cached directory can predate registration on another client.
+        if (!mutableState.value.directoryRefreshing) directoryRead.request()
+    }
+
+    fun selectSetupSystem(linux: Boolean) {
+        mutableState.update { it.copy(setup = it.setup?.copy(linux = linux)) }
+    }
+
+    fun checkComputerConnection() {
+        val state = mutableState.value
+        val setup = state.setup ?: return
+        if (!canLoad() || sessionSwitches.value["computers"] != true || state.directoryRefreshing)
+            return
+        if (setup.initialHostIds != null) {
+            mutableState.update { it.copy(setup = setup.copy(checked = true)) }
+        }
+        directoryRead.request()
+    }
+
+    fun dismissComputerSetup() {
+        mutableState.update { it.copy(setup = null) }
+    }
+
     fun setOpen(
         open: Boolean,
         catalogOpen: Boolean = open,
@@ -312,6 +369,7 @@ class RemoteDeviceDirectoryModel(
         val wasCatalogActive = wasActive && wasCatalogOpen
         this.open = open
         this.catalogOpen = open && catalogOpen
+        if (!this.catalogOpen && mutableState.value.setup != null) dismissComputerSetup()
         if (!open) {
             cancelOrgMembersRead()
             cancelActiveReads()
@@ -779,11 +837,14 @@ class RemoteDeviceDirectoryModel(
         mutableState.update { current ->
             current.copy(
                 devices = if (clearData) null else current.devices,
+                setup = if (clearData) null else current.setup,
                 directoryConfirmedAt = if (clearData) null else current.directoryConfirmedAt,
                 directoryRefreshing = false,
                 directoryStartedAt = null,
                 directoryFailure = failure,
-                directoryFailureRound = nextPaneFeedbackOrder(),
+                // The open setup panel owns its check error, including retry.
+                directoryFailureRound =
+                    if (current.setup == null || clearData) nextPaneFeedbackOrder() else null,
                 presenceByHostId = if (clearData) emptyMap() else current.presenceByHostId,
                 releases = if (clearData) null else current.releases,
                 orgMembers = if (clearData) null else current.orgMembers,
@@ -813,6 +874,11 @@ class RemoteDeviceDirectoryModel(
                 }
             current.copy(
                 devices = devices,
+                setup =
+                    current.setup?.let { visit ->
+                        if (visit.initialHostIds == null) visit.copy(initialHostIds = ownedHostIds)
+                        else visit
+                    },
                 directoryConfirmedAt = snapshotClock.markNow(),
                 directoryRefreshing = false,
                 directoryStartedAt = null,

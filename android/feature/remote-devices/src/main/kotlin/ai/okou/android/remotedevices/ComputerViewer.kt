@@ -75,10 +75,16 @@ internal fun ComputerSessionActions(
     enabled: Boolean,
 ) {
     val modes = ComputerMode.entries.filter { it.supportedBy(device) }
-    if (modes.isEmpty()) return
+    val showMacHelp =
+        device.canManage &&
+            device.software?.product == RemoteDeviceSoftwareProduct.DESKTOP &&
+            state.presenceFor(device)?.state == RemoteDeviceHostLiveState.Offline
+    if (modes.isEmpty() && !showMacHelp) return
     val switches by model.sessionSwitches.collectAsStateWithLifecycle()
     LaunchedWhenInteractive(model, device.id, enabled = enabled) { model.refreshSessionSwitches() }
     if (switches["computers"] != true) return
+    if (showMacHelp) MacPermissionHelp(Modifier.padding(top = 16.dp))
+    if (modes.isEmpty()) return
     val interactive = enabled && LocalDestinationInteractive.current
     val viewer = remember(model, device.id, interactive) { ComputerViewerState() }
     val resumed = rememberDestinationResumed()
