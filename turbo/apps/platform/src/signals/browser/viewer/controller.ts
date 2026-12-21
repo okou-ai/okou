@@ -4165,6 +4165,7 @@ function createCrashedPageReload(
     | "crashed$"
     | "directory$"
     | "resetSelection$"
+    | "selectionChanged$"
   >,
   links$: ControllerDependencies<"selectTab$" | "waitRetirement$">,
 ) {
@@ -4249,6 +4250,9 @@ function createCrashedPageReload(
       if (get(crashed$) !== crash) {
         throw cancelled();
       }
+      // Reload keeps the target ID but starts a new acquisition that can fail
+      // before its first frame. Retire the previous crash before reattaching.
+      set(context.selectionChanged$);
       // Normal selection replaces the recovery lifetime. It inherits the caller,
       // so retiring recovery cannot cancel its own fresh page attachment.
       await set(get(links$).selectTab$, crash.owner.targetId, signal);
@@ -4265,6 +4269,7 @@ function createNavigationGraph(
     | "crashed$"
     | "directory$"
     | "resetSelection$"
+    | "selectionChanged$"
   >,
   links$: ControllerDependencies<
     "input$" | "selectTab$" | "selectedSession$" | "waitRetirement$"

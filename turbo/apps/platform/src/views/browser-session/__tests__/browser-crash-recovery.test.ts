@@ -14,6 +14,14 @@ import {
 } from "./scoped-browser-transport-fixtures.ts";
 
 const context = testContext();
+const crashReport = Object.freeze({
+  context: {
+    contexts: {
+      browser_viewer: { kind: "target-crashed" },
+      browser_recovery: { phase: "acquisition", outcome: "terminal" },
+    },
+  },
+});
 
 const reload = () => {
   return screen.getByText("Reload", { selector: "button" });
@@ -123,16 +131,7 @@ test("browser-page-crash-005 A crash during startup offers only Reload and a lat
   expect(onRead).toHaveBeenCalledWith();
   expect(screen.getByLabelText("Address")).toHaveValue(recovered);
   expect(input()).toBeEnabled();
-  expect(reports).toMatchObject([
-    {
-      context: {
-        contexts: {
-          browser_viewer: { kind: "target-crashed" },
-          browser_recovery: { phase: "acquisition", outcome: "terminal" },
-        },
-      },
-    },
-  ]);
+  expect(reports).toMatchObject([crashReport]);
   expect(
     [...cdp.requests].reverse().find((request) => {
       return (
@@ -189,6 +188,26 @@ test("browser-page-crash-006 Notifications for a sibling and an unrelated page l
   await navigateTo(cdp, first, "https://example.com/continued");
   expect(screen.queryByText("Browser view unavailable")).toBeNull();
   expect(cdp.connections()).toBe(initial);
+});
+test("browser-page-crash-016 A second crash during Reload has its own report and the next Reload restores the tab", async () => {
+  const { reports } = context.mocks.sentry();
+  const cdp = await twoTabs();
+  cdp.crash(first, "session");
+  await screen.findByText("Browser view unavailable");
+  expect(reports).toMatchObject([crashReport]);
+
+  const frameTree = cdp.holdNext("Page.getFrameTree", first);
+  click(reload());
+  await frameTree.received;
+  cdp.crash(first, "session");
+  await waitFor(() => {
+    expect(reload()).toBeEnabled();
+  });
+
+  await frameTree.release();
+  click(reload());
+  await expectStreamingAt(crashedTabUrl);
+  expect(reports).toMatchObject([crashReport, crashReport]);
 });
 test("browser-page-crash-012 The failed Reload belongs to the crashed tab and the sibling can recover independently", async () => {
   const cdp = await twoTabs();
