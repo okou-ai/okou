@@ -1,6 +1,9 @@
 package ai.okou.android
 
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -60,6 +63,32 @@ internal class ResponseFeedbackRootTest : ArtifactCatalogRootTestFixture() {
         compose.waitUntilExactlyOneExists(bad and isEnabled() and isOff(), 10_000)
         compose.onNode(bad).performClick()
         awaitText("What could be better?")
+    }
+
+    @Test
+    fun ratingAndRemovalAnnounceSavingOnOnlyThePendingToggleUntilConfirmed() {
+        open()
+        val target = "$path/$HISTORY_RUN"
+        app.fixture.interceptCommandPath(target, "DELETE") { MockResponse().setResponseCode(204) }
+        val saving = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Saving…")
+        val polite =
+            SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        fun change(before: SemanticsMatcher, after: SemanticsMatcher) {
+            val release = CountDownLatch(1)
+            holdPath(target, release)
+            releaseLatches(release) {
+                compose.onNode(good and before and isEnabled()).performClick()
+                compose.waitUntilExactlyOneExists(good and saving and polite, 10_000)
+                compose.onNode(good and before).assertIsNotEnabled()
+                compose.onNode(bad and saving).assertDoesNotExist()
+            }
+            compose.waitUntilExactlyOneExists(good and after and isEnabled(), 10_000)
+            compose.onNode(good and saving).assertDoesNotExist()
+        }
+
+        compose.waitUntilExactlyOneExists(good and isOff() and isEnabled(), 10_000)
+        change(isOff(), isOn())
+        change(isOn(), isOff())
     }
 
     @Test

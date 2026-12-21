@@ -41,8 +41,12 @@ import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 
 internal data class ReplyFeedback(
@@ -72,6 +76,10 @@ internal fun ReplyFeedbackButtons(feedback: ReplyFeedback, active: Boolean) {
                 stringResource(
                     if (up) R.string.response_feedback_good else R.string.response_feedback_bad,
                 )
+            val saving =
+                if (!editing && state.pending == (runId to rating))
+                    stringResource(UiR.string.settings_saving)
+                else null
             val iconSize = Modifier.size(IconButtonDefaults.extraSmallIconSize)
             IconToggleButton(
                 checked = state.ratings[runId] == rating,
@@ -80,7 +88,13 @@ internal fun ReplyFeedbackButtons(feedback: ReplyFeedback, active: Boolean) {
                 modifier =
                     Modifier.size(IconButtonDefaults.extraSmallContainerSize())
                         .then(if (up) Modifier else Modifier.focusRequester(downFocus))
-                        .semantics { contentDescription = label },
+                        .semantics {
+                            contentDescription = label
+                            if (saving != null) {
+                                stateDescription = saving
+                                liveRegion = LiveRegionMode.Polite
+                            }
+                        },
                 colors =
                     IconButtonDefaults.iconToggleButtonColors(
                         contentColor = colors.onSurfaceVariant,
@@ -88,8 +102,11 @@ internal fun ReplyFeedbackButtons(feedback: ReplyFeedback, active: Boolean) {
                         checkedContentColor = colors.onSecondaryContainer,
                     ),
             ) {
-                if (!editing && state.pending == (runId to rating)) {
-                    OkouCircularProgressIndicator(iconSize, strokeWidth = 2.dp)
+                if (saving != null) {
+                    OkouCircularProgressIndicator(
+                        iconSize.clearAndSetSemantics {},
+                        strokeWidth = 2.dp,
+                    )
                 } else {
                     Icon(
                         painterResource(
