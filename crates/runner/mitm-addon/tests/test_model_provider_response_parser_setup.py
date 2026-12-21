@@ -328,8 +328,11 @@ class TestResponseHeadersSseParser:
         assert flow.metadata[metadata_keys.MODEL_PROVIDER_USAGE]["tokens.input"] == 30
         assert flow.metadata[metadata_keys.MODEL_PROVIDER_USAGE]["tokens.cache_read"] == 12
 
-    def test_codex_oauth_model_provider_uses_openai_sse_parser(self, real_flow):
-        flow = real_flow(with_response=False, host="chatgpt.com")
+    @pytest.mark.parametrize(
+        ("method", "path"), [("GET", "/"), ("POST", "/backend-api/codex/responses")]
+    )
+    def test_codex_oauth_model_provider_uses_openai_sse_parser(self, real_flow, method, path):
+        flow = real_flow(with_response=False, host="chatgpt.com", method=method, path=path)
         flow.response = tutils.tresp(
             status_code=200,
             headers=header_map({"content-type": "text/event-stream"}),

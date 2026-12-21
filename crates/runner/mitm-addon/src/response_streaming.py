@@ -170,6 +170,8 @@ def model_usage_protocol(flow: http.HTTPFlow) -> usage.ModelUsageProtocol | None
     protocol = model_usage_request.explicit_protocol(target)
     if protocol is not None:
         return protocol
+    if subscription_usage_webhook.is_usage_request(flow, firewall_name):
+        return None
     if flow_metadata.cli_agent_type(flow.metadata) == "codex":
         return "openai_responses"
     return "anthropic_messages"
