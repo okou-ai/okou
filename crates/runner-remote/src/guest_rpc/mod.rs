@@ -283,6 +283,9 @@ async fn serve(
     let browser = consumers.browser.clone();
     let permits = Arc::new(Semaphore::new(RUN_REQUEST_CAPACITY));
     let mut tasks = JoinSet::new();
+    // Firecracker can own a socket while awaiting Guest admission. Keep that
+    // accept alive across cooperative cancellation and completed request joins.
+    let mut pending = acceptor.accept();
     loop {
         let accepted = tokio::select! {
             biased;
@@ -299,11 +302,12 @@ async fn serve(
                 }
                 continue;
             }
-            result = acceptor.accept() => match result {
+            result = &mut pending => match result {
                 Ok(accepted) => accepted,
                 Err(_) => break,
             },
         };
+        pending = acceptor.accept();
         if accepted.sandbox_id != sandbox {
             continue;
         }
@@ -326,6 +330,7 @@ async fn serve(
             consumers.clone(),
         ));
     }
+    drop(pending);
     cancel.close();
     if let Some(browser) = &browser {
         browser.close();
