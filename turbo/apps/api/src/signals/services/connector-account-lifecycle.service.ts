@@ -22,7 +22,7 @@ import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts
 import {
   gmailFilterScopeEnabled,
   oauthRequestMethod,
-} from "./connector-oauth-scope-snapshot.service";
+} from "./connector-oauth-request.service";
 import { connectors } from "@okouai/db/runtime/connector";
 import { googleFormsAutomationCursors } from "@okouai/db/schema/google-forms-event";
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";

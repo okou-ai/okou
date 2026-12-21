@@ -110,7 +110,7 @@ import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts
 import {
   gmailFilterScopeEnabled,
   oauthRequestMethod,
-} from "./connector-oauth-scope-snapshot.service";
+} from "./connector-oauth-request.service";
 import {
   prepareGoogleCalendarWatchStopForConnector$,
   stopPreparedGoogleCalendarWatches,

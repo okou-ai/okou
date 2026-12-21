@@ -30,7 +30,7 @@ import { isGmailConnector } from "@okouai/connectors/connector-catalog/artifacts
 import {
   gmailFilterScopeEnabled,
   oauthRequestMethod,
-} from "../services/connector-oauth-scope-snapshot.service";
+} from "../services/connector-oauth-request.service";
 import { connectors } from "@okouai/db/runtime/connector";
 import { connectorOauthStates } from "@okouai/db/schema/connector-oauth-state";
 

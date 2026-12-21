@@ -457,6 +457,19 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
         "profile",
       ]);
 
+      const other = { userId: `user_${randomUUID()}`, orgId: member.orgId };
+      if (slug === "google-gmail-mcp") {
+        await updateFeatureSwitchesForUser(context, other, {
+          _gmailMcpConnector: true,
+        });
+      }
+      mocks.clerk.session(other.userId, other.orgId, "org:member");
+      const separate = await start(slug);
+      expect(separate.url.searchParams.get("scope")?.split(" ")).toStrictEqual(
+        baseline,
+      );
+
+      mocks.clerk.session(member.userId, member.orgId, "org:member");
       await updateFeatureSwitchesForUser(context, member, {
         _gmailFilterScope: false,
       });
