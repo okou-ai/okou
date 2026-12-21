@@ -616,7 +616,9 @@
     "current": {
       "empty": "Nenhuma permissão ativa",
       "error": "Não foi possível carregar as permissões",
-      "noActions": "Nenhuma ação permitida sem aprovação"
+      "noActions": "Nenhuma ação permitida sem aprovação",
+      "noResults": "Nenhum conector ou dispositivo correspondente",
+      "search": "Pesquisar"
     },
     "dates": {
       "today": "Hoje, {{date}}",

@@ -170,6 +170,16 @@ export const auditPermissionConnectors$ = computed(async (get) => {
     : null;
 });
 
+// The tab's search narrows the rows already loaded and clears when the tab
+// unmounts, so it never hides rows on a later visit.
+const query$ = state("");
+export const auditPermissionQuery$ = computed((get) => {
+  return get(query$);
+});
+export const setAuditPermissionQuery$ = command(({ set }, query: string) => {
+  set(query$, query);
+});
+
 export interface AuditPermissionConnector extends MemberConnectorOverviewEntry {
   readonly details$: Computed<ReturnType<typeof readDetails>>;
 }
@@ -183,6 +193,7 @@ export const mountAuditPermissions$ = onRef(
       "abort",
       () => {
         set(requests$, null);
+        set(query$, "");
       },
       { once: true },
     );

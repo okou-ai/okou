@@ -28,7 +28,8 @@ export function AuditResourceView({
         return (
           <section key={section.dayKey}>
             {/* The artifact library's day heading and the workflow list's
-              inset rows, divided by hairlines that stop short of the edge. */}
+              inset rows, divided by hairlines that stop short of the edge. Each row
+              draws its own hairline, so an open row can hide the two that touch it. */}
             <h3 className="mb-3 text-sm font-medium text-muted-foreground">
               {formatAuditDayHeading(section.sampleDate, current, formatters)}
             </h3>
@@ -37,18 +38,14 @@ export function AuditResourceView({
                 className: "overflow-hidden p-2 max-sm:p-1",
               })}
             >
-              {section.events.map((event, index) => {
+              {section.events.map((event) => {
                 return (
-                  <div key={event.id}>
-                    {index > 0 ? (
-                      <div className="mx-3 h-px bg-divider/50 max-sm:mx-2.5" />
-                    ) : null}
-                    <AuditEventRow
-                      event={event}
-                      formatters={formatters}
-                      onFilterByRun={onFilterByRun}
-                    />
-                  </div>
+                  <AuditEventRow
+                    key={event.id}
+                    event={event}
+                    formatters={formatters}
+                    onFilterByRun={onFilterByRun}
+                  />
                 );
               })}
               {fadeBelow && section === sections.at(-1) && (
