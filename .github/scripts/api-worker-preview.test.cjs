@@ -472,6 +472,7 @@ test("native deployment binds preconfigured exports without requiring an Axiom d
       assert.equal(fs.statSync(generatedPath).mode & 0o777, 0o600);
       const config = JSON.parse(fs.readFileSync(generatedPath, "utf8"));
       assert.equal(config.placement, undefined);
+      assert.deepEqual(config.triggers.crons, []);
       assert.ok(
         config.compatibility_flags.includes("global_fetch_strictly_public"),
       );
@@ -575,7 +576,21 @@ test("Worker deployment binds certificate federation while preserving the shared
   assert.equal(fs.readFileSync(envFile, "utf8"), sharedEnvironment);
 });
 
+const schedulesUrl = `${cfBase}/workers/scripts/okou-api-production/schedules`;
+const schedules = require("../../turbo/apps/api/cron-schedules.json");
+const productionCrons = [...new Set(Object.values(schedules))];
+
 function productionFixture(t, existing = false) {
+  server.use(
+    http.get(schedulesUrl, () =>
+      HttpResponse.json({
+        success: true,
+        result: {
+          schedules: productionCrons.toReversed().map((cron) => ({ cron })),
+        },
+      }),
+    ),
+  );
   const provider =
     "projects/123456789/locations/global/workloadIdentityPools/api-production/providers/x509";
   const certificateChain = JSON.stringify(["bGVhZg==", "cm9vdA=="]);
@@ -655,6 +670,19 @@ test("production succeeds on the third retry with a single build and Hyperdrive 
   );
 });
 
+test("missing production Cron Triggers fail verification without repeating the upload", async (t) => {
+  const { outputFile } = productionFixture(t);
+  server.use(
+    http.get(schedulesUrl, () =>
+      HttpResponse.json({ success: true, result: { schedules: [] } }),
+    ),
+  );
+  const calls = failUploads(t, 0);
+  await assert.rejects(main("deploy-production"), /Cron Triggers/);
+  assert.deepEqual(calls, { builds: 1, uploads: 1 });
+  assert.equal(fs.existsSync(outputFile), false);
+});
+
 test("a failed upload that created the production tag cannot duplicate rollback history", async (t) => {
   const { releaseRuntime, outputFile } = productionFixture(t);
   server.use(
@@ -709,7 +737,7 @@ for (const existing of [false, true]) {
         );
         assert.equal(config.workers_dev, true);
         assert.deepEqual(config.routes, []);
-        assert.deepEqual(config.triggers.crons, []);
+        assert.deepEqual(config.triggers.crons, productionCrons);
         for (const kind of ["logs", "traces"]) {
           assert.deepEqual(config.observability[kind], {
             enabled: true,
@@ -860,6 +888,7 @@ test("staging binds both native dev exports and retains the private product cred
         fs.readFileSync(args[args.indexOf("--config") + 1], "utf8"),
       );
       assert.equal(config.name, "okou-api-preview-staging");
+      assert.deepEqual(config.triggers.crons, []);
       assert.equal(config.placement, undefined);
       assert.deepEqual(config.observability.logs.destinations, [
         "okou-api-dev-logs",

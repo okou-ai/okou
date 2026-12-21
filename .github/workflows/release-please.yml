@@ -2053,6 +2053,25 @@ jobs:
           node --test .github/scripts/api-worker-workflow.test.cjs .github/scripts/api-worker-preview.test.cjs
           pnpm --dir turbo/apps/api test:worker-build
 
+      - name: Confirm Vercel has released the API schedules
+        id: check-vercel-crons
+        shell: bash
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          TEAM: ${{ vars.VERCEL_TEAM_ID }}
+          PROJECT: ${{ vars.VERCEL_PROJECT_ID_API }}
+        run: |
+          set -euo pipefail
+          curl -fsS --max-time 20 -H "Authorization: Bearer $VERCEL_TOKEN" \
+            "https://api.vercel.com/v9/projects/$PROJECT?teamId=$TEAM" |
+            jq -e --arg project "$PROJECT" --arg team "$TEAM" '
+              .id == $project and .accountId == $team and
+              (.crons == null or .crons.definitions == [])
+            ' >/dev/null || {
+              echo "::error::Could not confirm that Vercel API schedules are empty. Check both schedulers before proceeding."
+              exit 1
+            }
+
       - name: Build and deploy API Worker production
         id: api-worker-deploy
         env:
