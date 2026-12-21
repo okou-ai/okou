@@ -145,7 +145,7 @@ function isContentlessStatus(status: StatusCode): boolean {
 export function honoSignalHandler(
   handler$: SignalRouteHandler<unknown>,
   contract: AppRoute,
-  signal: AbortSignal,
+  getSignal: () => AbortSignal,
   {
     initializeServices$,
     responseTransforms = [],
@@ -157,6 +157,7 @@ export function honoSignalHandler(
 ): Handler {
   return async (context) => {
     const apiStartTime = now();
+    const signal = getSignal();
     const store = createStore();
     store.set(setRootSignal$, signal);
     store.set(initHono$, context, contract, apiStartTime, requestBodyPolicy);

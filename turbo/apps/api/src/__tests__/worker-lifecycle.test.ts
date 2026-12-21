@@ -136,15 +136,22 @@ test("worker-lifecycle-001 serves DB-backed foreground writes through response E
   ) {
     throw new Error("Expected the created thread");
   }
-  const metadata = await host.request(
-    `/api/chat-threads/${createdBody.id}/metadata`,
-    { headers },
-  );
+  const path = `/api/chat-threads/${createdBody.id}/metadata`;
+  const anonymous = workerHost();
+  const [metadata, denied] = await Promise.all([
+    host.request(path, { headers }),
+    anonymous.request(path, {}),
+  ]);
   const metadataBody: unknown = await metadata.json();
-  const settled = await Promise.allSettled(host.background);
+  await denied.arrayBuffer();
+  const settled = await Promise.allSettled([
+    ...host.background,
+    ...anonymous.background,
+  ]);
 
   expect(created.status).toBe(201);
   expect(createdBody).toMatchObject({ title: "Worker foreground" });
+  expect(denied.status).toBe(401);
   expect(metadata.status).toBe(200);
   expect(metadataBody).toMatchObject({
     id: createdBody.id,
