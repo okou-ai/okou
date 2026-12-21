@@ -9,7 +9,7 @@ use runner_host::home_observation::HomeObservationOutcome;
 use runner_host::lock::{TryLock, try_acquire_or_busy, try_acquire_or_busy_blocking};
 use runner_types::types::MAX_HELD_HOME_STATES;
 
-use super::backup::{BackupJob, BackupResult};
+use super::backup::{BackupJob, StageError, StagedSession};
 use super::gc::{GcCandidate, GcInventory};
 use super::{GIB, HomeImageCache};
 use crate::error::LifecycleResult;
@@ -84,7 +84,7 @@ pub(super) struct SelectedBackup {
 
 pub(super) struct GcContinuation {
     candidates: VecDeque<GcCandidate>,
-    completed: Option<(SelectedBackup, BackupResult)>,
+    completed: Option<(SelectedBackup, Result<StagedSession, StageError>)>,
     entry_count: usize,
     revocations_at_start: usize,
     prospective_released_bytes: u64,
@@ -148,18 +148,9 @@ impl GcContinuation {
         self.revocations_at_start = inventory.revocations_at_start;
     }
 
-    pub(super) async fn back_up(
-        &mut self,
-        cache: &HomeImageCache,
-        selected: SelectedBackup,
-    ) -> BackupResult {
-        let result = selected.job.run(cache).await;
+    pub(super) async fn stage(&mut self, cache: &HomeImageCache, selected: SelectedBackup) {
+        let result = selected.job.stage(cache).await;
         self.completed = Some((selected, result));
-        result
-    }
-
-    pub(super) fn defer(&mut self, selected: SelectedBackup) {
-        self.candidates.push_front(selected.candidate);
     }
 
     fn stop_status(
@@ -259,19 +250,12 @@ impl HomeImageCache {
                 };
             outcome.victim_attempts += 1;
             let reserve = self.pressure_thresholds(stats).reserve_bytes;
-            let mut unprotected = match completed.as_ref().map(|(_, result)| result) {
-                None | Some(BackupResult::Committed) => false,
-                Some(BackupResult::Failed) if available < reserve => true,
-                // No deletion is possible. Leave the entry lock to checkout.
-                Some(
-                    BackupResult::Failed
-                    | BackupResult::Conflict
-                    | BackupResult::Skipped
-                    | BackupResult::WriterBusy,
-                ) => {
-                    continue;
-                }
-            };
+            let mut unprotected = false;
+            match &completed {
+                None | Some((_, Ok(_))) => {}
+                Some((_, Err(StageError::Failed))) if available < reserve => unprotected = true,
+                Some((_, Err(_))) => continue,
+            }
             let policy = self.session_backup.as_deref().filter(|_| !dry_run);
             let urgent = matches!(turn_target, GcTarget::Urgent(_));
             let preview = if let Some(policy) = policy
@@ -283,8 +267,8 @@ impl HomeImageCache {
                     continue;
                 };
                 if let Some(job) = BackupJob::select(self, &candidate, &metadata) {
-                    if let Some(result) = policy.recent_failure(job.producer) {
-                        if result == BackupResult::Conflict || available >= reserve {
+                    if policy.recent_failure(job.producer) {
+                        if available >= reserve {
                             continue;
                         }
                         unprotected = true;
@@ -312,7 +296,7 @@ impl HomeImageCache {
             // An advisory read can never authorize deletion. Even a previously
             // ineligible Home may have gained a Session hint before this lock.
             if preview.is_some_and(|bytes| bytes != metadata)
-                || completed.is_some_and(|(job, _)| {
+                || completed.as_ref().is_some_and(|(job, _)| {
                     !job.matches_commit(self, &candidate.cache_key, &metadata)
                 })
             {
@@ -383,7 +367,9 @@ impl HomeImageCache {
                     );
                     continue;
                 }
-                if unprotected {
+                if let Some((job, Ok(staged))) = completed {
+                    job.publish(self, staged);
+                } else if unprotected {
                     tracing::error!(
                         cache_key = candidate.cache_key,
                         reason,

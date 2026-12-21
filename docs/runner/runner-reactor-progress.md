@@ -265,10 +265,12 @@ still joins accepted work.
 Shared pressure work retains foreground demand separately from background
 watermarks. With Session backups enabled, the foreground worker runs separately
 from the background sweep. Both workers and routine maintenance take turns
-using the collector within one Runner. They release the turn before extraction,
-network I/O or [a stalled backup batch's pause](session-archive-format.md#7-pressure-eviction).
-Checkout never waits for this turn. The host collector and entry locks remain
-try-only for GC.
+using the collector within one Runner. They release the turn before local
+Session extraction. Checkout bypasses this turn. The host collector and entry
+locks remain try-only for GC. After physical eviction, the pressure I/O tracker
+owns [bounded publication](session-archive-format.md#7-pressure-eviction)
+through cleanup. GC completion is independent of packing and network progress.
+Teardown joins accepted deliveries before provider shutdown.
 
 An interrupted pressure inventory is discarded. Later accepted demand restarts
 complete discovery. Expiring a background request removes only that target.

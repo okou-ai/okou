@@ -108,11 +108,14 @@ fn validate_ext4_superblock_clean(file: &File) -> Result<u64, SessionArchiveErro
 
 /// Extract only the selected canonical Session file (plus optional Antigravity `-wal`) from an
 /// inactive ext4 image descriptor into `dest_root` using pure-Rust `ext4-view`.
+/// Charge both files to the caller's remaining staging budget before copying.
+/// Returns the total native bytes copied, including any WAL.
 pub fn extract_ext4_session_files(
     image_file: File,
     selected: &SessionSource,
     dest_root: &Path,
-) -> Result<(), SessionArchiveError> {
+    staging_bytes: u64,
+) -> Result<u64, SessionArchiveError> {
     let image_len = validate_ext4_superblock_clean(&image_file)?;
     let max_extract_bytes = image_len.min(MAX_EXTRACTED_SESSION_BYTES);
     let fs = Ext4::load(Box::new(image_file)).map_err(map_ext4_read_error)?;
@@ -130,7 +133,13 @@ pub fn extract_ext4_session_files(
         }
     };
 
-    copy_verified_ext4_regular_file(&fs, &rel, dest_root, true, max_extract_bytes)?;
+    let mut copied = copy_verified_ext4_regular_file(
+        &fs,
+        &rel,
+        dest_root,
+        true,
+        max_extract_bytes.min(staging_bytes),
+    )?;
 
     if matches!(selected, SessionSource::Antigravity(_)) {
         let mut journal = rel.as_os_str().to_owned();
@@ -149,10 +158,16 @@ pub fn extract_ext4_session_files(
 
         let mut wal = rel.as_os_str().to_owned();
         wal.push("-wal");
-        copy_verified_ext4_regular_file(&fs, Path::new(&wal), dest_root, false, max_extract_bytes)?;
+        copied += copy_verified_ext4_regular_file(
+            &fs,
+            Path::new(&wal),
+            dest_root,
+            false,
+            max_extract_bytes.min(staging_bytes - copied),
+        )?;
     }
 
-    Ok(())
+    Ok(copied)
 }
 
 fn find_ext4_codex_rollout(fs: &Ext4, id: &str) -> Result<PathBuf, SessionArchiveError> {
@@ -268,7 +283,7 @@ fn copy_verified_ext4_regular_file(
     dest_root: &Path,
     required: bool,
     max_extract_bytes: u64,
-) -> Result<(), SessionArchiveError> {
+) -> Result<u64, SessionArchiveError> {
     let label = if required {
         "selected session file"
     } else {
@@ -277,7 +292,7 @@ fn copy_verified_ext4_regular_file(
     let abs = ext4_abs_path(rel)?;
     let meta = match fs.symlink_metadata(abs.as_str()) {
         Ok(meta) => meta,
-        Err(Ext4Error::NotFound) if !required => return Ok(()),
+        Err(Ext4Error::NotFound) if !required => return Ok(0),
         Err(Ext4Error::NotFound) => {
             return Err(SessionArchiveError::Invalid(format!("{label} not found")));
         }
@@ -322,7 +337,7 @@ fn copy_verified_ext4_regular_file(
     if let Some(modified) = UNIX_EPOCH.checked_add(Duration::new(secs, mtime.nanoseconds())) {
         dst.set_modified(modified)?;
     }
-    Ok(())
+    Ok(copied)
 }
 
 fn map_ext4_read_error(error: Ext4Error) -> SessionArchiveError {

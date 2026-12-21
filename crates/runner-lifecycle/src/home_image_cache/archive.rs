@@ -148,7 +148,14 @@ impl HomeImageCache {
                 )
                 .into());
             }
-            extract_pinned_session(pinned, &image_path, &selected_session, &scratch_dir)
+            extract_pinned_session(
+                pinned,
+                &image_path,
+                &selected_session,
+                &scratch_dir,
+                u64::MAX,
+            )
+            .map(|(dir, _)| dir)
         })
         .await
         .map_err(|e| LifecycleError::Internal(format!("session extract task failed: {e}")))?
@@ -162,13 +169,15 @@ pub(super) fn extract_pinned_session(
     image_path: &Path,
     source: &SessionSource,
     scratch_dir: &Path,
-) -> Result<ScratchDir, HomeArchiveError> {
+    staging_bytes: u64,
+) -> Result<(ScratchDir, u64), HomeArchiveError> {
     let extract_dir = create_scratch_dir(scratch_dir, ".session-export-")?;
-    extract_ext4_session_files(
+    let copied = extract_ext4_session_files(
         pinned.clone_file_for_observation()?,
         source,
         extract_dir.path(),
+        staging_bytes,
     )?;
     pinned.validate_path(image_path)?;
-    Ok(extract_dir)
+    Ok((extract_dir, copied))
 }

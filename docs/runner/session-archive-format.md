@@ -169,67 +169,67 @@ Missing, stale or malformed observations leave Home reuse and
 physical collection intact. Run completion performs no archive or R2 I/O.
 
 The Supervisor separates [space recovery from count maintenance](runner-reactor-progress.md#routine-gc-and-promotion-capacity).
-Dry runs never export. Each backup result travels with the exact selected
-Home and its observed generation. A worker carries only one such selection
-between turns.
+Dry runs never export. Routine GC inventories clean Homes without taking
+their entry locks. Before cleaning staging files, orphan images or an
+unusable commit, it locks and rescans the entry. A nonblocking probe skips
+busy Homes before they consume an extraction attempt.
 
-One background space sweep can run multiple batches of up to four backup
-attempts. After a batch, the worker continues from the same ordered inventory
-if observed free space increased. Otherwise it waits one probe period (five
-seconds) before trying the next eligible backup. File removal alone does
-not establish progress. A busy shared writer leaves that Home in place and
-pauses the sweep before it moves on. The pause holds no locks, image descriptor
-or staging files. Drain invalidates the sweep, including during the pause.
-The worker rechecks demand and the candidate on wake. It never restarts an
-exhausted inventory to reach the high watermark.
+### Local capture and eviction
 
-Count-only routine maintenance attempts at most four backups per pass. If
-the batch removes nothing, the process remembers the first deferred generation
-and resumes there if it remains in the next ranked inventory. This position
-never affects space recovery or foreground demand. No sweep state persists
-across process restarts.
+The collector selects one exact generation, releases the entry and collector
+guards and reads the chosen file from a pinned image into private scratch.
+Checkout can still revoke the commit and move the image. An identity change
+invalidates the copy. After extraction, GC releases the pin and reacquires
+both guards to check the live target, lifecycle, metadata, Session identity,
+generation, inode and last use. A lost race, satisfied target or failed
+removal discards the copy. Only a successful removal transfers the private
+copy to the publisher. The next victim can proceed immediately.
 
-Routine GC inventories clean Homes without taking their entry locks. It
-locks and rescans an entry before cleaning up staging files, orphan images
-or an unusable commit. To select a background backup, GC reads the candidate
-metadata without the entry lock. A nonblocking probe skips busy Homes before
-they consume a backup attempt. The worker releases the probe immediately.
+The sweep keeps its observed order and high watermark across extractions.
+Count-only routine maintenance attempts at most four extractions per pass.
+If none result in eviction, the next pass resumes at the first deferred
+generation if still present. A restart discards this cursor.
 
-One try-only writer lock per shared cache limits extraction and transfer
-across overlapping processes. GC releases the collector lock before starting
-the backup. Opening the image read-only, extraction, compression, grant and
-PUT checks, and transfer hold neither the collector nor the entry lock.
-A pinned image descriptor anchors the read, and a changed
-inode or path invalidates the private copy. Checkout revokes the metadata
-before moving the image. GC reacquires both locks to check the exact commit
-and live pressure before deletion. The pin is released before transfer.
-Scratch admission requires four times
-the raw file ceiling plus 1 GiB for staging and compression. The next
-writer clears any private scratch left by an interrupted process.
+### Capacity and failures
 
-The current collector requests `upload` at `POST /api/runners/session-backups`
-with its own Runner ID and heartbeat generation, the cached Thread, profile
-and producing Run, and the archive byte count and SHA-256. It does not need
-a heartbeat inventory hit. The API selects the single private key
+One process at a time owns the shared cache's `.session-backup` scratch
+directory. The first owner clears abandoned copies under the host flock.
+Each live job keeps that ownership through cleanup of its own private
+directory. The owner admits one extraction and one publisher concurrently.
+GC never queues behind a publisher. Admission charges each raw snapshot,
+including any WAL, in 128 MiB units rounded up. The shared limit of 64 units
+allows at most 8 GiB of raw files and at most 64 jobs. Verification, SQLite
+processing and the compressed archive use additional temporary space for a
+single active publisher. Before extraction, free space must cover four times
+the raw file ceiling plus 1 GiB.
+
+A busy owner or full queue leaves the Home in place and lets GC consider
+other candidates. Ordinary extraction failure retains the Home with a
+60-second backoff for up to 128 recent producers per process. A failed
+extraction below the reserve or an urgent foreground allocation can allow
+a necessary unprotected eviction. Each such eviction emits an error.
+
+### Asynchronous publication
+
+Only the private copy enters native validation, [oversized Session
+pruning](#4-oversized-sessions), compression and upload. The original image
+may already have a successor. The publisher never accesses its cache entry.
+It requests `upload` at `POST /api/runners/session-backups` with the current
+collector's Runner ID and heartbeat generation, the captured Thread, profile
+and producing Run, and the archive byte count and SHA-256. This requires no
+heartbeat inventory hit. The API selects the single private key
 `session-backups/<orgId>/<userId>/<lowercase-thread-uuid>.tar.zst`.
-An `exists` response confirms the producer. Otherwise, after checking the
-local commit again, stream one conditional HTTPS PUT with the signed length,
-type, checksum, source Run and ETag condition. The object client carries no
-Runner credential and follows no redirects.
+An `exists` response confirms the producer. Otherwise the publisher streams
+a conditional HTTPS PUT with signed length, type, checksum, source Run and
+ETag condition. The object client carries no Runner credential and follows
+no redirects.
 
 Each grant has a two-second timeout and each PUT has 15 seconds. A lost
 acknowledgment permits one fresh grant and at most one more conditional
-PUT. A 412 leaves the local Home for a later pressure decision. The aggregate
-budget is 45 seconds including extraction. Accepted blocking filesystem work
-is joined even if it exhausts that budget. An ordinary failure retains the
-Home and backs off for 60 seconds with up to 128 recent producers per process.
-
-Before deleting, hold the collector and entry locks and verify live
-demand, lifecycle, metadata, generation, inode and last use. Release the
-entry lock as soon as removal finishes, before reporting the outcome and
-measuring free space. A failed backup below the reserve or an urgent
-foreground allocation that cannot wait for network I/O permits only the
-deletions needed to preserve the reserve and the immediate allocation.
-Each such unprotected eviction emits an error. See
-[Runner operations](../../crates/runner/README.md#session-backup-operations)
-for deployment checks and rollback.
+PUT. A 412 ends the job. The 45-second delivery budget starts at handoff
+and includes time waiting for the publisher. Accepted blocking work is
+always joined. Teardown waits for accepted jobs and their scratch cleanup.
+A crash can lose pending jobs. A cold continuation can miss an unfinished
+upload. A rejected archive, expired job or failed transfer is reported after
+eviction and cannot restore the removed Home. See the [Runner operations
+guide](../../crates/runner/README.md#session-backup-operations).

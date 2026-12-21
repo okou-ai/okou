@@ -202,6 +202,7 @@ async fn takeover_uses_collector_generation_and_exact_cold_producer_for_conditio
             .try_routine_gc(std::time::Duration::ZERO)
             .await
             .unwrap();
+        cache.drain_pressure_reclamation().await;
         let grant = grants.try_recv().unwrap();
         let (headers, archive) = uploaded.try_recv().unwrap();
         assert!(archive.starts_with(&ZSTD_FRAME_MAGIC));
@@ -251,9 +252,11 @@ async fn backup_never_repairs_image_permissions_outside_the_entry_lock() {
 }
 
 #[tokio::test]
-async fn failure_backs_off_until_actual_reserve_demand_requires_eviction() {
+async fn extraction_failure_keeps_the_home_until_actual_reserve_demand() {
     let fixture = Fixture::new().await;
-    promote_real_ext4(&fixture, THREAD, "outage").await;
+    let producer = promote_real_ext4(&fixture, THREAD, "outage").await;
+    let image = entry(&fixture.cache).image(&producer.to_string()).unwrap();
+    fs::set_permissions(image, std::os::unix::fs::PermissionsExt::from_mode(0o400)).unwrap();
     let server = MockServer::start();
     let grants = server.mock(|when, then| {
         when.path(ROUTE);
@@ -268,7 +271,7 @@ async fn failure_backs_off_until_actual_reserve_demand_requires_eviction() {
     space(&cache, 49);
     cache.probe_home_cache_pressure().await.unwrap();
     assert!(!entry(&cache).metadata().exists());
-    grants.assert_calls(1);
+    grants.assert_calls(0);
 }
 
 #[tokio::test]
@@ -341,7 +344,7 @@ async fn foreground_demand_survives_a_background_scan_with_backups_enabled() {
 }
 
 #[tokio::test]
-async fn grant_wait_holds_neither_lock_and_commit_never_overrides_changed_authority() {
+async fn staged_copy_never_overrides_checkout_or_changed_authority() {
     enum Change {
         Checkout,
         Replaced,
@@ -362,18 +365,19 @@ async fn grant_wait_holds_neither_lock_and_commit_never_overrides_changed_author
     ] {
         let fixture = Fixture::new().await;
         let old = promote_real_ext4(&fixture, THREAD, "old").await;
-        let (release, gate) = oneshot::channel();
-        let mut server = RawHttpTestServer::spawn(vec![RawHttpAction::WaitThenRespond {
-            release: gate,
-            response: json_response("200 OK", r#"{"action":"exists"}"#),
-        }])
-        .await;
-        let cache = collector(&fixture.cache, server.url());
+        let server = MockServer::start();
+        let grants = server.mock(|when, then| {
+            when.path(ROUTE);
+            then.status(200).json_body(json!({"action":"exists"}));
+        });
+        let mut cache = collector(&fixture.cache, server.base_url());
+        let gate = HomeImagePrepareLockTestGate::default();
+        cache.backup_staged_test_gate = Some(gate.clone());
         space(&cache, 65);
         let (mode, rx) = watch::channel(RunnerMode::Running);
         let background = cache.clone().with_background_gc_lifecycle(rx);
         let worker = tokio::spawn(async move { background.probe_home_cache_pressure().await });
-        server.next_request("authorization").await;
+        gate.wait_entered(std::time::Duration::from_secs(5)).await;
         let key = cache.scoped_cache_key(PROFILE, THREAD, EXT4_SIZE);
         for lock in [cache.routine_gc_lock_path(), cache.entry_lock_path(&key)] {
             assert!(matches!(
@@ -414,9 +418,10 @@ async fn grant_wait_holds_neither_lock_and_commit_never_overrides_changed_author
             }
             Change::None => {}
         }
-        release.send(()).unwrap();
+        gate.release();
         worker.await.unwrap().unwrap();
-        server.assert_finished().await;
+        cache.drain_pressure_reclamation().await;
+        grants.assert_calls(usize::from(matches!(change, Change::None)));
         match change {
             Change::Checkout => {
                 assert!(lease.unwrap().home_drive_config().await.unwrap().is_some())
@@ -442,13 +447,13 @@ async fn grant_wait_holds_neither_lock_and_commit_never_overrides_changed_author
 }
 
 #[tokio::test]
-async fn uncertain_put_requires_fresh_authority_and_conflict_or_bad_grant_retains_the_home() {
-    for (status, exists, grants, transfers, retained) in [
-        (504, true, 2, 1, false),
-        (504, false, 2, 2, false),
-        (412, false, 1, 1, true),
-        (503, false, 1, 1, true),
-        (0, false, 1, 0, true),
+async fn uncertain_put_reauthorizes_once_and_terminal_delivery_failures_release_scratch() {
+    for (status, exists, grants, transfers) in [
+        (504, true, 2, 1),
+        (504, false, 2, 2),
+        (412, false, 1, 1),
+        (503, false, 1, 1),
+        (0, false, 1, 0),
     ] {
         let fixture = Fixture::new().await;
         promote_real_ext4(&fixture, THREAD, "conditional").await;
@@ -489,7 +494,14 @@ async fn uncertain_put_requires_fresh_authority_and_conflict_or_bad_grant_retain
         });
         space(&cache, 65);
         cache.probe_home_cache_pressure().await.unwrap();
-        assert_eq!(entry(&cache).metadata().exists(), retained);
+        cache.drain_pressure_reclamation().await;
+        assert!(!entry(&cache).metadata().exists());
+        assert_eq!(
+            fs::read_dir(cache.home_image_cache_dir().join(".session-backup"))
+                .unwrap()
+                .count(),
+            0
+        );
         authorize.assert_calls(grants);
         first.assert_calls(transfers.min(1));
         fresh.assert_calls(usize::from(transfers == 2));
@@ -529,6 +541,7 @@ async fn checkout_wins_while_export_holds_a_pinned_descriptor() {
     fs::rename(path, &moved).unwrap();
     gate.release();
     worker.await.unwrap().unwrap();
+    fixture.cache.drain_pressure_reclamation().await;
     assert!(moved.exists());
     grants.assert_calls(0);
 }
@@ -555,7 +568,31 @@ async fn busy_homes_do_not_consume_the_backup_budget() {
     promote_real_ext4_at(&fixture, THREAD, "available", 4).await;
     space(&cache, 65);
     cache.probe_home_cache_pressure().await.unwrap();
+    cache.drain_pressure_reclamation().await;
     assert!(held.iter().all(|(_, path)| path.exists()));
     assert!(!entry(&cache).metadata().exists());
     grants.assert_calls(1);
+}
+
+#[tokio::test]
+async fn invalid_native_session_is_rejected_after_removal_without_a_grant() {
+    let fixture = Fixture::new().await;
+    promote_session_file(&fixture, THREAD, "invalid JSONL", 0).await;
+    let api = MockServer::start();
+    let grants = api.mock(|when, then| {
+        when.path(ROUTE);
+        then.status(500);
+    });
+    let cache = collector(&fixture.cache, api.base_url());
+    space(&cache, 65);
+    assert!(cache.gc(false).await.unwrap() > 0);
+    assert!(!entry(&cache).metadata().exists());
+    cache.drain_pressure_reclamation().await;
+    grants.assert_calls(0);
+    assert_eq!(
+        fs::read_dir(cache.home_image_cache_dir().join(".session-backup"))
+            .unwrap()
+            .count(),
+        0
+    );
 }

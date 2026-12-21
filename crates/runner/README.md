@@ -35,7 +35,10 @@ Every official Runner automatically backs up eligible Sessions during
 even when `sessionRestore` is off. Home image publication records the native
 Session identity from the existing Guest cache preparation report. Parking
 or handing off a Sandbox needs no extra RPC. Local queues have no upload
-authority. A sudden loss of a host can still lose its latest Session.
+authority. GC can delete the Home once the selected Session has been staged
+and the deletion checks pass. Validation, compression and upload follow in
+the background. An immediate continuation may miss a pending upload. A
+rejected copy, delivery failure or host loss can lose the latest Session.
 
 Before deployment, verify that compatible readers are available and the
 user-storage bucket is private. Confirm its 90-day expiry rule for
@@ -46,12 +49,13 @@ continuation for Claude Code, Codex, Pi and Antigravity. Verify that a
 superseded Run or a deleted Thread cannot authorize a readable backup,
 including after a late PUT. Keep URLs and native identifiers out of logs.
 
-During a pressure burst, track `archive_bytes`, `grant_requests`,
-`put_requests`, `elapsed_ms` and the outcome on
+During a pressure burst, track `staged_bytes`, `occupied_slots`, `archive_bytes`,
+`grant_requests`, `put_requests`, `elapsed_ms` and the outcome on
 `home cache session backup completed`. Compare these with process CPU,
 peak RSS, peak allocation under the cache's `.session-backup` directory,
-actual free space, and time to recover headroom. Alert on each
-`home cache pressure eviction without a confirmed session backup`.
+actual free space, and time to recover headroom. Track staging skips separately
+from transfer failures. Alert on `evicted home session backup was not confirmed`
+and `home cache pressure eviction without a confirmed session backup`.
 
 To stop uploads, drain the Runners and roll back to a version without the
 writer. Drain stops new work and joins accepted operations.

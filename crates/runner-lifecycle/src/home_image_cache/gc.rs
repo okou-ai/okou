@@ -356,7 +356,7 @@ impl HomeImageCache {
             drop(turn);
             if let Some(selected) = backup {
                 attempts += 1;
-                continuation.back_up(self, selected).await;
+                continuation.stage(self, selected).await;
             }
             #[cfg(any(test, feature = "test-support"))]
             if let Some(gate) = &self.pressure_turn_test_gate {
@@ -483,7 +483,7 @@ impl HomeImageCache {
                 }
                 attempts += 1;
                 drop(routine);
-                continuation.back_up(self, selected).await;
+                continuation.stage(self, selected).await;
                 let Some(guard) = self.try_gc_lock(None).await? else {
                     return Ok(removed);
                 };

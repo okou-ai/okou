@@ -36,7 +36,12 @@ fn export_ext4_session_archive<W: Write>(
     writer: W,
 ) -> Result<SessionArchiveExport, SessionArchiveError> {
     let extract_dir = create_scratch_dir(scratch_dir, ".session-extract-")?;
-    extract_ext4_session_files(File::open(image_path)?, selected, extract_dir.path())?;
+    extract_ext4_session_files(
+        File::open(image_path)?,
+        selected,
+        extract_dir.path(),
+        u64::MAX,
+    )?;
     pack_extracted_session_archive(extract_dir.path(), selected, scratch_dir, writer)
 }
 
@@ -172,6 +177,41 @@ fn populate_all_four_cli_sessions(root: &Path) -> (Vec<SessionSource>, Connectio
         ],
         agy_conn,
     )
+}
+
+#[test]
+fn staging_budget_covers_both_the_database_and_its_wal() {
+    let work = tempfile::tempdir().unwrap();
+    let src = work.path().join("src");
+    let (sessions, _conn) = populate_all_four_cli_sessions(&src);
+    let image = work.path().join("home.ext4");
+    build_ext4_image(&src, &image, 32 * 1024 * 1024);
+    let session = sessions.last().unwrap();
+    let db = format!(".gemini/antigravity-cli/conversations/{AGY_ID}.db");
+    let wal = format!("{db}-wal");
+    let bytes =
+        fs::metadata(src.join(&db)).unwrap().len() + fs::metadata(src.join(&wal)).unwrap().len();
+    let short = tempfile::tempdir().unwrap();
+    assert!(matches!(
+        extract_ext4_session_files(
+            File::open(&image).unwrap(),
+            session,
+            short.path(),
+            bytes - 1
+        ),
+        Err(SessionArchiveError::LimitExceeded(_))
+    ));
+    assert!(!short.path().join(&wal).exists());
+    let exact = tempfile::tempdir().unwrap();
+    assert_eq!(
+        extract_ext4_session_files(File::open(&image).unwrap(), session, exact.path(), bytes)
+            .unwrap(),
+        bytes
+    );
+    assert_eq!(
+        fs::read(exact.path().join(&wal)).unwrap(),
+        fs::read(src.join(&wal)).unwrap()
+    );
 }
 
 #[test]

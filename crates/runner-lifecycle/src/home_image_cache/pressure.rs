@@ -1,5 +1,5 @@
 //! Coalesce pressure requests and join physical IO. With Session backups,
-//! foreground demand runs separately so it never queues behind a transfer.
+//! foreground demand runs separately so it never queues behind extraction.
 
 use std::os::unix::fs::MetadataExt;
 use std::sync::{Arc, Mutex};
@@ -9,10 +9,9 @@ use tokio::sync::watch;
 use tokio_util::task::TaskTracker;
 
 use super::background::BackgroundGcActivity;
-use super::backup::BackupResult;
 use super::gc::GcInventory;
 use super::gc_pressure::{
-    GcContinuation, GcTarget, HomeCacheReclaimOutcome, HomeCacheReclaimStatus, MAX_BACKUP_ATTEMPTS,
+    GcContinuation, GcTarget, HomeCacheReclaimOutcome, HomeCacheReclaimStatus,
 };
 use super::{FsStats, HomeCachePressureThresholds, HomeImageCache};
 use crate::error::{LifecycleError, LifecycleResult};
@@ -91,7 +90,7 @@ pub(super) struct PressureReclamation {
     accepted: Mutex<Option<Arc<PressureWork>>>,
     foreground: Mutex<Option<Arc<PressureWork>>>,
     pub(super) turn: tokio::sync::Mutex<()>,
-    io: TaskTracker,
+    pub(super) io: TaskTracker,
 }
 
 impl PressureReclamation {
@@ -134,33 +133,6 @@ impl PressureReclamation {
             turn: tokio::sync::Mutex::new(()),
             io: TaskTracker::new(),
         }
-    }
-}
-
-/// One background sweep may span multiple batches. Only observed space
-/// growth justifies starting the next batch without a probe interval.
-#[derive(Default)]
-struct BackupBatch {
-    attempts: usize,
-    start: Option<u64>,
-}
-
-impl BackupBatch {
-    fn should_pause(&mut self, available: Option<u64>) -> bool {
-        if self.attempts == MAX_BACKUP_ATTEMPTS {
-            if available
-                .zip(self.start)
-                .is_none_or(|(now, start)| now <= start)
-            {
-                return true;
-            }
-            self.attempts = 0;
-        }
-        if self.attempts == 0 {
-            self.start = available;
-        }
-        self.attempts += 1;
-        false
     }
 }
 
@@ -341,7 +313,7 @@ impl HomeImageCache {
             background: (!foreground).then(|| (required, self.background_gc.clone())),
             pending_source: Some(source),
         };
-        // Foreground disk admission cannot queue behind a network transfer.
+        // Foreground disk admission cannot queue behind local extraction.
         // Both workers still use the same try-only mutation lock and IO join.
         let urgent = self.session_backup.is_some() && foreground;
         let slot = owner.slot(urgent);
@@ -418,7 +390,6 @@ impl HomeImageCache {
     ) -> LifecycleResult<HomeCacheReclaimOutcome> {
         let mut minimum_interval = None;
         let mut continuation = None;
-        let mut batch = BackupBatch::default();
         let mut removed = 0_u64;
         let mut attempts = 0;
         let mut initial_available = None;
@@ -504,21 +475,7 @@ impl HomeImageCache {
             drop(turn);
             if outcome.status == HomeCacheReclaimStatus::BudgetExhausted {
                 if let Some(selected) = backup {
-                    let pause = if batch.should_pause(outcome.available_after) {
-                        // Do not spend the next candidate while waiting. Recheck
-                        // demand and selection from the same inventory on wake.
-                        current_continuation.defer(selected);
-                        true
-                    } else {
-                        current_continuation.back_up(self, selected).await
-                            == BackupResult::WriterBusy
-                    };
-                    if pause {
-                        batch = BackupBatch::default();
-                        #[cfg(test)]
-                        self.inner.pressure_batch_stalled.notify_one();
-                        self.background_gc.wait_for_probe().await;
-                    }
+                    current_continuation.stage(self, selected).await;
                 }
                 #[cfg(any(test, feature = "test-support"))]
                 if minimum_interval.is_some()

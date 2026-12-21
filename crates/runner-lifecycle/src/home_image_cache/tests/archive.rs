@@ -31,11 +31,11 @@ fn claude_session_body(prompt_body: &str) -> String {
     )
 }
 
-fn build_real_home_ext4(img_path: &Path, size_bytes: u64, prompt_body: &str) {
+fn build_real_home_ext4(img_path: &Path, size_bytes: u64, session: &str) {
     let stage = tempfile::tempdir().unwrap();
     let claude = stage.path().join(claude_rel_path());
     fs::create_dir_all(claude.parent().unwrap()).unwrap();
-    fs::write(&claude, claude_session_body(prompt_body)).unwrap();
+    fs::write(&claude, session).unwrap();
     fs::create_dir_all(img_path.parent().unwrap()).unwrap();
     File::create(img_path).unwrap().set_len(size_bytes).unwrap();
     let out = Command::new("mkfs.ext4")
@@ -68,6 +68,10 @@ async fn promote_real_ext4_at(
     prompt_body: &str,
     second: u8,
 ) -> RunId {
+    promote_session_file(fixture, reuse, &claude_session_body(prompt_body), second).await
+}
+
+async fn promote_session_file(fixture: &Fixture, reuse: &str, session: &str, second: u8) -> RunId {
     let (run_id, sandbox_id) = (RunId::new_v4(), sandbox::SandboxId::new_v4());
     let lease = fixture
         .cache
@@ -87,14 +91,14 @@ async fn promote_real_ext4_at(
     build_real_home_ext4(
         &fixture.paths.active_home_image(&sandbox_id),
         EXT4_SIZE,
-        prompt_body,
+        session,
     );
     let mut ctx = lease
         .into_promotion_context(HomeImagePromotionRequest {
             run_id,
             sandbox_id,
             terminal_status: HomeCacheTerminalStatus::Success,
-            completed_at: format!("2026-12-18T00:00:{second:02}Z"),
+            completed_at: format!("2026-12-18T00:{:02}:{:02}Z", second / 60, second % 60),
             storage_fingerprints: StorageFingerprints::default(),
         })
         .unwrap();
