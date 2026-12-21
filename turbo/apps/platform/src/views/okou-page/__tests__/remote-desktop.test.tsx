@@ -314,78 +314,145 @@ test("an authorized desktop keeps the browser cursor visible and takes keyboard 
   expect(display).not.toHaveFocus();
 });
 
+async function switchingDesktop(shared: boolean) {
+  context.mocks.browser.secureContext();
+  const connectionId = crypto.randomUUID();
+  mockDevice(connectionId, shared);
+  const connection =
+    context.mocks.deferred<Awaited<ReturnType<typeof quicPeer>>>();
+  arrangeDesktop(
+    undefined,
+    async (stream) => {
+      const peer = await quicPeer(stream);
+      if (!connection.settled()) {
+        connection.resolve(peer);
+      }
+      return undefined;
+    },
+    ["displaySwitchV1"],
+  );
+  await setupPage({
+    context,
+    path: `/connectors?scope=remote-control&desktop=${connectionId}`,
+  });
+  const { send, receive } = await connection.promise;
+  await send(Buffer.from("OKS2"));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(33));
+  await send(Buffer.of(0, 8, 0, 8, 1, 0));
+  await expect(receive()).resolves.toStrictEqual(Buffer.alloc(4));
+  async function catalog(
+    epoch: number,
+    selection: number,
+    active: number,
+    two: boolean,
+  ) {
+    const primary = [0, 0, 0, 1, 0, 8, 0, 8, 1];
+    const other = [0, 0, 0, 2, 0, 16, 0, 8, 0];
+    await send(
+      Buffer.of(
+        4,
+        0,
+        0,
+        0,
+        two ? 34 : 25,
+        0,
+        0,
+        0,
+        epoch,
+        0,
+        0,
+        0,
+        selection,
+        0,
+        0,
+        0,
+        active,
+        0,
+        active * 8,
+        0,
+        active ? 8 : 0,
+        ...primary,
+        ...(two ? other : []),
+      ),
+    );
+  }
+  async function draw(epoch: number) {
+    await expect(receive()).resolves.toStrictEqual(
+      Buffer.of(6, 0, 0, 0, epoch),
+    );
+    await send(Buffer.of(1, 0, 0, 0, 4, 0, 0, 1, 101));
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(0));
+  }
+  return { receive, catalog, draw };
+}
+
+async function controlledCanvas() {
+  const display = await screen.findByRole("application");
+  await waitFor(() => {
+    expect(display).toHaveAttribute("tabindex", "0");
+  });
+  mockPointerTarget(display);
+  return display;
+}
+
+function mockPointerTarget(display: HTMLElement) {
+  vi.spyOn(display, "getBoundingClientRect").mockReturnValue(
+    new DOMRect(0, 0, 8, 8),
+  );
+  Object.defineProperty(display, "setPointerCapture", {
+    value: vi.fn<(id: number) => void>(),
+    configurable: true,
+  });
+}
+
+test("moving a display releases held input and ignores the old drag and key repeats", async () => {
+  const { receive, catalog, draw } = await switchingDesktop(false);
+  await catalog(1, 0, 1, true);
+  await draw(1);
+  const first = await controlledCanvas();
+  const pointer = {
+    isPrimary: true,
+    pointerId: 1,
+    pointerType: "mouse",
+    clientX: 2,
+    clientY: 3,
+  };
+  const key = { code: "KeyX", key: "x" };
+  fireEvent.pointerDown(first, { ...pointer, buttons: 1 });
+  fireEvent.keyDown(first, key);
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(3, 1, 0, 2, 0, 3));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(2, 1, 0, 0, 0, 120));
+
+  // The host changed the mapping while the physical button and key stayed down.
+  await catalog(2, 0, 1, true);
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(2, 0, 0, 0, 0, 120));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(3, 0, 0, 2, 0, 3));
+  await draw(2);
+  const next = await controlledCanvas();
+  expect(next).not.toBe(first);
+  fireEvent.pointerMove(next, { ...pointer, clientX: 4, buttons: 1 });
+  fireEvent.keyDown(next, { ...key, repeat: true });
+  fireEvent.pointerUp(next, { ...pointer, clientX: 4, buttons: 0 });
+  fireEvent.keyUp(next, key);
+
+  // Only a fresh press may reach the replacement capture.
+  fireEvent.pointerDown(next, { ...pointer, clientX: 6, buttons: 1 });
+  fireEvent.pointerUp(next, { ...pointer, clientX: 6, buttons: 0 });
+  fireEvent.keyDown(next, key);
+  fireEvent.keyDown(next, { ...key, repeat: true });
+  fireEvent.keyUp(next, key);
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(3, 1, 0, 6, 0, 3));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(3, 0, 0, 6, 0, 3));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(2, 1, 0, 0, 0, 120));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(2, 1, 0, 0, 0, 120));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(2, 0, 0, 0, 0, 120));
+});
+
 test.each([false, true])(
   "a desktop can hotplug, switch and recover without restoring control or reconnecting (shared %s)",
   async (shared) => {
-    context.mocks.browser.secureContext();
-    const connectionId = crypto.randomUUID();
-    mockDevice(connectionId, shared);
-    const connection =
-      context.mocks.deferred<Awaited<ReturnType<typeof quicPeer>>>();
-    arrangeDesktop(
-      undefined,
-      async (stream) => {
-        const peer = await quicPeer(stream);
-        if (!connection.settled()) {
-          connection.resolve(peer);
-        }
-        return undefined;
-      },
-      ["displaySwitchV1"],
-    );
-    await setupPage({
-      context,
-      path: `/connectors?scope=remote-control&desktop=${connectionId}`,
-    });
-    const { send, receive } = await connection.promise;
-    await send(Buffer.from("OKS2"));
-    await expect(receive()).resolves.toStrictEqual(Buffer.of(33));
-    await send(Buffer.of(0, 8, 0, 8, 1, 0));
-    await expect(receive()).resolves.toStrictEqual(Buffer.alloc(4));
+    const { receive, catalog, draw } = await switchingDesktop(shared);
     click(await screen.findByLabelText("Remote input"));
-    async function catalog(
-      epoch: number,
-      selection: number,
-      active: number,
-      two: boolean,
-    ) {
-      const primary = [0, 0, 0, 1, 0, 8, 0, 8, 1];
-      const other = [0, 0, 0, 2, 0, 16, 0, 8, 0];
-      await send(
-        Buffer.of(
-          4,
-          0,
-          0,
-          0,
-          two ? 34 : 25,
-          0,
-          0,
-          0,
-          epoch,
-          0,
-          0,
-          0,
-          selection,
-          0,
-          0,
-          0,
-          active,
-          0,
-          active * 8,
-          0,
-          active ? 8 : 0,
-          ...primary,
-          ...(two ? other : []),
-        ),
-      );
-    }
-    async function draw(epoch: number) {
-      await expect(receive()).resolves.toStrictEqual(
-        Buffer.of(6, 0, 0, 0, epoch),
-      );
-      await send(Buffer.of(1, 0, 0, 0, 4, 0, 0, 1, 101));
-      await expect(receive()).resolves.toStrictEqual(Buffer.of(0));
-    }
     await catalog(1, 0, 1, false);
     await draw(1);
     const initial = await screen.findByRole("application");
@@ -579,9 +646,7 @@ async function inputPeer(features: string[]) {
     path: `/connectors?scope=remote-control&desktop=${crypto.randomUUID()}`,
   });
   const display = await screen.findByRole("application");
-  vi.spyOn(display, "getBoundingClientRect").mockReturnValue(
-    new DOMRect(0, 0, 8, 8),
-  );
+  mockPointerTarget(display);
   await waitFor(() => {
     expect(feedback).toHaveLength(3);
   });
@@ -591,10 +656,6 @@ async function inputPeer(features: string[]) {
 
 test("queued motion keeps the newest point on each side of clicks and keys", async () => {
   const { display, feedback } = await inputPeer([]);
-  Object.defineProperty(display, "setPointerCapture", {
-    value: vi.fn<(id: number) => void>(),
-    configurable: true,
-  });
   const options = {
     isPrimary: true,
     pointerId: 1,
