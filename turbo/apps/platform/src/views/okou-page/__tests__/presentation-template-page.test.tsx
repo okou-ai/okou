@@ -390,7 +390,12 @@ test("Add > Create lets a member preview a document, switch to Chart and keep th
   ).not.toBeInTheDocument();
 });
 
-test("an image opens at full size before Use adds it to the draft", async () => {
+async function openImageWithPendingCatalog() {
+  const gate = context.mocks.deferred<void>();
+  context.mocks.api(builtinTemplatesContract.get, async ({ respond }) => {
+    await gate.promise;
+    return respond(200, buildBuiltinTemplatesResponse());
+  });
   await setupPage({
     context,
     path: "/",
@@ -402,6 +407,27 @@ test("an image opens at full size before Use adds it to the draft", async () => 
   const editor = await screen.findByLabelText("Message");
   click(await findAction("button", "Image"));
   const page = await screen.findByRole("region", { name: "Image" });
+  return { editor, page, gate };
+}
+
+test("Image shows social covers in All before the catalog arrives and keeps them in place", async () => {
+  const { page, gate } = await openImageWithPendingCatalog();
+  const all = await within(page).findByRole("tabpanel", { name: "All" });
+  const card = getAction("button", "In Motion", all);
+  expect(card.querySelector("img")).toHaveAttribute(
+    "src",
+    expect.stringContaining("/in-motion/feed.webp"),
+  );
+  expect(within(all).queryByText("Bauhaus")).not.toBeInTheDocument();
+  card.focus();
+
+  gate.resolve();
+  await findAction("button", "Bauhaus", all);
+  expect(card).toHaveFocus();
+});
+
+test("an image opens at full size and can be used before the catalog arrives", async () => {
+  const { editor, page, gate } = await openImageWithPendingCatalog();
   click(await findAction("button", "Solar Veil", page));
   const modal = await screen.findByRole("dialog");
   const image = await within(modal).findByRole("img", { name: "Solar Veil" });
@@ -414,6 +440,7 @@ test("an image opens at full size before Use adds it to the draft", async () => 
   await waitFor(() => {
     expect(editor).toHaveTextContent("Solar Veil");
   });
+  gate.resolve();
 });
 
 test("slash Create in a thread previews a website and returns to the same draft", async () => {
