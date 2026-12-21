@@ -1039,6 +1039,12 @@ rewriting history so subsequent APK codes increase; rebuilding the same commit
 keeps the same code. Upgrade policy compares numeric components of `version`,
 independently of this Android installation identifier.
 
+The APK bundles `okou-node-android`. Release Please tracks this private JNI
+crate so a release of `ably-subscriber` or `okou-node` propagates to it through
+the Cargo workspace. A release of the JNI crate, including a bridge-only fix,
+triggers at least an Android patch release through `release-dependencies`.
+Direct Android changes can still request a larger bump in the same release.
+
 Release enables AGP's `optimization` pipeline: R8 removes unused code, optimizes
 and shortens identifiers, and shrinks resources using the default Android rules
 and dependency-provided consumer rules. Direct-distribution Release APKs also
@@ -1046,10 +1052,11 @@ restrict native libraries to ARM ABIs (`arm64-v8a` and `armeabi-v7a`), filter
 `resources.arsc` with `androidResources.localeFilters` to the app's 12 supported
 locales plus matching third-party library region configs (`pt-rBR`, `zh-rCN`,
 `zh-rTW`, `zh-rHK`), and enable `useLegacyPackaging = true` for `dex` and
-`jniLibs` via the Release variant API. This trades install-time extraction and
-roughly 3.6–4.5 MB of extracted on-device native library storage for a much
-smaller direct-download APK while keeping Debug builds uncompressed with all
-four ABIs (for emulator and instrumentation tests) and leaving
+`jniLibs` via the Release variant API. Compression reduces the download size.
+At install time Android extracts native libraries for the device ABI. To
+estimate their storage, sum the uncompressed sizes under `lib/<abi>/` in
+the APK. Debug builds keep all four ABIs uncompressed for
+emulator and instrumentation tests. The build leaves
 `useLegacyPackagingFromBundle` false for future Google Play App Bundle builds.
 Debug stays unoptimized. Run
 `./gradlew :app:assembleRelease` to build the optimized APK. The matching

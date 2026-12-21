@@ -81,6 +81,13 @@ for output, suffix in [('android_version', 'version'), ('android_tag', 'tag_name
     assert release['outputs'][output] == "${{ steps.release.outputs['android--" + suffix + "'] }}"
 assert 'publish-android' in jobs['update-rollback-dashboard']['needs']
 
+# A JNI-only fix has no android/ file for Release Please to match.
+config = json.loads((root / 'release-please-config.json').read_text())
+bridge = 'crates/okou-node-android'
+assert config['packages'][bridge]['release-type'] == 'rust'
+dependencies, = (p for p in config['plugins'] if p['type'] == 'release-dependencies')
+assert {'source': bridge, 'dependent': 'android', 'minimumBump': 'patch'} in dependencies['rules']
+
 # Execute the shared release action and Android's aggregate gate as Actions does.
 android_workflow = json.loads(subprocess.check_output(
     ['yq', '-o=json', 'explode(.)', str(root / '.github/workflows/android.yml')], text=True))
