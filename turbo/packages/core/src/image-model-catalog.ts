@@ -6,6 +6,8 @@
  */
 import {
   isImageModelId,
+  imageModelPickerOptions,
+  IMAGE_MODEL_CONFIGS,
   type ImageModelId,
 } from "@okouai/api-contracts/contracts/image-models";
 
@@ -18,7 +20,14 @@ export {
 } from "@okouai/api-contracts/contracts/image-models";
 export type ImageModel = ImageModelId;
 
-export const IMAGE_MODEL_ALIASES = {
+export const IMAGE_MODEL_PICKER_ALIASES = imageModelPickerOptions(null).map(
+  ({ value }) => {
+    return IMAGE_MODEL_CONFIGS[value].alias;
+  },
+);
+
+// Keep old aliases readable for usage records and jobs already in progress.
+const IMAGE_MODEL_ALIASES = {
   "recraft-v4.1-vector": "recraft/recraft-v4.1-vector",
   "seedream-5.5": "bytedance-seed/seedream-5-5",
   "krea-2-large": "krea/krea-2-large",

@@ -165,8 +165,8 @@ class ModelProviderIconsTest {
         val list = compose.onNode(hasScrollToIndexAction() and hasAnyAncestor(isDialog()))
         val sampleByVendor =
             listOf(
-                "gpt-image-2" to "GPT Image 2",
-                "google/nano-banana-2-lite" to "Nano Banana 2 Lite",
+                "openai/gpt-image-2.6-sunburst" to "GPT Image 2.6 Sunburst",
+                "google/gemini-nano-banana-3" to "Nano Banana 3",
                 "bytedance-seed/seedream-5-5" to "Seedream 5.5",
                 "recraft/recraft-v4.1-vector" to "Recraft V4.1 Vector",
                 "alibaba/qwen-image-3/text-to-image" to "Qwen Image 3",
@@ -188,18 +188,18 @@ class ModelProviderIconsTest {
     @Test
     fun freePlanImageModelPickerShowsEffectiveModelAndKeepsLeadingVendorIconsOnDisabledPaidRows() {
         renderBuiltInTools(currentImage = "fal-ai/flux-pro/v1.1", paidModels = false)
-        compose.onNodeWithText("GPT Image 2", substring = false).assertIsDisplayed()
+        compose.onNodeWithText("Nano Banana 3", substring = false).assertIsDisplayed()
         compose.onNodeWithText("Image generation model").assertIsEnabled().performClick()
-        val enabledRow = compose.onNode(dialogSelectable("GPT Image 2")).assertIsSelected()
+        val enabledRow = compose.onNode(dialogSelectable("Nano Banana 3")).assertIsSelected()
         compose.onNode(dialogSelectable("Flux Pro v1.1")).assertDoesNotExist()
         val disabledMatcher =
-            dialogSelectable("GPT Image 2.5 Flare") and
+            dialogSelectable("GPT Image 2.6 Sunburst") and
                 SemanticsMatcher.expectValue(
                     SemanticsProperties.StateDescription,
                     "Requires a paid plan",
                 )
         val disabledRow = compose.onNode(disabledMatcher).assertIsDisplayed().assertIsNotEnabled()
-        val rows = listOf("GPT Image 2" to enabledRow, "GPT Image 2.5 Flare" to disabledRow)
+        val rows = listOf("Nano Banana 3" to enabledRow, "GPT Image 2.6 Sunburst" to disabledRow)
         for ((title, row) in rows) {
             assertLeadingIconRow(
                 label = title,

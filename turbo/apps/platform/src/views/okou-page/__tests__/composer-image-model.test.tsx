@@ -60,7 +60,7 @@ test("The Image picker keeps the chat model available as an icon until Image is 
     screen.queryByRole("combobox", { name: "Image generation" }),
   ).toBeNull();
   click(await findFastControl("button", "Image"));
-  await expect(imageModelPicker()).resolves.toHaveTextContent("GPT Image 2");
+  await expect(imageModelPicker()).resolves.toHaveTextContent("Nano Banana 3");
   expect(trigger).not.toHaveTextContent("5.6 Sol");
   click(trigger);
   await screen.findByRole("dialog", { name: "Chat models" });
@@ -76,12 +76,7 @@ test("The Image picker keeps the chat model available as an icon until Image is 
 
 test("The composer lists available image models by vendor priority", async () => {
   const expectedOptions = [
-    ["GPT Image 2 $$$", "OpenAI"],
-    ["GPT Image 2.5 Flare Pro $$$", "OpenAI"],
-    ["GPT Image 2.5 Sunburst Pro $$$", "OpenAI"],
     ["GPT Image 2.6 Sunburst Pro $$$", "OpenAI"],
-    ["Nano Banana 2 Lite $$", "Google"],
-    ["Nano Banana 2.1 $$", "Google"],
     ["Nano Banana 3 $$", "Google"],
     ["Seedream 5.5 $$", "ByteDance"],
     ["Recraft V4.1 Vector Pro $$$", "Recraft"],
@@ -219,16 +214,16 @@ test("Rapid image model changes display immediately and save in selection order"
   await held.promise;
   expect(picker).toHaveTextContent("Qwen Image 3");
   click(picker);
-  click(await screen.findByRole("option", { name: /^Nano Banana 2 Lite /u }));
-  expect(picker).toHaveTextContent("Nano Banana 2 Lite");
+  click(await screen.findByRole("option", { name: /^Nano Banana 3 /u }));
+  expect(picker).toHaveTextContent("Nano Banana 3");
   expect(writes).toStrictEqual(["alibaba/qwen-image-3/text-to-image"]);
   release.resolve();
   await waitFor(() => {
     expect(writes).toStrictEqual([
       "alibaba/qwen-image-3/text-to-image",
-      "google/nano-banana-2-lite",
+      "google/gemini-nano-banana-3",
     ]);
-    expect(picker).toHaveTextContent("Nano Banana 2 Lite");
+    expect(picker).toHaveTextContent("Nano Banana 3");
   });
 });
 
@@ -262,7 +257,7 @@ test("A stale preference refresh cannot replace a confirmed image selection", as
   );
   await openHome();
   click(await findFastControl("button", "Image"));
-  await expect(imageModelPicker()).resolves.toHaveTextContent("GPT Image 2");
+  await expect(imageModelPicker()).resolves.toHaveTextContent("Nano Banana 3");
   const initialReads = reads;
   const picker = await chooseQwen();
   await waitFor(() => {
@@ -271,21 +266,22 @@ test("A stale preference refresh cannot replace a confirmed image selection", as
   });
   preference = {
     ...saved,
-    selectedImageModel: "google/nano-banana-2-lite",
+    selectedImageModel: null,
+    selectedExpandedImageModel: "bytedance-seed/seedream-5-5",
     updatedAt: "2026-12-04T07:00:01.000Z",
   };
   context.mocks.ably.trigger("userPreferenceChanged", {
     kinds: ["defaultImageModel"],
   });
   await waitFor(() => {
-    expect(picker).toHaveTextContent("Nano Banana 2 Lite");
+    expect(picker).toHaveTextContent("Seedream 5.5");
   });
   preference = stale;
   context.mocks.ably.trigger("userPreferenceChanged", {
     kinds: ["defaultImageModel"],
   });
   await waitFor(() => {
-    expect(picker).toHaveTextContent("GPT Image 2");
+    expect(picker).toHaveTextContent("Nano Banana 3");
   });
 });
 
@@ -309,7 +305,7 @@ async function clickRestrictedImageModel(role: "admin" | "member") {
   });
   await userEvent.click(picker);
   const restricted = await screen.findByRole("option", {
-    name: /GPT Image 2\.5 Sunburst/u,
+    name: /GPT Image 2\.6 Sunburst/u,
   });
   await userEvent.click(within(restricted).getByText("Pro"));
   return picker;
@@ -329,9 +325,9 @@ test("A free member can open the existing upgrade dialog from an image model wit
   await waitFor(() => {
     expect(picker).toHaveFocus();
   });
-  expect(picker).toHaveTextContent("GPT Image 2");
+  expect(picker).toHaveTextContent("Nano Banana 3");
   await userEvent.keyboard("{Enter}");
   await expect(
-    screen.findByRole("option", { name: /GPT Image 2\.5 Sunburst/u }),
+    screen.findByRole("option", { name: /GPT Image 2\.6 Sunburst/u }),
   ).resolves.toBeVisible();
 });

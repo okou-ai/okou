@@ -98,13 +98,13 @@ test("An image prompt reaches the new conversation after the disabled tool is en
   click(await findFastControl("button", "Image"));
   const picker = await findImagePicker("Off");
   click(picker);
-  click(await screen.findByRole("option", { name: "GPT Image 2 $$$" }));
+  click(await screen.findByRole("option", { name: "Nano Banana 3 $$" }));
   await saving.promise;
   await waitFor(() => {
     expect(picker).toBeDisabled();
   });
   confirm.resolve();
-  await findImagePicker("GPT Image 2");
+  await findImagePicker("Nano Banana 3");
   await expect(
     findFastControl("button", "Remove Image"),
   ).resolves.toBeEnabled();

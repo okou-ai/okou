@@ -20,6 +20,7 @@ import {
 import {
   DEFAULT_IMAGE_MODEL,
   IMAGE_MODEL_CONFIGS,
+  IMAGE_MODEL_PICKER_ALIASES,
 } from "@okouai/core/image-model-catalog";
 import {
   getConnectorGenerationType,
@@ -45,7 +46,7 @@ const BUILT_IN_GENERATION_COMMANDS: Partial<
   image: {
     label: "Built-in image generation",
     command: "okou generate image --provider built-in -h",
-    description: `Models: Uses ${IMAGE_MODEL_SETTING_SUMMARY}. Available: OpenAI: gpt-image-2.5-flare, gpt-image-2.5-sunburst; fal.ai: gpt-image-2, flux-2-pro, ideogram-4, flux-pro-1.1, flux-pro-1.1-ultra, qwen-image-3, seedream4, nano-banana-2, nano-banana-2-lite`,
+    description: `Models: Uses ${IMAGE_MODEL_SETTING_SUMMARY}. Available: ${IMAGE_MODEL_PICKER_ALIASES.join(", ")}`,
   },
   presentation: {
     label: "Built-in presentation generation",
