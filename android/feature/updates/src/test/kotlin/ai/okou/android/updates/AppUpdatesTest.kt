@@ -116,6 +116,8 @@ class AppUpdatesTest {
             assertEquals(UpdateTransfer.Waiting(release), owner.ui.transfer)
             assertFalse(owner.download(release))
             assertEquals(release, store.record?.target)
+            // The selected target is already saved for the pending network retry.
+            store.fail = true
             service.transfer = CompletableDeferred(File("verified.apk"))
             advanceTimeBy(7_999)
             assertEquals(listOf(release), service.downloadedReleases)
@@ -153,6 +155,7 @@ class AppUpdatesTest {
             advance(6_000)
             assertEquals(List(3) { release }, service.downloadedReleases)
             assertEquals(UpdateTransfer.Failed, owner.ui.transfer)
+            assertEquals(UpdateProblem.Download, owner.ui.problem)
         }
     }
 
@@ -509,6 +512,33 @@ class AppUpdatesTest {
             assertTrue(owner.ui.required)
             assertEquals(UpdateCheck.Checked, owner.ui.check)
             assertEquals(UpdateProblem.Storage, owner.ui.problem)
+        }
+    }
+
+    @Test
+    fun failedTargetSaveKeepsTheRequiredReleaseForManualRetry() = runTest {
+        val release = updateRelease()
+        val service =
+            ControlledUpdates().apply { response = AndroidUpdates(release.version, release) }
+        val store = MemoryUpdateStore()
+        withUpdates(service, store) { owner ->
+            checkIdle(owner)
+            store.fail = true
+            assertTrue(downloadNow(owner, release))
+            assertEquals(UpdateTransfer.Failed, owner.ui.transfer)
+            assertEquals(UpdateProblem.Storage, owner.ui.problem)
+            assertTrue(owner.ui.required)
+            assertEquals(release, owner.ui.displayedRelease)
+            assertTrue(owner.ui.canDownload)
+            assertTrue(service.downloadedReleases.isEmpty())
+
+            store.fail = false
+            service.transfer.complete(File("verified.apk"))
+            assertTrue(downloadNow(owner, release))
+            assertEquals(listOf(release), service.downloadedReleases)
+            assertEquals(release, store.record?.target)
+            assertEquals(UpdateTransfer.Ready(release), owner.ui.transfer)
+            assertNull(owner.ui.problem)
         }
     }
 
