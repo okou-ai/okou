@@ -41,8 +41,8 @@ final class ThreadListSyncTests: XCTestCase {
     XCTAssertEqual(updated.eventIDs, Set((1...10).map(eventIdentity)))
     XCTAssertEqual(updated.cursor, ChatCacheCursor(eventID: eventIdentity(10), seqID: 10))
 
-    let initial = await app.restoreThreadList()
-    let restored = try XCTUnwrap(initial)
+    let cached = await app.restoreThreadList()
+    let restored = try XCTUnwrap(cached)
     XCTAssertEqual(restored.list.threads, updated.threads)
     let other = ChatSync(client: fixture.client, cache: directory.cache(scope: listScope(fixture)))
     try await other.markThreadUnavailable(newThread)
@@ -71,8 +71,8 @@ final class ThreadListSyncTests: XCTestCase {
     let app = ChatSync(client: fixture.client, cache: directory.cache(scope: listScope(fixture)))
     let writer = directory.cache(scope: listScope(fixture))
     try await replaceSnapshot(in: writer, thread: fixtureThread)
-    let initial = await app.restoreThreadList()
-    let restored = try XCTUnwrap(initial)
+    let cached = await app.restoreThreadList()
+    let restored = try XCTUnwrap(cached)
     XCTAssertEqual(restored.list.threads.map(\.id), [fixtureThread])
 
     try await replaceSnapshot(in: writer, thread: newThread)
@@ -98,8 +98,8 @@ final class ThreadListSyncTests: XCTestCase {
     let app = ChatSync(client: fixture.client, cache: directory.cache(scope: listScope(fixture)))
     let writer = directory.cache(scope: listScope(fixture))
     try await replaceSnapshot(in: writer, thread: fixtureThread)
-    let initial = await app.restoreThreadList()
-    let restored = try XCTUnwrap(initial)
+    let cached = await app.restoreThreadList()
+    let restored = try XCTUnwrap(cached)
     XCTAssertEqual(restored.list.threads.map(\.id), [fixtureThread])
     let refresh = Task { try await app.threadList(reusing: restored.seed) }
     addTeardownBlock {
