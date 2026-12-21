@@ -169,6 +169,7 @@ final class WorkspaceConversations {
 
 extension WorkspaceStore {
   func reduceMemory() async {
+    list.discardStartupList()
     searchArtifacts.reads.reduceMemory()
     await residentConversations.reduceMemory()
   }
