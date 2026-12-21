@@ -10,7 +10,18 @@ needs repair remain selectable with `Reconnect required`. Hide the Model entry
 once `Okou` is confirmed as the sole selectable option and selected (keeping it
 visible when a specific model is saved so the user can switch back to `Okou`).
 Hold the entry disabled if the catalog is unknown (announcing failure status
-when terminal).
+when terminal). Show a cached, confirmed default when available. Otherwise
+keep the value placeholder until the first response instead of assuming `Okou`.
+
+Settings, Chat and the periodic sync share each successful models response.
+Publish the available choices and the member's default together, even on first
+load. A page that needs models can replace a slow periodic request. Other
+visible consumers share the page request, and its success starts the next
+ten-minute interval. A late cache restore must never restart a failed request
+or bring back a selection after access is denied.
+A superseded response cannot change the selection or
+restore unavailable choices. Keep explicit draft and conversation settings
+independent of the member default.
 
 | Area             | Specification                                                                                                                                                                                          |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -21,15 +32,24 @@ when terminal).
 
 Selecting a model keeps the panel open, resets to standard mode when switching
 models (restoring prior supported effort when returning to a prior model), and
-reverts only failed saves with a panel or source Snackbar. If focused Fast mode
+reverts only failed saves with a panel or source Snackbar. If an account change
+resets the default while a save is pending, keep the edit visible and roll back
+to the latest confirmed selection if the save fails. A late successful save
+must also respect a newer server selection after disconnect, regardless of
+which response reaches the device first. If focused Fast mode
 disappears on model change, move focus to the selected model or Back.
 
 ## Model accounts and quota
 
 Display personal workspace linked subscriptions in **ChatGPT**, **Claude**,
-then **Google AI** order (show Google AI whenever at least one Google AI
-account is linked; keep cold skeletons and `No accounts connected` rows limited
-to ChatGPT and Claude). Lead each provider heading with a `16dp` monochrome
+then **Google AI** order. Show Google AI when adding is enabled or an account
+is already linked. When opened from Settings, keep observing its workspace
+switch read and update the open provider picker as soon as eligibility arrives.
+Direct recovery uses the conversation's last known value and never waits for
+or starts a switch read.
+Existing Google AI accounts remain manageable even before eligibility is
+known or when adding is disabled. Keep cold skeletons limited to ChatGPT and Claude.
+Lead each provider heading with a `16dp` monochrome
 provider mark (`OpenAI`, `Anthropic`, `Google Gemini`) in `OnSurfaceVariant`
 (`8dp` gap, merged accessibility heading).
 
@@ -40,14 +60,44 @@ provider mark (`OpenAI`, `Anthropic`, `Google Gemini`) in `OnSurfaceVariant`
   visible name line rather than showing `Account N` or a UUID, keeping a
   numbered TalkBack description so multiple hidden accounts stay distinct),
   optional `OnSurfaceVariant` plan / `Reconnect required` supporting line (with
-  disabled radio and independent `Reconnect on Web` action when repair is
+  disabled radio and independent `Reconnect` action when repair is
   needed), and a trailing Material 3 `RadioButton` in a `24dp` slot (swapping
   to a `20dp` `Primary` spinner announcing `Switching…` while switching;
   `Couldn’t switch model accounts.` on failure).
+- **Account actions:** Keep the radio row separate from a trailing `48dp`
+  horizontal More button. Give each button an account-specific accessible
+  name. Use the [shared action menu, adaptive panel and confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs).
+  Offer `Reconnect` and `Disconnect` in the menu. Confirm disconnection
+  with the account name (provider when hidden) and impact on future runs.
+  Disconnecting leaves the provider subscription intact.
+  If a refresh removes the selected account, close its pending confirmation
+  or sign-in panel. An already submitted request can cause that refresh.
+  Wait for its receipt before reporting success or offering another attempt.
 - **Empty & refresh:** Display cached accounts/quotas immediately and refresh
-  on open, foreground return, and Web return. Show `No model accounts
-  connected` when no visible accounts exist; Web connect/manage links use
-  [External links](../shared/layout-and-navigation.md#external-links).
+  on open, foreground return and confirmed changes. After a confirmed change,
+  refresh the available models and default selection together. When returning
+  from Model accounts to Settings or directly to Chat, refresh both values
+  even if the app missed a change notification from another device. Keep
+  the last authorized selection through a failed refresh, even after reopening
+  the app, until a successful refresh updates it. A newer account change still
+  triggers a refresh if an earlier read fails. Never infer the default from
+  the list of available models.
+  In the illustrated empty state, offer `Connect account` with a provider picker.
+  In a populated list, show a provider action below its accounts (`Connect account`
+  when empty, `Add account` otherwise) when adding is allowed.
+- **Authorization:** Open one adaptive panel titled by action and provider.
+  Explain that signing in with a different account replaces the selected
+  connection. Open the sign-in URL using [External links](../shared/layout-and-navigation.md#external-links).
+  For ChatGPT show a selectable monospace `titleLarge` verification code
+  and poll at the supplied interval. If a new sign-in replaces the session,
+  stop polling, remove the old code and offer `Try again`.
+  For Claude and Google AI use a labeled
+  sensitive field for the authorization code or final redirect URL respectively.
+  Keep secrets out of saved state. Confirm only on a successful server receipt.
+  Use the panel Snackbar for browser launch failures. Keep rejected input in
+  the focused field with a supporting error. For Claude also offer
+  `Restart sign-in` in the browser action slot because a rejected grant can
+  end that session. Allow restarting expired authorization for each provider.
 - **Quota windows:** Determinate `4dp` Material 3 `LinearProgressIndicator`
   (`Primary` fill / `SecondaryContainer` track) with tabular percentage and
   renewal time in `bodyMedium` (single window spans full width; multiple
@@ -219,6 +269,17 @@ to Settings Overview.
 - Verify Model accounts switching spinner, hidden-identity TalkBack labels,
   overall vs. model-scoped weekly quota propagation, `< 24h` reset expiry
   `Error` highlight, and idempotent reset confirmation.
+- Verify empty and populated add paths, gated Google AI, repair, browser
+  return, cancellation, expiry, code rejection, and removing a standby,
+  active or last account. Check independent menu and radio targets at
+  `320dp` with large text and both themes.
+- Disconnect the last account elsewhere while Model accounts is open. Return
+  to Settings and verify the new default, including after a failed save.
+  Check that a late refresh cannot overwrite a newer confirmed edit or
+  restore an unavailable model when the picker and periodic refresh overlap.
+  Also disconnect a different provider while keeping the same default.
+  On a cold start, open New chat before the initial sync completes and check
+  that the page response confirms the model without overriding an edited draft.
 - Verify Model usage chart scrubbing/keyboard selection, `By model` highlight
   toggle, and empty billing-period/zero-usage states.
 - Verify Credit balance and Credit usage are sibling entries on Settings

@@ -138,6 +138,66 @@ interface SettingsApi {
         @QueryMap parameters: Map<String, String>,
     ): Response<UsageSubscriptionTokens>
 
+    @POST("/api/model-providers/codex/device-auth/sessions")
+    suspend fun `startCodexAccountAuth`(
+        @Header("Authorization") token: String,
+        @Body body: StartCodexAccountAuthRequest,
+    ): Response<StartCodexAccountAuthResult>
+
+    @POST("/api/model-providers/codex/device-auth/sessions/complete")
+    suspend fun `completeCodexAccountAuth`(
+        @Header("Authorization") token: String,
+        @Body body: CompleteCodexAccountAuthRequest,
+    ): Response<CompleteCodexAccountAuthResult>
+
+    @POST("/api/model-providers/codex/device-auth/sessions/cancel")
+    suspend fun `cancelCodexAccountAuth`(
+        @Header("Authorization") token: String,
+        @Body body: CancelCodexAccountAuthRequest,
+    ): Response<CancelCodexAccountAuthResult>
+
+    @POST("/api/model-providers/claude-code/device-auth/sessions")
+    suspend fun `startClaudeAccountAuth`(
+        @Header("Authorization") token: String,
+        @Body body: StartClaudeAccountAuthRequest,
+    ): Response<StartClaudeAccountAuthResult>
+
+    @POST("/api/model-providers/claude-code/device-auth/sessions/complete")
+    suspend fun `completeClaudeAccountAuth`(
+        @Header("Authorization") token: String,
+        @Body body: CompleteClaudeAccountAuthRequest,
+    ): Response<CompleteClaudeAccountAuthResult>
+
+    @POST("/api/model-providers/claude-code/device-auth/sessions/cancel")
+    suspend fun `cancelClaudeAccountAuth`(
+        @Header("Authorization") token: String,
+        @Body body: CancelClaudeAccountAuthRequest,
+    ): Response<CancelClaudeAccountAuthResult>
+
+    @POST("/api/model-providers/antigravity/device-auth/sessions")
+    suspend fun `startGoogleAiAccountAuth`(
+        @Header("Authorization") token: String,
+        @Body body: StartGoogleAiAccountAuthRequest,
+    ): Response<StartGoogleAiAccountAuthResult>
+
+    @POST("/api/model-providers/antigravity/device-auth/sessions/complete")
+    suspend fun `completeGoogleAiAccountAuth`(
+        @Header("Authorization") token: String,
+        @Body body: CompleteGoogleAiAccountAuthRequest,
+    ): Response<CompleteGoogleAiAccountAuthResult>
+
+    @POST("/api/model-providers/antigravity/device-auth/sessions/cancel")
+    suspend fun `cancelGoogleAiAccountAuth`(
+        @Header("Authorization") token: String,
+        @Body body: CancelGoogleAiAccountAuthRequest,
+    ): Response<CancelGoogleAiAccountAuthResult>
+
+    @DELETE("/api/me/model-provider-accounts/{id}")
+    suspend fun `disconnectModelAccount`(
+        @Header("Authorization") token: String,
+        @Path("id") `pathId`: String,
+    ): Response<Unit>
+
     @GET("/api/usage/record")
     suspend fun `usageRecordWire`(
         @Header("Authorization") token: String,

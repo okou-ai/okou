@@ -1,5 +1,5 @@
 import type { SimpleStreamOptions } from "@earendil-works/pi-ai";
-import { classifyProviderFailure } from "@okouai/api-contracts/contracts/provider-failure";
+import { classifyProviderFailure } from "./provider-failure";
 
 /**
  * Restate an opaque provider error body as the adapter's own JSON envelope.

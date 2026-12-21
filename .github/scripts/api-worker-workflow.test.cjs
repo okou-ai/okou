@@ -236,14 +236,19 @@ test("production release requires a verified API Worker before reporting success
       [
         "-c",
         `
-      curl() { printf '%s\n' "$PROJECT_RESPONSE"; }
+      curl() {
+        [[ "$*" != *"$VERCEL_TOKEN"* ]] || return 1
+        read -r header || return 1
+        [[ "$header" == "Authorization: Bearer $VERCEL_TOKEN" ]] || return 1
+        printf '%s\n' "$PROJECT_RESPONSE"
+      }
       ${field(cronCheck, "run", 8)}
     `,
       ],
       {
         env: {
           PATH: process.env.PATH,
-          VERCEL_TOKEN: "test",
+          VERCEL_TOKEN: "fixture-vercel-secret",
           PROJECT: "api",
           TEAM: "team",
           PROJECT_RESPONSE: JSON.stringify({

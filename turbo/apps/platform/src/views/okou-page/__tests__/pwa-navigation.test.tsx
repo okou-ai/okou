@@ -183,8 +183,9 @@ test("pwa-navigation-007 History and Back both animate the return to Chats while
   ]);
 });
 test("pwa-navigation-008 The home tab opens a conversation and a fresh compose route with forward transitions", async () => {
+  const telemetry = context.mocks.sentry();
   const transition = mobile(true);
-  await enterMobile();
+  await enterMobile("/?diagnostic_token=private-source#private-fragment");
   const chats = await findFastControl("link", "Chats", tabBar());
   expect(chats).toHaveAttribute("aria-current", "page");
   expect(chats).toHaveAttribute("href", "/");
@@ -199,6 +200,31 @@ test("pwa-navigation-008 The home tab opens a conversation and a fresh compose r
   click(back);
   await expect(screen.findByText(current.title!)).resolves.toBeVisible();
   expect(location.pathname).toBe("/");
+  const diagnostics = telemetry.breadcrumbs.filter((breadcrumb) => {
+    return breadcrumb.category === "navigation.view_transition";
+  });
+  expect(diagnostics).toContainEqual(
+    expect.objectContaining({
+      data: expect.objectContaining({
+        phase: "started",
+        from_pathname: "/",
+        to_pathname: `/chats/${current.id}`,
+      }),
+    }),
+  );
+  expect(diagnostics).toContainEqual(
+    expect.objectContaining({
+      data: expect.objectContaining({
+        phase: "navigation_completed",
+        from_pathname: "/",
+        to_pathname: "/",
+      }),
+    }),
+  );
+  const recorded = JSON.stringify(diagnostics);
+  expect(recorded).not.toContain("private-source");
+  expect(recorded).not.toContain("private-fragment");
+  expect(recorded).not.toContain("compose=1");
 });
 test("pwa-navigation-009 A browser edge swipe restores Chats without a second slide", async () => {
   const transition = mobile(false);

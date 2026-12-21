@@ -65,7 +65,7 @@ export function officialTemplatePreviewContentType(
 
 // The official catalog and welcome assets own these resources. Match complete
 // URLs, never a static-host prefix that could admit unrelated executable HTML.
-const officialPreviewUrls = Object.freeze([
+export const officialPreviewUrls = Object.freeze([
   ...new Set(
     SOCIAL_DESIGNS.flatMap((design) => {
       return SOCIAL_FORMATS.map((format) => {

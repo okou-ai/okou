@@ -2062,8 +2062,9 @@ jobs:
           PROJECT: ${{ vars.VERCEL_PROJECT_ID_API }}
         run: |
           set -euo pipefail
-          curl -fsS --max-time 20 -H "Authorization: Bearer $VERCEL_TOKEN" \
-            "https://api.vercel.com/v9/projects/$PROJECT?teamId=$TEAM" |
+          printf 'Authorization: Bearer %s\n' "$VERCEL_TOKEN" |
+            curl --disable -fsS --max-time 20 --header @- \
+              "https://api.vercel.com/v9/projects/$PROJECT?teamId=$TEAM" |
             jq -e --arg project "$PROJECT" --arg team "$TEAM" '
               .id == $project and .accountId == $team and
               (.crons == null or .crons.definitions == [])

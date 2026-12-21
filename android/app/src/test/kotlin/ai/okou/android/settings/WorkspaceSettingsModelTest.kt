@@ -649,17 +649,54 @@ internal class WorkspaceSettingsRealtimeTest : WorkspaceSettingsModelTestFixture
         }
 
     @Test
+    fun returningFromAccountsReflectsDisconnectionOnAnotherDevice() = withSettingsSession { api ->
+        SettingsApiFixture(api)
+        val models = DefaultModelApiFixture(api)
+        val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
+        var disconnected = false
+        val service =
+            object : WorkspaceSession by api.service {
+                override suspend fun recoverySubscriptions() =
+                    if (disconnected) ModelAccountSubscriptions(emptyList())
+                    else api.service.recoverySubscriptions()
+            }
+        val m = settings(api, service = service, realtimeInvalidations = invalidations)
+        val defaults = m.defaultModel
+        fun navigate(page: Dest?) {
+            m.visible(page, fromSettings = true)
+            defaults.showSettings(page)
+        }
+
+        defaults.foreground(true)
+        navigate(null)
+        val _ = defaults.state.first { it.record?.lastRefreshMillis != null }
+        navigate(Dest.Overview)
+        assertEquals("gpt-test", defaults.state.first { it.options != null }.selectedModel)
+        navigate(Dest.ModelAccounts)
+        val _ = m.uiState.first { !it.accounts.value.isNullOrEmpty() }
+
+        // The account notice can precede the server's default selection repair.
+        disconnected = true
+        models.onlyAuto = true
+        invalidations.emit(WorkspaceSettingsRealtimeInvalidation(runModels = true))
+        val _ = m.uiState.first { it.accounts.value?.isEmpty() == true }
+        models.selectAutoElsewhere()
+        navigate(Dest.Overview)
+        val refreshed = defaults.state.first { it.options?.choices?.isEmpty() == true }
+        assertEquals("auto", refreshed.selectedModel)
+    }
+
+    @Test
     fun conversationRealtimeInvalidationUsesSingleModelsRead() = withSettingsSession { api ->
-        DefaultModelApiFixture(api)
-        var afterRealtimeRead: CompletableDeferred<Unit>? = null
+        // Waiting for HTTP inside runTest can advance virtual time to the next periodic sync.
+        val fixture = DefaultModelApiFixture(api)
+        var catalog = api.service.userModels()
+        fixture.selectAutoElsewhere()
+        val updated = api.service.userModels()
         var modelReads = 0
         val service =
             object : WorkspaceSession by api.service {
-                override suspend fun userModels() =
-                    api.service.userModels().also {
-                        modelReads++
-                        afterRealtimeRead?.complete(Unit)
-                    }
+                override suspend fun userModels() = catalog.also { modelReads++ }
             }
         val invalidations = MutableSharedFlow<WorkspaceSettingsRealtimeInvalidation>()
         val m = settings(api, service = service, realtimeInvalidations = invalidations)
@@ -672,14 +709,14 @@ internal class WorkspaceSettingsRealtimeTest : WorkspaceSettingsModelTestFixture
                 it.options != null && it.record?.lastRefreshMillis != null
             }
         runCurrent()
-        val readsAfterOpen = modelReads
+        assertEquals(1, modelReads)
+        assertEquals("gpt-test", m.defaultModel.state.value.selectedModel)
 
-        val refreshed = CompletableDeferred<Unit>()
-        afterRealtimeRead = refreshed
+        catalog = updated
         invalidations.emit(WorkspaceSettingsRealtimeInvalidation(runModels = true))
-        refreshed.await()
         runCurrent()
-        assertEquals(readsAfterOpen + 1, modelReads)
+        assertEquals(2, modelReads)
+        assertEquals("auto", m.defaultModel.state.value.selectedModel)
     }
 
     @Test

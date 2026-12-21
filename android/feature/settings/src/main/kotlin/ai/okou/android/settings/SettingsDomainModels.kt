@@ -1,9 +1,11 @@
 package ai.okou.android.settings
 
 import ai.okou.android.api.generated.CanonicalOptional
+import kotlin.time.Instant
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.JsonIgnoreUnknownKeys
 
 @Serializable
@@ -52,6 +54,7 @@ data class DefaultModelPreference(
     val modelSettings: Map<String, ModelSetting>,
     val selectedImageModel: String? = null,
     val selectedExpandedImageModel: String? = null,
+    @Transient val updatedAt: Instant? = null,
 )
 
 data class ModelSettingsPatch(val model: String, val effort: ModelEffort)

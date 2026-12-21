@@ -29,11 +29,7 @@ internal class ChatModelPickerState(
 
     // A confirmed "auto" and an unread preference both resolve to a null picker ID.
     val selectionKnown =
-        thread != null ||
-            draft != null ||
-            draftReady &&
-                (defaults.record?.confirmed?.selectedModel != null ||
-                    defaults.record?.lastRefreshMillis != null)
+        thread != null || draft != null || draftReady && defaults.confirmedSelectionKnown
     val visible =
         !selectionKnown ||
             selectedId != null ||

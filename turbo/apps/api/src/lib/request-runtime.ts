@@ -22,7 +22,6 @@ export interface RequestRuntime {
   readonly waitUntil: (work: Promise<unknown>) => void;
   readonly traceQuery: (
     name: string,
-    sql: string | undefined,
     execute: (span: RequestQuerySpan) => Promise<unknown>,
   ) => Promise<unknown>;
   readonly observeHttp: (method: string, route: string, status: number) => void;

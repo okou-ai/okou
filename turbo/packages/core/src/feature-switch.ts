@@ -145,8 +145,7 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     maintainer: "ethan@okou.ai",
     description:
       "Allow eligible Runs to register and connect to temporary nodes by Thread.",
-    enabled: false,
-    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+    enabled: true,
   },
   [FeatureSwitchKey.RemoteBatchApproval]: {
     maintainer: "ethan@okou.ai",

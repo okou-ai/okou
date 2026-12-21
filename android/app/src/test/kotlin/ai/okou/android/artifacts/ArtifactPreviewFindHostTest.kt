@@ -7,6 +7,7 @@ import ai.okou.android.chat.LocalFilePreviewKind
 import ai.okou.android.chat.LocalFileViewer
 import ai.okou.android.chat.ModalLocalFileViewerDialog
 import ai.okou.android.runWithManualClock
+import android.content.ClipboardManager
 import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
@@ -55,6 +56,14 @@ import org.robolectric.shadows.ShadowDialog
 class ArtifactPreviewFindHostTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
+
+    private fun clipboardText() =
+        compose.activity
+            .getSystemService(ClipboardManager::class.java)
+            .primaryClip
+            ?.getItemAt(0)
+            ?.text
+            ?.toString()
 
     private fun buildZipFile(name: String, entries: List<Pair<String, String>>): File {
         val file = temporary.newFile(name)
@@ -136,7 +145,7 @@ class ArtifactPreviewFindHostTest {
     }
 
     @Test
-    fun overflowMenuPlacesFindFirstOnTextAndMarkdown() {
+    fun overflowMenuCopiesOnlyTheCurrentTextOrMarkdownSourceAfterFind() {
         val logFile = temporary.newFile("server.log").apply { writeText("INFO ready\nERROR boom") }
         val mdFile = temporary.newFile("guide.md").apply { writeText("# Heading\nSome markdown") }
         val items =
@@ -183,7 +192,12 @@ class ArtifactPreviewFindHostTest {
                 .onNode(hasAnyAncestor(hasTestTag("workspace_popup")) and hasText("Save file"))
                 .assertIsDisplayed()
                 .getUnclippedBoundsInRoot()
-        assertTrue("Expected Find to be placed before Save file", findBounds.top < saveBounds.top)
+        val copy = compose.onNodeWithText("Copy content")
+        val copyBounds = copy.assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(findBounds.top < copyBounds.top && copyBounds.top < saveBounds.top)
+        copy.performClick()
+        compose.waitUntil(5_000) { clipboardText() == "INFO ready\nERROR boom" }
+        compose.onNodeWithContentDescription("More actions").performClick()
 
         // The Markdown page gets a fresh Find action after switching from the log.
         compose
@@ -201,10 +215,46 @@ class ArtifactPreviewFindHostTest {
         val save =
             compose.onNode(hasAnyAncestor(hasTestTag("workspace_popup")) and hasText("Save file"))
         assertTrue(find.getUnclippedBoundsInRoot().top < save.getUnclippedBoundsInRoot().top)
+        copy.performClick()
+        compose.waitUntil(5_000) { clipboardText() == "# Heading\nSome markdown" }
+        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Find"), 5_000)
         find.performClick()
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
         compose.onNodeWithTag("artifact_find_input").performTextInput("heading")
         compose.waitUntilExactlyOneExists(hasText("1 / 1"), 5_000)
+    }
+
+    @Test
+    fun truncatedLogCopiesOnlyThePreparedPrefixAndLosesCopyWhenAccessIsRevoked() {
+        val file =
+            temporary.newFile("large.log").apply {
+                writeText("complete line\n" + "x".repeat(MAX_ARTIFACT_TEXT_BYTES.toInt()))
+            }
+        val item =
+            LocalFilePreviewItem(
+                accessKey = "large-log",
+                kind = LocalFilePreviewKind.Document,
+                filename = file.name,
+                contentType = "text/plain",
+                size = file.length(),
+                file = LocalFileState.Ready(file),
+            )
+        var allowed by mutableStateOf(true)
+        compose.setContent {
+            OkouTheme(dark = false) {
+                LocalFileViewer(item = item, wide = false, onBack = {}, canAccess = { allowed })
+            }
+        }
+        compose.waitUntilExactlyOneExists(hasText("complete line"), 5_000)
+        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.onNodeWithText("Copy preview").performClick()
+        compose.waitUntil(5_000) { clipboardText() == "complete line" }
+        compose.runOnIdle { allowed = false }
+        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.onNodeWithText("Find").assertIsDisplayed()
+        compose.onNodeWithText("Copy preview").assertDoesNotExist()
+        compose.onNodeWithText("Copy content").assertDoesNotExist()
     }
 
     @Test
@@ -228,6 +278,9 @@ class ArtifactPreviewFindHostTest {
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_zip_entry_0"), 5_000)
         compose.onNodeWithTag("artifact_zip_entry_0").performClick()
         compose.waitUntilExactlyOneExists(hasText("Steps"), 5_000)
+        compose.onNodeWithContentDescription("More actions").performClick()
+        compose.onNodeWithText("Copy content").performClick()
+        compose.waitUntil(5_000) { clipboardText() == "# Steps\n\n- Step one\n- Step two" }
         compose.onNodeWithContentDescription("More actions").performClick()
         compose.waitUntilExactlyOneExists(hasText("Find"), 5_000)
         compose.onNodeWithText("Find").performClick()

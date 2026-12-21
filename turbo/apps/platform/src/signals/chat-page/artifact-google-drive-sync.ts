@@ -48,6 +48,7 @@ type ArtifactGoogleDriveSyncResult =
       >;
     }
   | { readonly kind: "uploaded"; readonly file: GoogleDriveUploadedFile }
+  | { readonly kind: "storage-full" }
   | { readonly kind: "conversion-unconfirmed" };
 
 export const uploadArtifactToGoogleDrive$ = command(
@@ -68,10 +69,17 @@ export const uploadArtifactToGoogleDrive$ = command(
         },
         fetchOptions: { signal },
       }),
-      [200, 403],
+      [200, 400, 403],
       signal,
     );
     signal.throwIfAborted();
+    if (
+      attempted.status === 400 &&
+      attempted.body.error.code === "GOOGLE_DRIVE_STORAGE_FULL"
+    ) {
+      toast.error(attempted.body.error.message);
+      return { kind: "storage-full" };
+    }
     if (
       attempted.status === 403 &&
       attempted.body.error.code === "GOOGLE_DRIVE_SCOPE_REQUIRED" &&
@@ -233,9 +241,9 @@ export const syncArtifactAndRefresh$ = command(
       });
       return;
     }
-    if (result.kind === "uploaded") {
-      // An already accepted upload can finish after another request finds
-      // that the account now needs consent.
+    if (result.kind === "uploaded" || result.kind === "storage-full") {
+      // A full Drive is still connected. Keep it ready for manual retry
+      // unless another request has since found that it needs consent.
       const pendingScope = account?.recovery;
       const needsReconnect =
         pendingScope !== undefined && pendingScope !== scopeAtStart;
@@ -249,7 +257,9 @@ export const syncArtifactAndRefresh$ = command(
           ready: !needsReconnect,
           ...(needsReconnect ? { recovery: pendingScope } : {}),
           googleImport:
-            params.mode === "google" ? result.file : account?.googleImport,
+            result.kind === "uploaded" && params.mode === "google"
+              ? result.file
+              : account?.googleImport,
         }),
       );
     } else if (account) {
