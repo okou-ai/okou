@@ -322,8 +322,8 @@ private fun ArtifactCodePreview(
     previewTag: String,
     sourceTag: String,
     onCopyFeedback: ((CopyFeedbackNotice) -> Unit)?,
-    diff: UnifiedDiff? = null,
     modifier: Modifier = Modifier,
+    diff: UnifiedDiff? = null,
     active: Boolean = true,
     find: PreviewFindController? = null,
     selectionActive: () -> Boolean = { false },
@@ -420,6 +420,7 @@ private fun ArtifactCodePreview(
             textLayout,
             jump?.let { it.offset..it.offset },
             jump,
+            viewportHeightPx = navigation.scrollState.viewportSize,
         )
     }
     Surface(

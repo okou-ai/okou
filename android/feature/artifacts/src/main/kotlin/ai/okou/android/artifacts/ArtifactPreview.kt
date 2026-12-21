@@ -146,7 +146,11 @@ fun ArtifactReadingPreviewFrame(
                 ),
             contentAlignment = Alignment.TopCenter,
         ) {
-            DiffReadingArea((structured as? ArtifactStructuredText.Code)?.diff, active) { reading ->
+            DiffReadingArea(
+                (structured as? ArtifactStructuredText.Code)?.diff,
+                active,
+                scrollState,
+            ) { reading ->
                 Column(
                     reading
                         .widthIn(max = 768.dp)

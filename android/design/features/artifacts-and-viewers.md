@@ -307,6 +307,8 @@ only when original export is authorized (omitting export guidance when
   `Next change` (`keyboard_arrow_up` and `keyboard_arrow_down`) step between
   hunks across files, disabled at the ends. Keep the selection independent
   of Find and mark the selected header even if it is already visible.
+  Leave room below the header to read the edits. Show the complete final
+  hunk when it fits in the reading area.
 - Use the [shared adaptive choice panel](../shared/components.md#switches-and-single-choices).
   Group hunks under their paths and show added and removed line counts per
   file. Choose a file to reach its start or a hunk to reach its `@@` range.

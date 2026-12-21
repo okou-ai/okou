@@ -9,6 +9,7 @@ import ai.okou.android.chat.CodeIconButton
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.restoreFocusIfKeyboard
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -61,7 +62,7 @@ internal val LocalDiffNavigation = compositionLocalOf<DiffNavigation?> { null }
 // Reselecting the same destination after scrolling is a new request.
 internal class DiffJump(val offset: Int)
 
-internal class DiffNavigation(val changes: List<DiffChange>) {
+internal class DiffNavigation(val changes: List<DiffChange>, val scrollState: ScrollState) {
     var selected by mutableIntStateOf(0)
         private set
 
@@ -78,13 +79,14 @@ internal class DiffNavigation(val changes: List<DiffChange>) {
 internal fun DiffReadingArea(
     diff: UnifiedDiff?,
     active: Boolean,
+    scrollState: ScrollState,
     content: @Composable (Modifier) -> Unit,
 ) {
     if (diff == null) {
         content(Modifier)
         return
     }
-    val navigation = remember(diff) { DiffNavigation(diff.changes) }
+    val navigation = remember(diff, scrollState) { DiffNavigation(diff.changes, scrollState) }
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         CompositionLocalProvider(LocalDiffNavigation provides navigation) {
             content(Modifier.weight(1f))

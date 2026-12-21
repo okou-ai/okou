@@ -646,26 +646,28 @@ class ArtifactStructuredTextPreviewTest {
             ("--- a/one\n+++ b/one\n@@ -1,81 +1,81 @@ start\n" +
                     "-before\n+after\n" +
                     " context\n".repeat(80) +
-                    "--- a/two\n+++ b/two\n@@ -8 +8 @@ end\n-\tx\n+\ty\n")
+                    "--- a/two\n+++ b/two\n@@ -8,4 +8,4 @@ end\n" +
+                    " a\n b\n c\n-\tx\n+\ty\n")
                 .replace("\n", "\r\n")
         val code = parseStructured(ArtifactDocumentFormat.Code("diff"), raw)
         showPreview("sample.patch", raw, code)
         val previous = compose.onNodeWithContentDescription("Previous change")
         val next = compose.onNodeWithContentDescription("Next change")
         val chooser = compose.onNodeWithContentDescription("Jump to change")
-        val text = compose.onNodeWithText("@@ -8 +8 @@ end", substring = true)
+        val text = compose.onNodeWithText("@@ -8,4 +8,4 @@ end", substring = true)
         val top = text.getUnclippedBoundsInRoot().top
         previous.assertIsNotEnabled()
         chooser.assert(hasStateDescription("one · 1 / 2")).performClick()
         compose.onNodeWithText("two · +1 −1").assertIsDisplayed()
-        compose.onNodeWithText("@@ -8 +8 @@ end").performClick()
+        compose.onNodeWithText("@@ -8,4 +8,4 @@ end").performClick()
         chooser.assertIsDisplayed().assert(hasStateDescription("two · 2 / 2"))
         next.assertIsNotEnabled()
-        val atEnd = text.getUnclippedBoundsInRoot().top
-        assertTrue(atEnd < top)
+        val atEnd = text.getUnclippedBoundsInRoot()
+        assertTrue(atEnd.top < top)
+        assertTrue(atEnd.bottom <= chooser.getUnclippedBoundsInRoot().top + 1.dp)
         previous.performClick()
         chooser.assert(hasStateDescription("one · 1 / 2"))
-        assertTrue(text.getUnclippedBoundsInRoot().top > atEnd)
+        assertTrue(text.getUnclippedBoundsInRoot().top > atEnd.top)
         next.performClick()
         chooser.assert(hasStateDescription("two · 2 / 2"))
         previous.performClick()
