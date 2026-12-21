@@ -195,6 +195,7 @@ import {
 } from "./helpers/stripe-invoice-grants";
 import { createThreadSharingFixture } from "./helpers/thread-sharing-fixture";
 import { createUsageCompactionFixture } from "./helpers/usage-compaction-fixture";
+import { checkGmailForwarding } from "./helpers/gmail-forward";
 import { workspaceCatalog } from "./helpers/workspace-catalog";
 import { createWorkspaceToolsFixture } from "./helpers/workspace-tools";
 
@@ -2143,6 +2144,98 @@ describe("Connector tool catalog promotion", () => {
       [424],
     );
     await checkTeamApprovals(reviewed);
+  });
+
+  it("cron-connector-catalog-013c enables native forward on catalog promotion and preserves member denials", async () => {
+    const grants = (
+      await setupApp({
+        context,
+        routes: connectorPermissionsRoutes,
+        isolatePg: true,
+      })
+    )(connectorPermissionsContract);
+    const catalog = workspaceCatalog(context, { gmailForward: true });
+    expect((await catalog.sync()).body.outcome).toBe("accepted");
+    await flushWaitUntilForTest();
+    const connectors = createConnectorBddApi(context);
+    const denied = await prepareWorkspace();
+    createRouteMocks(context).clerk.session(
+      denied.actor.userId,
+      denied.actor.orgId,
+      denied.actor.orgRole,
+    );
+    await accept(
+      grants.apply({
+        headers,
+        body: {
+          target,
+          mode: "patch",
+          grants: [{ permission: "messages.send", action: "deny" }],
+        },
+      }),
+      [200],
+    );
+    const allowed = await prepareWorkspace();
+    catalog.restoreCandidate();
+    await accept(catalog.promote(), [200]);
+    const calls: unknown[] = [];
+    server.use(
+      http.post(
+        "https://gmailmcp.googleapis.com/mcp/v1",
+        async ({ request }) => {
+          const { id, params } = (await request.json()) as {
+            id: string;
+            params: unknown;
+          };
+          calls.push(params);
+          return HttpResponse.json({
+            jsonrpc: "2.0",
+            id,
+            result: {
+              resultType: "complete",
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify({
+                    id: "sent",
+                    threadId: "sent-thread",
+                    originalMessageId: "source",
+                  }),
+                },
+              ],
+            },
+          });
+        },
+      ),
+    );
+    for (const workspace of [denied, allowed]) {
+      await connectors.updateFeatureSwitches(workspace.actor, {
+        _googleOAuthRemediation: true,
+      });
+      const run = await startTools(workspace);
+      const gmail = run.connectors.find((item) => {
+        return item.slug === "gmail";
+      });
+      expect(gmail?.toolPermissions?.allowed.includes("forward")).toBe(
+        workspace === allowed,
+      );
+      const result = await accept(
+        run.api.tools({
+          headers: run.agent,
+          body: {
+            ...run.invoke,
+            action: "forward",
+            toolName: "forward",
+            server: "gmail",
+            arguments: { messageId: "source", to: ["reader@example.com"] },
+          },
+        }),
+        [200, 404],
+      );
+      expect(result.status).toBe(workspace === allowed ? 200 : 404);
+    }
+    expect(calls).toHaveLength(1);
+    await checkGmailForwarding(context);
   });
 
   async function checkRegionalFirewall(run: ToolRun) {

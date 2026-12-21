@@ -1,3 +1,4 @@
+import { workspaceMcpOnly } from "./google-workspace-access";
 import type { TriggerSource } from "@okouai/api-contracts/contracts/logs";
 import {
   isFeatureEnabled,
@@ -17,6 +18,7 @@ const INTEGRATION_NOTE_HEADING = "# Integration Note";
 interface IntegrationNotePromptInputs {
   readonly triggerSource: TriggerSource;
   readonly mailBatchSendEnabled: boolean;
+  readonly workspaceMcpOnly: boolean;
   readonly markdownHtmlPreviewEnabled: boolean;
   readonly agentPhoneChannel?: string | null;
 }
@@ -58,7 +60,9 @@ function integrationNoteLines(
     case "agent": {
       return [
         "For Web files use `okou web download-file -h` or `okou web upload-file -h`. Mermaid fences render as diagrams.",
-        "For email delivery read `okou mail --help` before choosing sender or provider. Web email is draft-only. Never send directly. Read the provider skill and `okou mail link --help` before drafting. Revisions reuse the draft and review URL. The user sends.",
+        args.workspaceMcpOnly
+          ? "Use only the official Gmail MCP forward tool for explicitly requested forwards. All other Web email requires a draft for user review. Read `okou mail --help`, the provider skill and `okou mail link --help` before drafting. Reuse the draft and review URL. The user sends drafts."
+          : "For email delivery read `okou mail --help` before choosing sender or provider. Web email is draft-only. Never send directly. Read the provider skill and `okou mail link --help` before drafting. Revisions reuse the draft and review URL. The user sends.",
         ...(args.mailBatchSendEnabled
           ? [
               "For multiple drafts use `okou mail batch-send --help` before linking individual drafts.",
@@ -185,6 +189,7 @@ export function resolveIntegrationNotePrompt(args: {
 }): string {
   return buildIntegrationNotePrompt({
     triggerSource: args.triggerSource,
+    workspaceMcpOnly: workspaceMcpOnly(args.featureSwitchContext),
     agentPhoneChannel: args.agentPhoneChannel,
     markdownHtmlPreviewEnabled: isFeatureEnabled(
       FeatureSwitchKey.MarkdownHtmlPreview,

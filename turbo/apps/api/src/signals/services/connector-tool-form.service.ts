@@ -60,6 +60,8 @@ const formState = object({
   toolName: toolNameSchema,
   server: string(),
   connectionId: uuid(),
+  // Only the trusted Gmail path stamps a non-idempotent forward.
+  forwardRunId: uuid().optional(),
   binding: string().regex(/^[0-9a-f]{64}$/u),
   catalogHash: connectorCatalogReleaseSchema.shape.catalogDigest,
   arguments: record(string(), json()),

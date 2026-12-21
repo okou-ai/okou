@@ -77,7 +77,11 @@ interface RenderedRunPrompts {
   readonly systemPrompt: string;
 }
 
-export function surfaceInstructions(surface: PromptSurface, platform?: string) {
+export function surfaceInstructions(
+  surface: PromptSurface,
+  platform?: string,
+  mcpOnly = false,
+) {
   switch (surface) {
     case "proactive": {
       return "";
@@ -87,6 +91,9 @@ export function surfaceInstructions(surface: PromptSurface, platform?: string) {
     }
     case "web":
     case "agent_run": {
+      if (mcpOnly) {
+        return "# Current Integration\nYou are currently running inside: Web. Only explicit Gmail forwards use MCP forward. All other email stays draft-only. Read provider skill and okou mail link --help before drafting. Reuse draft and review URL. User sends drafts. Project, thread and files: okou run context.";
+      }
       return "# Current Integration\nYou are currently running inside: Web. Web email is draft-only. Never send directly. Read provider skill and okou mail link --help before drafting. Reuse draft and review URL. User sends. Project, thread and files: okou run context.";
     }
     default: {
@@ -109,6 +116,7 @@ export function surfaceInstructions(surface: PromptSurface, platform?: string) {
 export function renderRunPrompts(
   part: RunPrompt,
   surface: PromptSurface,
+  mcpOnly = false,
 ): RenderedRunPrompts {
   const variables = part.systemPromptVariables;
   const user = part.userPromptVariables;
@@ -134,7 +142,7 @@ export function renderRunPrompts(
       variables.executionLimit,
       variables.tools,
       variables.userIdentity,
-      surfaceInstructions(surface, variables.platform),
+      surfaceInstructions(surface, variables.platform, mcpOnly),
       variables.computerUseContext,
       variables.connectors,
       variables.chatForms,

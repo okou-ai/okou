@@ -106,7 +106,11 @@ it("writes a private MCP guide with CLI usage and permitted tool summaries witho
     slug,
     target: { kind: "builtin", connectorSlug: slug },
     server: "mail",
-    toolPermissions: { allowed: ["list_messages"], presets: [] },
+    endpoint: "https://gmailmcp.googleapis.com/mcp/v1",
+    toolPermissions: {
+      allowed: ["list_messages", "forward"],
+      presets: ["forward"],
+    },
   });
   const methods: string[] = [];
   cli.use(
@@ -131,6 +135,7 @@ it("writes a private MCP guide with CLI usage and permitted tool summaries witho
                   inputSchema: { type: "object" },
                 },
                 { name: "get_message", inputSchema: { type: "object" } },
+                { name: "forward", inputSchema: { type: "object" } },
                 { name: "send_message", inputSchema: { type: "object" } },
               ],
             };
@@ -150,6 +155,9 @@ it("writes a private MCP guide with CLI usage and permitted tool summaries witho
   expect(text).toContain("List messages");
   expect(text).toContain("--server mail");
   expect(text).toContain("get_message");
+  expect(text).toContain('"forward" [allowed]');
+  expect(text).toContain("original attachments");
+  expect(text).toContain("--elicitation-id alone");
   expect(text).toContain("requestable");
   expect(text).not.toContain("send_message");
   expect(text).not.toContain("inputSchema");
