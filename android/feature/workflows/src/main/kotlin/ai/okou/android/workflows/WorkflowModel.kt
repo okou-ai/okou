@@ -289,7 +289,7 @@ class WorkflowModel(
     private val connectionsRead = WorkflowRangeRead()
     private val details =
         TimedLruSnapshots<String, WorkflowDetail>(WORKFLOW_DETAIL_CACHE_CAPACITY, readClock)
-    private val ruleStore = WorkflowRuleStore(WORKFLOW_DETAIL_CACHE_CAPACITY, readClock)
+    internal val ruleStore = WorkflowRuleStore(WORKFLOW_DETAIL_CACHE_CAPACITY, readClock)
     private val chat = MutableStateFlow(ChatAutomationState())
     internal val chatAutomations = chat.asStateFlow()
     private var chatRead: Job? = null
@@ -917,12 +917,7 @@ class WorkflowModel(
             )
     }
 
-    private fun loadDetail(id: String) {
-        if (detailLoad?.isActive == true) {
-            detailPending = true
-            return
-        }
-        detailPending = false
+    private fun prepareDetailRead() {
         val state = mutable.value
         val failure = state.detailFailure.whileReading(state.detail != null)
         if (
@@ -940,6 +935,15 @@ class WorkflowModel(
                         },
                 )
         }
+    }
+
+    private fun loadDetail(id: String) {
+        if (detailLoad?.isActive == true) {
+            detailPending = true
+            return
+        }
+        detailPending = false
+        prepareDetailRead()
         val job =
             viewModelScope.launch(start = CoroutineStart.LAZY) {
                 mutable.value =
@@ -949,6 +953,7 @@ class WorkflowModel(
                 try {
                     do {
                         detailPending = false
+                        prepareDetailRead()
                         retryReads(::publishDetailFailure) {
                             val sequence = ++readSequence
                             val response = read {

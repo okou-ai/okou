@@ -477,6 +477,7 @@ class ConnectorApiFixture(
                         accountsReplyGate?.await()
                     }
                     if (url.encodedPath == "/api/custom-connectors" && request.method == "GET") {
+                        customConnectorRequests.incrementAndGet()
                         customConnectorsRequested?.countDown()
                         customConnectorsReplyGate?.await()
                     }
@@ -881,7 +882,6 @@ class ConnectorApiFixture(
         return when {
             path == "/api/feature-switches/enabled" -> jsonResponse("""{"enabled":[]}""")
             path == "/api/custom-connectors" && request.method == "GET" -> {
-                customConnectorRequests.incrementAndGet()
                 val snapshot = customConnectors.values.toList()
                 json(
                     buildJsonObject {

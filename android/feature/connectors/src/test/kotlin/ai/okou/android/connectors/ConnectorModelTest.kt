@@ -810,7 +810,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                     filteredGate.countDown()
                     secondFiltered.awaitReady()
                     model.await {
-                        it.matches?.entries?.data != null && it.matches?.entries?.startedAt == null
+                        it.matches?.entries?.data != null && it.matches.entries.startedAt == null
                     }
                     assertEquals(2, fixture.filteredDiscoveryRequests.get())
 
@@ -831,7 +831,7 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                         deniedGate.countDown()
                         model.await {
                             it.matches?.entries?.failure == ConnectorReadFailure.Unavailable &&
-                                it.matches?.entries?.startedAt == null
+                                it.matches.entries.startedAt == null
                         }
                         yield()
                         assertNull(model.uiState.value.matches?.entries?.startedAt)

@@ -2540,12 +2540,15 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             assertEquals(2, ui.rules?.size)
 
             // Returning to directory and receiving 403 on directory rules clears directory rules
-            // while keeping the cached open detail and chat automations intact.
+            // and prunes directory-only entries from ruleStore while keeping cached open detail
+            // and chat automations intact.
             service.rulesRead = { throw httpError(403) }
             reforeground()
             assertNull(ui.rules)
             assertEquals(WorkflowReadFailure.Unavailable, ui.rulesFailure)
             assertEquals(listOf(detailRule), ui.detail?.automations)
             assertEquals(listOf(detailRule), model.chatAutomations.value.rules)
+            assertTrue(model.ruleStore.forWorkflow(otherWorkflow.id).isEmpty())
+            assertEquals(listOf(detailRule), model.ruleStore.forWorkflow(workflowId))
         }
 }

@@ -29,10 +29,10 @@ data class MemoryReadState<out T>(
     /**
      * Begin a read: arm 250ms skeleton timing on cold reads or top progress on stale warm reads.
      */
-    fun starting(clock: TimeSource, keepFailure: Boolean = false): MemoryReadState<T> =
+    fun starting(clock: TimeSource): MemoryReadState<T> =
         copy(
-            unavailable = keepFailure && value != null && unavailable,
-            refreshFailureOrder = if (keepFailure) refreshFailureOrder else null,
+            unavailable = false,
+            refreshFailureOrder = null,
             refreshing = value != null && !isFresh,
             initialReadStartedAt = if (value == null) markContentReadStart(clock) else null,
         )
@@ -45,14 +45,14 @@ data class MemoryReadState<out T>(
      * clears confirmation time so reentry starts a fresh cold read; warm non-denial failures retain
      * visible data and record one pane-scoped Snackbar order.
      */
-    fun failed(denied: Boolean, recordRefreshFailure: Boolean = true): MemoryReadState<T> =
+    fun failed(denied: Boolean): MemoryReadState<T> =
         if (denied || value == null) MemoryReadState(unavailable = true)
         else
             MemoryReadState(
                 value = value,
                 confirmedAt = confirmedAt,
                 unavailable = true,
-                refreshFailureOrder = if (recordRefreshFailure) nextPaneFeedbackOrder() else null,
+                refreshFailureOrder = nextPaneFeedbackOrder(),
             )
 
     fun finished(): MemoryReadState<T> =

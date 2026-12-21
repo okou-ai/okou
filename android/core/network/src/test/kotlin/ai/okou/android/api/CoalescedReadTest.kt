@@ -151,7 +151,7 @@ class CoalescedReadTest {
 
             assertEquals(1, attempts)
             assertEquals(1, failures.size)
-            assertEquals(1, sessionFailures.size)
+            assertEquals(if (failure.isWorkspaceSessionFailure()) 1 else 0, sessionFailures.size)
             assertFalse(slot.running)
         }
     }
@@ -264,5 +264,45 @@ class CoalescedReadTest {
         assertTrue(ApiFailure.UpdateRequired(RequiredUpdate("1.0.0")).isAuthorizationLostFailure())
         assertFalse(ApiFailure.Http(404, null, null, null).isAuthorizationLostFailure())
         assertFalse(ApiFailure.Http(500, null, null, null).isAuthorizationLostFailure())
+    }
+
+    @Test
+    fun reentrantRefreshInOnSuccessPreservesReplacementReadQueuedRerun() = runTest {
+        val second = CompletableDeferred<String>()
+        var attempts = 0
+        val results = mutableListOf<String>()
+        lateinit var slot: CoalescedRead<String>
+        slot =
+            CoalescedRead(
+                scope = backgroundScope,
+                canRead = { true },
+                read = {
+                    when (++attempts) {
+                        1 -> "first"
+                        2 -> second.await()
+                        else -> "third"
+                    }
+                },
+                onSuccess = { value ->
+                    results += value
+                    if (value == "first") {
+                        // Start a replacement read synchronously and queue a trailing refresh on
+                        // it.
+                        slot.refresh()
+                        slot.refresh()
+                    }
+                },
+            )
+
+        slot.refresh()
+        runCurrent()
+        assertEquals(2, attempts)
+        assertTrue(slot.running)
+
+        second.complete("second")
+        runCurrent()
+        assertFalse(slot.running)
+        assertEquals(3, attempts)
+        assertEquals(listOf("first", "second", "third"), results)
     }
 }

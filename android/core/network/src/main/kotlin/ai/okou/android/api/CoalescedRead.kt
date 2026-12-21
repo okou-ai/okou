@@ -112,7 +112,7 @@ class CoalescedRead<T : Any>(
                         if (denied || error.isWorkspaceSessionFailure()) pending = false
                         retiredByOwner = true
                         job = null
-                        onSessionFailure(error)
+                        if (error.isWorkspaceSessionFailure()) onSessionFailure(error)
                         if (!canRead()) {
                             pending = false
                             finished = true
@@ -121,11 +121,13 @@ class CoalescedRead<T : Any>(
                         }
                         onFailure(error, denied)
                         finished = true
-                        if (job == null) onFinish()
-                        val rerun = pending
-                        pending = false
-                        if (rerun && job == null && isActive && canRead()) {
-                            launch(supersede = false)
+                        if (job == null) {
+                            onFinish()
+                            val rerun = pending
+                            pending = false
+                            if (rerun && isActive && canRead()) {
+                                launch(supersede = false)
+                            }
                         }
                         return@launch
                     }
@@ -134,11 +136,13 @@ class CoalescedRead<T : Any>(
                     job = null
                     if (settled && result != null && canRead()) onSuccess(result)
                     finished = true
-                    if (job == null) onFinish()
-                    val rerun = pending
-                    pending = false
-                    if (rerun && job == null && isActive && canRead()) {
-                        launch(supersede = false)
+                    if (job == null) {
+                        onFinish()
+                        val rerun = pending
+                        pending = false
+                        if (rerun && isActive && canRead()) {
+                            launch(supersede = false)
+                        }
                     }
                 } finally {
                     if (job === owner) {

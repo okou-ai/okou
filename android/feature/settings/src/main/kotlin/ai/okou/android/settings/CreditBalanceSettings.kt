@@ -170,13 +170,9 @@ class CreditBalanceSettings(
                 }
             },
             read = service::usagePackCredits,
-            onSuccess = { response ->
-                usagePackActiveDismissed = usagePackQueuedDismissed
-                publishUsagePack(response)
-            },
+            onSuccess = ::publishUsagePack,
             onFailure = { _, denied ->
                 val dismissedAtStart = usagePackActiveDismissed
-                usagePackActiveDismissed = usagePackQueuedDismissed
                 if (denied) {
                     saveUsagePack(null)
                     memberCreditsSnapshots.clear()
@@ -194,6 +190,7 @@ class CreditBalanceSettings(
             },
             onSessionFailure = onSessionFailure,
             onFinish = {
+                usagePackActiveDismissed = usagePackQueuedDismissed
                 mutable.update {
                     it.copy(
                         usagePack = it.usagePack.withoutActiveRead(),
@@ -233,7 +230,6 @@ class CreditBalanceSettings(
                 service.recoveryBilling()
             },
             onSuccess = { billing ->
-                workspaceCreditsActiveDismissed = workspaceCreditsQueuedDismissed
                 val summary =
                     WorkspaceCreditSummary(
                         credits = billing.credits,
@@ -250,7 +246,6 @@ class CreditBalanceSettings(
             },
             onFailure = { _, denied ->
                 val dismissedAtStart = workspaceCreditsActiveDismissed
-                workspaceCreditsActiveDismissed = workspaceCreditsQueuedDismissed
                 if (denied) saveWorkspaceCredits(null)
                 val current = mutable.value
                 val failed =
@@ -261,6 +256,7 @@ class CreditBalanceSettings(
             },
             onSessionFailure = onSessionFailure,
             onFinish = {
+                workspaceCreditsActiveDismissed = workspaceCreditsQueuedDismissed
                 mutable.update {
                     it.copy(workspaceCredits = it.workspaceCredits.withoutActiveRead())
                 }
