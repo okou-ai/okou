@@ -1,0 +1,268 @@
+package ai.okou.android.api
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CoalescedReadTest {
+    @Test
+    fun refreshCoalescesMultipleOverlappingRequestsIntoOneTrailingRead() = runTest {
+        val first = CompletableDeferred<String>()
+        var attempts = 0
+        var finishes = 0
+        val results = mutableListOf<String>()
+        val slot =
+            CoalescedRead(
+                scope = backgroundScope,
+                canRead = { true },
+                read = { if (++attempts == 1) first.await() else "second" },
+                onSuccess = { results += it },
+                onFinish = { finishes++ },
+            )
+
+        slot.refresh()
+        runCurrent()
+        assertTrue(slot.running)
+        assertEquals(1, attempts)
+
+        slot.refresh()
+        slot.refresh()
+        runCurrent()
+        assertEquals(1, attempts)
+
+        first.complete("first")
+        runCurrent()
+        assertFalse(slot.running)
+        assertEquals(2, attempts)
+        assertEquals(2, finishes)
+        assertEquals(listOf("first", "second"), results)
+    }
+
+    @Test
+    fun joinAttachesToInFlightReadWithoutQueueingDuplicateRequest() = runTest {
+        val gate = CompletableDeferred<String>()
+        var attempts = 0
+        val results = mutableListOf<String>()
+        val slot =
+            CoalescedRead(
+                scope = backgroundScope,
+                canRead = { true },
+                read = {
+                    attempts++
+                    gate.await()
+                },
+                onSuccess = { results += it },
+            )
+
+        slot.join()
+        runCurrent()
+        slot.join()
+        slot.join()
+        runCurrent()
+        assertEquals(1, attempts)
+
+        gate.complete("only")
+        runCurrent()
+        assertFalse(slot.running)
+        assertEquals(1, attempts)
+        assertEquals(listOf("only"), results)
+    }
+
+    @Test
+    fun replaceSupersedesActiveReadWithoutIntermediateFinishFlicker() = runTest {
+        val first = CompletableDeferred<String>()
+        val second = CompletableDeferred<String>()
+        var starts = 0
+        var finishes = 0
+        var attempts = 0
+        val results = mutableListOf<String>()
+        val slot =
+            CoalescedRead(
+                scope = backgroundScope,
+                canRead = { true },
+                onStart = { starts++ },
+                read = { if (++attempts == 1) first.await() else second.await() },
+                onSuccess = { results += it },
+                onFinish = { finishes++ },
+            )
+
+        slot.refresh()
+        runCurrent()
+        assertEquals(1, starts)
+        assertEquals(0, finishes)
+
+        // Queue a trailing read and supersede it; the retiring run must neither finish nor rerun.
+        slot.refresh()
+        slot.replace()
+        runCurrent()
+        assertEquals(2, starts)
+        assertEquals(0, finishes)
+        assertTrue(slot.running)
+
+        first.complete("stale")
+        runCurrent()
+        assertTrue(results.isEmpty())
+        assertEquals(0, finishes)
+
+        second.complete("fresh")
+        runCurrent()
+        assertFalse(slot.running)
+        assertEquals(1, finishes)
+        assertEquals(listOf("fresh"), results)
+    }
+
+    @Test
+    fun accessDeniedAndSessionFailuresStopQueuedReruns() = runTest {
+        for (failure in
+            listOf<Exception>(
+                ApiFailure.Http(403, "FORBIDDEN", "Denied", null),
+                ApiFailure.Http(401, "UNAUTHORIZED", "Expired", null),
+                ApiFailure.UpdateRequired(RequiredUpdate("1.0.0")),
+            )) {
+            val gate = CompletableDeferred<Unit>()
+            var attempts = 0
+            val failures = mutableListOf<Pair<Exception, Boolean>>()
+            val sessionFailures = mutableListOf<Exception>()
+            val slot =
+                CoalescedRead<String>(
+                    scope = backgroundScope,
+                    canRead = { true },
+                    read = {
+                        attempts++
+                        gate.await()
+                        throw failure
+                    },
+                    onSuccess = {},
+                    onFailure = { error, denied -> failures += error to denied },
+                    onSessionFailure = { sessionFailures += it },
+                )
+
+            slot.refresh()
+            runCurrent()
+            slot.refresh()
+            gate.complete(Unit)
+            runCurrent()
+
+            assertEquals(1, attempts)
+            assertEquals(1, failures.size)
+            assertEquals(1, sessionFailures.size)
+            assertFalse(slot.running)
+        }
+    }
+
+    @Test
+    fun settlesOwnershipBeforeSessionFailureSoEvictionCancelsAllSlotsWithoutJobPlumbing() =
+        runTest {
+            var authorized = true
+            val gate = CompletableDeferred<Unit>()
+            var attempts = 0
+            var finishes = 0
+            var onFailureCalled = false
+            val events = mutableListOf<String>()
+            lateinit var slot: CoalescedRead<String>
+            slot =
+                CoalescedRead(
+                    scope = backgroundScope,
+                    canRead = { authorized },
+                    read = {
+                        attempts++
+                        gate.await()
+                        throw ApiFailure.Http(401, "UNAUTHORIZED", "Expired", null)
+                    },
+                    onSuccess = {},
+                    onFailure = { _, _ -> onFailureCalled = true },
+                    onSessionFailure = {
+                        events += "session(running=${slot.running})"
+                        // Eviction can call cancel() on every slot uniformly with no double finish.
+                        slot.cancel()
+                        authorized = false
+                    },
+                    onFinish = {
+                        finishes++
+                        events += "finish"
+                    },
+                )
+
+            slot.refresh()
+            runCurrent()
+            slot.refresh()
+            gate.complete(Unit)
+            runCurrent()
+
+            assertEquals(1, attempts)
+            assertEquals(1, finishes)
+            assertEquals(listOf("session(running=false)", "finish"), events)
+            assertFalse(onFailureCalled)
+            assertFalse(slot.running)
+        }
+
+    @Test
+    fun cancelClearsQueuedRerunAndFiresFinishOnce() = runTest {
+        val gate = CompletableDeferred<String>()
+        var attempts = 0
+        var finishes = 0
+        val results = mutableListOf<String>()
+        val slot =
+            CoalescedRead(
+                scope = backgroundScope,
+                canRead = { true },
+                read = {
+                    attempts++
+                    gate.await()
+                },
+                onSuccess = { results += it },
+                onFinish = { finishes++ },
+            )
+
+        slot.refresh()
+        runCurrent()
+        slot.refresh()
+        slot.cancel()
+        gate.complete("ignored")
+        runCurrent()
+
+        assertFalse(slot.running)
+        assertEquals(1, attempts)
+        assertEquals(1, finishes)
+        assertTrue(results.isEmpty())
+    }
+
+    @Test
+    fun nullReadResultSkipsSuccessAndRunsQueuedRefresh() = runTest {
+        val first = CompletableDeferred<String?>()
+        var attempts = 0
+        val results = mutableListOf<String>()
+        val slot =
+            CoalescedRead(
+                scope = backgroundScope,
+                canRead = { true },
+                read = { if (++attempts == 1) first.await() else "confirmed" },
+                onSuccess = { results += it },
+            )
+
+        slot.refresh()
+        runCurrent()
+        slot.refresh()
+        first.complete(null)
+        runCurrent()
+
+        assertEquals(2, attempts)
+        assertEquals(listOf("confirmed"), results)
+    }
+
+    @Test
+    fun authorizationLostPredicateCoversSessionAndAccessDenialFailuresOnly() {
+        assertTrue(ApiFailure.Unauthenticated().isAuthorizationLostFailure())
+        assertTrue(ApiFailure.Http(401, null, null, null).isAuthorizationLostFailure())
+        assertTrue(ApiFailure.Http(403, null, null, null).isAuthorizationLostFailure())
+        assertTrue(ApiFailure.UpdateRequired(RequiredUpdate("1.0.0")).isAuthorizationLostFailure())
+        assertFalse(ApiFailure.Http(404, null, null, null).isAuthorizationLostFailure())
+        assertFalse(ApiFailure.Http(500, null, null, null).isAuthorizationLostFailure())
+    }
+}

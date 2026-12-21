@@ -2,7 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.definitivelyRejectedWrite
-import ai.okou.android.api.isAccessDeniedFailure
+import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.auth.WorkspaceFeatureSwitches
@@ -529,8 +529,7 @@ class MailDraftModel(
                     }
                 } catch (error: ApiFailure) {
                     currentCoroutineContext().ensureActive()
-                    val clearSwitches =
-                        error.isWorkspaceSessionFailure() || error.isAccessDeniedFailure()
+                    val clearSwitches = error.isAuthorizationLostFailure()
                     if (clearSwitches) pendingSwitchRead = false
                     mutableSwitches.update {
                         if (clearSwitches) Switches(failed = true) else it.copy(failed = true)
@@ -986,7 +985,7 @@ class MailDraftModel(
             if (batchEnabled) BatchSendSwitchCheck.Enabled else BatchSendSwitchCheck.Disabled
         } catch (error: ApiFailure) {
             currentCoroutineContext().ensureActive()
-            if (error.isWorkspaceSessionFailure() || error.isAccessDeniedFailure()) {
+            if (error.isAuthorizationLostFailure()) {
                 pendingSwitchRead = false
                 mutableSwitches.update { Switches(failed = true) }
             }
@@ -1991,8 +1990,7 @@ class MailDraftModel(
                         rateLimited = true
                     }
                     error.isDefinitivelyRejectedMailWrite() -> {
-                        authFailed =
-                            error.isWorkspaceSessionFailure() || error.isAccessDeniedFailure()
+                        authFailed = error.isAuthorizationLostFailure()
                         for (id in activeIds) {
                             unconfirmedWrites.remove(id)
                             setMemberError(batchId, id, Error.WriteRejected)
@@ -2274,8 +2272,7 @@ class MailDraftModel(
                                         allowPendingRefresh = false
                                         stopLoop = true
                                     }
-                                    error.isWorkspaceSessionFailure() ||
-                                        error.isAccessDeniedFailure() -> {
+                                    error.isAuthorizationLostFailure() -> {
                                         authStopped = true
                                         allowPendingRefresh = false
                                         stopLoop = true
@@ -2311,7 +2308,7 @@ class MailDraftModel(
                                 rateLimited = true
                                 stopLoop = true
                             }
-                            error.isWorkspaceSessionFailure() || error.isAccessDeniedFailure() -> {
+                            error.isAuthorizationLostFailure() -> {
                                 unconfirmedWrites.remove(id)
                                 setMemberError(batchId, id, Error.WriteRejected)
                                 allowPendingRefresh = false
@@ -2555,7 +2552,7 @@ class MailDraftModel(
                         ?: temporaryFailure
                         ?: Error.WriteRejected
                 val sessionFailure = error.isWorkspaceSessionFailure()
-                val clearCached = sessionFailure || error.isAccessDeniedFailure()
+                val clearCached = error.isAuthorizationLostFailure()
                 val forbidden = !sessionFailure && clearCached
                 if (clearCached) drafts.clearPending(id)
                 put(

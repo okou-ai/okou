@@ -3,6 +3,7 @@
 package ai.okou.android.instructions
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.auth.WorkspaceIdentity
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -1181,5 +1182,120 @@ internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFi
                     }
                 },
             )[key, PersonalInstructionsModel::class.java]
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTestFixture() {
+    @Test
+    fun overlappingRefreshCoalescesAnd403OrUpdateRequiredStopsRerun() = check {
+        val model = openModel()
+        assertEquals(1, service.reads)
+
+        val firstRefresh = CompletableDeferred<PersonalInstructions>()
+        var attempts = 0
+        service.read = {
+            if (++attempts == 1) firstRefresh.await()
+            else service.saved.copy(content = "Trailing refresh", version = "v3")
+        }
+        model.refreshNow()
+        assertEquals(2, service.reads)
+
+        // Multiple overlapping refreshes coalesce into one trailing read.
+        model.refresh()
+        model.refreshFromForeground()
+        runCurrent()
+        assertEquals(2, service.reads)
+
+        firstRefresh.completeNow(service.saved.copy(content = "First refresh", version = "v2"))
+        assertEquals(3, service.reads)
+        assertEquals("Trailing refresh", model.state.saved?.content)
+
+        // 403 stops queued trailing refresh.
+        val forbiddenRefresh = CompletableDeferred<PersonalInstructions>()
+        service.read = { forbiddenRefresh.await() }
+        model.refreshNow()
+        assertEquals(4, service.reads)
+        model.refresh()
+        runCurrent()
+        forbiddenRefresh.completeExceptionally(httpError(403))
+        runCurrent()
+        assertEquals(4, service.reads)
+        model.assertPhase(InstructionsPhase.Unavailable)
+
+        // UpdateRequired stops queued trailing refresh and reports session failure.
+        service.read = { service.saved }
+        model.refreshNow()
+        assertEquals(5, service.reads)
+        val updateRefresh = CompletableDeferred<PersonalInstructions>()
+        service.read = { updateRefresh.await() }
+        model.refreshNow()
+        assertEquals(6, service.reads)
+        model.refresh()
+        runCurrent()
+        updateRefresh.completeExceptionally(ApiFailure.UpdateRequired(RequiredUpdate("1.0.0")))
+        runCurrent()
+        assertEquals(6, service.reads)
+        assertEquals(1, failures.size)
+        assertTrue(failures.single() is ApiFailure.UpdateRequired)
+    }
+
+    @Test
+    fun closePanelClearsQueuedRefreshAndDetachHandsOffWithoutFailedFlash() = check {
+        val first = openModel()
+        val second = create()
+        second.open()
+        runCurrent()
+        assertEquals(1, service.reads)
+
+        // Closing the panel clears a queued refresh requested by that same controller.
+        val heldForClose = CompletableDeferred<PersonalInstructions>()
+        service.read = { heldForClose.await() }
+        first.refreshNow()
+        assertEquals(2, service.reads)
+        second.refresh()
+        second.closePanel()
+        runCurrent()
+        heldForClose.completeNow(service.saved.copy(version = "v2"))
+        assertEquals(2, service.reads)
+
+        // Detaching the active reader hands off a queued refresh to the surviving window without
+        // flashing InstructionsPhase.Failed.
+        val heldForDetach = CompletableDeferred<PersonalInstructions>()
+        val handoffRead = CompletableDeferred<PersonalInstructions>()
+        var detachAttempts = 0
+        service.read = {
+            if (++detachAttempts == 1) heldForDetach.await() else handoffRead.await()
+        }
+        second.open()
+        runCurrent()
+        second.refreshNow()
+        first.refresh()
+        runCurrent()
+        assertEquals(3, service.reads)
+
+        // Clear the second (most recently created) ViewModelStore to detach the active reader.
+        val _ = create(clearPrevious = true)
+        runCurrent()
+        assertEquals(InstructionsRequest.Refreshing, first.state.request)
+        assertEquals(InstructionsPhase.Ready, first.state.phase)
+        assertEquals(4, service.reads)
+
+        handoffRead.completeNow(service.saved.copy(content = "Handed off", version = "v3"))
+        assertEquals("Handed off", first.state.saved?.content)
+        assertEquals(InstructionsPhase.Ready, first.state.phase)
+    }
+
+    @Test
+    fun initialReadStartUsesInjectedStoreClock() = check {
+        val held = service.holdRead()
+        val model = create()
+        model.open()
+        val startedAt = checkNotNull(model.state.initialReadStartedAt)
+        advanceTimeBy(250)
+        assertEquals(250L, startedAt.elapsedNow().inWholeMilliseconds)
+        held.completeNow(service.saved)
+        assertNull(model.state.initialReadStartedAt)
     }
 }

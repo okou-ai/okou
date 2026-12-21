@@ -43,6 +43,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -726,7 +727,11 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
         Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { main ->
             withMainModel(main = main) { fixture, model ->
                 val firstBrowse = CountDownLatch(1)
+                val firstOverview = CountDownLatch(1)
+                val firstCustom = CountDownLatch(1)
                 fixture.discoveryRequested = firstBrowse
+                fixture.overviewReplyStarted = firstOverview
+                fixture.customConnectorsRequested = firstCustom
                 val browseGate = CountDownLatch(1)
                 val connectedGate = CountDownLatch(1)
                 val customGate = CountDownLatch(1)
@@ -741,17 +746,18 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                             it.customConnectors.startedAt != null
                     }
                     firstBrowse.awaitReady()
-                    withTimeout(5_000) {
-                        while (fixture.overviewRequests.get() < 1) {
-                            kotlinx.coroutines.delay(10)
-                        }
-                    }
+                    firstOverview.awaitReady()
+                    firstCustom.awaitReady()
 
                     // Trigger an overlapping refresh while all three reads are active.
                     model.enterDirectoryTab(ConnectorDirectoryScope.All)
 
                     val secondBrowse = CountDownLatch(1)
+                    val secondOverview = CountDownLatch(1)
+                    val secondCustom = CountDownLatch(1)
                     fixture.discoveryRequested = secondBrowse
+                    fixture.overviewReplyStarted = secondOverview
+                    fixture.customConnectorsRequested = secondCustom
                     fixture.discoveryGate = null
                     fixture.overviewReplyGate = null
                     fixture.customConnectorsReplyGate = null
@@ -760,20 +766,81 @@ internal class ConnectorModelTest : ConnectorModelTestFixture() {
                     customGate.countDown()
 
                     secondBrowse.awaitReady()
-                    withTimeout(5_000) {
-                        while (
-                            fixture.overviewRequests.get() < 2 ||
-                                fixture.customConnectorRequests.get() < 2
-                        ) {
-                            kotlinx.coroutines.delay(10)
-                        }
-                    }
+                    secondOverview.awaitReady()
+                    secondCustom.awaitReady()
                     assertEquals(2, fixture.overviewRequests.get())
                     assertEquals(2, fixture.customConnectorRequests.get())
                 } finally {
                     browseGate.countDown()
                     connectedGate.countDown()
                     customGate.countDown()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun overlappingFilteredDiscoveryCoalescesAnd403StopsQueuedRerun() = runBlocking {
+        Executors.newSingleThreadExecutor().asCoroutineDispatcher().use { main ->
+            withMainModel(main = main) { fixture, model ->
+                model.setOpen(true)
+                model.await {
+                    it.browse.data != null &&
+                        it.connected.data != null &&
+                        it.customConnectors.data != null
+                }
+
+                // Hold only filtered discovery (leaving 4/5 OkHttp host slots free) and queue an
+                // overlapping refresh via enterDirectoryTab.
+                val firstFiltered = CountDownLatch(1)
+                val filteredGate = CountDownLatch(1)
+                fixture.filteredDiscoveryRequested = firstFiltered
+                fixture.filteredDiscoveryGate = filteredGate
+                try {
+                    val emailFilter = ConnectorBrowseFilter(keyword = null, category = "email")
+                    model.setFilter(emailFilter)
+                    firstFiltered.awaitReady()
+                    model.await { it.matches?.entries?.startedAt != null }
+
+                    model.enterDirectoryTab(ConnectorDirectoryScope.All)
+
+                    val secondFiltered = CountDownLatch(1)
+                    fixture.filteredDiscoveryRequested = secondFiltered
+                    fixture.filteredDiscoveryGate = null
+                    filteredGate.countDown()
+                    secondFiltered.awaitReady()
+                    model.await {
+                        it.matches?.entries?.data != null && it.matches?.entries?.startedAt == null
+                    }
+                    assertEquals(2, fixture.filteredDiscoveryRequests.get())
+
+                    // A 403 on filtered discovery must evict the match snapshot and drop any
+                    // queued trailing refresh instead of issuing a second failing request.
+                    val deniedGate = CountDownLatch(1)
+                    val thirdFiltered = CountDownLatch(1)
+                    fixture.denyFilteredDiscovery = true
+                    fixture.filteredDiscoveryRequested = thirdFiltered
+                    fixture.filteredDiscoveryGate = deniedGate
+                    try {
+                        model.enterDirectoryTab(ConnectorDirectoryScope.All)
+                        thirdFiltered.awaitReady()
+                        model.await { it.matches?.entries?.startedAt != null }
+
+                        model.enterDirectoryTab(ConnectorDirectoryScope.All)
+                        fixture.filteredDiscoveryGate = null
+                        deniedGate.countDown()
+                        model.await {
+                            it.matches?.entries?.failure == ConnectorReadFailure.Unavailable &&
+                                it.matches?.entries?.startedAt == null
+                        }
+                        yield()
+                        assertNull(model.uiState.value.matches?.entries?.startedAt)
+                        assertEquals(3, fixture.filteredDiscoveryRequests.get())
+                    } finally {
+                        deniedGate.countDown()
+                    }
+                } finally {
+                    filteredGate.countDown()
                 }
             }
         }

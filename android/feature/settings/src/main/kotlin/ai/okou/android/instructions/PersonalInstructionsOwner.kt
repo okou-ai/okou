@@ -57,6 +57,7 @@ internal class PersonalInstructionsOwner(
     private val connections = mutableSetOf<Connection>()
     private val openPanels = mutableSetOf<Connection>()
     private var operation: Operation? = null
+    private var pendingRefresh: Connection? = null
     private var restored = false
     private var journalPresent = false
     private var pendingJournal: Deferred<InstructionsCommit>? = null
@@ -68,6 +69,7 @@ internal class PersonalInstructionsOwner(
             store.forgetConfirmed(identity)
             connections.forEach(Connection::retire)
             openPanels.clear()
+            pendingRefresh = null
             started = false
             // Keep the workspace draft and its journal. Older windows keep observing the
             // evicted flow and cannot read or change the replacement scope's confirmations.
@@ -86,6 +88,7 @@ internal class PersonalInstructionsOwner(
     }
 
     fun evictConfirmed() {
+        pendingRefresh = null
         operation?.let(::interrupt)
         val state = mutable.value
         if (
@@ -109,16 +112,27 @@ internal class PersonalInstructionsOwner(
             )
     }
 
-    private fun interrupt(op: Operation) {
-        finish(op, interrupted = true)
+    private fun interrupt(op: Operation, preserveReadState: Boolean = false) {
+        finish(op, interrupted = true, preserveReadState = preserveReadState)
         op.job?.cancel()
     }
 
     fun detach(connection: Connection): Boolean {
         closePanel(connection, clearFeedback = true)
-        operation?.takeIf { it.connection === connection }?.let(::interrupt)
+        val active = operation?.takeIf { it.connection === connection }
+        val activeRead =
+            active != null &&
+                (mutable.value.request == InstructionsRequest.Reading ||
+                    mutable.value.request == InstructionsRequest.Refreshing)
+        val handoff = pendingRefresh?.takeIf { activeRead && it !== connection && it.current() }
+        if (handoff != null) pendingRefresh = null
+        active?.let { interrupt(it, preserveReadState = handoff != null) }
         connections -= connection
-        if (connections.isNotEmpty()) return false
+        if (connections.isNotEmpty()) {
+            if (handoff != null) refresh(handoff)
+            return false
+        }
+        pendingRefresh = null
         localScope.cancel()
         return true
     }
@@ -205,7 +219,17 @@ internal class PersonalInstructionsOwner(
         val joining = openPanels.any { it !== connection && it.current() }
         openPanels += connection
         val state = mutable.value
-        if (restoring || state.busy) return
+        if (restoring) return
+        if (state.busy) {
+            if (
+                !joining &&
+                    (state.request == InstructionsRequest.Reading ||
+                        state.request == InstructionsRequest.Refreshing)
+            ) {
+                pendingRefresh = connection
+            }
+            return
+        }
         if (!joining) {
             val cached = if (restored) store.freshConfirmed(identity) else null
             mutable.value =
@@ -220,6 +244,7 @@ internal class PersonalInstructionsOwner(
 
     fun closePanel(connection: Connection, clearFeedback: Boolean = false) {
         openPanels -= connection
+        if (pendingRefresh === connection) pendingRefresh = null
         if (
             clearFeedback &&
                 openPanels.none { it.current() } &&
@@ -231,7 +256,17 @@ internal class PersonalInstructionsOwner(
 
     fun refresh(connection: Connection) {
         val before = mutable.value
-        if (!connection.current() || before.busy) return
+        if (!connection.current()) return
+        if (before.busy) {
+            if (
+                before.request == InstructionsRequest.Reading ||
+                    before.request == InstructionsRequest.Refreshing
+            ) {
+                pendingRefresh = connection
+            }
+            return
+        }
+        pendingRefresh = null
         started = true
         val op = Operation(connection, before)
         operation = op
@@ -239,7 +274,7 @@ internal class PersonalInstructionsOwner(
             before.saved != null &&
                 (before.read == InstructionsRead.Ready ||
                     before.read == InstructionsRead.RefreshFailed)
-        val initialReadStartedAt = if (background) null else markContentReadStart()
+        val initialReadStartedAt = if (background) null else markContentReadStart(store.clock)
         mutable.value =
             before.copy(
                 request =
@@ -324,6 +359,7 @@ internal class PersonalInstructionsOwner(
         val op = Operation(connection, before)
         val refresh = operation
         operation = op
+        pendingRefresh = null
         refresh?.job?.cancel()
         mutable.value =
             before.copy(
@@ -387,8 +423,10 @@ internal class PersonalInstructionsOwner(
         if (!current(op)) return
         val state = mutable.value
         val status = (error as? ApiFailure.Http)?.status
+        val sessionFailure = error.isWorkspaceSessionFailure()
         val unauthenticated = error.isUnauthenticatedFailure()
         val denied = status == 403 || status == 404
+        if (sessionFailure || denied) pendingRefresh = null
         val next =
             state.copy(
                 saved = if (unauthenticated || denied) null else state.saved,
@@ -438,8 +476,10 @@ internal class PersonalInstructionsOwner(
         if (!current(op)) return
         val state = mutable.value
         val status = (error as? ApiFailure.Http)?.status
+        val sessionFailure = error.isWorkspaceSessionFailure()
         val unauthenticated = error.isUnauthenticatedFailure()
         val denied = status == 403 || status == 404
+        if (sessionFailure || denied) pendingRefresh = null
         val saved = if (unauthenticated || denied) null else state.saved
         val read =
             when {
@@ -470,14 +510,22 @@ internal class PersonalInstructionsOwner(
         if (error.isWorkspaceSessionFailure()) connection.onFailure(error)
     }
 
-    private fun finish(op: Operation, interrupted: Boolean = false) {
+    private fun finish(
+        op: Operation,
+        interrupted: Boolean = false,
+        preserveReadState: Boolean = false,
+    ) {
         if (operation !== op) return
         val state = mutable.value
         val reading =
             state.request == InstructionsRequest.Reading ||
                 state.request == InstructionsRequest.Refreshing
         operation = null
-        val interruptedRead = interrupted && reading && state.read != InstructionsRead.Unavailable
+        val interruptedRead =
+            interrupted &&
+                !preserveReadState &&
+                reading &&
+                state.read != InstructionsRead.Unavailable
         val next =
             state.copy(
                 request = InstructionsRequest.None,
@@ -493,6 +541,11 @@ internal class PersonalInstructionsOwner(
                 mutable.value = next.copy(saveRejected = true)
             }
             else -> mutable.value = next
+        }
+        val queued = if (!interrupted && reading) pendingRefresh else null
+        if (!interrupted && reading) pendingRefresh = null
+        if (queued != null && queued.current() && !mutable.value.busy) {
+            refresh(queued)
         }
     }
 }

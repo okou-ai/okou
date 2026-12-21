@@ -1,12 +1,10 @@
 package ai.okou.android.settings
 
+import ai.okou.android.MemoryReadState
 import ai.okou.android.MemorySnapshotClock
+import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.isAccessDeniedFailure
-import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryUnexecutedWrite
-import ai.okou.android.isFreshMemorySnapshot
-import ai.okou.android.markContentReadStart
-import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -44,11 +42,32 @@ class FeatureSwitchSettings(
     val state = mutable.asStateFlow()
     private var visible = false
     private var foreground = true
-    private var confirmedAt: TimeMark? = null
-    private var readJob: Job? = null
+    private var catalogState: MemoryReadState<LabFeatureSwitchCatalog> = MemoryReadState()
     private var writeJob: Job? = null
     private var refreshAfterWrite = false
-    private var revision = 0L
+
+    private val catalogRead =
+        CoalescedRead(
+            scope = scope,
+            canRead = { visible && foreground && authorized() && writeJob?.isActive != true },
+            onStart = { publishCatalog(catalogState.starting(clock)) },
+            read = service::labFeatureSwitches,
+            onSuccess = { catalog ->
+                publishCatalog(catalogState.succeeded(catalog, clock))
+                onEffective(catalog.items.associate { it.key to it.enabled })
+            },
+            onFailure = { _, denied -> publishCatalog(catalogState.failed(denied = denied)) },
+            onSessionFailure = onSessionFailure,
+            onFinish = { publishCatalog(catalogState.finished()) },
+        )
+
+    private fun publishCatalog(next: MemoryReadState<LabFeatureSwitchCatalog>) {
+        catalogState = next
+        mutable.update { current ->
+            val projected = next.toSettingsRead(current.catalog.refreshFailure)
+            if (current.catalog == projected) current else current.copy(catalog = projected)
+        }
+    }
 
     fun show(foreground: Boolean = true) {
         if (visible) {
@@ -57,9 +76,10 @@ class FeatureSwitchSettings(
         }
         this.foreground = foreground
         visible = true
-        if (state.value.pending == null && !confirmedAt.isFreshMemorySnapshot()) {
-            confirmedAt = null
-            mutable.value = FeatureSwitchState()
+        if (state.value.pending == null) {
+            publishCatalog(catalogState.forEntry())
+        } else {
+            publishCatalog(catalogState.clearFeedback())
         }
         if (foreground) refresh()
     }
@@ -76,90 +96,35 @@ class FeatureSwitchSettings(
         cancelOrdinaryRead()
     }
 
+    fun dismissRefreshFailure(failure: SettingsRefreshFailure) {
+        if (state.value.catalog.refreshFailure === failure) {
+            publishCatalog(catalogState.dismissRefreshFailure(failure.order))
+        }
+    }
+
     private fun cancelOrdinaryRead() {
-        revision++
-        readJob?.cancel()
-        readJob = null
+        catalogRead.cancel()
         refreshAfterWrite = false
-        mutable.update { it.copy(catalog = it.catalog.copy(refreshing = false)) }
+        publishCatalog(catalogState.clearFeedback())
     }
 
     fun synchronizeAfterSessionFailure() {
         if (authorized()) return
-        revision++
-        readJob?.cancel()
+        catalogRead.cancel()
         writeJob?.cancel()
-        readJob = null
         writeJob = null
         refreshAfterWrite = false
-        confirmedAt = null
+        catalogState = MemoryReadState()
         mutable.value = FeatureSwitchState()
     }
 
     private fun refresh() {
-        if (!authorized() || !visible || !foreground || readJob?.isActive == true) return
+        if (!authorized() || !visible || !foreground) return
         if (writeJob?.isActive == true) {
             refreshAfterWrite = true
             return
         }
-        val token = ++revision
-        val job =
-            scope.launch(start = CoroutineStart.LAZY) {
-                val current = state.value.catalog
-                mutable.update {
-                    it.copy(
-                        catalog =
-                            current.copy(
-                                unavailable = false,
-                                refreshFailure = null,
-                                refreshing =
-                                    current.value != null && !confirmedAt.isFreshMemorySnapshot(),
-                                initialReadStartedAt =
-                                    if (current.value == null) markContentReadStart(clock)
-                                    else null,
-                            ),
-                    )
-                }
-                try {
-                    val catalog =
-                        readWithBoundedRetry({
-                            authorized() && revision == token && visible && foreground
-                        }) {
-                            service.labFeatureSwitches()
-                        }
-                    currentCoroutineContext().ensureActive()
-                    if (!authorized() || revision != token) return@launch
-                    confirmedAt = clock.markNow()
-                    mutable.value = FeatureSwitchState(SettingsRead(catalog))
-                    onEffective(catalog.items.associate { it.key to it.enabled })
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    if (!authorized() || revision != token) return@launch
-                    onSessionFailure(error)
-                    if (!authorized()) return@launch
-                    val denied = error.isAccessDeniedFailure()
-                    if (denied) confirmedAt = null
-                    mutable.update {
-                        val retained = it.catalog.value.takeUnless { denied }
-                        it.copy(
-                            catalog =
-                                it.catalog.copy(
-                                    value = retained,
-                                    unavailable = true,
-                                    refreshing = false,
-                                ),
-                        )
-                    }
-                    if (state.value.catalog.value != null)
-                        notice(SettingsNotice.FeatureSwitchRefreshFailed)
-                } finally {
-                    if (readJob === currentCoroutineContext()[Job]) readJob = null
-                }
-            }
-        readJob = job
-        job.start()
+        catalogRead.join()
     }
 
     fun toggle(key: String, enabled: Boolean) {
@@ -180,13 +145,13 @@ class FeatureSwitchSettings(
                 writeJob?.isActive == true
         )
             return
-        revision++
-        readJob?.cancel()
-        readJob = null
+        catalogRead.cancel()
+        catalogState =
+            catalogState.copy(refreshing = false, unavailable = false, refreshFailureOrder = null)
         mutable.update {
             it.copy(
                 pending = change,
-                catalog = it.catalog.copy(refreshing = false, unavailable = false),
+                catalog = catalogState.toSettingsRead(it.catalog.refreshFailure),
             )
         }
         val job =
@@ -213,24 +178,24 @@ class FeatureSwitchSettings(
                         mutable.update { it.copy(pending = null) }
                         return@launch
                     }
-                    confirmedAt = clock.markNow()
+                    val updated =
+                        catalogState.value?.let { catalog ->
+                            catalog.copy(
+                                items =
+                                    catalog.items.map { item ->
+                                        result.effectiveSwitches[item.key]?.let {
+                                            item.copy(enabled = it)
+                                        } ?: item
+                                    },
+                            )
+                        }
+                    if (updated != null) {
+                        catalogState = catalogState.succeeded(updated, clock)
+                    }
                     mutable.update { current ->
                         current.copy(
                             pending = null,
-                            catalog =
-                                current.catalog.copy(
-                                    value =
-                                        current.catalog.value?.let { catalog ->
-                                            catalog.copy(
-                                                items =
-                                                    catalog.items.map { item ->
-                                                        result.effectiveSwitches[item.key]?.let {
-                                                            item.copy(enabled = it)
-                                                        } ?: item
-                                                    },
-                                            )
-                                        },
-                                ),
+                            catalog = catalogState.toSettingsRead(current.catalog.refreshFailure),
                         )
                     }
                     onEffective(result.effectiveSwitches)
@@ -243,21 +208,16 @@ class FeatureSwitchSettings(
                     if (!authorized()) return@launch
                     val denied = error.isAccessDeniedFailure()
                     if (denied) {
-                        confirmedAt = null
+                        catalogState = catalogState.evicted(unavailable = true)
                         refreshAfterWrite = false
                     }
-                    mutable.update {
-                        it.copy(
+                    mutable.update { current ->
+                        current.copy(
                             pending = null,
                             catalog =
                                 if (denied) {
-                                    it.catalog.copy(
-                                        value = null,
-                                        unavailable = true,
-                                        refreshing = false,
-                                        initialReadStartedAt = null,
-                                    )
-                                } else it.catalog,
+                                    catalogState.toSettingsRead(current.catalog.refreshFailure)
+                                } else current.catalog,
                         )
                     }
                     notice(SettingsNotice.FeatureSwitchSaveFailed)

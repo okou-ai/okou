@@ -6,6 +6,7 @@ import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.api.writeDidNotExecute
 import ai.okou.android.isFreshMemorySnapshot
 import ai.okou.android.markContentReadStart
+import ai.okou.android.nextPaneFeedbackOrder
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
@@ -85,13 +86,36 @@ internal suspend fun <T : Any> retryConnectorRead(
             if (canRead()) publish(ConnectorRead(value))
             null
         } ?: return
-    val failure =
-        when {
-            error is ApiFailure.Http && error.status in 403..404 -> ConnectorReadFailure.Unavailable
-            error.connectionFailed() -> ConnectorReadFailure.Network
-            else -> ConnectorReadFailure.Sustained
-        }
+    val failure = error.toConnectorReadFailure()
     publish(ConnectorRead(failure = failure))
+}
+
+internal fun Exception.toConnectorReadFailure(): ConnectorReadFailure =
+    when {
+        isConnectorUnavailable() -> ConnectorReadFailure.Unavailable
+        connectionFailed() -> ConnectorReadFailure.Network
+        else -> ConnectorReadFailure.Sustained
+    }
+
+internal fun Exception.isConnectorUnavailable(): Boolean =
+    this is ApiFailure.Http && status in 403..404
+
+internal fun <T> ConnectorRead<T>.starting(startedAt: TimeMark): ConnectorRead<T> =
+    (if (data == null) confirmed() else this).copy(startedAt = startedAt)
+
+internal fun <T> ConnectorRead<T>.withoutStartedAt(): ConnectorRead<T> =
+    if (startedAt != null) copy(startedAt = null) else this
+
+internal fun <T> confirmedConnectorRead(data: T, clock: TimeSource): ConnectorRead<T> =
+    ConnectorRead(data = data, confirmedAt = clock.markNow())
+
+internal fun <T> failedConnectorRead(error: Exception, clock: TimeSource): ConnectorRead<T> {
+    val failure = error.toConnectorReadFailure()
+    return if (failure == ConnectorReadFailure.Unavailable) {
+        ConnectorRead(failure = failure, confirmedAt = clock.markNow())
+    } else {
+        ConnectorRead(failure = failure, failureRound = nextPaneFeedbackOrder())
+    }
 }
 
 fun Exception.connectionFailed(): Boolean = this is ApiFailure.Network && this.connectionFailed

@@ -215,10 +215,15 @@ class ConnectorApiFixture(
     @Volatile var icons: Map<String, FixtureConnectorIcon> = emptyMap()
     @Volatile var discoveryRequested = CountDownLatch(1)
     @Volatile var discoveryGate: CountDownLatch? = null
+    @Volatile var filteredDiscoveryRequested: CountDownLatch? = null
+    @Volatile var filteredDiscoveryGate: CountDownLatch? = null
+    @Volatile var denyFilteredDiscovery = false
+    val filteredDiscoveryRequests = AtomicInteger()
     @Volatile var detailReplyGate: CountDownLatch? = null
     @Volatile var omittedFromDefaultBrowse: Set<String> = emptySet()
     @Volatile var unavailableCatalogSlugs: Set<String> = emptySet()
     @Volatile var failDiscovery = false
+    @Volatile var customConnectorsRequested: CountDownLatch? = null
     @Volatile var customConnectorsReplyGate: CountDownLatch? = null
     @Volatile var customCreateStatus: Int? = null
     @Volatile var customUpdateStatus: Int? = null
@@ -472,6 +477,7 @@ class ConnectorApiFixture(
                         accountsReplyGate?.await()
                     }
                     if (url.encodedPath == "/api/custom-connectors" && request.method == "GET") {
+                        customConnectorsRequested?.countDown()
                         customConnectorsReplyGate?.await()
                     }
                     if (
@@ -492,8 +498,22 @@ class ConnectorApiFixture(
                     }
                     if (url.encodedPath == "/api/connector-catalog/discovery") {
                         val keyword = url.queryParameter("keyword")
-                        discoveryRequested.countDown()
-                        discoveryGate?.await()
+                        val category = url.queryParameter("category")
+                        val filtered = keyword != null || category != null
+                        if (filtered) {
+                            filteredDiscoveryRequests.incrementAndGet()
+                        }
+                        if (
+                            filtered &&
+                                (filteredDiscoveryRequested != null ||
+                                    filteredDiscoveryGate != null)
+                        ) {
+                            filteredDiscoveryRequested?.countDown()
+                            filteredDiscoveryGate?.await()
+                        } else {
+                            discoveryRequested.countDown()
+                            discoveryGate?.await()
+                        }
                         if (failDiscovery || failDiscoveryForKeyword?.invoke(keyword) == true) {
                             val response = rejected(503)
                             discoveryRetryAfterSeconds?.let {
@@ -501,9 +521,8 @@ class ConnectorApiFixture(
                             }
                             return response
                         }
-                        val category = url.queryParameter("category")
-                        if (denyDefaultDiscovery && keyword == null && category == null)
-                            return rejected(403)
+                        if (denyDefaultDiscovery && !filtered) return rejected(403)
+                        if (denyFilteredDiscovery && filtered) return rejected(403)
                         val unavailable = unavailableCatalogSlugs
                         val available = entries.filterNot { it.slug in unavailable }
                         val matched = available.filter {
@@ -1696,6 +1715,7 @@ class ConnectorApiFixture(
         firewallCatalogGate?.countDown()
         firewallWriteGate?.countDown()
         discoveryGate?.countDown()
+        filteredDiscoveryGate?.countDown()
         customConnectorsReplyGate?.countDown()
         detailReplyGate?.countDown()
         overviewReplyGate?.countDown()

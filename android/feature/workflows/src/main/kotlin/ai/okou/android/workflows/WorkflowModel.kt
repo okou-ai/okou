@@ -294,6 +294,7 @@ class WorkflowModel(
     internal val chatAutomations = chat.asStateFlow()
     private var chatRead: Job? = null
     private var detailLoad: Job? = null
+    private var detailPending = false
     private var writeJob: Job? = null
     private val readsAfterWrite = mutableSetOf<WorkflowReadScope>()
 
@@ -597,6 +598,7 @@ class WorkflowModel(
     }
 
     private fun cancelDetailRead() {
+        detailPending = false
         detailLoad?.cancel()
         detailLoad = null
         if (mutable.value.detailReadStart != null) {
@@ -741,8 +743,10 @@ class WorkflowModel(
                 publishDirectoryRules(directory, catalog, updates)
             },
             denied = {
-                mutable.value =
-                    mutable.value.copy(rules = null, rulesFailure = WorkflowReadFailure.Unavailable)
+                publishRules(
+                    mutable.value.copy(rulesFailure = WorkflowReadFailure.Unavailable),
+                    directoryLoaded = false,
+                )
             },
             failure = { mutable.value = mutable.value.copy(rulesFailure = it) },
         )
@@ -805,7 +809,12 @@ class WorkflowModel(
                                     denied()
                                     null
                                 }
-                                error != null -> error
+                                error != null -> {
+                                    if (error.isWorkspaceSessionFailure()) {
+                                        range.pendingRefresh = false
+                                    }
+                                    error
+                                }
                                 else -> {
                                     range.receipt =
                                         TimedMemorySnapshot(attempt.sequence, readClock.markNow())
@@ -909,7 +918,11 @@ class WorkflowModel(
     }
 
     private fun loadDetail(id: String) {
-        if (detailLoad?.isActive == true) return
+        if (detailLoad?.isActive == true) {
+            detailPending = true
+            return
+        }
+        detailPending = false
         val state = mutable.value
         val failure = state.detailFailure.whileReading(state.detail != null)
         if (
@@ -933,32 +946,61 @@ class WorkflowModel(
                     mutable.value.copy(
                         detailReadStart = WorkflowReadStart(id, markContentReadStart(readClock)),
                     )
-                retryReads(::publishDetailFailure) {
-                    val sequence = ++readSequence
-                    val response = read {
-                        operations.workflow(id).also {
-                            if (it.id != id) throw ApiFailure.IncompatibleResponse()
+                try {
+                    do {
+                        detailPending = false
+                        retryReads(::publishDetailFailure) {
+                            val sequence = ++readSequence
+                            val response = read {
+                                operations.workflow(id).also {
+                                    if (it.id != id) throw ApiFailure.IncompatibleResponse()
+                                }
+                            }
+                            if (!authorized() || selected != id) {
+                                detailPending = false
+                                return@retryReads null
+                            }
+                            val detail = response.getOrNull()
+                            val error = response.exceptionOrNull()
+                            when {
+                                error?.isAccessDeniedFailure() == true ||
+                                    (error as? ApiFailure.Http)?.status == 404 ||
+                                    detail?.official != null -> {
+                                    detailPending = false
+                                    recordDetailUpdate(id, null, sequence)
+                                    publishUnavailableWorkflow(id)
+                                    null
+                                }
+                                detail != null -> {
+                                    publishDetail(detail, sequence)
+                                    null
+                                }
+                                else -> {
+                                    if (error?.isWorkspaceSessionFailure() == true) {
+                                        detailPending = false
+                                    }
+                                    error
+                                }
+                            }
                         }
+                    } while (
+                        isActive &&
+                            authorized() &&
+                            foreground &&
+                            visible &&
+                            selected == id &&
+                            !mutable.value.writing &&
+                            detailPending
+                    )
+                } finally {
+                    if (detailLoad === currentCoroutineContext()[Job]) {
+                        detailLoad = null
+                        detailPending = false
                     }
-                    if (!authorized() || selected != id) return@retryReads null
-                    val detail = response.getOrNull()
-                    val error = response.exceptionOrNull()
-                    when {
-                        error?.isAccessDeniedFailure() == true ||
-                            (error as? ApiFailure.Http)?.status == 404 ||
-                            detail?.official != null -> {
-                            recordDetailUpdate(id, null, sequence)
-                            publishUnavailableWorkflow(id)
-                            null
-                        }
-                        detail != null -> {
-                            publishDetail(detail, sequence)
-                            null
-                        }
-                        else -> error
+                    if (isActive && mutable.value.detailReadStart?.workflowId == id) {
+                        mutable.value = mutable.value.copy(detailReadStart = null)
                     }
                 }
-                if (isActive) mutable.value = mutable.value.copy(detailReadStart = null)
             }
         detailLoad = job
         job.start()
@@ -1364,11 +1406,21 @@ class WorkflowModel(
     private fun reportSessionFailure(error: Exception, callerJob: Job? = null) {
         if (error.isUnauthenticatedFailure()) {
             if (catalogRead.job !== callerJob) catalogRead.invalidate()
-            else catalogRead.receipt = null
-            if (rulesRead.job !== callerJob) rulesRead.invalidate() else rulesRead.receipt = null
+            else {
+                catalogRead.receipt = null
+                catalogRead.pendingRefresh = false
+            }
+            if (rulesRead.job !== callerJob) rulesRead.invalidate()
+            else {
+                rulesRead.receipt = null
+                rulesRead.pendingRefresh = false
+            }
             if (connectionsRead.job !== callerJob) connectionsRead.invalidate()
-            else connectionsRead.receipt = null
-            if (detailLoad !== callerJob) cancelDetailRead()
+            else {
+                connectionsRead.receipt = null
+                connectionsRead.pendingRefresh = false
+            }
+            if (detailLoad !== callerJob) cancelDetailRead() else detailPending = false
             val retiringWrite = writeJob?.takeIf { it !== callerJob }
             val cancelledOtherWrite = retiringWrite != null
             if (cancelledOtherWrite) {

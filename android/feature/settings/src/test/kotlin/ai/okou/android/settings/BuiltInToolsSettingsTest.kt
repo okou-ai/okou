@@ -25,7 +25,174 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class BuiltInToolsSettingsTest {
+internal abstract class BuiltInToolsSettingsTestFixture {
+    protected fun httpError(code: Int) = ApiFailure.Http(code, null, null, null)
+
+    protected fun toolsTest(
+        open: Boolean = true,
+        catalogClock: TimeSource = TimeSource.Monotonic,
+        block: ToolsEnv.() -> Unit,
+    ) = runTest {
+        val fixture = ToolFixture()
+        val notices = mutableListOf<SettingsNotice>()
+        val sessionFailures = mutableListOf<Exception>()
+        val settings =
+            BuiltInToolsSettings(
+                backgroundScope,
+                fixture,
+                testIdentity,
+                cache = null,
+                authorized = { true },
+                onSessionFailure = { sessionFailures += it },
+                nowMillis = System::currentTimeMillis,
+                catalogClock = catalogClock,
+                notice = { notices += it },
+            )
+        val env = ToolsEnv(this, fixture, settings, notices, sessionFailures)
+        if (open) env.showAndRun()
+        env.block()
+    }
+
+    protected inner class ToolsEnv(
+        val scope: TestScope,
+        val fixture: ToolFixture,
+        val settings: BuiltInToolsSettings,
+        val notices: List<SettingsNotice>,
+        val sessionFailures: List<Exception>,
+    ) {
+        val ui
+            get() = settings.state.value
+
+        val testScheduler
+            get() = scope.testScheduler
+
+        fun runCurrent() = scope.runCurrent()
+
+        fun advance(ms: Long) {
+            scope.advanceTimeBy(ms)
+            scope.runCurrent()
+        }
+
+        fun showAndRun() {
+            settings.show()
+            scope.runCurrent()
+        }
+
+        fun reopen() {
+            settings.hidePage()
+            showAndRun()
+        }
+
+        fun toggleAndRun(id: String, enabled: Boolean) {
+            settings.toggle(id, enabled)
+            scope.runCurrent()
+        }
+
+        fun chooseAndRun(id: String) {
+            settings.chooseImage(id)
+            scope.runCurrent()
+        }
+
+        fun refreshAndRun() {
+            settings.refresh()
+            scope.runCurrent()
+        }
+
+        fun <T> release(deferred: CompletableDeferred<T>, value: T) {
+            val _ = deferred.complete(value)
+            scope.runCurrent()
+        }
+
+        fun release(deferred: CompletableDeferred<Unit>) = release(deferred, Unit)
+    }
+
+    protected class ToolFixture : BuiltInToolsService {
+        val families =
+            listOf(DataToolFamily("finance", emptyMap()), DataToolFamily("social", emptyMap()))
+        val imageWrites = mutableListOf<String>()
+        val toolWrites = mutableListOf<Boolean>()
+        var catalogReads = 0
+            private set
+
+        var disabledReads = 0
+            private set
+
+        var imageReads = 0
+            private set
+
+        var paidModelsReads = 0
+            private set
+
+        var failImage = false
+        var loseImageResponse = false
+        var paidModels = true
+        var catalogOverride: (suspend () -> List<DataToolFamily>)? = null
+        var disabledToolsOverride: (suspend () -> Set<String>)? = null
+        var setEnabledOverride: (suspend (String, Boolean) -> Boolean)? = null
+        var imageModelOverride: (suspend () -> String?)? = null
+        var paidModelsOverride: (suspend () -> Boolean)? = null
+        var selectImageOverride: (suspend (String) -> String)? = null
+        private var disabled = emptySet<String>()
+        private var image = initialImage
+
+        fun defaultDisabledTools() = disabled
+
+        fun defaultImageModel() = image
+
+        fun applyEnabled(id: String, enabled: Boolean): Boolean {
+            disabled = if (enabled) disabled - id else disabled + id
+            return enabled
+        }
+
+        fun applyImageModel(id: String): String {
+            if (failImage) throw ApiFailure.Http(400, null, null, null)
+            image = id
+            if (loseImageResponse) throw ApiFailure.Http(503, null, null, null)
+            return image
+        }
+
+        override suspend fun catalog(): List<DataToolFamily> {
+            catalogReads++
+            return catalogOverride?.invoke() ?: families
+        }
+
+        override suspend fun disabledTools(): Set<String> {
+            disabledReads++
+            return disabledToolsOverride?.invoke() ?: disabled
+        }
+
+        override suspend fun setEnabled(id: String, enabled: Boolean): Boolean {
+            toolWrites += enabled
+            return setEnabledOverride?.invoke(id, enabled) ?: applyEnabled(id, enabled)
+        }
+
+        override suspend fun imageModel(): String? {
+            imageReads++
+            val override = imageModelOverride
+            return if (override != null) override() else image
+        }
+
+        override suspend fun paidImageModelsAvailable(): Boolean {
+            paidModelsReads++
+            return paidModelsOverride?.invoke() ?: paidModels
+        }
+
+        override suspend fun selectImageModel(id: String): String {
+            imageWrites += id
+            return selectImageOverride?.invoke(id) ?: applyImageModel(id)
+        }
+    }
+
+    protected companion object {
+        val testIdentity = WorkspaceIdentity("https://api.okou.ai", "user-a", "session-a", "org-a")
+        val disabledSerializer = SetSerializer(String.serializer())
+        const val initialImage = "openai/gpt-image-2.6-sunburst"
+        const val otherImage = "recraft/recraft-v4.1-vector"
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class BuiltInToolsSettingsTest : BuiltInToolsSettingsTestFixture() {
     @Test
     fun catalogFeedbackFollowsTheVisibleReadAndPreservesConfirmedRows() {
         val clock = TestTimeSource()
@@ -420,33 +587,6 @@ class BuiltInToolsSettingsTest {
         assertEquals(listOf(SettingsNotice.ToolSaveFailed), notices)
     }
 
-    private fun httpError(code: Int) = ApiFailure.Http(code, null, null, null)
-
-    private fun toolsTest(
-        open: Boolean = true,
-        catalogClock: TimeSource = TimeSource.Monotonic,
-        block: ToolsEnv.() -> Unit,
-    ) = runTest {
-        val fixture = ToolFixture()
-        val notices = mutableListOf<SettingsNotice>()
-        val sessionFailures = mutableListOf<Exception>()
-        val settings =
-            BuiltInToolsSettings(
-                backgroundScope,
-                fixture,
-                testIdentity,
-                cache = null,
-                authorized = { true },
-                onSessionFailure = { sessionFailures += it },
-                nowMillis = System::currentTimeMillis,
-                catalogClock = catalogClock,
-                notice = { notices += it },
-            )
-        val env = ToolsEnv(this, fixture, settings, notices, sessionFailures)
-        if (open) env.showAndRun()
-        env.block()
-    }
-
     @Test
     fun read403EvictsToolAndImagePreferencesFromMemoryAndDiskCache() = runTest {
         val dir = Files.createTempDirectory("built-in-tools-read-403").toFile()
@@ -582,129 +722,73 @@ class BuiltInToolsSettingsTest {
             dir.deleteRecursively()
         }
     }
+}
 
-    private inner class ToolsEnv(
-        val scope: TestScope,
-        val fixture: ToolFixture,
-        val settings: BuiltInToolsSettings,
-        val notices: List<SettingsNotice>,
-        val sessionFailures: List<Exception>,
-    ) {
-        val ui
-            get() = settings.state.value
-
-        val testScheduler
-            get() = scope.testScheduler
-
-        fun runCurrent() = scope.runCurrent()
-
-        fun advance(ms: Long) {
-            scope.advanceTimeBy(ms)
-            scope.runCurrent()
-        }
-
-        fun showAndRun() {
-            settings.show()
-            scope.runCurrent()
-        }
-
-        fun reopen() {
-            settings.hidePage()
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class BuiltInToolsReadLifecycleTest : BuiltInToolsSettingsTestFixture() {
+    @Test
+    fun overlappingRefreshCoalescesCatalogWithoutCancellingInFlightReadAndStopsOn403() =
+        toolsTest(open = false) {
+            val firstCatalog = CompletableDeferred<List<DataToolFamily>>()
+            var catalogAttempt = 0
+            fixture.catalogOverride = {
+                when (++catalogAttempt) {
+                    1 -> firstCatalog.await()
+                    2 -> fixture.families.reversed()
+                    else -> throw httpError(403)
+                }
+            }
             showAndRun()
+            assertEquals(1, fixture.catalogReads)
+            assertNull(ui.catalog.value)
+
+            // Multiple overlapping refreshes coalesce into a single trailing read without
+            // cancelling
+            // the in-flight catalog request.
+            refreshAndRun()
+            refreshAndRun()
+            assertEquals(1, fixture.catalogReads)
+
+            release(firstCatalog, fixture.families)
+            assertEquals(2, fixture.catalogReads)
+            assertEquals(fixture.families.reversed(), ui.catalog.value)
+
+            // A 403 on an in-flight catalog read evicts the snapshot and drops any queued rerun.
+            val failingCatalog = CompletableDeferred<List<DataToolFamily>>()
+            fixture.catalogOverride = { failingCatalog.await() }
+            refreshAndRun()
+            assertEquals(3, fixture.catalogReads)
+            refreshAndRun()
+            val _ = failingCatalog.completeExceptionally(httpError(403))
+            runCurrent()
+            assertEquals(3, fixture.catalogReads)
+            assertNull(ui.catalog.value)
+            assertTrue(ui.catalog.initialFailure)
+            assertNull(ui.catalog.refreshFailure)
         }
 
-        fun toggleAndRun(id: String, enabled: Boolean) {
-            settings.toggle(id, enabled)
-            scope.runCurrent()
+    @Test
+    fun billingRealtimeInvalidationRefreshesImagePlanWithoutReloadingCatalogOrPreferences() =
+        toolsTest {
+            assertEquals(1, fixture.catalogReads)
+            assertEquals(1, fixture.disabledReads)
+            assertEquals(1, fixture.imageReads)
+            assertEquals(1, fixture.paidModelsReads)
+
+            fixture.paidModels = false
+            settings.invalidateRealtime(billing = true, resync = false)
+            runCurrent()
+            assertEquals(1, fixture.catalogReads)
+            assertEquals(1, fixture.disabledReads)
+            assertEquals(1, fixture.imageReads)
+            assertEquals(2, fixture.paidModelsReads)
+            assertEquals(false, ui.paidImageModelsAvailable)
+
+            settings.invalidateRealtime(billing = false, resync = true)
+            runCurrent()
+            assertEquals(2, fixture.catalogReads)
+            assertEquals(2, fixture.disabledReads)
+            assertEquals(2, fixture.imageReads)
+            assertEquals(3, fixture.paidModelsReads)
         }
-
-        fun chooseAndRun(id: String) {
-            settings.chooseImage(id)
-            scope.runCurrent()
-        }
-
-        fun refreshAndRun() {
-            settings.refresh()
-            scope.runCurrent()
-        }
-
-        fun <T> release(deferred: CompletableDeferred<T>, value: T) {
-            val _ = deferred.complete(value)
-            scope.runCurrent()
-        }
-
-        fun release(deferred: CompletableDeferred<Unit>) = release(deferred, Unit)
-    }
-
-    private class ToolFixture : BuiltInToolsService {
-        val families =
-            listOf(DataToolFamily("finance", emptyMap()), DataToolFamily("social", emptyMap()))
-        val imageWrites = mutableListOf<String>()
-        val toolWrites = mutableListOf<Boolean>()
-        var disabledReads = 0
-            private set
-
-        var imageReads = 0
-            private set
-
-        var failImage = false
-        var loseImageResponse = false
-        var paidModels = true
-        var catalogOverride: (suspend () -> List<DataToolFamily>)? = null
-        var disabledToolsOverride: (suspend () -> Set<String>)? = null
-        var setEnabledOverride: (suspend (String, Boolean) -> Boolean)? = null
-        var imageModelOverride: (suspend () -> String?)? = null
-        var paidModelsOverride: (suspend () -> Boolean)? = null
-        var selectImageOverride: (suspend (String) -> String)? = null
-        private var disabled = emptySet<String>()
-        private var image = initialImage
-
-        fun defaultDisabledTools() = disabled
-
-        fun defaultImageModel() = image
-
-        fun applyEnabled(id: String, enabled: Boolean): Boolean {
-            disabled = if (enabled) disabled - id else disabled + id
-            return enabled
-        }
-
-        fun applyImageModel(id: String): String {
-            if (failImage) throw ApiFailure.Http(400, null, null, null)
-            image = id
-            if (loseImageResponse) throw ApiFailure.Http(503, null, null, null)
-            return image
-        }
-
-        override suspend fun catalog() = catalogOverride?.invoke() ?: families
-
-        override suspend fun disabledTools(): Set<String> {
-            disabledReads++
-            return disabledToolsOverride?.invoke() ?: disabled
-        }
-
-        override suspend fun setEnabled(id: String, enabled: Boolean): Boolean {
-            toolWrites += enabled
-            return setEnabledOverride?.invoke(id, enabled) ?: applyEnabled(id, enabled)
-        }
-
-        override suspend fun imageModel(): String? {
-            imageReads++
-            val override = imageModelOverride
-            return if (override != null) override() else image
-        }
-
-        override suspend fun paidImageModelsAvailable() = paidModelsOverride?.invoke() ?: paidModels
-
-        override suspend fun selectImageModel(id: String): String {
-            imageWrites += id
-            return selectImageOverride?.invoke(id) ?: applyImageModel(id)
-        }
-    }
-
-    private companion object {
-        val testIdentity = WorkspaceIdentity("https://api.okou.ai", "user-a", "session-a", "org-a")
-        val disabledSerializer = SetSerializer(String.serializer())
-        const val initialImage = "openai/gpt-image-2.6-sunburst"
-        const val otherImage = "recraft/recraft-v4.1-vector"
-    }
 }

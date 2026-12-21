@@ -9,6 +9,7 @@ import android.content.Context
 import android.util.AtomicFile
 import java.io.File
 import java.io.IOException
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
@@ -66,10 +67,11 @@ class PersonalInstructionsDraftStore(
     private val guard = Any()
     private val latest = mutableMapOf<String, Write>()
     private val editors = mutableMapOf<String, PersonalInstructionsOwner>()
+    internal val clock: TimeSource = monotonicTimeSource(nowMillis)
     private val confirmed =
         TimedLruSnapshots<WorkspaceIdentity, PersonalInstructions>(
             CONFIRMED_SNAPSHOT_CAPACITY,
-            monotonicTimeSource(nowMillis),
+            clock,
         )
     private var closed = false
     private val json = Json {

@@ -1,15 +1,18 @@
 package ai.okou.android.remotedevices
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.auth.WorkspaceFeatureSwitches
 import ai.okou.android.chat.RemoteDevicePolicyAction
 import ai.okou.android.chat.RemoteDevicePolicyService
 import ai.okou.android.chat.RemoteDeviceResourcePolicy
 import ai.okou.android.chat.RemoteDeviceServicePolicy
+import androidx.lifecycle.viewModelScope
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -444,5 +447,135 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         val defaultDurations = ownedDevice(accessDurations = null, unifiedAccess = true)
         assertEquals(RemoteDeviceDuration.defaultChoices, defaultDurations.availableDurations)
         assertTrue(defaultDurations.effectiveUnifiedAccess)
+    }
+
+    @Test
+    fun directory403StopsQueuedRealtimeRefreshAndEvictsCachedData() = runHarness { h ->
+        val device = ownedDevice()
+        h.service.listDevicesHandler = { listOf(device) }
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+        assertEquals(1, h.service.listCalls)
+
+        val gate = CompletableDeferred<List<RemoteDeviceItem>>()
+        h.service.listDevicesHandler = { gate.await() }
+        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(remoteDevices = true))
+        runCurrent()
+        assertEquals(2, h.service.listCalls)
+
+        // Overlapping invalidation queues a trailing refresh that must be dropped on 403.
+        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(remoteDevices = true))
+        runCurrent()
+        gate.completeExceptionally(ApiFailure.Http(403, "FORBIDDEN", "Access denied", null))
+        runCurrent()
+
+        assertEquals(2, h.service.listCalls)
+        assertNull(h.model.uiState.value.devices)
+        assertEquals(RemoteDeviceReadFailure.Unavailable, h.model.uiState.value.directoryFailure)
+        assertFalse(h.model.uiState.value.directoryRefreshing)
+    }
+
+    @Test
+    fun cloud403StopsQueuedRealtimeRefreshAndEvictsCachedUsage() = runHarness { h ->
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+        assertEquals(1, h.service.cloudUsageCalls)
+        assertNotNull(h.model.uiState.value.cloudUsage)
+
+        val gate = CompletableDeferred<CloudComputersUsage>()
+        h.service.cloudUsageHandler = { gate.await() }
+        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(cloudUsage = true))
+        runCurrent()
+        assertEquals(2, h.service.cloudUsageCalls)
+
+        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(cloudUsage = true))
+        runCurrent()
+        gate.completeExceptionally(ApiFailure.Http(403, "FORBIDDEN", "Access denied", null))
+        runCurrent()
+
+        assertEquals(2, h.service.cloudUsageCalls)
+        assertNull(h.model.uiState.value.cloudUsage)
+        assertTrue(h.model.uiState.value.cloudFailed)
+        assertFalse(h.model.uiState.value.cloudRefreshing)
+    }
+
+    @Test
+    fun orgMembersExpireAfterTenMinutesEvenWhileDirectoryStaysFresh() = runHarness { h ->
+        val device = ownedDevice()
+        h.service.listDevicesHandler = { listOf(device) }
+        val firstMembers =
+            listOf(WorkspaceMemberSummary("u1", "alice@example.com", "Alice", null, "", false))
+        val secondMembers =
+            listOf(WorkspaceMemberSummary("u2", "bob@example.com", "Bob", null, "", false))
+        var members = firstMembers
+        h.service.orgMembersHandler = { members }
+
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+        h.model.loadOrgMembers()
+        runCurrent()
+        assertEquals(firstMembers, h.model.uiState.value.orgMembers)
+        assertEquals(1, h.service.orgMemberCalls)
+
+        // Refresh directory at 6 minutes so directory stays fresh when orgMembers hits 11 minutes.
+        h.clock += 6.minutes
+        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(remoteDevices = true))
+        runCurrent()
+
+        h.clock += 5.minutes
+        members = secondMembers
+        h.model.loadOrgMembers(force = false)
+        runCurrent()
+        assertEquals(2, h.service.orgMemberCalls)
+        assertEquals(secondMembers, h.model.uiState.value.orgMembers)
+    }
+
+    @Test
+    fun unauthenticated401EvictsAllSnapshotsWhenSessionRevokesAuthorization() = runHarness { h ->
+        var authorized = true
+        val failures = mutableListOf<Exception>()
+        val model =
+            RemoteDeviceDirectoryModel(
+                service = h.service,
+                featureSwitches = WorkspaceFeatureSwitches(readEnabled = { setOf("computers") }),
+                authorized = { authorized },
+                snapshotClock = h.clock,
+                onSessionFailure = { error ->
+                    failures += error
+                    authorized = false
+                },
+            )
+        try {
+            val device = ownedDevice()
+            h.service.listDevicesHandler = { listOf(device) }
+            h.service.orgMembersHandler = {
+                listOf(WorkspaceMemberSummary("u1", "alice@example.com", "Alice", null, "", false))
+            }
+
+            model.setOpen(open = true, catalogOpen = true)
+            runCurrent()
+            model.loadOrgMembers()
+            runCurrent()
+            assertEquals(listOf(device), model.uiState.value.devices)
+            assertNotNull(model.uiState.value.cloudUsage)
+            assertNotNull(model.uiState.value.orgMembers)
+
+            h.service.listDevicesHandler = {
+                throw ApiFailure.Http(401, "UNAUTHORIZED", "Expired", null)
+            }
+            model.onExternalChange()
+            runCurrent()
+
+            assertFalse(authorized)
+            assertEquals(1, failures.size)
+            assertNull(model.uiState.value.devices)
+            assertNull(model.uiState.value.cloudUsage)
+            assertNull(model.uiState.value.orgMembers)
+            assertNull(model.uiState.value.releases)
+            assertFalse(model.uiState.value.directoryRefreshing)
+            assertNull(model.uiState.value.directoryStartedAt)
+        } finally {
+            model.viewModelScope.cancel()
+        }
     }
 }

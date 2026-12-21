@@ -2465,4 +2465,87 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             completeAndRun(heldReload, confirmedFirst)
             assertEquals("Renamed release review", ui.detail?.displayName)
         }
+
+    @Test
+    fun overlappingDetailRefreshCoalescesAnd403StopsQueuedRerun() = workflowTest {
+        openDetail(workflowId, WorkflowTab.Instructions)
+        assertEquals(1, service.detailReads)
+
+        val firstDetail = CompletableDeferred<WorkflowDetail>()
+        var attempts = 0
+        service.detailRead = {
+            if (++attempts == 1) firstDetail.await()
+            else service.detail.copy(displayName = "Trailing detail")
+        }
+        model.select(workflowId, WorkflowTab.Automations)
+        runCurrent()
+        assertEquals(2, service.detailReads)
+
+        // Switching tabs while a detail read is in flight coalesces into one trailing read.
+        model.select(workflowId, WorkflowTab.Instructions)
+        model.select(workflowId, WorkflowTab.Automations)
+        runCurrent()
+        assertEquals(2, service.detailReads)
+
+        completeAndRun(firstDetail, service.detail.copy(displayName = "First detail"))
+        assertEquals(3, service.detailReads)
+        assertEquals("Trailing detail", ui.detail?.displayName)
+        assertNull(ui.detailReadStart)
+
+        // A 403 on detail must clear the workflow and drop any queued trailing refresh.
+        val deniedDetail = CompletableDeferred<WorkflowDetail>()
+        service.detailRead = { deniedDetail.await() }
+        model.select(workflowId, WorkflowTab.Instructions)
+        runCurrent()
+        assertEquals(4, service.detailReads)
+        model.select(workflowId, WorkflowTab.Automations)
+        runCurrent()
+
+        failAndRun(deniedDetail, httpError(403))
+        assertEquals(4, service.detailReads)
+        assertNull(ui.detail)
+        assertEquals(WorkflowReadFailure.Unavailable, ui.detailFailure)
+        assertNull(ui.detailReadStart)
+    }
+
+    @Test
+    fun directoryRules403PrunesDirectoryOnlyRulesWithoutCorruptingOpenDetailOrCachedChat() =
+        workflowTest {
+            val detailRule = service.weeklyRule()
+            val otherWorkflow =
+                service.summary.copy(
+                    id = "b2222222-2222-4222-8222-222222222222",
+                    name = "daily-audit",
+                    displayName = "Daily audit",
+                )
+            val otherRule = detailRule.copy(id = "rule-other")
+            val chatThreadId = "chat-thread-1"
+            service.catalogRead = { listOf(service.summary, otherWorkflow) }
+            service.detail = service.detail.copy(automations = listOf(detailRule))
+            service.rulesRead = {
+                listOf(
+                    service.automationItem(detailRule, service.summary),
+                    service.automationItem(otherRule, otherWorkflow),
+                )
+            }
+            service.chatRulesRead = {
+                listOf(service.automationItem(detailRule, service.summary))
+            }
+
+            openDetail(workflowId, WorkflowTab.Automations)
+            model.showChatAutomations(chatThreadId)
+            runCurrent()
+            assertEquals(listOf(detailRule), ui.detail?.automations)
+            assertEquals(listOf(detailRule), model.chatAutomations.value.rules)
+            assertEquals(2, ui.rules?.size)
+
+            // Returning to directory and receiving 403 on directory rules clears directory rules
+            // while keeping the cached open detail and chat automations intact.
+            service.rulesRead = { throw httpError(403) }
+            reforeground()
+            assertNull(ui.rules)
+            assertEquals(WorkflowReadFailure.Unavailable, ui.rulesFailure)
+            assertEquals(listOf(detailRule), ui.detail?.automations)
+            assertEquals(listOf(detailRule), model.chatAutomations.value.rules)
+        }
 }

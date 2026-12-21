@@ -38,6 +38,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -55,16 +56,25 @@ class ForYouSingleShotReadRetryTest {
     private val json = Json { ignoreUnknownKeys = true }
 
     private class Service : ForYouService {
+        var unreadRead: suspend () -> Long = { 0L }
         var cardsRead: suspend () -> ForYouCards = { ForYouCards(emptyList()) }
         var sourceRead: suspend (String) -> ChatThreadMetadata? = { null }
         var mark: suspend (String) -> Unit = {}
         var feedbackWrite: suspend (ForYouFeedbackRequest) -> Unit = {}
+        var unreadAttempts = 0
+        var cardsAttempts = 0
         val sourceAttempts = mutableMapOf<String, Int>()
         val consumedOptions = mutableListOf<Pair<String, String?>>()
 
-        override suspend fun unreadCount(): Long = 0L
+        override suspend fun unreadCount(): Long {
+            unreadAttempts++
+            return unreadRead()
+        }
 
-        override suspend fun cards(): ForYouCards = cardsRead()
+        override suspend fun cards(): ForYouCards {
+            cardsAttempts++
+            return cardsRead()
+        }
 
         override suspend fun markRead(id: String) = mark(id)
 
@@ -155,6 +165,64 @@ class ForYouSingleShotReadRetryTest {
         runCurrent()
         assertEquals(2, reads)
         assertEquals(listOf("first", "second"), feedback)
+    }
+
+    @Test
+    fun summary403ClearsUnreadCountAndStopsQueuedRefresh() = check { service, model ->
+        service.unreadRead = { 3L }
+        service.cardsRead = { cards(suggestion("first"), suggestion("second")) }
+        model.foreground(true)
+        model.visible(true)
+        runCurrent()
+        assertEquals(3L, model.state.value.unreadCount)
+        assertEquals(1, service.unreadAttempts)
+
+        val unreadGate = CompletableDeferred<Long>()
+        service.unreadRead = { unreadGate.await() }
+        model.shown("first")
+        runCurrent()
+        assertEquals(2, service.unreadAttempts)
+
+        // Marking a second card read while summary is in flight sets summaryDirty = true.
+        model.browse("first", 1)
+        model.shown("second")
+        runCurrent()
+        assertEquals(2, service.unreadAttempts)
+
+        unreadGate.completeExceptionally(ApiFailure.Http(403, "FORBIDDEN", "Denied", null))
+        runCurrent()
+        assertEquals(0L, model.state.value.unreadCount)
+        assertEquals(2, service.unreadAttempts)
+    }
+
+    @Test
+    fun warmDeck403ShowsReadFailureAndStopsQueuedRefresh() = check { service, model ->
+        service.unreadRead = { 4L }
+        service.cardsRead = { cards(suggestion("live")) }
+        model.foreground(true)
+        model.visible(true)
+        runCurrent()
+        assertEquals(1, model.state.value.cards?.size)
+        assertEquals(4L, model.state.value.unreadCount)
+        assertEquals(1, service.cardsAttempts)
+
+        val deckGate = CompletableDeferred<ForYouCards>()
+        service.cardsRead = { deckGate.await() }
+        model.load()
+        runCurrent()
+        assertEquals(2, service.cardsAttempts)
+
+        // Overlapping load queues deckDirty = true; 403 must drop it and render read failure.
+        model.load()
+        runCurrent()
+        deckGate.completeExceptionally(ApiFailure.Http(403, "FORBIDDEN", "Denied", null))
+        runCurrent()
+
+        assertEquals(2, service.cardsAttempts)
+        assertNull(model.state.value.cards)
+        assertTrue(model.state.value.readFailed)
+        assertEquals(0L, model.state.value.unreadCount)
+        assertNull(model.state.value.refreshFailure)
     }
 
     private fun TestScope.step(ms: Long) {

@@ -1,8 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.isAccessDeniedFailure
 import ai.okou.android.api.isAllowedTransportUrl
+import ai.okou.android.api.isAuthorizationLostFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import java.util.UUID
@@ -624,7 +624,7 @@ class BankingActionModel(
     ) {
         val disabled = error is ApiFailure.Http && error.status == 403 && error.code == "FORBIDDEN"
         val sessionFailure = !disabled && error.isWorkspaceSessionFailure()
-        val clearCached = sessionFailure || disabled || error.isAccessDeniedFailure()
+        val clearCached = disabled || error.isAuthorizationLostFailure()
         val failedWrite = write?.takeUnless { reading || disabled || it == BankingWrite.Continue }
         mutable.update {
             it.copy(

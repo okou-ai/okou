@@ -1,6 +1,7 @@
 package ai.okou.android.settings
 
 import ai.okou.android.FeedbackReceipt
+import ai.okou.android.MemoryReadState
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isAccessDeniedFailure
@@ -19,6 +20,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
 import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -56,9 +58,7 @@ val ModelAccountSubscription.provider: ModelAccountProvider?
             ModelAccountType.BUILT_IN -> null
         }
 
-class SettingsRefreshFailure {
-    val order = nextPaneFeedbackOrder()
-}
+class SettingsRefreshFailure(val order: Long = nextPaneFeedbackOrder())
 
 data class SettingsRead<T>(
     val value: T? = null,
@@ -126,7 +126,6 @@ enum class SettingsNotice {
     OffersSaveFailed,
     SystemUpdatesSaveFailed,
     FeatureSwitchSaveFailed,
-    FeatureSwitchRefreshFailed,
 }
 
 data class WorkspaceSettingsState(
@@ -582,8 +581,11 @@ class WorkspaceSettingsModel(
         if (billing) {
             creditBalance.refreshOnBillingInvalidation()
             creditUsage.refreshIfVisible()
-            builtInTools?.refresh()
         }
+        builtInTools?.invalidateRealtime(
+            billing = invalidation.billing,
+            resync = invalidation.resync,
+        )
         if (billing || runModels) {
             if (canRead() && visible == SettingsDestination.ModelAccounts) {
                 refreshAccounts(forceRefresh = true)
@@ -1049,3 +1051,36 @@ internal fun <T> SettingsRead<T>.withoutActiveRead(): SettingsRead<T> =
     if (refreshing || initialReadStartedAt != null) {
         copy(refreshing = false, initialReadStartedAt = null)
     } else this
+
+internal fun <T> MemoryReadState<T>.toSettingsRead(
+    previous: SettingsRefreshFailure? = null,
+): SettingsRead<T> =
+    SettingsRead(
+        value = value,
+        unavailable = unavailable,
+        refreshing = refreshing,
+        refreshFailure =
+            refreshFailureOrder?.let { order ->
+                if (previous?.order == order) previous else SettingsRefreshFailure(order)
+            },
+        initialReadStartedAt = initialReadStartedAt,
+    )
+
+internal fun <T> SettingsRead<T>.startingRead(
+    clock: TimeSource,
+    stale: Boolean,
+    keepFailure: Boolean = false,
+): SettingsRead<T> =
+    copy(
+        unavailable = keepFailure && value != null && unavailable,
+        refreshFailure = if (keepFailure) refreshFailure else null,
+        refreshing = value != null && stale,
+        initialReadStartedAt = if (value == null) markContentReadStart(clock) else null,
+    )
+
+internal fun <T> SettingsRead<T>.failedRead(
+    denied: Boolean,
+    notice: () -> SettingsRefreshFailure? = ::SettingsRefreshFailure,
+): SettingsRead<T> =
+    if (denied || value == null) SettingsRead(unavailable = true)
+    else SettingsRead(value, unavailable = true, readAt = readAt, refreshFailure = notice())

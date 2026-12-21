@@ -3,7 +3,9 @@ package ai.okou.android.remotedevices
 import ai.okou.android.FeedbackReceipt
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.api.ApiFailure
-import ai.okou.android.api.isAccessDeniedFailure
+import ai.okou.android.api.CoalescedRead
+import ai.okou.android.api.isAuthorizationLostFailure
+import ai.okou.android.api.isUnauthenticatedFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryUnexecutedWrite
@@ -188,36 +190,44 @@ class RemoteDeviceDirectoryModel(
     private var catalogOpen = false
     private var foreground = true
     private var selectedDeviceId: String? = null
+    private var orgMembersConfirmedAt: TimeMark? = null
 
     private val directoryRead =
-        ReadSlot(
+        CoalescedRead(
+            scope = viewModelScope,
             canRead = ::canLoad,
-            coalesce = true,
             onStart = ::markDirectoryRefreshStarted,
-            read = { service.listDevices() },
+            read = service::listDevices,
             onSuccess = ::onDirectoryLoaded,
-            onFailure = ::onDirectoryFailed,
+            onFailure = { error, _ -> onDirectoryFailed(error) },
+            onSessionFailure = ::reportIfSessionFailure,
+            onFinish = ::clearDirectoryActiveRead,
         )
 
     private val cloudRead =
-        ReadSlot(
+        CoalescedRead(
+            scope = viewModelScope,
             canRead = { canLoad() && catalogOpen },
-            coalesce = true,
             onStart = ::markCloudRefreshStarted,
-            read = { service.cloudComputersUsage() },
+            read = service::cloudComputersUsage,
             onSuccess = ::onCloudUsageLoaded,
-            onFailure = ::onCloudUsageFailed,
+            onFailure = { error, _ -> onCloudUsageFailed(error) },
+            onSessionFailure = ::reportIfSessionFailure,
+            onFinish = ::clearCloudActiveRead,
         )
 
     private val releasesRead =
-        ReadSlot(
+        CoalescedRead(
+            scope = viewModelScope,
             canRead = ::canLoad,
-            read = { service.releases() },
+            read = service::releases,
             onSuccess = { releases -> mutableState.update { it.copy(releases = releases) } },
+            onSessionFailure = ::reportIfSessionFailure,
         )
 
     private val orgMembersRead =
-        ReadSlot(
+        CoalescedRead(
+            scope = viewModelScope,
             canRead = authorized,
             onStart = {
                 val startedAt = markContentReadStart(snapshotClock)
@@ -229,8 +239,9 @@ class RemoteDeviceDirectoryModel(
                     )
                 }
             },
-            read = { service.orgMembers() },
+            read = service::orgMembers,
             onSuccess = { members ->
+                orgMembersConfirmedAt = snapshotClock.markNow()
                 mutableState.update {
                     it.copy(
                         orgMembers = members,
@@ -240,7 +251,9 @@ class RemoteDeviceDirectoryModel(
                     )
                 }
             },
-            onFailure = ::onOrgMembersFailed,
+            onFailure = { error, _ -> onOrgMembersFailed(error) },
+            onSessionFailure = ::reportIfSessionFailure,
+            onFinish = ::clearOrgMembersActiveRead,
         )
 
     private val presenceJobs = mutableMapOf<String, Job>()
@@ -409,13 +422,13 @@ class RemoteDeviceDirectoryModel(
             return
         }
         if (!wasActive) {
-            directoryRead.request()
+            directoryRead.refresh()
             refreshReleasesIfNeeded()
         } else if (wasCatalogActive && !nowCatalogActive) {
-            cancelCloudRead()
+            cloudRead.cancel()
         }
         if (nowCatalogActive && !wasCatalogActive) {
-            cloudRead.request()
+            cloudRead.refresh()
             if (wasActive) {
                 refreshOwnedHostPresences(mutableState.value.devices.orEmpty())
             }
@@ -432,9 +445,9 @@ class RemoteDeviceDirectoryModel(
             return
         }
         if (!wasActive) {
-            directoryRead.request()
+            directoryRead.refresh()
             if (catalogOpen) {
-                cloudRead.request()
+                cloudRead.refresh()
             }
             refreshReleasesIfNeeded()
         }
@@ -460,7 +473,7 @@ class RemoteDeviceDirectoryModel(
 
     fun onExternalChange() {
         mutableState.update { it.copy(directoryConfirmedAt = null) }
-        directoryRead.request()
+        directoryRead.refresh()
     }
 
     fun dismissFeedback(receipt: FeedbackReceipt<RemoteDeviceDetailFeedback>) {
@@ -470,8 +483,14 @@ class RemoteDeviceDirectoryModel(
     }
 
     fun loadOrgMembers(force: Boolean = false) {
-        if (!force && mutableState.value.orgMembers != null) return
-        orgMembersRead.request(supersede = force)
+        if (
+            !force &&
+                mutableState.value.orgMembers != null &&
+                orgMembersConfirmedAt.isFreshMemorySnapshot()
+        ) {
+            return
+        }
+        if (force) orgMembersRead.replace() else orgMembersRead.join()
     }
 
     fun changePolicy(deviceId: String, choice: RemoteDevicePolicyChoice) {
@@ -716,18 +735,20 @@ class RemoteDeviceDirectoryModel(
     private fun handleRealtimeInvalidation(invalidation: RemoteDeviceRealtimeInvalidation) {
         if (invalidation.remoteDevices) {
             mutableState.update { it.copy(directoryConfirmedAt = null) }
-            directoryRead.request()
+            directoryRead.refresh()
         } else if (invalidation.resync) {
-            directoryRead.request()
+            directoryRead.refresh()
         }
         if (invalidation.resync || invalidation.cloudUsage) {
-            cloudRead.request()
+            cloudRead.refresh()
         }
     }
 
     private fun expireStaleSnapshotsOnEntry(enteringCatalog: Boolean) {
         mutableState.update { current ->
             val keepDirectory = current.directoryConfirmedAt.isFreshMemorySnapshot()
+            val keepOrgMembers = keepDirectory && orgMembersConfirmedAt.isFreshMemorySnapshot()
+            if (!keepOrgMembers) orgMembersConfirmedAt = null
             val keepCloud = !enteringCatalog || current.cloudConfirmedAt.isFreshMemorySnapshot()
             current.copy(
                 devices = if (keepDirectory) current.devices else null,
@@ -736,9 +757,9 @@ class RemoteDeviceDirectoryModel(
                 directoryFailureRound = if (keepDirectory) current.directoryFailureRound else null,
                 presenceByHostId = if (keepDirectory) current.presenceByHostId else emptyMap(),
                 releases = if (keepDirectory) current.releases else null,
-                orgMembers = if (keepDirectory) current.orgMembers else null,
-                orgMembersStartedAt = if (keepDirectory) current.orgMembersStartedAt else null,
-                orgMembersFailed = if (keepDirectory) current.orgMembersFailed else false,
+                orgMembers = if (keepOrgMembers) current.orgMembers else null,
+                orgMembersStartedAt = if (keepOrgMembers) current.orgMembersStartedAt else null,
+                orgMembersFailed = if (keepOrgMembers) current.orgMembersFailed else false,
                 cloudUsage = if (keepCloud) current.cloudUsage else null,
                 cloudConfirmedAt = if (keepCloud) current.cloudConfirmedAt else null,
                 cloudFailed = if (keepCloud) current.cloudFailed else false,
@@ -764,12 +785,27 @@ class RemoteDeviceDirectoryModel(
 
     private fun cancelOrgMembersRead() {
         orgMembersRead.cancel()
-        mutableState.update { it.copy(orgMembersLoading = false, orgMembersStartedAt = null) }
     }
 
-    private fun cancelCloudRead() {
-        cloudRead.cancel()
-        mutableState.update { it.copy(cloudRefreshing = false, cloudStartedAt = null) }
+    private fun clearDirectoryActiveRead() {
+        mutableState.update {
+            if (!it.directoryRefreshing && it.directoryStartedAt == null) it
+            else it.copy(directoryRefreshing = false, directoryStartedAt = null)
+        }
+    }
+
+    private fun clearCloudActiveRead() {
+        mutableState.update {
+            if (!it.cloudRefreshing && it.cloudStartedAt == null) it
+            else it.copy(cloudRefreshing = false, cloudStartedAt = null)
+        }
+    }
+
+    private fun clearOrgMembersActiveRead() {
+        mutableState.update {
+            if (!it.orgMembersLoading && it.orgMembersStartedAt == null) it
+            else it.copy(orgMembersLoading = false, orgMembersStartedAt = null)
+        }
     }
 
     private fun cancelActiveReads() {
@@ -779,10 +815,6 @@ class RemoteDeviceDirectoryModel(
         clearPresenceProbes()
         mutableState.update {
             it.copy(
-                directoryRefreshing = false,
-                directoryStartedAt = null,
-                cloudRefreshing = false,
-                cloudStartedAt = null,
                 presenceByHostId =
                     it.presenceByHostId.filterValues { presence ->
                         presence.state != RemoteDeviceHostLiveState.Checking
@@ -800,7 +832,7 @@ class RemoteDeviceDirectoryModel(
 
     private fun refreshDirectoryAfterMutation(invalidateIfClosed: Boolean = true) {
         if (canLoad()) {
-            directoryRead.request(supersede = true)
+            directoryRead.replace()
         } else if (invalidateIfClosed) {
             mutableState.update { it.copy(directoryConfirmedAt = null) }
         }
@@ -846,7 +878,7 @@ class RemoteDeviceDirectoryModel(
     }
 
     private fun onDirectoryFailed(error: Exception) {
-        val clearData = error.isUnavailableFailure()
+        val clearData = error.isAuthorizationLostFailure()
         val failure =
             if (clearData) RemoteDeviceReadFailure.Unavailable
             else RemoteDeviceReadFailure.Transient
@@ -854,6 +886,7 @@ class RemoteDeviceDirectoryModel(
             orgMembersRead.cancel()
             releasesRead.cancel()
             clearPresenceProbes()
+            orgMembersConfirmedAt = null
         }
         mutableState.update { current ->
             current.copy(
@@ -975,7 +1008,7 @@ class RemoteDeviceDirectoryModel(
                     if (!canLoad() || presenceJobs[connection.id] !== coroutineContext[Job]) {
                         return@launch
                     }
-                    val unavailable = error.isUnavailableFailure()
+                    val unavailable = error.isAuthorizationLostFailure()
                     mutableState.update { current ->
                         val devices =
                             if (unavailable) {
@@ -1018,7 +1051,7 @@ class RemoteDeviceDirectoryModel(
 
     private fun refreshReleasesIfNeeded() {
         if (mutableState.value.releases == null) {
-            releasesRead.request()
+            releasesRead.join()
         }
     }
 
@@ -1047,7 +1080,7 @@ class RemoteDeviceDirectoryModel(
     }
 
     private fun onCloudUsageFailed(error: Exception) {
-        val clearData = error.isUnavailableFailure()
+        val clearData = error.isAuthorizationLostFailure()
         mutableState.update { current ->
             current.copy(
                 cloudUsage = if (clearData) null else current.cloudUsage,
@@ -1061,7 +1094,8 @@ class RemoteDeviceDirectoryModel(
     }
 
     private fun onOrgMembersFailed(error: Exception) {
-        val clearData = error.isUnavailableFailure()
+        val clearData = error.isAuthorizationLostFailure()
+        if (clearData) orgMembersConfirmedAt = null
         mutableState.update {
             it.copy(
                 orgMembers = if (clearData) null else it.orgMembers,
@@ -1110,68 +1144,39 @@ class RemoteDeviceDirectoryModel(
         }
     }
 
-    private fun reportIfSessionFailure(error: Exception) {
-        if (error.isWorkspaceSessionFailure()) {
-            onSessionFailure(error)
+    private fun evictSnapshotsOnUnauthenticated() {
+        directoryRead.cancel()
+        cloudRead.cancel()
+        releasesRead.cancel()
+        orgMembersRead.cancel()
+        clearPresenceProbes()
+        orgMembersConfirmedAt = null
+        mutableState.update { current ->
+            current.copy(
+                devices = null,
+                directoryConfirmedAt = null,
+                directoryRefreshing = false,
+                directoryStartedAt = null,
+                presenceByHostId = emptyMap(),
+                releases = null,
+                updatingDeviceVersions = emptyMap(),
+                orgMembers = null,
+                orgMembersLoading = false,
+                orgMembersStartedAt = null,
+                cloudUsage = null,
+                cloudConfirmedAt = null,
+                cloudRefreshing = false,
+                cloudStartedAt = null,
+            )
         }
     }
 
-    private fun Exception.isUnavailableFailure(): Boolean =
-        isWorkspaceSessionFailure() || isAccessDeniedFailure()
-
-    private inner class ReadSlot<T>(
-        private val canRead: () -> Boolean,
-        private val coalesce: Boolean = false,
-        private val onStart: () -> Unit = {},
-        private val read: suspend () -> T,
-        private val onSuccess: (T) -> Unit,
-        private val onFailure: (Exception) -> Unit = {},
-    ) {
-        private var job: Job? = null
-        private var pendingRefresh = false
-
-        fun request(supersede: Boolean = false) {
-            if (!canRead()) return
-            if (supersede) {
-                cancel()
-            } else if (job?.isActive == true) {
-                if (coalesce) pendingRefresh = true
-                return
-            }
-            pendingRefresh = false
-            onStart()
-            val nextJob =
-                viewModelScope.launch(start = CoroutineStart.LAZY) {
-                    try {
-                        val value = readWithBoundedRetry(canRead, read)
-                        if (!canRead() || job !== coroutineContext[Job]) return@launch
-                        onSuccess(value)
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (error: Exception) {
-                        reportIfSessionFailure(error)
-                        if (job !== coroutineContext[Job]) return@launch
-                        onFailure(error)
-                    } finally {
-                        if (job === coroutineContext[Job]) {
-                            job = null
-                            val rerun = coalesce && pendingRefresh && canRead()
-                            pendingRefresh = false
-                            if (rerun) {
-                                request()
-                            }
-                        }
-                    }
-                }
-            job = nextJob
-            nextJob.start()
+    private fun reportIfSessionFailure(error: Exception) {
+        if (error.isUnauthenticatedFailure()) {
+            evictSnapshotsOnUnauthenticated()
         }
-
-        fun cancel() {
-            pendingRefresh = false
-            val active = job
-            job = null
-            active?.cancel()
+        if (error.isWorkspaceSessionFailure()) {
+            onSessionFailure(error)
         }
     }
 }

@@ -414,8 +414,16 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
             val failedRefresh = model.state.first { it.catalog.unavailable }
             assertNull(failedRefresh.pending)
             assertTrue(failedRefresh.switchEnabled("futureFeature"))
-            assertTrue(SettingsNotice.FeatureSwitchRefreshFailed in notices)
-            assertFalse(SettingsNotice.FeatureSwitchSaveFailed in notices)
+            val failure = checkNotNull(failedRefresh.catalog.refreshFailure)
+            assertTrue(notices.isEmpty())
+            model.dismissRefreshFailure(failure)
+            assertNull(model.state.value.catalog.refreshFailure)
+
+            model.setForeground(false)
+            model.setForeground(true)
+            model.state.first { it.catalog.refreshFailure != null }
+            model.hide()
+            assertNull(model.state.value.catalog.refreshFailure)
         }
     }
 
@@ -562,20 +570,107 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
 
     @Test
     fun write403EvictsCatalogAndPreventsStaleReentryRetention() = runTest {
-        val notices = mutableListOf<SettingsNotice>()
-        withFeatureSwitches(
-            enabled = listOf("_debug", "futureFeature"),
-            notices = notices,
-        ) { _, fixture, model ->
-            fixture.featureWriteStatus = 403
-            model.toggle("futureFeature", false)
-            val evicted =
-                model.state.first {
-                    it.pending == null && SettingsNotice.FeatureSwitchSaveFailed in notices
+        withRelease { writeRelease ->
+            withRelease { reentryRelease ->
+                val writeEntered = gate()
+                val reentryEntered = gate()
+                val notices = mutableListOf<SettingsNotice>()
+                var labCalls = 0
+                withFeatureSwitches(
+                    enabled = listOf("_debug", "futureFeature"),
+                    notices = notices,
+                    serviceFactory = { api ->
+                        object : WorkspaceSession by api.service {
+                            override suspend fun labFeatureSwitches(): LabFeatureSwitchCatalog {
+                                if (++labCalls == 2) {
+                                    reentryEntered.complete(Unit)
+                                    reentryRelease.await()
+                                }
+                                return api.service.labFeatureSwitches()
+                            }
+
+                            override suspend fun updateFeatureSwitches(
+                                switches: Map<String, Boolean>,
+                            ): EffectiveFeatureSwitches {
+                                writeEntered.complete(Unit)
+                                writeRelease.await()
+                                throw http(403)
+                            }
+                        }
+                    },
+                ) { _, fixture, model ->
+                    model.toggle("futureFeature", false)
+                    writeEntered.await()
+                    // Queue a foreground refresh while the 403 write is in flight.
+                    model.setForeground(false)
+                    model.setForeground(true)
+                    writeRelease.complete(Unit)
+                    val evicted =
+                        model.state.first {
+                            it.pending == null && SettingsNotice.FeatureSwitchSaveFailed in notices
+                        }
+                    assertNull(evicted.catalog.value)
+                    assertTrue(evicted.catalog.unavailable)
+                    assertEquals(1, labCalls)
+
+                    // Reentry must start a synchronous cold read without retaining evicted data.
+                    fixture.enabledFeatureSwitches = listOf("_debug")
+                    model.hide()
+                    model.show()
+                    reentryEntered.await()
+                    assertNull(model.state.value.catalog.value)
+                    assertNotNull(model.state.value.catalog.initialReadStartedAt)
+                    reentryRelease.complete(Unit)
+                    val reloaded = model.state.first { it.catalog.value != null }
+                    assertFalse(reloaded.switchEnabled("futureFeature"))
+                    assertEquals(2, labCalls)
                 }
-            assertNull(evicted.catalog.value)
-            assertTrue(evicted.catalog.unavailable)
-            assertEquals(1, fixture.labReads.get())
+            }
+        }
+    }
+
+    @Test
+    fun featureSwitchCatalog403EvictsSnapshotAndReentryStartsColdRead() = runTest {
+        withRelease { reentryRelease ->
+            val reentryEntered = gate()
+            val notices = mutableListOf<SettingsNotice>()
+            var reads = 0
+            withFeatureSwitches(
+                enabled = listOf("_debug", "futureFeature"),
+                notices = notices,
+                serviceFactory = { api ->
+                    object : WorkspaceSession by api.service {
+                        override suspend fun labFeatureSwitches(): LabFeatureSwitchCatalog =
+                            when (++reads) {
+                                2 -> throw http(403)
+                                3 -> {
+                                    reentryEntered.complete(Unit)
+                                    reentryRelease.await()
+                                    api.service.labFeatureSwitches()
+                                }
+                                else -> api.service.labFeatureSwitches()
+                            }
+                    }
+                },
+            ) { _, fixture, model ->
+                model.setForeground(false)
+                model.setForeground(true)
+                val denied = model.state.first { it.catalog.initialFailure }
+                assertNull(denied.catalog.value)
+                assertNull(denied.catalog.refreshFailure)
+                assertTrue(notices.isEmpty())
+
+                fixture.enabledFeatureSwitches = listOf("_debug")
+                model.hide()
+                model.show()
+                reentryEntered.await()
+                assertNull(model.state.value.catalog.value)
+                assertNotNull(model.state.value.catalog.initialReadStartedAt)
+                reentryRelease.complete(Unit)
+                val reloaded = model.state.first { it.catalog.value != null }
+                assertFalse(reloaded.switchEnabled("futureFeature"))
+                assertEquals(3, reads)
+            }
         }
     }
 
