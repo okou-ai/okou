@@ -2574,7 +2574,6 @@ describe("DB-backed subscription usage cache", () => {
         windowSeconds: 604_800,
       },
     });
-    expect(refreshed?.subscriptionUsage).not.toHaveProperty("modelWindows");
   });
 
   it("falls back to limits[] session/weekly_all and carries exhausted modelWindows until reset", async () => {

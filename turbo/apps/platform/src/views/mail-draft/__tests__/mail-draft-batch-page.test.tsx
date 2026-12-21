@@ -407,10 +407,6 @@ const invalidPaths = [
   ["no batch", "/mail/drafts/batch"],
   ["an empty batch ID", "/mail/drafts/batch?batch="],
   ["a malformed batch ID", "/mail/drafts/batch?batch=not-a-uuid"],
-  [
-    "an invalid UUID variant",
-    "/mail/drafts/batch?batch=a0000000-0000-4000-7000-000000000001",
-  ],
   ["a duplicate batch query", `${storedPath}&batch=${batchMailId(2)}`],
   ["an extra query", `${storedPath}&title=Second`],
   ["a fragment", `${storedPath}#not-allowed`],

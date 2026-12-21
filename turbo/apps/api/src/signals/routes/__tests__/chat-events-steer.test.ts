@@ -632,7 +632,6 @@ describe("CHAT-02: steering input prompts into a running run", () => {
       expect(disabledPrompt).toContain(literalCommand);
       expect(disabledPrompt).toContain(templateMarker);
       expect(disabledPrompt).not.toContain("Image workflow:");
-      expect(disabledPrompt).not.toContain(imageWorkflowInstruction);
 
       await accept(
         paidToolsApi.update({

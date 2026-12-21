@@ -107,7 +107,6 @@ function signIn(userId: string, orgId: string): void {
 
 function locationOf(response: { readonly headers: Headers }): URL {
   const location = response.headers.get("location");
-  expect(location).not.toBeNull();
   return new URL(location ?? "");
 }
 

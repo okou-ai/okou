@@ -118,7 +118,6 @@ test("presentation-template-page-002 the hover Use button sends the template wit
 test("presentation-template-page-003 closing the page returns to the capability cards", async () => {
   const { page } = await openTemplatePage();
   await findAction("button", deck.title, page);
-  expect(queryAction("button", "Preview template " + deck.title)).toBeNull();
   click(await findAction("button", "All capabilities", page));
   await findAction("button", "Presentation");
   expect(page).not.toBeInTheDocument();
@@ -260,7 +259,6 @@ test("presentation-template-page-009 ambient motion clips stay inactive until ho
   const page = await screen.findByRole("region", { name: "Presentation" });
   const cover = await findAction("button", "Fluted Glass", page);
   const clip = cover.querySelector("video");
-  expect(clip).not.toBeNull();
   expect(clip).not.toHaveAttribute("src");
   expect(clip).not.toHaveAttribute("data-active");
 

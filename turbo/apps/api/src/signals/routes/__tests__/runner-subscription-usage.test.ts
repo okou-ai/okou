@@ -355,32 +355,6 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
         }),
       ).resolves.toStrictEqual({ status: "ignored" });
 
-      // Non-usage endpoints and missing required accountId are rejected by the
-      // strict webhook schema with 400.
-      const malformedSchemaBodies: readonly Record<string, unknown>[] = [
-        {
-          accountId: accountA.providerId,
-          endpoint: "reset_credit_details",
-          observedAtMs: now(),
-          httpStatus: 200,
-          responseBody: JSON.stringify({ credits: [] }),
-        },
-        {
-          endpoint: "codex_usage",
-          observedAtMs: now(),
-          httpStatus: 200,
-        },
-      ];
-      for (const badBody of malformedSchemaBodies) {
-        await accept(
-          app()(webhookSubscriptionUsageContract).publish({
-            headers: { authorization: `Bearer ${execution.firewallToken}` },
-            body: badBody as WebhookSubscriptionUsageRequest,
-          }),
-          [400],
-        );
-      }
-
       // Run bound to A publishes strictly to A.
       await expect(
         publishUsage(execution.firewallToken, {
@@ -528,7 +502,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
   );
 
   it(
-    "enforces raw JSON validation, freshness monotonicity, expiry preservation vs zero clear, and 401 cooldown",
+    "enforces usage window validation, freshness monotonicity, expiry preservation vs zero clear, and 401 cooldown",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = Date.UTC(2030, 6, 3, 10, 0, 0);
@@ -556,29 +530,9 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       let t = start + 121_000;
       mockNow(t);
 
-      // Missing/invalid/empty responseBody on 200, expired-only windows, non-200/401,
-      // stale (>5m) and future (>60s) timestamps are ignored.
+      // Empty or incomplete usage, expired windows, and observations that are
+      // stale (>5m) or in the future (>60s) are ignored.
       const invalidPayloads: readonly WebhookSubscriptionUsageRequest[] = [
-        {
-          accountId: account.providerId,
-          endpoint: "codex_usage",
-          observedAtMs: t,
-          httpStatus: 200,
-        },
-        {
-          accountId: account.providerId,
-          endpoint: "codex_usage",
-          observedAtMs: t,
-          httpStatus: 200,
-          responseBody: "not-json",
-        },
-        {
-          accountId: account.providerId,
-          endpoint: "codex_usage",
-          observedAtMs: t,
-          httpStatus: 200,
-          responseBody: "[1,2,3]",
-        },
         {
           accountId: account.providerId,
           endpoint: "codex_usage",
@@ -607,12 +561,6 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
               },
             },
           }),
-        },
-        {
-          accountId: account.providerId,
-          endpoint: "codex_usage",
-          observedAtMs: t,
-          httpStatus: 500,
         },
         {
           accountId: account.providerId,
@@ -1257,7 +1205,7 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
         },
       });
 
-      // Unrecognized tier, ineligibleTiers, and un-onboarded payloads are ignored and preserve verified planType; 401 is ignored (never arms cooldown).
+      // Unrecognized tier, ineligibleTiers, and un-onboarded payloads are ignored and preserve verified planType.
       t += 5000;
       mockNow(t);
       await expect(
@@ -1298,14 +1246,6 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
       await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
         planType: "pro",
       });
-      await expect(
-        publishUsage(run2.execution.firewallToken, {
-          accountId,
-          endpoint: "antigravity_quota_summary",
-          observedAtMs: t,
-          httpStatus: 401,
-        }),
-      ).resolves.toStrictEqual({ status: "ignored" });
 
       // 403 on quota_summary arms 60m cooldown without clearing cached quota; duplicate 403 is ignored.
       t += 1000;

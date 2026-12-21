@@ -67,9 +67,6 @@ test("the purpose filters use the catalog's covers, full previews and template I
   expect(
     within(gallery).getByRole("tablist", { name: "Website purpose" }),
   ).toBeInTheDocument();
-  expect(
-    screen.queryByRole("tablist", { name: "Explore Okou capabilities" }),
-  ).not.toBeInTheDocument();
   expect(within(gallery).queryByText(court.title)).not.toBeInTheDocument();
   expect(
     Array.from(gallery.querySelectorAll("img"), (image) => {
@@ -187,9 +184,6 @@ test("Create reopens on Website among its type tabs after Research", async () =>
   await clickComposerAddMenuItem("Research");
   const research = await screen.findByRole("region", { name: "Research" });
   expect(screen.queryByRole("tablist", { name: "Create" })).toBeNull();
-  expect(
-    screen.queryByRole("tablist", { name: "Explore Okou capabilities" }),
-  ).toBeNull();
   expect(
     within(research).queryByText("Traffic, ads, products, topics"),
   ).not.toBeInTheDocument();

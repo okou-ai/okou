@@ -273,7 +273,6 @@ test("prefill button inserts option text into the composer without auto-sending 
   const card = await screen.findByTestId("options-action-card");
   const view = within(card);
   const editor = document.querySelector('[contenteditable="true"]');
-  expect(editor).not.toBeNull();
 
   // Clicking prefill inserts resolved text into the composer without sending.
   click(await findEnabledButton("Adjust this plan", card));

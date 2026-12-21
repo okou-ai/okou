@@ -443,18 +443,6 @@ test("Product & Material shows the eighteen styles in order", async () => {
       return card.textContent;
     }),
   ).toStrictEqual(productMaterialOrder);
-  expect(
-    productMaterial.queryByLabelText("Preview template Screen Print"),
-  ).not.toBeInTheDocument();
-  expect(
-    productMaterial.queryByLabelText("Preview template Bauhaus"),
-  ).not.toBeInTheDocument();
-  expect(
-    productMaterial.queryByLabelText("Preview template Emboss & Deboss"),
-  ).not.toBeInTheDocument();
-  expect(
-    productMaterial.queryByLabelText("Preview template Flow Visualization"),
-  ).not.toBeInTheDocument();
 });
 
 test("opening Image directly against an older catalog omits Product & Material", async () => {

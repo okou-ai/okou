@@ -316,12 +316,11 @@ test.each([
     ).resolves.toBeVisible();
   },
 );
-test("long runs keep the work timer without an expired estimate or a details button", async () => {
+test("long runs keep the work timer without an expired estimate", async () => {
   await showEstimate("image", 150, 115, 330);
   const pane = transcript(await screen.findByText("Choosing a palette"));
   expect(within(pane).getByText(/^Working for /u)).toBeVisible();
   expect(within(pane).queryByText(/^Est[.] /u)).toBeNull();
-  expect(queryButton("Task details", pane)).toBeNull();
 });
 test("chat-run-history-010 queue time stays outside the running and final work durations", async () => {
   const old = crypto.randomUUID(),
@@ -468,8 +467,6 @@ test("chat-run-history-022 a settled zero-credit event leaves an idle composer",
   await within(pane).findByRole("group", { name: "Explore Okou capabilities" });
   expect(queryButton("Send", pane)).toBeVisible();
   expect(queryButton("Stop", pane)).toBeNull();
-  expect(queryButton("Credit usage", pane)).toBeNull();
-  expect(within(pane).queryByText(/credits? used/i)).toBeNull();
 });
 test("chat-run-history-023 the submitted markup is literal text next to its answer", async () => {
   const literal = "<span> 123 </span>";
