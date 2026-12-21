@@ -1,7 +1,6 @@
 import { codexDeviceAuthContract } from "@okouai/api-contracts/client/codex-device-auth";
 import { toast } from "@okouai/ui/components/ui/sonner";
 import { command } from "ccstate";
-import { delay } from "signal-timers";
 
 import { i18n } from "../../../i18n/index.ts";
 import { accept } from "../../../lib/accept.ts";
@@ -152,11 +151,7 @@ const execute$ = command(async ({ get, set }, signal: AbortSignal) => {
       if (remainingMs <= 0) {
         return expire();
       }
-      await delay(Math.min(session.pollIntervalMs, remainingMs), {
-        signal: loopSignal,
-      });
-      loopSignal.throwIfAborted();
-      return false;
+      return { nextIntervalMs: Math.min(session.pollIntervalMs, remainingMs) };
     },
     0,
     signal,
