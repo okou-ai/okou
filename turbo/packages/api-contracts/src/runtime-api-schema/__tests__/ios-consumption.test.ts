@@ -59,6 +59,17 @@ describe("iOS API consumption CLI", () => {
     expect(errors.join("\n")).toContain("ios-routes.ts");
   });
 
+  it("requires a separate registration for literal paths alongside an ID route", async () => {
+    await source(String.raw`
+      try await client.data("/api/chat-threads/snapshot")
+      try await client.data("/api/chat-threads/\(id)")
+      try await client.data("/api/chat-threads/unregistered")
+    `);
+    expect(await lint()).toBe(1);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toContain("GET /api/chat-threads/unregistered");
+  });
+
   it("checks the HTTP method rather than accepting a registered path alone", async () => {
     await source(String.raw`
       try await client.request("/api/host/sites/\(id)/preview", method: "DELETE")
