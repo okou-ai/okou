@@ -410,7 +410,29 @@ async function openImageWithPendingCatalog() {
   return { editor, page, gate };
 }
 
-test("Image shows social covers in All before the catalog arrives and keeps them in place", async () => {
+test("Image shows social covers in All and keeps focus as custom and built-in templates arrive", async () => {
+  const custom = context.mocks.deferred<void>();
+  context.mocks.api(userTemplatesContract.list, async ({ respond }) => {
+    await custom.promise;
+    return respond(200, [
+      {
+        id: crypto.randomUUID(),
+        title: "My illustration",
+        sourceFilename: "illustration.png",
+        kind: "illustration",
+        coverUrl: null,
+        coverHasMorePages: false,
+        pageCount: null,
+        visibility: "private",
+        ownerUserId: "test-user-123",
+        ownerDisplayName: "Workspace member",
+        canManage: true,
+        createdAt: "2026-06-01T00:00:00Z",
+        updatedAt: "2026-06-02T00:00:00Z",
+        previewAssets: [],
+      },
+    ]);
+  });
   const { page, gate } = await openImageWithPendingCatalog();
   const all = await within(page).findByRole("tabpanel", { name: "All" });
   const card = getAction("button", "In Motion", all);
@@ -420,10 +442,15 @@ test("Image shows social covers in All before the catalog arrives and keeps them
   );
   expect(within(all).queryByText("Bauhaus")).not.toBeInTheDocument();
   card.focus();
+  expect(card).toHaveFocus();
+
+  custom.resolve();
+  await findAction("button", "My illustration", all);
+  expect(getAction("button", "In Motion", all)).toHaveFocus();
 
   gate.resolve();
   await findAction("button", "Bauhaus", all);
-  expect(card).toHaveFocus();
+  expect(getAction("button", "In Motion", all)).toHaveFocus();
 });
 
 test("an image opens at full size and can be used before the catalog arrives", async () => {
