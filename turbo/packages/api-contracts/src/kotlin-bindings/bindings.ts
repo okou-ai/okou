@@ -5,6 +5,7 @@ import {
   enum as zEnum,
   literal,
   object,
+  record,
   string,
   union,
   url,
@@ -184,6 +185,8 @@ export interface KotlinRouteBinding {
   readonly domain?: KotlinApiDomain;
   readonly name: string;
   readonly response: string;
+  /** A distinct JSON body on HTTP 202. Decode by status before reading either DTO. */
+  readonly acceptedResponse?: string;
   readonly request?: string;
   /** Native query projection when the canonical route accepts additional provider parameters. */
   readonly querySchema?: ZodType;
@@ -555,6 +558,14 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "reviewMailDraftBatch",
     response: "ResponseBody",
     route: mailContract.reviewBatch,
+  },
+  {
+    domain: "mail",
+    name: "sendReviewedDraft",
+    request: "ReviewedSendRequest",
+    response: "MailDraftResponse",
+    acceptedResponse: "GmailApproval",
+    route: mailContract.sendReviewedDraft,
   },
   {
     domain: "mail",
@@ -1894,6 +1905,42 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     schema: mailContract.getDraft.responses[200],
     readSchema: mailContract.getDraft.responses[200].omit({
       mailDraftUrl: true,
+    }),
+    direction: "output",
+  },
+  {
+    domain: "mail",
+    name: "ReviewedSendRequest",
+    schema: mailContract.sendReviewedDraft.body,
+    direction: "input",
+  },
+  {
+    domain: "mail",
+    name: "GmailApproval",
+    schema: mailContract.sendReviewedDraft.responses[202],
+    readSchema: object({
+      requestId: uuid(),
+      payload: object({
+        v: literal(1),
+        source: string(),
+        message: string(),
+        requestedSchema: object({
+          type: string(),
+          properties: record(
+            string(),
+            object({
+              type: string(),
+              title: string().optional(),
+              description: string().optional(),
+              enum: array(string()).optional(),
+              enumNames: array(string()).optional(),
+              oneOf: array(
+                object({ const: string(), title: string() }),
+              ).optional(),
+            }),
+          ),
+        }),
+      }),
     }),
     direction: "output",
   },

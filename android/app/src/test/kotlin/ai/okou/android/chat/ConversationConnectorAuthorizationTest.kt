@@ -486,6 +486,12 @@ class ConversationConnectorAuthorizationTest {
 
                     override fun reviewBatch(id: String) = error("Unexpected batch review")
 
+                    override suspend fun sendReviewed(
+                        id: String,
+                        messageId: String,
+                        answer: GmailAnswer?,
+                    ): Nothing = error("Unexpected Gmail review")
+
                     override suspend fun send(id: String): MailDraft = error("Unexpected send")
 
                     override suspend fun sendBatch(ids: List<String>) =

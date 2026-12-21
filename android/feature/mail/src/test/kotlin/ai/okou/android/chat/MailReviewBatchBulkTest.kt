@@ -50,6 +50,33 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], application = MailTestApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
 class MailReviewBatchBulkTest : MailReviewPanelFixture() {
     @Test
+    fun reviewedBatchShowsRecipientsAndOffersOnlyThisChallengeScope() =
+        withBatch(
+            draft = mailDraft().copy(gmailMessageId = "revision"),
+            waitFor = hasText("Quarterly follow-up"),
+            configure = { fixture ->
+                fixture.reviewedGmail = true
+                fixture.onReviewed = { _, _, answer ->
+                    if (answer == null) gmailPrompt()
+                    else {
+                        assertEquals(GmailAnswer("first", "ALLOW_TOOL_ALWAYS"), answer)
+                        GmailSendResult.Declined
+                    }
+                }
+            },
+        ) { fixture ->
+            checkbox(firstMailId).performClick()
+            panelText("Send 1").performClick()
+            dialogAction("Send 1").performClick()
+            waitText("Send this email?")
+            text("sender@example.com → recipient@example.com").assertExists()
+            panelText("More actions").performClick()
+            text("Always allow this tool").performClick()
+            waitNode(hasText("1 skipped"))
+            onIdle { assertTrue(fixture.batchSends.isEmpty()) }
+        }
+
+    @Test
     fun statusFiltersShowFullBatchCountsPreserveBouncesAndRenderEmptyStates() {
         val bouncedSent =
             mailDraft("Already sent")

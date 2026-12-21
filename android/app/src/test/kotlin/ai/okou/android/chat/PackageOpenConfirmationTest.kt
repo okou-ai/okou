@@ -366,6 +366,12 @@ internal class PackageOpenConfirmationTest {
 
                 override fun reviewBatch(id: String) = error("Unused in test")
 
+                override suspend fun sendReviewed(
+                    id: String,
+                    messageId: String,
+                    answer: GmailAnswer?,
+                ): Nothing = error("Unexpected Gmail review")
+
                 override suspend fun send(id: String): MailDraft = error("Unused in test")
 
                 override suspend fun sendBatch(ids: List<String>): MailDraftBatchSendResponse =
@@ -470,6 +476,12 @@ internal class PackageOpenConfirmationTest {
                 override suspend fun getBatch(id: String): MailDraftBatch = error("Unused in test")
 
                 override fun reviewBatch(id: String) = error("Unused in test")
+
+                override suspend fun sendReviewed(
+                    id: String,
+                    messageId: String,
+                    answer: GmailAnswer?,
+                ): Nothing = error("Unexpected Gmail review")
 
                 override suspend fun send(id: String): MailDraft = error("Unused in test")
 
