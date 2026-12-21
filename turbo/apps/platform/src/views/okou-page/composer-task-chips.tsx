@@ -48,8 +48,8 @@ import {
 import { TemplateSuggestionCard } from "./composer-template-suggestion.tsx";
 
 /**
- * Mixed image shelves use 4:5 tiles for portrait, square and landscape art.
- * Dedicated poster and technical shelves keep the full portrait or landscape frame.
+ * The mixed shelf uses 4:5 tiles. Technical images keep their full 4:3
+ * frame in both All and the dedicated category.
  */
 const TASK_TEMPLATE_SHELF = {
   image: {
@@ -442,14 +442,7 @@ function useImageCategoryLabels() {
   };
 }
 
-export function ComposerImageTemplateCategories({
-  page,
-  signals,
-}: {
-  readonly page?: TemplatePage;
-  readonly signals: ComposerSignals;
-}) {
-  const { t } = useTranslation();
+function useImageTemplatePanels(signals: ComposerSignals) {
   const templates = useCustomTemplateRecommendations(signals, "illustration");
   const { catalog, isLoading } = useBuiltinTemplateCatalog();
   const owned = templates.filter((template) => {
@@ -466,16 +459,7 @@ export function ComposerImageTemplateCategories({
     {
       category: "all" as const,
       templates,
-      previews: [
-        ...social,
-        ...posters,
-        ...illustrations,
-        ...technical,
-        ...productMaterial,
-        // Guides follow the remote styles. Keep their own tab ready without
-        // shifting them down in All when the catalog arrives.
-        ...(isLoading ? [] : guides),
-      ],
+      previews: [...social, ...posters, ...illustrations],
       isLoading,
     },
     ...(owned.length > 0
@@ -508,6 +492,18 @@ export function ComposerImageTemplateCategories({
       : []),
     { category: "brandGuides" as const, templates: [], previews: guides },
   ];
+  return { panels, isLoading };
+}
+
+export function ComposerImageTemplateCategories({
+  page,
+  signals,
+}: {
+  readonly page?: TemplatePage;
+  readonly signals: ComposerSignals;
+}) {
+  const { t } = useTranslation();
+  const { panels, isLoading } = useImageTemplatePanels(signals);
   const labels = useImageCategoryLabels();
   const query = templatePageQuery(page);
   const shown = panels.map((panel) => {
@@ -520,6 +516,16 @@ export function ComposerImageTemplateCategories({
         return matchesTemplateQuery(query, preview.title, [preview.slug]);
       }),
     };
+  });
+  // Reuse the filtered category grids after the mixed tiles in All so the
+  // technical covers stay uncropped. Guides still wait for the remote styles.
+  const trailingShelves = shown.filter(({ category, previews }) => {
+    return (
+      previews.length > 0 &&
+      (category === "technical" ||
+        category === "productMaterial" ||
+        (category === "brandGuides" && !isLoading))
+    );
   });
   return (
     <div
@@ -541,6 +547,11 @@ export function ComposerImageTemplateCategories({
         })}
       >
         {shown.map((panel) => {
+          const shelves =
+            panel.category === "all" ? [panel, ...trailingShelves] : [panel];
+          const count = shelves.reduce((total, shelf) => {
+            return total + shelf.templates.length + shelf.previews.length;
+          }, 0);
           return (
             <TabsContent
               key={panel.category}
@@ -551,15 +562,29 @@ export function ComposerImageTemplateCategories({
                 <TemplateSearchResults
                   page={page}
                   isLoading={isLoading}
-                  count={panel.templates.length + panel.previews.length}
+                  count={count}
                 >
-                  <ComposerTemplateRail
-                    page={!!page}
-                    signals={signals}
-                    task="image"
-                    searching={query !== ""}
-                    {...panel}
-                  />
+                  <div className="flex min-w-0 flex-col gap-4">
+                    {shelves.map((shelf) => {
+                      if (
+                        query &&
+                        !shelf.templates.length &&
+                        !shelf.previews.length
+                      ) {
+                        return null;
+                      }
+                      return (
+                        <ComposerTemplateRail
+                          key={shelf.category}
+                          page={!!page}
+                          signals={signals}
+                          task="image"
+                          searching={query !== ""}
+                          {...shelf}
+                        />
+                      );
+                    })}
+                  </div>
                 </TemplateSearchResults>
               </TemplateCategoryBody>
             </TabsContent>
