@@ -15,7 +15,8 @@
 // deploy-production uploads the Worker built before migrations and binds the
 // pinned production Hyperdrive. It requires ENV=production,
 // live Clerk keys and production Google certificate federation inputs. It publishes
-// the API Worker and its Cron Triggers. Zone routes are managed separately.
+// the private APNs transport, then the API Worker and its Cron Triggers.
+// Zone routes are managed separately.
 // Validate the exact runtime before uploading its decoded record.
 // list-previews reads only Cloudflare and emits PR numbers and config IDs.
 // cleanup needs only JOB_REF, Cloudflare and GitHub credentials; PR refs only.
@@ -435,6 +436,59 @@ async function previewDatabase(cf, names, existing, assertCurrentPreview) {
   return hyperdrive.id;
 }
 
+// Only this binding can construct the Apple URL. Automatic fetch spans would
+// otherwise export the device token in url.path even with query redaction.
+async function deployApnsTransport(cf, root) {
+  const config = path.join(root, "turbo/apps/api/wrangler.apns.json");
+  const transport = require(config);
+  const { name } = transport;
+  if (
+    name !== "okou-apns-transport-v1" ||
+    transport.main !== "dist-worker/apns-worker.js" ||
+    transport.workers_dev !== false ||
+    transport.preview_urls !== false ||
+    transport.routes?.length !== 0 ||
+    transport.observability?.enabled !== false ||
+    transport.observability?.traces?.enabled !== false ||
+    transport.observability?.logs?.enabled !== false
+  ) {
+    throw new Error("Invalid private APNs Worker configuration");
+  }
+  command(
+    "Deploy private APNs transport",
+    [
+      "--dir",
+      "turbo/apps/app-worker",
+      "exec",
+      "wrangler",
+      "deploy",
+      "--config",
+      config,
+    ],
+    { WRANGLER_SEND_METRICS: "false", CI: "true" },
+    root,
+  );
+  const pathPrefix = `/workers/scripts/${name}`;
+  const [origin, settings] = await Promise.all([
+    cf("GET", `${pathPrefix}/subdomain`),
+    cf("GET", `${pathPrefix}/settings`),
+  ]);
+  const telemetry = settings.observability;
+  if (
+    origin.enabled !== false ||
+    origin.previews_enabled !== false ||
+    settings.bindings?.length !== 0 ||
+    telemetry?.enabled ||
+    telemetry?.traces?.enabled ||
+    telemetry?.logs?.enabled ||
+    settings.logpush ||
+    settings.tail_consumers?.length
+  ) {
+    throw new Error("APNs transport must be private and untraced");
+  }
+  return { binding: "APNS", service: name };
+}
+
 async function main(mode) {
   if (mode === "list-previews")
     return listPreviews(cloudflare(required("CLOUDFLARE_ACCOUNT_ID")));
@@ -679,6 +733,9 @@ async function main(mode) {
   console.log(
     `Worker configuration: ${Object.keys(validated).length - 1} raw keys, ${secrets.API_ENV_JSON_PARTS} active parts`,
   );
+  if (production) {
+    generated.services = [await deployApnsTransport(cf, root)];
+  }
   const temporary = fs.mkdtempSync(path.join(os.tmpdir(), "api-worker-"));
   const generatedPath = path.join(
     path.dirname(configPath),

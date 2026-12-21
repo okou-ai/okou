@@ -3,6 +3,7 @@ import { safeSync } from "../signals/utils";
 
 // These providers require credentials in the path, even with query capture off.
 const credentialPathPattern = [
+  /https:\/\/api\.(?:sandbox\.)?push\.apple\.com(?::443)?\/3\/device\//u,
   /https?:\/\/api\.telegram\.org(?::\d+)?\/(?:file\/)?bot/u,
   /https:\/\/api\.hubapi\.com\/oauth\/v1\/access-tokens\//u,
   /https:\/\/dashboard\.stripe\.com\/stripecli\/(?:auth|confirm_auth)\//u,

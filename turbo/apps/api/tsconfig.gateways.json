@@ -11,6 +11,7 @@
     "tsBuildInfoFile": "./.typecheck/gateways.tsbuildinfo"
   },
   "include": [
+    "src/lib/apns-transport.ts",
     "src/lib/audit-context.ts",
     "src/lib/axiom-fetch.ts",
     "src/lib/content-bundle-url-signing.ts",

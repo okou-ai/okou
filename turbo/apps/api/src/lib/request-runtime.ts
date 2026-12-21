@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import type { SignedApnsNotification } from "./apns-transport";
 import type { ApiDb } from "./db-types";
 import { singleton } from "./singleton";
 
@@ -18,6 +19,10 @@ export type RequestRoute =
 export interface RequestRuntime {
   /** Application work, including waitUntil tasks, can outlive the HTTP client. */
   readonly signal: AbortSignal;
+  /** Only the private APNs transport may form device-token URLs. */
+  readonly apns?: {
+    readonly send: (notification: SignedApnsNotification) => Promise<Response>;
+  };
   /** The host owns the client-certificate private key and TLS handshake. */
   readonly gcpMtls?: {
     readonly fetch: (url: string, init: RequestInit) => Promise<Response>;
