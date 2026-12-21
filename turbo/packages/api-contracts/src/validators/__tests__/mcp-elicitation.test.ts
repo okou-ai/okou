@@ -77,8 +77,9 @@ describe("mcp-elicitation validators and URL codec", () => {
 
   it("only allows the member confirmation marker on action links", () => {
     const payload = {
-      ...GOOGLE_GMAIL_PAYLOAD,
+      v: 1 as const,
       confirmation: "member" as const,
+      grant: { slug: "gmail", toolName: "create_label" },
     };
     expect(mcpElicitationPayloadSchema.safeParse(payload).success).toBe(false);
     const url = new URL(
@@ -92,6 +93,13 @@ describe("mcp-elicitation validators and URL codec", () => {
     expect(parseElicitationActionUrlParts(url, url.href)?.payload).toEqual(
       payload,
     );
+    url.searchParams.set(
+      "payload",
+      encodeBase64UrlUtf8(
+        JSON.stringify({ ...payload, ...GOOGLE_GMAIL_PAYLOAD }),
+      ),
+    );
+    expect(parseElicitationActionUrlParts(url, url.href)).toBeNull();
     url.searchParams.set(
       "payload",
       encodeBase64UrlUtf8(

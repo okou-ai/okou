@@ -1362,6 +1362,7 @@ function createEventTreeSignals(registries: EventTreeRegistries) {
       set(registries.connectorAccountActionCardSignals.subscribe$, signal);
       set(registries.remoteDeviceApprovalSignals.subscribe$, signal);
       set(registries.bankingCardSignals.subscribe$, signal);
+      set(registries.elicitationActionCardSignals.subscribe$, signal);
       set(registries.browserUserActionCardSignals.subscribe$, signal);
       set(registries.browserAuthorizationCardSignals.subscribe$, signal);
       set(registries.walletCardSignals.subscribe$, signal);

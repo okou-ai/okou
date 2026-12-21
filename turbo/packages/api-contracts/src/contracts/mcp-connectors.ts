@@ -37,7 +37,10 @@ import {
   mcpElicitationCreateSchema,
 } from "./mcp-elicitation-schemas";
 
-import { mcpElicitationPayloadSchema } from "../validators/mcp-elicitation";
+import {
+  mcpElicitationPayloadSchema,
+  toolGrantSchema,
+} from "../validators/mcp-elicitation";
 import { connectorSlugSchema } from "./connector-identity";
 const c = initContract();
 
@@ -139,6 +142,7 @@ const toolCallbackSchema = object({ message: string(), refused: boolean() });
 export const toolConfirmationPayloadSchema = mcpElicitationPayloadSchema.extend(
   {
     toolContext: string().optional(),
+    grant: toolGrantSchema.optional(),
   },
 );
 const toolConfirmationSchema = union([
@@ -156,6 +160,7 @@ export type ToolConfirmation = zInfer<typeof toolConfirmationSchema>;
 export const toolAnswerSchema = strictObject({
   ...toolForm,
   token: uuid(),
+  grant: toolGrantSchema.optional(),
   answer: mcpElicitationConsumeSchema.shape.answer,
 });
 export type ToolAnswer = zInfer<typeof toolAnswerSchema>;
