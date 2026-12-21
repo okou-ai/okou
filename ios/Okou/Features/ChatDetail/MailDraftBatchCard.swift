@@ -7,13 +7,19 @@ struct MailDraftBatchEntry: View {
   let action: ChatMailDraftBatchAction
   let approvals: ApprovalCardRegistry
   let loadsState: Bool
+  @State private var link: MailDraftBatchLinkStore?
 
   var body: some View {
-    StoreProvider(approvals.stateStore) {
-      MailDraftBatchLinkPhase(
-        link: approvals.mailDraftBatchLink(action), approvals: approvals, loadsState: loadsState
-      )
-      .id(action.batchID)
+    if let link {
+      StoreProvider(approvals.stateStore) {
+        MailDraftBatchLinkPhase(link: link, approvals: approvals, loadsState: loadsState)
+      }
+    } else {
+      MailDraftBatchPendingCard(status: String(localized: "Loading emails…"))
+        .task {
+          guard !Task.isCancelled else { return }
+          link = approvals.mailDraftBatchLink(action)
+        }
     }
   }
 }

@@ -207,7 +207,10 @@ private struct MessageRenderUnitView: View {
     case .mailDraftBatch(let action):
       if let approvals = message.approvals {
         MailDraftBatchEntry(
-          action: action, approvals: approvals, loadsState: message.loadsActions)
+          action: action, approvals: approvals, loadsState: message.loadsActions
+        )
+        .id(action.batchID)
+        .id(ObjectIdentifier(approvals))
       } else {
         MailDraftBatchWebLink(action: action)
       }
