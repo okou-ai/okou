@@ -11,7 +11,6 @@ export enum FeatureSwitchKey {
   ForYouReflection = "forYouReflection",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ComposerImageCategories = "composerImageCategories",
-  WebsiteMotionPreviews = "websiteMotionPreviews",
   ComposerWebsiteCategories = "composerWebsiteCategories",
   RemoteBatchApproval = "remoteBatchApproval",
   MailBatchSend = "mailBatchSend",

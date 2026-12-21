@@ -1,44 +1,12 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { cn, RailViewport } from "@okouai/ui";
-import { useGet, useLastResolved, useSet } from "ccstate-react";
+import { cn } from "@okouai/ui";
+import { useGet, useSet } from "ccstate-react";
 import type { TemplatePreviewEvents } from "./template-card.tsx";
-import type { ComponentPropsWithoutRef } from "react";
 import { pageSignal$ } from "../../signals/page-signal.ts";
 import { detach, Reason } from "../../signals/utils.ts";
-import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 import {
-  bindWebsitePreviews$,
-  commitWebsitePreviews$,
   startAmbientClip$,
   stopAmbientClip$,
 } from "../../signals/okou-page/website-motion-preview.ts";
-
-// Keep the same scroll window and focus while the switch is resolving.
-function inactive() {
-  return undefined;
-}
-
-/** One set of scroll and motion listeners for the whole shelf or result grid. */
-export function TemplatePreviewGroup({
-  websiteRevision,
-  ...props
-}: ComponentPropsWithoutRef<"div"> & { readonly websiteRevision?: string }) {
-  const enabled =
-    useLastResolved(featureSwitches$)?.[FeatureSwitchKey.WebsiteMotionPreviews];
-  const bind = useSet(bindWebsitePreviews$);
-  const commit = useSet(commitWebsitePreviews$);
-  if (!websiteRevision) {
-    return <div {...props} />;
-  }
-  return (
-    <RailViewport
-      {...props}
-      contentRevision={websiteRevision}
-      onViewportMount={enabled ? bind : inactive}
-      onContentCommit={enabled ? commit : inactive}
-    />
-  );
-}
 
 export function useAmbientClipEvents(): TemplatePreviewEvents {
   const signal = useGet(pageSignal$);
