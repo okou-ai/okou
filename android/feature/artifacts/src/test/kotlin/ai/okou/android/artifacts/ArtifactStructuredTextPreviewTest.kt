@@ -26,6 +26,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.down
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
@@ -636,6 +637,37 @@ class ArtifactStructuredTextPreviewTest {
 
         val sourceNode = compose.onNodeWithText("\"k\": 1", substring = true).assertIsDisplayed()
         assertEquals(ResolvedTextDirection.Ltr, textLayoutOf(sourceNode).getParagraphDirection(0))
+    }
+
+    @Test
+    fun patchNavigationRevealsDistantHunksAndKeepsOriginalCopy() {
+        val raw =
+            ("--- a/one\n+++ b/one\n@@ -1,81 +1,81 @@ start\n" +
+                    "-before\n+after\n" +
+                    " context\n".repeat(80) +
+                    "--- a/two\n+++ b/two\n@@ -8 +8 @@ end\n-\tx\n+\ty\n")
+                .replace("\n", "\r\n")
+        val code = parseStructured(ArtifactDocumentFormat.Code("diff"), raw)
+        showPreview("sample.patch", raw, code)
+        val previous = compose.onNodeWithContentDescription("Previous change")
+        val next = compose.onNodeWithContentDescription("Next change")
+        val chooser = compose.onNodeWithContentDescription("Jump to change")
+        val text = compose.onNodeWithText("@@ -8 +8 @@ end", substring = true)
+        val top = text.getUnclippedBoundsInRoot().top
+        previous.assertIsNotEnabled()
+        chooser.assert(hasStateDescription("one · 1 / 2")).performClick()
+        compose.onNodeWithText("two · +1 −1").assertIsDisplayed()
+        compose.onNodeWithText("@@ -8 +8 @@ end").performClick()
+        chooser.assertIsDisplayed().assert(hasStateDescription("two · 2 / 2"))
+        next.assertIsNotEnabled()
+        assertTrue(text.getUnclippedBoundsInRoot().top < top)
+        previous.performClick()
+        chooser.assert(hasStateDescription("one · 1 / 2"))
+        next.performClick()
+        chooser.assert(hasStateDescription("two · 2 / 2"))
+        previous.performClick()
+        copyButton(UiR.string.conversation_code_copy).performClick()
+        compose.waitUntil(5_000) { clipboard() == raw }
     }
 
     @Test
