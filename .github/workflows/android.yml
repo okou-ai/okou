@@ -280,6 +280,8 @@ jobs:
     if: needs.detect.outputs.needed == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    outputs:
+      refresh-avd: ${{ steps.device-test.outputs.refresh-avd }}
     strategy:
       fail-fast: false
       matrix:
@@ -303,6 +305,38 @@ jobs:
       - *android-cache-checksum
       - *android-build-checksums
       - *restore-android-r2
+      - name: Restore the Instrumentation emulator snapshot receipt
+        id: gmd-avd-receipt
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gmd-avd-receipt
+          key: android-gmd-avd-v1-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/test-instrumentation.sh', 'android/gradle/libs.versions.toml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: android-gmd-avd-v1-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/test-instrumentation.sh', 'android/gradle/libs.versions.toml') }}-
+      - name: Authorize a single Instrumentation emulator snapshot download
+        id: authorize-gmd-avd
+        if: >-
+          steps.gmd-avd-receipt.outputs.cache-matched-key != '' &&
+          github.actor != 'dependabot[bot]' &&
+          (github.event_name != 'pull_request' ||
+          (github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository))
+        continue-on-error: true
+        env:
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          read -r digest _ < "$RUNNER_TEMP/gmd-avd-receipt"
+          [[ -n "$AWS_ACCESS_KEY_ID" && -n "$AWS_SECRET_ACCESS_KEY" ]]
+          [[ "$digest" =~ ^[a-f0-9]{64}$ && "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && "$R2_BUCKET_NAME" == *-dev ]]
+          url=$(aws s3 presign "s3://$R2_BUCKET_NAME/android-gradle-dependencies/gmd-avd-v1/$digest.tar.zst" \
+            --region auto --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" --expires-in 600)
+          echo "::add-mask::$url"
+          printf 'url = "%s"\n' "$url" > "$RUNNER_TEMP/gmd-avd-url"
       - name: Install Android SDK
         run: bash android/scripts/setup-sdk.sh --accept-licenses
       - name: Enable emulator hardware acceleration
@@ -311,26 +345,11 @@ jobs:
           sudo chown "$(id -u):$(id -g)" /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
       - name: Run Debug device test shard
+        id: device-test
         timeout-minutes: 20
-        shell: bash
-        working-directory: android
-        run: |
-          set -euo pipefail
-          export ANDROID_HOME=${ANDROID_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk}
-          mkdir -p build/reports/instrumentation
-          # Device tests already package the app. Assembly also audits the merged manifest.
-          assembly=()
-          if [[ "$SHARD_INDEX" == 2 ]]; then
-            assembly=(:app:assembleDebug)
-          fi
-          python3 scripts/run-native-tests.py build/reports/instrumentation/logcat -- \
-            ./gradlew "${assembly[@]}" :app:pixel2Api35DebugAndroidTest --no-daemon \
-            -Pandroid.testInstrumentationRunnerArguments.filter=ai.okou.android.DeviceShardFilter \
-            "-Pandroid.testInstrumentationRunnerArguments.okouShardIndex=$SHARD_INDEX" \
-            "-Pandroid.testInstrumentationRunnerArguments.okouShardCount=$SHARD_COUNT" \
-            -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect \
-            --stacktrace --console=plain \
-            2>&1 | tee build/reports/instrumentation/gradle.log
+        env:
+          OKOU_AVD_ROOT: ${{ runner.temp }}/okou-gmd
+        run: exec bash android/scripts/test-instrumentation.sh --install-emulator
       - name: Retain Debug device reports and diagnostics
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -542,6 +561,64 @@ jobs:
         with:
           path: ${{ runner.temp }}/avd-receipt
           key: android-avd-v1-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/release-smoke.py') }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # Refresh only from a clean main runner that never installs the app. Cache
+  # maintenance is outside the Android validation gate.
+  instrumentation-avd:
+    needs: instrumentation
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.instrumentation.outputs.refresh-avd == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - *android-checkout
+      - *android-java
+      - *android-gradle
+      - *android-cache-checksum
+      - *android-build-checksums
+      - *restore-android-r2
+      - *android-complete-history
+      - *android-sdk
+      - *android-kvm
+      - name: Prepare an empty Pixel 2 API 35 managed device
+        env:
+          OKOU_AVD_ROOT: ${{ runner.temp }}/okou-gmd
+        run: |
+          set -euo pipefail
+          umask 077
+          export ANDROID_HOME=${ANDROID_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk}
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          mkdir "$OKOU_AVD_ROOT"
+          export ANDROID_AVD_HOME="$OKOU_AVD_ROOT/avd"
+          rm -rf "$ANDROID_HOME/emulator" "$ANDROID_HOME/system-images/android-35/default/x86_64"
+          "$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
+            emulator 'system-images;android-35;default;x86_64'
+          (cd android && ./gradlew :app:pixel2Api35Setup --no-daemon \
+            -Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect \
+            --stacktrace --console=plain)
+          python3 android/scripts/release_avd.py --pack-gmd
+      - name: Publish the clean Instrumentation emulator snapshot
+        id: publish-gmd-avd
+        env:
+          R2_BUCKET_NAME: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
+          R2_ACCOUNT_ID: ${{ vars.R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_MAX_ATTEMPTS: "1"
+          AWS_REQUEST_CHECKSUM_CALCULATION: WHEN_REQUIRED
+        run: |
+          set -euo pipefail
+          read -r digest _ < "$RUNNER_TEMP/gmd-avd-receipt"
+          [[ -n "$AWS_ACCESS_KEY_ID" && -n "$AWS_SECRET_ACCESS_KEY" ]]
+          [[ "$digest" =~ ^[a-f0-9]{64}$ && "$R2_ACCOUNT_ID" =~ ^[a-f0-9]{32}$ && "$R2_BUCKET_NAME" == *-dev ]]
+          aws s3api put-object --region auto --endpoint-url "https://$R2_ACCOUNT_ID.r2.cloudflarestorage.com" \
+            --bucket "$R2_BUCKET_NAME" --key "android-gradle-dependencies/gmd-avd-v1/$digest.tar.zst" \
+            --body "$RUNNER_TEMP/okou-gmd/avd.tar.zst" >/dev/null
+      - name: Trust the published Instrumentation emulator snapshot
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gmd-avd-receipt
+          key: android-gmd-avd-v1-${{ hashFiles('android/scripts/release_avd.py', 'android/scripts/test-instrumentation.sh', 'android/gradle/libs.versions.toml') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
   retrace-failure:
     needs: release-smoke

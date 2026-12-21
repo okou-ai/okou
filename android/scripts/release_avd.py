@@ -12,12 +12,16 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import time
 
 
 IMAGE = "system-images;android-35;google_apis;x86_64"
 PROFILE = "pixel_2"
 GPU = "swiftshader_indirect"
+GMD_IMAGE = "system-images;android-35;default;x86_64"
+GMD_PROFILE = "Pixel 2"
+GMD_AVD_NAME = "dev35_default_x86_64_Pixel_2"
 MAX_BYTES = 4 * 1024**3
 MAX_EXPANDED = 16 * 1024**3
 DAY = 86400
@@ -36,12 +40,37 @@ def device_home(root, name):
     return root / name
 
 
-def fingerprint(root):
-    sdk = root / "sdk"
-    key = hashlib.sha256(f"{root}:{IMAGE}:{PROFILE}:{GPU}".encode())
-    for package in (sdk / "emulator", sdk.joinpath(*IMAGE.split(";"))):
+def gmd_home(root):
+    return root / "avd" / "gradle-managed"
+
+
+def gmd_snapshot(home):
+    return home / f"{GMD_AVD_NAME}.avd/snapshots/default_boot/snapshot.pb"
+
+
+def gmd_agp_version(versions_toml=None):
+    catalog = Path(versions_toml) if versions_toml else Path(__file__).resolve().parents[1] / "gradle/libs.versions.toml"
+    match = re.search(r'(?m)^agp\s*=\s*"([^"]+)"\s*$', catalog.read_text(encoding="utf-8"))
+    if not match:
+        raise ValueError(f"missing agp version in {catalog}")
+    return match.group(1)
+
+
+def _package_fingerprint(seed, sdk_packages, image):
+    key = hashlib.sha256(seed.encode())
+    for package in (sdk_packages / "emulator", sdk_packages.joinpath(*image.split(";"))):
         key.update((package / "source.properties").read_bytes())
     return key.hexdigest()
+
+
+def fingerprint(root):
+    return _package_fingerprint(f"{root}:{IMAGE}:{PROFILE}:{GPU}", root / "sdk", IMAGE)
+
+
+def gmd_fingerprint(root, sdk_runtime, sdk_packages, *, versions_toml=None):
+    agp = gmd_agp_version(versions_toml)
+    seed = f"{sdk_runtime}:{root}:{GMD_IMAGE}:{GMD_PROFILE}:{GPU}:{agp}"
+    return _package_fingerprint(seed, Path(sdk_packages), GMD_IMAGE)
 
 
 def digest(path):
@@ -49,11 +78,8 @@ def digest(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def pack(home):
-    """Only the dedicated producer calls this, after the emulator exits."""
-    root = home.parent
-    snapshot = home / f"{home.name}.avd/snapshots/default_boot"
-    if not (snapshot / "snapshot.pb").stat().st_size:
+def _pack_directory(root, home, snapshot_pb, receipt_path, inputs, name, label):
+    if not snapshot_pb.stat().st_size:
         raise ValueError("missing Quick Boot metadata")
     size = 0
     for entry in home.rglob("*"):
@@ -70,30 +96,30 @@ def pack(home):
     )
     if archive.stat().st_size > MAX_BYTES:
         raise ValueError("oversized snapshot")
-    receipt = f"{digest(archive)} {fingerprint(root)} {int(time.time())} {home.name}\n"
-    (root.parent / "avd-receipt").write_text(receipt, encoding="ascii")
-    print(f"Release AVD packed {archive.stat().st_size} bytes")
+    receipt = f"{digest(archive)} {inputs} {int(time.time())} {name}\n"
+    receipt_path.write_text(receipt, encoding="ascii")
+    print(f"{label} packed {archive.stat().st_size} bytes")
 
 
-def restore(root):
+def _restore_directory(root, receipt_path, request_path, expected_inputs, resolve_home, label, *,
+                       ready_value=None):
     start = time.monotonic()
-    receipt = root.parent / "avd-receipt"
-    request = root.parent / "avd-url"
-    if not request.is_file():
-        print("Release AVD has no trusted download")
+    if not request_path.is_file():
+        print(f"{label} has no trusted download")
         return
-    expected, inputs, created, name = receipt.read_text(encoding="ascii").split()
+    expected, inputs, created, name = receipt_path.read_text(encoding="ascii").split()
     age = time.time() - int(created)
-    if (not re.fullmatch("[a-f0-9]{64}", expected) or inputs != fingerprint(root)
+    if (not re.fullmatch("[a-f0-9]{64}", expected) or inputs != expected_inputs
             or not 0 <= age < 14 * DAY):
-        print("Release AVD is incompatible or expired")
+        print(f"{label} is incompatible or expired")
         return
     archive = root / "avd.tar.zst"
-    home = device_home(root, name)
+    home = resolve_home(name)
+    home.parent.mkdir(exist_ok=True)
     home.mkdir()
     try:
         # Keep the signed URL out of argv, logs and the Gradle environment.
-        with request.open("rb") as config:
+        with request_path.open("rb") as config:
             subprocess.run(
                 ["curl", "-q", "--silent", "--fail", "--proto", "=https", "--config", "-",
                  "--max-filesize", str(MAX_BYTES), "--max-time", "150", "-o", archive],
@@ -107,13 +133,14 @@ def restore(root):
             ["tar", "--zstd", "--no-same-owner", "-xf", archive, "-C", home],
             check=True, timeout=90,
         )
-        print(f"Release AVD restored {archive.stat().st_size} bytes in {time.monotonic() - start:.1f}s "
+        marker = ready_value(home, name) if ready_value else name
+        print(f"{label} restored {archive.stat().st_size} bytes in {time.monotonic() - start:.1f}s "
               f"(download {downloaded - start:.1f}s)")
         if age >= 7 * DAY:
             (root / "refresh").touch()
-        # A timeout or disk error must never expose a partial name to smoke.
+        # A timeout or disk error must never expose a partial name to callers.
         staged = root / "ready.tmp"
-        staged.write_text(name, encoding="ascii")
+        staged.write_text(marker, encoding="ascii")
         staged.rename(root / "ready")
     finally:
         archive.unlink(missing_ok=True)
@@ -121,9 +148,87 @@ def restore(root):
             shutil.rmtree(home)
 
 
+def pack(home):
+    """Only the dedicated producer calls this, after the emulator exits."""
+    root = home.parent
+    snapshot_pb = home / f"{home.name}.avd/snapshots/default_boot/snapshot.pb"
+    _pack_directory(
+        root, home, snapshot_pb, root.parent / "avd-receipt",
+        fingerprint(root), home.name, "Release AVD",
+    )
+
+
+def restore(root):
+    _restore_directory(
+        root, root.parent / "avd-receipt", root.parent / "avd-url",
+        fingerprint(root), lambda name: device_home(root, name), "Release AVD",
+    )
+
+
+def pack_gmd(root, sdk_runtime, *, versions_toml=None):
+    """Only the dedicated clean GMD producer calls this, after pixel2Api35Setup exits."""
+    home = gmd_home(root)
+    snapshot_pb = gmd_snapshot(home)
+    inputs = gmd_fingerprint(root, sdk_runtime, sdk_runtime, versions_toml=versions_toml)
+    _pack_directory(
+        root, home, snapshot_pb, root.parent / "gmd-avd-receipt",
+        inputs, GMD_AVD_NAME, "Instrumentation AVD",
+    )
+
+
+def restore_gmd(root, sdk_runtime, sdk_packages, *, versions_toml=None):
+    inputs = gmd_fingerprint(root, sdk_runtime, sdk_packages, versions_toml=versions_toml)
+
+    def resolve_home(name):
+        if name != GMD_AVD_NAME:
+            raise ValueError("invalid GMD AVD name")
+        return gmd_home(root)
+
+    def snapshot_digest(home, _name):
+        snap = gmd_snapshot(home)
+        if not snap.stat().st_size:
+            raise ValueError("missing Quick Boot metadata")
+        return digest(snap)
+
+    _restore_directory(
+        root, root.parent / "gmd-avd-receipt", root.parent / "gmd-avd-url",
+        inputs, resolve_home, "Instrumentation AVD", ready_value=snapshot_digest,
+    )
+
+
+def check_gmd_refresh(root, output_path=None):
+    ready = root / "ready"
+    needs_refresh = not ready.is_file() or (root / "refresh").exists()
+    if not needs_refresh:
+        expected = ready.read_text(encoding="ascii").strip()
+        snap = gmd_snapshot(gmd_home(root))
+        needs_refresh = not snap.is_file() or digest(snap) != expected
+    if needs_refresh and output_path is not None:
+        with Path(output_path).open("a", encoding="ascii") as output:
+            print("refresh-avd=true", file=output)
+    return needs_refresh
+
+
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, terminate)
-    try:
-        restore(Path(os.environ["OKOU_AVD_ROOT"]))
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
-        print(f"::warning::Release AVD restore skipped ({type(error).__name__})")
+    args = sys.argv[1:]
+    if not args:
+        try:
+            restore(Path(os.environ["OKOU_AVD_ROOT"]))
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            print(f"::warning::Release AVD restore skipped ({type(error).__name__})")
+    elif args == ["--restore-gmd"]:
+        try:
+            root = Path(os.environ["OKOU_AVD_ROOT"])
+            restore_gmd(root, Path(os.environ["ANDROID_HOME"]), root / "sdk")
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            print(f"::warning::Instrumentation AVD restore skipped ({type(error).__name__})")
+    elif args == ["--pack-gmd"]:
+        pack_gmd(Path(os.environ["OKOU_AVD_ROOT"]), Path(os.environ["ANDROID_HOME"]))
+    elif args == ["--check-gmd-refresh"]:
+        out = os.environ.get("GITHUB_OUTPUT")
+        check_gmd_refresh(Path(os.environ["OKOU_AVD_ROOT"]), Path(out) if out else None)
+    else:
+        raise SystemExit(
+            "Usage: release_avd.py [--restore-gmd | --pack-gmd | --check-gmd-refresh]"
+        )
