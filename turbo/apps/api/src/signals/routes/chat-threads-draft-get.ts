@@ -2,13 +2,14 @@ import {
   chatThreadDraftArtifactTransforms,
   threadComposerDraftArtifactTransforms,
 } from "@okouai/api-contracts/client-transforms/artifact-mention-drafts";
-import { computed } from "ccstate";
+import { command } from "ccstate";
 import { chatThreadDraftContract } from "@okouai/api-contracts/contracts/chat-threads";
 
 import {
   realtimeDrafts$,
   realtimeDraft,
 } from "../services/realtime-draft.service";
+import { rememberIosDraft$ } from "../services/ios-composer-draft.service";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { chatThreadNotFound } from "../../lib/error";
 import { authRoute } from "../auth/auth-route";
@@ -22,7 +23,7 @@ function getThreadDraft(
     | typeof chatThreadDraftContract.readComposer,
 ) {
   const legacyMemberDraft = route === chatThreadDraftContract.get;
-  return computed(async (get) => {
+  return command(async ({ get, set }, signal: AbortSignal) => {
     const auth = get(organizationAuthContext$);
     const params = get(pathParamsOf(route));
     if (await get(realtimeDrafts$)) {
@@ -34,8 +35,12 @@ function getThreadDraft(
           userId: auth.userId,
         }),
       );
-      if (!draft && !legacyMemberDraft) {
-        return chatThreadNotFound();
+      signal.throwIfAborted();
+      if (!legacyMemberDraft) {
+        if (!draft) {
+          return chatThreadNotFound();
+        }
+        set(rememberIosDraft$, draft.sync);
       }
       return {
         status: 200 as const,
@@ -50,6 +55,7 @@ function getThreadDraft(
         legacyMemberDraft,
       }),
     );
+    signal.throwIfAborted();
     if (!draft && !legacyMemberDraft) {
       return chatThreadNotFound();
     }

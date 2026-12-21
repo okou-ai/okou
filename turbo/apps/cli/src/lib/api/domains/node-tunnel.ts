@@ -65,19 +65,6 @@ export async function connectThreadNode(threadId: string, target: string) {
   return result.body;
 }
 
-export async function claimSandboxTarget(
-  runId: string,
-  target: number | "svc:agent",
-) {
-  const client = await getNodeTunnelClient();
-  const result =
-    target === "svc:agent"
-      ? await client.openAgentContext({ body: { runId } })
-      : await client.openSandboxPort({ body: { runId, port: target } });
-  if (result.status === 200) return result.body;
-  handleError(result, "Could not open the published Sandbox service");
-}
-
 export async function updateRunActivity(
   body: Infer<typeof runWebhookContract.activity.body>,
   signal: AbortSignal,

@@ -28,14 +28,18 @@ import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import java.io.File
 import java.nio.file.Files
 import java.util.Base64
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.RecordedRequest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -134,7 +138,7 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
         // Keep the thumbnail in place throughout the keyboard interaction.
         val releaseOriginal = CountDownLatch(1)
         fixture.beforeOriginal = { releaseOriginal.await() }
-        try {
+        releaseLatches(releaseOriginal) {
             compose.onNodeWithContentDescription(fixture.first).performClick()
             val image =
                 hasTestTag("artifact_image_transform") and hasContentDescription(fixture.first)
@@ -145,8 +149,6 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
             compose.onNode(readyImage).performKeyInput { pressKey(Key.Plus) }
 
             compose.waitUntilExactlyOneExists(image and fitImage, 5_000)
-        } finally {
-            releaseOriginal.countDown()
         }
     }
 
@@ -157,7 +159,7 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
         fixture.beforeOriginal = { filename ->
             if (filename == fixture.first) releaseOriginal.await()
         }
-        try {
+        releaseLatches(releaseOriginal) {
             // A decoded original can replace the thumbnail and reset zoom during setup.
             compose.onNodeWithContentDescription(fixture.first).performClick()
             val image =
@@ -182,8 +184,6 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
             compose.onNodeWithTag("artifact_image_transform").assertDoesNotExist()
             compose.onNodeWithContentDescription("Image actions").assertDoesNotExist()
             assertNull(shadowOf(compose.activity).nextStartedActivity)
-        } finally {
-            releaseOriginal.countDown()
         }
 
         compose.onNodeWithTag("image_viewer_pager").performKeyInput { pressKey(Key.DirectionRight) }
@@ -197,7 +197,7 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
         fixture.beforeOriginal = { filename ->
             if (filename == fixture.first) releaseOriginal.await()
         }
-        try {
+        releaseLatches(releaseOriginal) {
             compose.onNodeWithContentDescription(fixture.first).performClick()
             awaitImage(fixture.first)
             compose.waitUntilExactlyOneExists(hasContentDescription("Image actions"), 10_000)
@@ -207,8 +207,6 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
             compose.onNodeWithText("Share image").performClick()
             awaitText("Couldn’t share this file.")
             compose.waitUntilDoesNotExist(hasContentDescription("Image actions"), 10_000)
-        } finally {
-            releaseOriginal.countDown()
         }
         compose.waitUntil(10_000) {
             compose.runOnIdle {
@@ -249,74 +247,108 @@ internal class ChatSentImageViewerRootTest : ArtifactCatalogRootTestFixture() {
         }
 }
 
-class ChatPendingImageApplication : ChatListApplication() {
-    internal lateinit var gallery: ChatImageGalleryFixture
-    private lateinit var store: ComposerJournalStore
-    private lateinit var directory: java.io.File
-    private lateinit var stagedKeys: List<String>
+internal fun samplePngBytes(): ByteArray =
+    Base64.getDecoder()
+        .decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAEAAAAAwCAIAAAAuKetIAAAAZElEQVR4nO3PUQkAIBTAwBfMsBaxmyH8OITBAtxm7fN1wwUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY8dgGMXi0e63sIfgAAAABJRU5ErkJggg==",
+        )
+
+abstract class PendingChatAttachmentApplication(private val tempPrefix: String) :
+    ChatListApplication() {
+    protected lateinit var directory: File
+    protected lateinit var store: ComposerJournalStore
     internal val pending = CountDownLatch(1)
     internal val accept = CountDownLatch(1)
-    private val identity = WorkspaceIdentity(BuildConfig.API_ORIGIN, "user-a", "session-a", "org-a")
+    protected val identity =
+        WorkspaceIdentity(BuildConfig.API_ORIGIN, "user-a", "session-a", "org-a")
+
+    protected abstract fun seedPendingAttachments()
+
+    protected open fun handleExtraCommand(request: RecordedRequest): MockResponse? = null
+
+    protected open fun buildAcceptedHistory(event: String, message: JsonElement): List<String> =
+        listOf(
+            historyEventWire(
+                event,
+                40,
+                type = "input.prompt",
+                payload = """{"userMessage":$message}""",
+            ),
+            historyEventWire(type = "run.completed", payload = "null"),
+        )
+
+    protected open fun deleteStagedFiles() = Unit
 
     override fun onCreate() {
         super.onCreate()
         composerService = fixture.service
-        // The pending draft needs encoded image bytes before the activity starts.
-        gallery =
-            ChatImageGalleryFixture(
-                fixture,
-                Base64.getDecoder()
-                    .decode(
-                        "iVBORw0KGgoAAAANSUhEUgAAAEAAAAAwCAIAAAAuKetIAAAAZElEQVR4nO3PUQkAIBTAwBfMsBaxmyH8OITBAtxm7fN1wwUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY0oAUNaEEDWtCAFjSgBQ1oQQNa0IAWNKAFDWhBA1rQgBY8dgGMXi0e63sIfgAAAABJRU5ErkJggg==",
-                    ),
-            )
-        gallery.install(includeHistory = false)
-        directory = Files.createTempDirectory(cacheDir.toPath(), "pending-gallery-").toFile()
+        directory = Files.createTempDirectory(cacheDir.toPath(), tempPrefix).toFile()
         store = ComposerJournalStore(this, directory)
         journalStore = store
-        stagedKeys = runBlocking {
-            gallery.seedDraft(store, identity, "thread:$CHAT_PERSONAL", uploaded = true)
-        }
+        seedPendingAttachments()
         val previous = fixture.commandResponse
         fixture.commandResponse = { request ->
-            if (request.method != "POST" || request.requestUrl?.encodedPath != "/api/chat/events") {
-                previous(request)
-            } else {
-                val body = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
-                val event = body.getValue("clientEventId").jsonPrimitive.content
-                val message = body.getValue("userMessage")
-                val run = "51475000-0000-4000-8000-000000000006"
-                pending.countDown()
-                check(accept.await(10, TimeUnit.SECONDS))
-                fixture.setHistoryEvents(
-                    CHAT_PERSONAL,
-                    listOf(
-                        historyEventWire(
-                            event,
-                            40,
-                            type = "input.prompt",
-                            payload = """{"userMessage":$message}""",
-                            run = run,
-                        ),
-                        historyEventWire(
-                            id = "51475000-0000-4000-8000-000000000007",
-                            seq = 41,
-                            type = "run.completed",
-                            payload = "null",
-                            run = run,
-                        ),
-                    ),
-                )
-                jsonResponse("""{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}""")
-                    .setResponseCode(201)
-            }
+            handleExtraCommand(request)
+                ?: if (
+                    request.method == "POST" &&
+                        request.requestUrl?.encodedPath == "/api/chat/events"
+                ) {
+                    val body = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                    val event = body.getValue("clientEventId").jsonPrimitive.content
+                    val message = body.getValue("userMessage")
+                    pending.countDown()
+                    check(accept.await(10, TimeUnit.SECONDS))
+                    fixture.setHistoryEvents(CHAT_PERSONAL, buildAcceptedHistory(event, message))
+                    jsonResponse("""{"threadId":"$CHAT_PERSONAL","createdAt":"$CHAT_DATE"}""")
+                        .setResponseCode(201)
+                } else {
+                    previous(request)
+                }
         }
     }
 
     internal fun closeJournal() {
         runBlocking { store.close() }
-        stagedKeys.forEach { store.attachmentDirectory(identity).resolve(it).delete() }
+        deleteStagedFiles()
         check(directory.deleteRecursively())
+    }
+}
+
+class ChatPendingImageApplication : PendingChatAttachmentApplication("pending-gallery-") {
+    internal lateinit var gallery: ChatImageGalleryFixture
+    private lateinit var stagedKeys: List<String>
+
+    override fun seedPendingAttachments() {
+        // The pending draft needs encoded image bytes before the activity starts.
+        gallery = ChatImageGalleryFixture(fixture, samplePngBytes())
+        gallery.install(includeHistory = false)
+        stagedKeys = runBlocking {
+            gallery.seedDraft(store, identity, "thread:$CHAT_PERSONAL", uploaded = true)
+        }
+    }
+
+    override fun buildAcceptedHistory(event: String, message: JsonElement): List<String> {
+        val run = "51475000-0000-4000-8000-000000000006"
+        return listOf(
+            historyEventWire(
+                event,
+                40,
+                type = "input.prompt",
+                payload = """{"userMessage":$message}""",
+                run = run,
+            ),
+            historyEventWire(
+                id = "51475000-0000-4000-8000-000000000007",
+                seq = 41,
+                type = "run.completed",
+                payload = "null",
+                run = run,
+            ),
+        )
+    }
+
+    override fun deleteStagedFiles() {
+        stagedKeys.forEach { store.attachmentDirectory(identity).resolve(it).delete() }
     }
 }
 

@@ -87,11 +87,9 @@ function executionPlatform({ run, facts }: ExecutionInput) {
       sandboxNodeSources.includes(run.triggerSource)
         ? {
             OKOU_SANDBOX_NODE: "1",
-            ...(facts.featureFlags.threadNodes
-              ? { OKOU_THREAD_NODE: "1" }
-              : {}),
-            // Guests shipped before the API cutover require this to publish an iroh endpoint.
-            OKOU_TUNNEL_V3: "1",
+            // Runner 0.277.0 needs this selector to start a Thread endpoint.
+            // Remove after selector-dependent owners and rollback targets retire.
+            OKOU_THREAD_NODE: "1",
           }
         : {}),
       ...(facts.runContext ? { OKOU_RUN_CONTEXT: facts.runContext } : {}),

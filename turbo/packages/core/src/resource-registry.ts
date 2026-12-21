@@ -131,6 +131,20 @@ const IMAGE_STYLE_ARCHIVE_SHA256: Readonly<Record<string, string>> = {
     "53bf33fc7bdfdaf64a645eed97302205531efcf964f405bb8d030fece9aed14e",
   "flow-visualization":
     "a6420627b916290c59a43dbe032d224fad8bb76a52eb003f0836e553a83c8e63",
+  "point-cloud":
+    "1ddd55b2bf6d07ac46b8174c40365f5869c26f53a9e51c36f95fe0ca54e49e14",
+  "clay-render":
+    "e2849c4f1168cbd0b2d62b593c99bfad230cb440887aefbe341a2826710b792a",
+  "x-ray-view":
+    "e89c1b833549ceda584ec014302e9869bcb2376440afb073b4f75168150699e1",
+  "parametric-design":
+    "4eeb0d675e8bcc7add425cf20edce0e40cc6ebe7c373a9ef24ee881d6973c52e",
+  "low-poly":
+    "f4b0010800b1d274004f187d810b23fe2e1b85d6cbcecda912a62f5c6c88c929",
+  "voxel-art":
+    "3f8fce5ce04c55df4943df2dc07d0c3d168da162b0da5978dea2878e4892dcac",
+  "topographic-map":
+    "fe6bd2b9dc44ce5d12aa208f6b14fb0d301b3a0dd8702c7ef69038dd57f01a73",
   "precision-minimalism":
     "481b6943a139ee3e88378a1899186cf11e386336a493967dd7b247183aa4adfd",
   "functional-design":
@@ -3230,6 +3244,62 @@ const RESOURCE_REGISTRY: readonly RegistryEntry[] = [
     description:
       "Conceptual illustrations of air, liquid or heat transport with continuous streamlines around solid objects and clearly defined wakes.",
     source: imageStyleSource("flow-visualization"),
+  },
+  {
+    id: "image-style:point-cloud",
+    kind: "image-style",
+    name: "Point Cloud",
+    description:
+      "Spatial point cloud illustrations built from fine, evenly sized dots arranged along curved surfaces with clear gaps between overlapping planes.",
+    source: imageStyleSource("point-cloud"),
+  },
+  {
+    id: "image-style:clay-render",
+    kind: "image-style",
+    name: "Clay Render",
+    description:
+      "Untextured matte clay massing studies where product, vehicle or architectural form is defined by soft directional light and crease shadows.",
+    source: imageStyleSource("clay-render"),
+  },
+  {
+    id: "image-style:x-ray-view",
+    kind: "image-style",
+    name: "X-Ray View",
+    description:
+      "Conceptual X-ray transmission illustrations revealing overlapping internal mechanisms through a continuous, semi-transparent outer housing.",
+    source: imageStyleSource("x-ray-view"),
+  },
+  {
+    id: "image-style:parametric-design",
+    kind: "image-style",
+    name: "Parametric Design",
+    description:
+      "Rule-driven architectural and object imagery shaped by ordered repetition and gradual changes in section, spacing, scale or rotation.",
+    source: imageStyleSource("parametric-design"),
+  },
+  {
+    id: "image-style:low-poly",
+    kind: "image-style",
+    name: "Low Poly",
+    description:
+      "Low-poly 3D illustrations composed of deliberate flat-shaded triangular facets with bold silhouettes and crisp planar value transitions.",
+    source: imageStyleSource("low-poly"),
+  },
+  {
+    id: "image-style:voxel-art",
+    kind: "image-style",
+    name: "Voxel Art",
+    description:
+      "Three-dimensional voxel illustrations built on one consistent cubic grid with stepped silhouettes, crisp block faces and directional shadows.",
+    source: imageStyleSource("voxel-art"),
+  },
+  {
+    id: "image-style:topographic-map",
+    kind: "image-style",
+    name: "Topographic Map",
+    description:
+      "Overhead topographic map illustrations with coherent contour intervals, weighted index lines and restrained directional relief shading.",
+    source: imageStyleSource("topographic-map"),
   },
   {
     id: "image-style:precision-minimalism",

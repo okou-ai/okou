@@ -12,11 +12,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.TransformOrigin
@@ -35,7 +33,6 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -74,12 +71,8 @@ class WorkspaceMenuTransformOriginTest {
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h820dp")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class WorkspaceMenuMotionTest {
-    private val scale = mutableFloatStateOf(1f)
-    private val motion =
-        object : MotionDurationScale {
-            override val scaleFactor: Float
-                get() = scale.floatValue
-        }
+    private val motion = TestMotionDurationScale()
+    private val scale = motion.state
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>(ComposeUiTestConfig(motion))
 
     @Test
@@ -99,7 +92,7 @@ internal class WorkspaceMenuMotionTest {
         compose.onNodeWithText("Rename").assertIsDisplayed()
         assertPopupFlags(focusable = true, touchable = true)
 
-        withManualClock {
+        compose.withManualClock {
             trigger { open = false }
             drawFrame()
             compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
@@ -115,121 +108,127 @@ internal class WorkspaceMenuMotionTest {
     }
 
     @Test
-    fun reopeningMidExitReversesCleanlyAndRestoresInteractionAndEscape() = keyboard {
-        var open by mutableStateOf(true)
-        var label by mutableStateOf("First visit")
-        var clicks = 0
-        var closes = 0
-        var backs = 0
-        setMenuContent(keyboard = true) {
-            WorkspaceMenu(
-                expanded = open,
-                items = if (open) listOf(WorkspaceMenuItem(label) { clicks++ }) else emptyList(),
-                close = {
-                    closes++
-                    open = false
-                },
-                back = {
-                    backs++
-                    open = false
-                },
-            )
-        }
-
-        compose.onNodeWithText("First visit").assertIsDisplayed()
-
-        withManualClock {
-            trigger { open = false }
-            drawFrame()
-            compose.onNodeWithText("First visit").assertDoesNotExist()
-            assertEquals(1, popupWindows().size)
-            assertTrue(
-                (popupFlags(popupWindows().single()) and
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0,
-            )
-
-            trigger {
-                label = "Second visit"
-                open = true
-            }
-            repeat(2) { drawFrame() }
-            assertEquals(1, popupWindows().size)
-            assertPopupFlags(focusable = true, touchable = true)
-            compose.onNodeWithTag("workspace_popup").assertIsDisplayed()
-            compose.onNodeWithText("Second visit").assertIsDisplayed()
-
-            advanceAndSettle()
-        }
-
-        compose.onNodeWithText("Second visit").performClick()
-        assertEquals(1, clicks)
-        compose.runOnIdle {
-            val window = popupWindows().single()
-            for (action in listOf(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.ACTION_UP)) {
-                assertTrue(
-                    window.dispatchKeyEvent(AndroidKeyEvent(action, AndroidKeyEvent.KEYCODE_BACK)),
+    fun reopeningMidExitReversesCleanlyAndRestoresInteractionAndEscape() =
+        compose.withKeyboardInput {
+            var open by mutableStateOf(true)
+            var label by mutableStateOf("First visit")
+            var clicks = 0
+            var closes = 0
+            var backs = 0
+            setMenuContent(keyboard = true) {
+                WorkspaceMenu(
+                    expanded = open,
+                    items =
+                        if (open) listOf(WorkspaceMenuItem(label) { clicks++ }) else emptyList(),
+                    close = {
+                        closes++
+                        open = false
+                    },
+                    back = {
+                        backs++
+                        open = false
+                    },
                 )
             }
-        }
-        assertEquals(1, backs)
-        assertEquals(0, closes)
-        compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
 
-        compose.runOnIdle {
-            label = "Third visit"
-            open = true
-        }
-        compose.onNodeWithText("Third visit").assertIsDisplayed()
-        compose.onNodeWithText("Third visit").performKeyInput { pressKey(Key.Escape) }
-        assertEquals(2, backs)
-        assertEquals(0, closes)
-        compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
-    }
+            compose.onNodeWithText("First visit").assertIsDisplayed()
 
-    @Test
-    fun settingsMenuTriggerRestoresKeyboardFocusImmediatelyWhileMenuExits() = keyboard {
-        val triggerFocus = FocusRequester()
-        setMenuContent(keyboard = true) {
-            SettingsMenuTrigger(
-                menu = { expanded, dismiss ->
-                    WorkspaceMenu(
-                        expanded = expanded,
-                        items =
-                            if (expanded) listOf(WorkspaceMenuItem("Option A") {}) else emptyList(),
-                        close = dismiss,
+            compose.withManualClock {
+                trigger { open = false }
+                drawFrame()
+                compose.onNodeWithText("First visit").assertDoesNotExist()
+                assertEquals(1, popupWindows().size)
+                assertTrue(
+                    (popupFlags(popupWindows().single()) and
+                        WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE) != 0,
+                )
+
+                trigger {
+                    label = "Second visit"
+                    open = true
+                }
+                repeat(2) { drawFrame() }
+                assertEquals(1, popupWindows().size)
+                assertPopupFlags(focusable = true, touchable = true)
+                compose.onNodeWithTag("workspace_popup").assertIsDisplayed()
+                compose.onNodeWithText("Second visit").assertIsDisplayed()
+
+                advanceAndSettle()
+            }
+
+            compose.onNodeWithText("Second visit").performClick()
+            assertEquals(1, clicks)
+            compose.runOnIdle {
+                val window = popupWindows().single()
+                for (action in listOf(AndroidKeyEvent.ACTION_DOWN, AndroidKeyEvent.ACTION_UP)) {
+                    assertTrue(
+                        window.dispatchKeyEvent(
+                            AndroidKeyEvent(action, AndroidKeyEvent.KEYCODE_BACK),
+                        ),
                     )
-                },
-            ) { modifier, open ->
-                TextButton(
-                    onClick = open,
-                    modifier = modifier.focusRequester(triggerFocus).testTag("menu_trigger"),
-                ) {
-                    Text("Choose")
                 }
             }
-        }
-
-        compose.runOnIdle { assertTrue(triggerFocus.requestFocus()) }
-        compose.onNodeWithTag("menu_trigger").assertIsFocused().performClick()
-        compose.onNodeWithText("Option A").assertIsDisplayed().assertIsFocused()
-
-        withManualClock {
-            compose.onNodeWithText("Option A").performKeyInput { pressKey(Key.Escape) }
-            compose.waitForIdle()
-            drawFrame()
+            assertEquals(1, backs)
+            assertEquals(0, closes)
             compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
-            assertEquals(
-                "Menu popup should still be exiting during focus restoration",
-                1,
-                popupWindows().size,
-            )
-            compose.onNodeWithTag("menu_trigger").assertIsFocused()
 
-            advanceAndSettle()
-            assertTrue(popupWindows().isEmpty())
-            compose.onNodeWithTag("menu_trigger").assertIsFocused()
+            compose.runOnIdle {
+                label = "Third visit"
+                open = true
+            }
+            compose.onNodeWithText("Third visit").assertIsDisplayed()
+            compose.onNodeWithText("Third visit").performKeyInput { pressKey(Key.Escape) }
+            assertEquals(2, backs)
+            assertEquals(0, closes)
+            compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
         }
-    }
+
+    @Test
+    fun settingsMenuTriggerRestoresKeyboardFocusImmediatelyWhileMenuExits() =
+        compose.withKeyboardInput {
+            val triggerFocus = FocusRequester()
+            setMenuContent(keyboard = true) {
+                SettingsMenuTrigger(
+                    menu = { expanded, dismiss ->
+                        WorkspaceMenu(
+                            expanded = expanded,
+                            items =
+                                if (expanded) listOf(WorkspaceMenuItem("Option A") {})
+                                else emptyList(),
+                            close = dismiss,
+                        )
+                    },
+                ) { modifier, open ->
+                    TextButton(
+                        onClick = open,
+                        modifier = modifier.focusRequester(triggerFocus).testTag("menu_trigger"),
+                    ) {
+                        Text("Choose")
+                    }
+                }
+            }
+
+            compose.runOnIdle { assertTrue(triggerFocus.requestFocus()) }
+            compose.onNodeWithTag("menu_trigger").assertIsFocused().performClick()
+            compose.onNodeWithText("Option A").assertIsDisplayed().assertIsFocused()
+
+            compose.withManualClock {
+                compose.onNodeWithText("Option A").performKeyInput { pressKey(Key.Escape) }
+                compose.waitForIdle()
+                drawFrame()
+                compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
+                assertEquals(
+                    "Menu popup should still be exiting during focus restoration",
+                    1,
+                    popupWindows().size,
+                )
+                compose.onNodeWithTag("menu_trigger").assertIsFocused()
+
+                advanceAndSettle()
+                assertTrue(popupWindows().isEmpty())
+                compose.onNodeWithTag("menu_trigger").assertIsFocused()
+            }
+        }
 
     @Test
     fun reducedMotionClosesImmediatelyWithoutLingeringExitWindow() {
@@ -245,7 +244,7 @@ internal class WorkspaceMenuMotionTest {
         compose.onNodeWithText("Instant").assertIsDisplayed()
         assertEquals(1, popupWindows().size)
 
-        withManualClock {
+        compose.withManualClock {
             trigger {
                 scale.floatValue = 0f
                 open = false
@@ -280,7 +279,7 @@ internal class WorkspaceMenuMotionTest {
         compose.onNodeWithText("Paused").assertIsDisplayed()
         assertEquals(1, popupWindows().size)
 
-        withManualClock {
+        compose.withManualClock {
             trigger { maxState = Lifecycle.State.STARTED }
             drawFrame()
             compose.onNodeWithTag("workspace_popup").assertDoesNotExist()
@@ -310,15 +309,6 @@ internal class WorkspaceMenuMotionTest {
                     )
                 }
             }
-        }
-    }
-
-    private fun withManualClock(block: () -> Unit) {
-        compose.mainClock.autoAdvance = false
-        try {
-            block()
-        } finally {
-            compose.mainClock.autoAdvance = true
         }
     }
 
@@ -360,15 +350,5 @@ internal class WorkspaceMenuMotionTest {
     private fun drawFrame() {
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
-    }
-
-    private fun keyboard(block: () -> Unit) {
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        instrumentation.setInTouchMode(false)
-        try {
-            block()
-        } finally {
-            instrumentation.resetInTouchMode()
-        }
     }
 }

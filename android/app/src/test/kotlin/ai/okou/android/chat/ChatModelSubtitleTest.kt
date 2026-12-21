@@ -7,6 +7,7 @@ import ai.okou.android.currentWindowSizeDp
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.settings.DefaultModelRecord
 import ai.okou.android.settings.DefaultModelState
+import ai.okou.android.textLayoutResult
 import androidx.activity.ComponentActivity
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -19,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -29,9 +29,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -158,13 +156,11 @@ class ChatModelSubtitleTest {
     private fun text(value: String) = compose.onNodeWithText(value, useUnmergedTree = true)
 
     private fun checkText(value: String, truncated: Boolean = false) {
-        val layouts = mutableListOf<TextLayoutResult>()
-        text(value).assertIsDisplayed().performSemanticsAction(
-            SemanticsActions.GetTextLayoutResult,
-        ) {
-            assertTrue(it(layouts))
-        }
-        assertEquals(value, truncated, layouts.single().isLineEllipsized(0))
+        assertEquals(
+            value,
+            truncated,
+            text(value).assertIsDisplayed().textLayoutResult().isLineEllipsized(0),
+        )
     }
 
     @Composable

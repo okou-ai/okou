@@ -46,9 +46,24 @@ describe("builtin templates catalog", () => {
         "image-style:wireframe-3d",
         "image-style:cutaway-view",
         "image-style:flow-visualization",
+        "image-style:point-cloud",
+        "image-style:clay-render",
+        "image-style:x-ray-view",
+        "image-style:parametric-design",
+        "image-style:low-poly",
+        "image-style:voxel-art",
+        "image-style:topographic-map",
       ].map((illustrationStyleId) => {
         return { illustrationStyleId, width: 1448, height: 1086 };
       }),
+    );
+    const voxelArt = parsed.technicalImages.find((item) => {
+      return item.slug === "voxel-art";
+    });
+    expect(voxelArt?.previewImage).toContain("voxel-art-lunar.png");
+    expect(voxelArt?.previewImage).not.toContain("ref-island.png");
+    expect(voxelArt?.cardPreviewImage).toContain(
+      "template-card-illustration-voxel-art-512.jpg",
     );
     expect(parsed.productMaterialImages).toMatchObject(
       [

@@ -449,6 +449,18 @@ internal abstract class ChatComposerModelTestFixture {
         runCurrent()
     }
 
+    protected fun createComposer(
+        owner: ViewModelStore,
+        service: ChatComposerService?,
+        store: ComposerJournalStore,
+    ): ChatComposerModel =
+        ViewModelProvider(
+            owner,
+            viewModelFactory {
+                initializer { ChatComposerModel(service, store, identity, { true }, {}, {}) }
+            },
+        )[ChatComposerModel::class.java]
+
     protected fun httpError(code: Int, body: String? = null, retryAfter: Long? = null) =
         ApiFailure.Http(code, body, null, retryAfter)
 

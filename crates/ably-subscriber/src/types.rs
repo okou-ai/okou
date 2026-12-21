@@ -294,6 +294,8 @@ pub struct SubscribeConfig {
     /// Like [`host`](Self::host), this must be a host/authority rather than a
     /// base URL.
     pub rest_host: Option<String>,
+    /// Optional User-Agent for REST token exchanges, including renewal and reconnect.
+    pub token_user_agent: Option<String>,
     /// Request Ably's server heartbeat interval, between five seconds and
     /// thirty minutes, sent as the `heartbeatInterval` transport parameter.
     /// `None` retains the service default. The server's negotiated
@@ -324,6 +326,7 @@ impl SubscribeConfig {
             channel_params: None,
             host: None,
             rest_host: None,
+            token_user_agent: None,
             heartbeat_interval: None,
             timing: None,
             enter_presence: false,

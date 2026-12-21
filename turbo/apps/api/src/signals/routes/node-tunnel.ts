@@ -10,7 +10,6 @@ import type {
 } from "@okouai/api-contracts/validators/remote-device-approval";
 import { union } from "zod";
 import { threadNodeRoutes, connectThreadNode$ } from "./thread-node";
-import { sandboxNodeRoutes } from "./sandbox-node";
 import { command, computed } from "ccstate";
 import {
   NODE_TUNNEL_V3_CAPABILITY,
@@ -583,7 +582,6 @@ const connect$ = command(({ get, set }, signal: AbortSignal) => {
 
 export const nodeTunnelRoutes: readonly RouteEntry[] = [
   ...threadNodeRoutes,
-  ...sandboxNodeRoutes,
   { route: nodeTunnelContract.keys, handler: keysInner$ },
   {
     route: nodeTunnelContract.authorizeStream,

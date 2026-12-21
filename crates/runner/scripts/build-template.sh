@@ -125,8 +125,8 @@ AGENT_BROWSER_VERSION="0.39.4-vm0.1"
 PNPM_VERSION="12.30.1"
 UV_VERSION="0.14.0"
 YQ_VERSION="4.55.1"
-CHROMIUM_VERSION="156.0.8078.149-1~deb12u1"
-CHROMIUM_SECURITY_SNAPSHOT_URL="https://snapshot.debian.org/archive/debian-security/20261211T234509Z"
+CHROMIUM_VERSION="156.0.8078.159-1~deb12u1"
+CHROMIUM_SECURITY_SNAPSHOT_URL="https://snapshot.debian.org/archive/debian-security/20261220T231429Z"
 
 # ---------------------------------------------------------------------------
 # Dependency checks

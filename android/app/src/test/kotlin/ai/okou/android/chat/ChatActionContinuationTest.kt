@@ -3,14 +3,31 @@ package ai.okou.android.chat
 import ai.okou.android.CHAT_DATE
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ComposerApiFixture
+import ai.okou.android.RecordingChatComposerService
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant1
+import ai.okou.android.api.generated.SendRequestVariant1UserMessagePartsItemVariant7
+import ai.okou.android.chat.CodexResetModel.Phase
+import ai.okou.android.settings.ModelAccountFramework
+import ai.okou.android.settings.ModelAccountSubscription
+import ai.okou.android.settings.ModelAccountType
+import ai.okou.android.settings.SubscriptionResetResult
+import java.io.IOException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -51,6 +68,7 @@ internal fun historyWithInput(
             ),
     )
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class ChatActionContinuationTest {
     // The same assistant events and wire IDs are exercised through the Web page tests.
     private val thread = "b0000000-0000-4000-a000-000000000801"
@@ -182,7 +200,6 @@ class ChatActionContinuationTest {
         assertFalse(FollowupState.Sent.canSend)
     }
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     @Test
     fun observeEntryIsolatesSiblingUpdatesAndReconcilesHistory() = runTest {
         val state = MutableStateFlow<Map<String, FollowupState>>(emptyMap())
@@ -222,4 +239,382 @@ class ChatActionContinuationTest {
         assertEquals(listOf(FollowupState.Sent, FollowupState.Revoked), reconciled)
         reconciledJob.cancel()
     }
+
+    private val questionForm =
+        elicitationFixtureRequest(
+            """"name":{"type":"string","title":"Display name"}""",
+            """"name"""",
+        )
+    private val fieldless = elicitationFixtureRequest()
+
+    private inner class ElicitationStatusEnv(
+        private val scope: TestScope,
+        val api: RecordingChatComposerService,
+        val model: ElicitationActionModel,
+        val history: MutableStateFlow<ConversationUiState>,
+        val sessionFailures: List<ApiFailure>,
+    ) {
+        fun runCurrent() = scope.runCurrent()
+
+        suspend fun card(r: ElicitationActionRequest = questionForm) = model.observe(r).first()
+    }
+
+    private fun runWithElicitationModel(block: suspend ElicitationStatusEnv.() -> Unit) {
+        val api = RecordingChatComposerService()
+        val history = MutableStateFlow(ConversationUiState())
+        val sessionFailures = mutableListOf<ApiFailure>()
+        runActionCardModelTest(
+            key = "elicitation-status",
+            build = { scope ->
+                ConversationActionCardStores(
+                    elicitationActions =
+                        ElicitationActionModel(
+                            composer = api,
+                            history = history,
+                            onAccepted = {},
+                            onSessionFailure = { sessionFailures += it },
+                            scope = scope,
+                        ),
+                )
+            },
+        ) { cards ->
+            ElicitationStatusEnv(
+                    this,
+                    api,
+                    checkNotNull(cards.elicitationActions),
+                    history,
+                    sessionFailures,
+                )
+                .block()
+        }
+    }
+
+    @Test
+    fun nonMemberCardChecksInputStatusOnActivateAndUnlocksWhenPending() = runWithElicitationModel {
+        val gate = CompletableDeferred<InputObservation>()
+        api.observe = { _, _ -> gate.await() }
+
+        model.activate(questionForm)
+        runCurrent()
+        val loading = card()
+        assertEquals(ElicitationReadStatus.Loading, loading.readStatus)
+        assertTrue(loading.isCheckingStatus)
+        assertFalse(model.open(questionForm))
+
+        gate.complete(InputObservation(questionForm.threadId, questionForm.requestId, null))
+        runCurrent()
+        val pending = card()
+        assertEquals(ElicitationReadStatus.Pending, pending.readStatus)
+        assertFalse(pending.isCheckingStatus)
+        assertTrue(model.open(questionForm))
+        assertEquals(1, api.observations.size)
+    }
+
+    @Test
+    fun observeInputSettledDispositionsLockCardAndCloseOpenEditor() = runWithElicitationModel {
+        for ((disposition, expected) in
+            listOf(
+                TextDisposition.Consumed to FollowupState.Sent,
+                TextDisposition.Rejected to FollowupState.Rejected,
+                TextDisposition.Revoked to FollowupState.Revoked,
+            )) {
+            val request =
+                questionForm.copy(
+                    requestId =
+                        when (disposition) {
+                            TextDisposition.Consumed -> "11111111-1111-4111-8111-111111111111"
+                            TextDisposition.Rejected -> "22222222-2222-4222-8222-222222222222"
+                            else -> "33333333-3333-4333-8333-333333333333"
+                        },
+                )
+            api.observe = { threadId, eventId -> InputObservation(threadId, eventId, disposition) }
+            model.activate(request)
+            runCurrent()
+            val state = card(request)
+            assertEquals(expected, state.entry)
+            assertEquals(ElicitationReadStatus.Pending, state.readStatus)
+            assertNull(state.editor)
+            assertFalse(model.open(request))
+        }
+    }
+
+    @Test
+    fun observeInput404MarksCardUnavailableClosesEditorAndRecoversOnResync() =
+        runWithElicitationModel {
+            model.activate(questionForm)
+            runCurrent()
+            assertTrue(model.open(questionForm))
+
+            api.observe = { _, _ -> throw ApiFailure.Http(404, null, null, null) }
+            model.onChatChanges(ChatChanges(resync = true))
+            runCurrent()
+            val unavailable = card()
+            assertTrue(unavailable.isUnavailable)
+            assertEquals(ElicitationReadStatus.Unavailable, unavailable.readStatus)
+            assertNull(unavailable.editor)
+            assertFalse(model.open(questionForm))
+
+            api.observe = { threadId, eventId -> InputObservation(threadId, eventId, null) }
+            model.onChatChanges(ChatChanges(resync = true))
+            runCurrent()
+            assertEquals(ElicitationReadStatus.Pending, card().readStatus)
+            assertFalse(card().isUnavailable)
+
+            // A transcript receipt takes precedence over a prior 404 Unavailable state.
+            api.observe = { _, _ -> throw ApiFailure.Http(404, null, null, null) }
+            model.onChatChanges(ChatChanges(resync = true))
+            runCurrent()
+            assertTrue(card().isUnavailable)
+            history.value = historyWithInput(questionForm.threadId, questionForm.requestId)
+            val settled = card()
+            assertFalse(settled.isUnavailable)
+            assertEquals(FollowupState.Sent, settled.entry)
+            assertEquals(ElicitationReadStatus.Pending, settled.readStatus)
+        }
+
+    @Test
+    fun observeInputTransientErrorSetsLoadFailedKeepsControlsInteractiveAndCancelsReadOnSubmit() =
+        runWithElicitationModel {
+            api.observe = { _, _ -> throw ApiFailure.Network(IOException("timeout")) }
+            model.activate(questionForm)
+            runCurrent()
+            assertEquals(ElicitationReadStatus.LoadFailed, card().readStatus)
+            assertTrue(model.open(questionForm))
+            model.edit(questionForm, "name", JsonPrimitive("Ada"))
+
+            val readStarted = CompletableDeferred<Unit>()
+            val readBlocked = CompletableDeferred<InputObservation>()
+            api.observe = { _, _ ->
+                readStarted.complete(Unit)
+                readBlocked.await()
+            }
+            model.onChatChanges(ChatChanges(resync = true))
+            runCurrent()
+            assertTrue(readStarted.isCompleted)
+
+            // Submitting while a resync status read is in flight cancels the read and writes
+            // cleanly.
+            model.submit(questionForm)
+            runCurrent()
+            val settled = card()
+            assertEquals(FollowupState.Sent, settled.entry)
+            assertEquals(ElicitationReadStatus.Pending, settled.readStatus)
+            assertEquals(1, api.writes.size)
+        }
+
+    @Test
+    fun observeInputSessionFailureForwardsWithoutUnlockingControls() = runWithElicitationModel {
+        api.observe = { _, _ -> throw ApiFailure.Http(401, null, null, null) }
+        model.activate(questionForm)
+        runCurrent()
+        assertEquals(1, sessionFailures.size)
+        assertEquals(ElicitationReadStatus.Loading, card().readStatus)
+        assertFalse(model.open(questionForm))
+    }
+
+    @Test
+    fun submitAndDeclineEmitTwoPartQuestionAnswerDocumentWhileCancelAndFieldlessUsePlainText() =
+        runWithElicitationModel {
+            model.activate(questionForm)
+            runCurrent()
+            assertTrue(model.open(questionForm))
+            model.edit(questionForm, "name", JsonPrimitive("Ada"))
+            model.submit(
+                questionForm,
+                labels = ChatQuestionAnswerLabels(yes = "是", no = "否", skipped = "已跳过"),
+            )
+            runCurrent()
+
+            val acceptWrite = api.writes.single()
+            assertTrue(
+                acceptWrite.prompt
+                    .orEmpty()
+                    .contains(""""action":"accept","content":{"name":"Ada"}"""),
+            )
+            val acceptParts = checkNotNull(acceptWrite.userMessage).parts
+            assertEquals(2, acceptParts.size)
+            val info = acceptParts[0] as SendRequestVariant1UserMessagePartsItemVariant7
+            val text = acceptParts[1] as SendRequestVariant1UserMessagePartsItemVariant1
+            assertTrue(info.text.startsWith(QuestionAnswerContextPrefix))
+            assertEquals("Display name\nAda", text.text)
+
+            val declineForm = questionForm.copy(requestId = "33333333-3333-4333-8333-333333333333")
+            model.activate(declineForm)
+            runCurrent()
+            model.decline(
+                declineForm,
+                labels = ChatQuestionAnswerLabels(yes = "是", no = "否", skipped = "已跳过"),
+            )
+            runCurrent()
+            val declineWrite = api.writes.last()
+            assertTrue(declineWrite.prompt.orEmpty().contains(""""action":"decline"}"""))
+            val declineParts = checkNotNull(declineWrite.userMessage).parts
+            assertEquals(2, declineParts.size)
+            val declineInfo = declineParts[0] as SendRequestVariant1UserMessagePartsItemVariant7
+            val declineText = declineParts[1] as SendRequestVariant1UserMessagePartsItemVariant1
+            assertTrue(declineInfo.text.startsWith(QuestionAnswerContextPrefix))
+            assertEquals("Display name\n已跳过", declineText.text)
+
+            val cancelForm = questionForm.copy(requestId = "44444444-4444-4444-8444-444444444444")
+            model.activate(cancelForm)
+            runCurrent()
+            model.cancelRequest(cancelForm)
+            runCurrent()
+            val cancelParts = checkNotNull(api.writes.last().userMessage).parts
+            assertEquals(1, cancelParts.size)
+            assertTrue(cancelParts.single() is SendRequestVariant1UserMessagePartsItemVariant1)
+
+            val plainFieldless = fieldless.copy(requestId = "55555555-5555-4555-8555-555555555555")
+            model.activate(plainFieldless)
+            runCurrent()
+            model.submit(plainFieldless)
+            runCurrent()
+            val fieldlessParts = checkNotNull(api.writes.last().userMessage).parts
+            assertEquals(1, fieldlessParts.size)
+            assertTrue(fieldlessParts.single() is SendRequestVariant1UserMessagePartsItemVariant1)
+        }
+
+    @Test
+    fun keepsUncertainResetAndCancelsOffscreenReadImmediately() = runTest {
+        val loading = ConversationWorkspaceRequest.Reset("visible-account", "visible-op")
+        val readStarted = CompletableDeferred<Unit>()
+        val holdRead = CompletableDeferred<ModelAccountSubscription>()
+        var cancelled = false
+        val blockingService =
+            object : CodexResetService {
+                override suspend fun subscription(accountId: String): ModelAccountSubscription {
+                    readStarted.complete(Unit)
+                    return try {
+                        holdRead.await()
+                    } finally {
+                        cancelled = true
+                    }
+                }
+
+                override suspend fun resetSubscription(
+                    accountId: String,
+                    idempotencyKey: String,
+                ): SubscriptionResetResult = error("unused")
+            }
+        withCodexResetModel(blockingService) { model ->
+            model.activate(loading)
+            runCurrent()
+            readStarted.await()
+            assertEquals(Phase.Reading, model.state.value[loading]?.phase)
+            model.deactivate(loading)
+            runCurrent()
+            assertEquals(true, cancelled)
+            assertEquals(null, model.state.value[loading])
+        }
+
+        val uncertain = ConversationWorkspaceRequest.Reset("subscription", "operation")
+        val service =
+            object : CodexResetService {
+                override suspend fun subscription(accountId: String) =
+                    codexSubscription(accountId, "$accountId@example.test")
+
+                override suspend fun resetSubscription(
+                    accountId: String,
+                    idempotencyKey: String,
+                ): Nothing = throw ApiFailure.Http(503, null, null, null)
+            }
+        withCodexResetModel(service) { model ->
+            model.activate(uncertain)
+            runCurrent()
+            val account = requireNotNull(model.state.value[uncertain]?.account)
+            model.reset(uncertain, account)
+            runCurrent()
+            assertEquals(Phase.RetryApply, model.state.value[uncertain]?.phase)
+            model.deactivate(uncertain)
+            assertEquals(Phase.RetryApply, model.state.value[uncertain]?.phase)
+        }
+    }
+
+    @Test
+    fun cancelledReadFailureDoesNotClobberReactivatedRead() = runTest {
+        val request = ConversationWorkspaceRequest.Reset("cancel-account", "cancel-op")
+        var calls = 0
+        val firstStarted = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        val secondStarted = CompletableDeferred<Unit>()
+        val releaseSecond = CompletableDeferred<Unit>()
+        val service =
+            object : CodexResetService {
+                override suspend fun subscription(accountId: String): ModelAccountSubscription {
+                    if (++calls == 1) {
+                        firstStarted.complete(Unit)
+                        withContext(NonCancellable) {
+                            releaseFirst.await()
+                            throw ApiFailure.Http(400, null, null, null)
+                        }
+                    } else {
+                        secondStarted.complete(Unit)
+                        releaseSecond.await()
+                        return codexSubscription(accountId, "fresh@example.com")
+                    }
+                }
+
+                override suspend fun resetSubscription(
+                    accountId: String,
+                    idempotencyKey: String,
+                ): SubscriptionResetResult = error("unused")
+            }
+        withCodexResetModel(service) { model ->
+            try {
+                model.activate(request)
+                runCurrent()
+                firstStarted.await()
+
+                model.deactivate(request)
+                runCurrent()
+                assertEquals(null, model.state.value[request])
+
+                model.activate(request)
+                runCurrent()
+                secondStarted.await()
+                assertEquals(Phase.Reading, model.state.value[request]?.phase)
+
+                releaseFirst.complete(Unit)
+                runCurrent()
+                assertEquals(Phase.Reading, model.state.value[request]?.phase)
+
+                releaseSecond.complete(Unit)
+                runCurrent()
+                assertEquals(Phase.Ready, model.state.value[request]?.phase)
+                assertEquals("fresh@example.com", model.state.value[request]?.account?.accountEmail)
+            } finally {
+                releaseFirst.complete(Unit)
+                releaseSecond.complete(Unit)
+            }
+        }
+    }
+
+    private fun codexSubscription(accountId: String, email: String) =
+        ModelAccountSubscription(
+            id = accountId,
+            type = ModelAccountType.CODEX_OAUTH_TOKEN,
+            framework = ModelAccountFramework.CODEX,
+            accountEmail = email,
+            createdAt = "2026-12-07T00:00:00Z",
+            updatedAt = "2026-12-07T00:00:00Z",
+            needsReconnect = false,
+            lastRefreshErrorCode = null,
+            subscriptionResetSupported = true,
+            subscriptionResetCredits = 1,
+        )
+
+    private suspend fun TestScope.withCodexResetModel(
+        service: CodexResetService,
+        block: suspend (CodexResetModel) -> Unit,
+    ) =
+        withActionCardModels(
+            build = { scope ->
+                ConversationActionCardStores(
+                    codexResets =
+                        CodexResetModel(service = service, onFailure = { throw it }, scope = scope),
+                )
+            },
+        ) { cards ->
+            block(checkNotNull(cards.codexResets))
+        }
 }

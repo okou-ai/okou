@@ -1,6 +1,5 @@
 package ai.okou.android.workflows
 
-import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant1
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequestVariant1ScheduleVariant1
@@ -11,6 +10,7 @@ import ai.okou.android.api.generated.workflows.UpdateWorkflowAutomationRequestVa
 import ai.okou.android.api.generated.workflows.UpdateWorkflowRequest
 import ai.okou.android.jsonResponse
 import ai.okou.android.requireRequest
+import ai.okou.android.withMockApiTransport
 import kotlin.time.TimeSource
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -242,16 +242,10 @@ class WorkflowServiceTest {
         vararg responses: MockResponse,
         block: suspend (MockWebServer, WorkflowService) -> Unit,
     ) = runBlocking {
-        MockWebServer().use { server ->
-            server.start()
+        withMockApiTransport(tokens = { "workspace-token" }, version = "1.0.0") { server, transport
+            ->
             responses.forEach(server::enqueue)
-            ApiTransport(
-                    server.url("/"),
-                    { "workspace-token" },
-                    version = "1.0.0",
-                    allowLoopbackCleartext = true,
-                )
-                .use { block(server, WorkflowService(it)) }
+            block(server, WorkflowService(transport))
         }
     }
 

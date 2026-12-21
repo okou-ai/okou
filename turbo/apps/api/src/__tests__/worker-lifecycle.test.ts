@@ -371,3 +371,54 @@ test(
     });
   },
 );
+
+test("worker-lifecycle-008 dispatches only due jobs and reports a failure without retrying its sibling", async () => {
+  const host = workerHost();
+  const paths: string[] = [];
+  const work: Promise<unknown>[] = [];
+  let retry = true;
+  worker.scheduled(
+    {
+      cron: "*/5 * * * *",
+      scheduledTime: now(),
+      noRetry() {
+        retry = false;
+      },
+    },
+    { HYPERDRIVE: localHyperdrive() },
+    {
+      waitUntil(task) {
+        work.push(task);
+      },
+      exports: {
+        default: {
+          async fetch(input, init) {
+            const request = new Request(input, init);
+            const path = new URL(request.url).pathname;
+            paths.push(path);
+            if (path === "/api/cron/process-get-started-tasks") {
+              return new Response(null, { status: 503 });
+            }
+            return await host.request(path, {
+              method: request.method,
+              headers: request.headers,
+            });
+          },
+        },
+      },
+    },
+  );
+  const results = await Promise.allSettled(work);
+  expect(paths.sort()).toStrictEqual([
+    "/api/cron/process-get-started-tasks",
+    "/api/cron/prune-memory-versions",
+  ]);
+  expect(results).toContainEqual({ status: "fulfilled", value: undefined });
+  expect(results).toContainEqual({
+    status: "rejected",
+    reason: new Error(
+      "Cron /api/cron/process-get-started-tasks returned HTTP 503",
+    ),
+  });
+  expect(retry).toBeFalsy();
+});

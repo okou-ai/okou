@@ -748,8 +748,11 @@ fn is_claude_oauth_reconnect_required_error(source: FailureDetailSource, normali
     const INVALID_TOKEN: &str = "oauth access token is invalid";
 
     if source == FailureDetailSource::ClaudeResult
-        && normalized.trim()
-            == "failed to authenticate: oauth token revoked. please log in again or contact your administrator."
+        && matches!(
+            normalized.trim(),
+            "failed to authenticate: oauth token revoked. please log in again or contact your administrator."
+                | "failed to authenticate: oauth token revoked. set claude_code_oauth_token to a new token from `claude setup-token`, or unset it and run `claude auth login`."
+        )
     {
         return true;
     }

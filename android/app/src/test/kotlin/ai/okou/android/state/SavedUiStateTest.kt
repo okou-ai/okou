@@ -20,6 +20,7 @@ import ai.okou.android.chat.SearchWorkflowHit
 import ai.okou.android.chat.WorkspaceSearchResults
 import ai.okou.android.chat.WorkspaceSearchScreen
 import ai.okou.android.chat.WorkspaceSearchType
+import ai.okou.android.chat.insertConversationFollowup
 import ai.okou.android.withKeyboardInput
 import android.os.Bundle
 import android.view.inputmethod.EditorInfo
@@ -31,11 +32,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -44,11 +48,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
@@ -57,6 +63,7 @@ import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
@@ -651,6 +658,98 @@ class SavedUiStateTest {
         compose.onNodeWithText("Restore browser focus").assertIsDisplayed()
 
         idle { verifySavedState(compose.activity) }
+    }
+
+    @Test
+    fun aPendingComposingRegionDoesNotReplaceTheInsertedSuggestion() {
+        pendingImeUpdate { it.setComposingRegion(10, 15) }
+    }
+
+    @Test
+    fun aPendingSelectionDoesNotReplaceTheInsertedSuggestion() {
+        pendingImeUpdate { it.setSelection(10, 15) }
+    }
+
+    @Test
+    fun nativeEditsAndDeletionBeforeACompositionRemainObservable() {
+        val original = "Keep this draft"
+        val editor = JournalEditor(TextFieldState(original))
+        editor.recordCommittedText(original)
+        editor.state.edit { append("a") }
+        assertEquals(original + "a", editor.text)
+        editor.recordCommittedText(editor.text)
+        editor.state.edit { replace(original.length, length, "") }
+        assertEquals(original, editor.text)
+        editor.recordCommittedText(editor.text)
+        editor.select(TextRange(10, 15))
+        editor.adoptExternal(original, TextRange(original.length))
+        assertEquals(original, editor.text)
+        assertEquals(TextRange(10, 15), editor.selection)
+    }
+
+    private fun pendingImeUpdate(update: (InputConnection) -> Boolean) {
+        val original = "Keep this draft"
+        val expected = "$original\nReview the release."
+        var journal by mutableStateOf(original)
+        val ime = TestImeController()
+        compose.setContent {
+            val editor = rememberJournalEditor(journal, "thread")
+            LaunchedEffect(editor.state) {
+                snapshotFlow { editor.text }
+                    .collect { current ->
+                        if (current != journal) {
+                            editor.recordCommittedText(current)
+                            journal = current
+                        }
+                    }
+            }
+            OkouTheme(false) {
+                InterceptPlatformTextInput(ime.interceptor) {
+                    Column {
+                        BasicTextField(
+                            state = editor.state,
+                            modifier = Modifier.testTag("draft"),
+                        )
+                        Button(
+                            onClick = {
+                                val inserted =
+                                    insertConversationFollowup(
+                                        editor.text,
+                                        "Review the release.",
+                                    )
+                                editor.replace(inserted.text, inserted.selection)
+                                journal = inserted.text
+                            },
+                        ) {
+                            Text("Use suggestion")
+                        }
+                    }
+                }
+            }
+        }
+        val draft = compose.onNodeWithTag("draft")
+        draft.performClick()
+        draft.assertTextEquals(original).assertIsFocused()
+        val insert =
+            checkNotNull(
+                compose
+                    .onNodeWithText("Use suggestion")
+                    .fetchSemanticsNode()
+                    .config[SemanticsActions.OnClick]
+                    .action,
+            )
+        idle {
+            val input = checkNotNull(ime.connection)
+            assertTrue(input.beginBatchEdit())
+            try {
+                assertTrue(update(input))
+                assertTrue(insert())
+            } finally {
+                input.endBatchEdit()
+            }
+        }
+        draft.assertTextEquals(expected).assertIsFocused()
+        idle { assertEquals(expected, journal) }
     }
 }
 

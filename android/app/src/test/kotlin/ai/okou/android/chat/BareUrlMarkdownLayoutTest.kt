@@ -5,9 +5,10 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.InlineArtifactImages
+import ai.okou.android.jsonResponse
+import ai.okou.android.testPngBytes
 import ai.okou.android.textLayoutResult
 import ai.okou.android.withKeyboardInput
-import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -23,7 +24,6 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.*
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
@@ -479,44 +479,6 @@ class BareUrlMarkdownLayoutTest {
     }
 
     @Test
-    fun earlierReplyBareArtifactsDeduplicateAndKeepCopyReplyAndSearchAligned() {
-        val a1 = "https://a.okou.io/aaaaaaaaaa.png"
-        val a2 = "https://a.okou.io/bbbbbbbbbb.pdf"
-        val first = assistantMessage("earlier-1", "Created $a1 and $a2")
-        val latest = assistantMessage("latest-1", "Updated $a1")
-        val group =
-            ReplyMarkdown(
-                    latest.blocks,
-                    interactiveLinks = true,
-                    earlier = earlierReplyArtifacts(listOf(first)),
-                )
-                .footer
-        assertEquals(listOf(ReplyArtifact(a2, "bbbbbbbbbb.pdf")), group.cards)
-        assertTrue(group.followsCard)
-
-        val pages =
-            ReplyMarkdown(first.blocks, interactiveLinks = true).previewPages(first.id, first.id) {
-                true
-            }
-        assertEquals(listOf(a1, a2), pages.map { it.second.source })
-
-        // Copy reply preserves raw URL text without injecting card UI chrome
-        assertEquals("Check $a1", conversationMarkdownForCopy("Check $a1", "Image"))
-
-        // Workspace search block indices remain aligned when bare URLs are present
-        val multi = "Intro $a1\n\nTarget paragraph here."
-        val targetStart = multi.indexOf("Target")
-        val target =
-            assistantMessage("search-1", multi, runId = null)
-                .workspaceSearchTarget(
-                    targetStart until targetStart + "Target".length,
-                    inlineImages = true,
-                )
-        assertEquals("1", target.markdownBlockPath)
-        assertNull(target.markdownImage)
-    }
-
-    @Test
     fun collapsedEarlierReplyPromotesOnlyItsTerminatedOrPersistedUrls() {
         val ready = "/artifacts/aaaaaaaaaa.pdf"
         val pending = "/artifacts/bbbbbbbbbb.pdf"
@@ -549,38 +511,44 @@ class BareUrlMarkdownLayoutTest {
     }
 
     @Test
-    fun boldWrappedStandaloneBareUrlPromotesCleanlyWithoutOrphanEmphasis() {
-        setMarkdown(
-            "bold-url",
-            { "**https://a.okou.io/j0cekeay38.png**" },
-            requireUrlTerminator = { true },
-        )
+    fun emphasisWrappersAndEscapedProseDecodeCleanlyAroundBareUrls() {
+        val promoted = "https://a.okou.io/j0cekeay38.png"
+        val embedded = "https://a.okou.io/bbbbbbbbbb.png"
+        var messageId by mutableStateOf("bold-url")
+        var source by mutableStateOf("**$promoted**")
+        var requireTerminator by mutableStateOf(true)
+        compose.setContent {
+            OkouTheme {
+                HistoryMarkdown(
+                    source = source,
+                    style = MaterialTheme.typography.bodyLarge,
+                    artifacts = artifactActions(),
+                    messageId = messageId,
+                    artifactTurnKey = messageId,
+                    links = linkActions(),
+                    requireUrlTerminator = requireTerminator,
+                    actionContext = actionContext,
+                )
+            }
+        }
         assertCardDisplayed("j0cekeay38.png")
         assertNoText("**")
-    }
 
-    @Test
-    fun escapedProseAndHtmlEntitiesNextToBareUrlDecodeCleanly() {
-        val url = "https://a.okou.io/j0cekeay38.png"
-        setMarkdown(
-            "escaped-prose",
-            { "Q&amp;A \\*note\\*: type \\<img src=\" then open $url &amp; done." },
-        )
+        compose.runOnIdle {
+            messageId = "escaped-prose"
+            requireTerminator = false
+            source = "Q&amp;A \\*note\\*: type \\<img src=\" then open $promoted &amp; done."
+        }
         assertCardDisplayed("j0cekeay38.png")
         compose.onNodeWithText("Q&A *note*:", substring = true).assertIsDisplayed()
         compose.onNodeWithText("& done.", substring = true).assertIsDisplayed()
         assertNoText("&amp;", substring = true)
-    }
 
-    @Test
-    fun nestedEmphasisWrappersRespectOuterUrlTokenBoundary() {
-        val promoted = "https://a.okou.io/j0cekeay38.png"
-        val embedded = "https://a.okou.io/bbbbbbbbbb.png"
-        setMarkdown(
-            "nested-emphasis",
-            { "***$promoted***\n\nfoo***$embedded***" },
-            requireUrlTerminator = { true },
-        )
+        compose.runOnIdle {
+            messageId = "nested-emphasis"
+            requireTerminator = true
+            source = "***$promoted***\n\nfoo***$embedded***"
+        }
         assertCardDisplayed("j0cekeay38.png")
         assertNoCard("bbbbbbbbbb.png")
     }
@@ -859,13 +827,7 @@ class BareUrlMarkdownLayoutTest {
     @Test
     fun imageWrappedInvalidActionFailsClosedWithoutLaunchingOuterLink() {
         val imageRef = "/artifacts/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.png"
-        val pngBytes =
-            ByteArrayOutputStream()
-                .also {
-                    Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
-                        .compress(Bitmap.CompressFormat.PNG, 100, it)
-                }
-                .toByteArray()
+        val pngBytes = testPngBytes()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         val openedLinks = mutableListOf<ConversationLink>()
         val openedImages = mutableListOf<String>()
@@ -887,14 +849,12 @@ class BareUrlMarkdownLayoutTest {
         try {
             ChatListApiFixture().use { api ->
                 val imgUrl = api.server.url("/files/banner.png").toString()
-                api.commandResponse = { request ->
+                api.interceptCommand { request ->
                     when (request.requestUrl?.encodedPath) {
                         "/api/artifact-references/01937f5e1a2b7c3d8e4f5a6b7c8d9e0f.png" ->
-                            MockResponse()
-                                .setHeader("Content-Type", "application/json")
-                                .setBody(
-                                    """{"url":"$imgUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$imgUrl","downloadAllowed":true,"filename":"banner.png","contentType":"image/png","previewImageUrl":"$imgUrl","target":{"kind":"file","id":"file-banner"}}""",
-                                )
+                            jsonResponse(
+                                """{"url":"$imgUrl","expiresAt":"2099-01-01T00:00:00.000Z","downloadUrl":"$imgUrl","downloadAllowed":true,"filename":"banner.png","contentType":"image/png","previewImageUrl":"$imgUrl","target":{"kind":"file","id":"file-banner"}}""",
+                            )
                         "/files/banner.png" ->
                             MockResponse()
                                 .setHeader("Content-Type", "image/png")

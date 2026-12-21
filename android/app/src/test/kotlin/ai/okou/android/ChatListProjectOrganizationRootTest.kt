@@ -11,9 +11,13 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
@@ -22,11 +26,14 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.dp
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonPrimitive
@@ -436,6 +443,311 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         }
     }
 
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun newProjectCanReceiveAnExistingChatWhenThereAreNoProjects() {
+        val fixture = chatApp.fixture
+        val events = fixture.rowEventTail()
+        val projectId = AtomicReference<String>()
+        fixture.projects = {
+            jsonResponse("""{"projects":[],"latestEventId":null,"latestSeqId":0}""")
+        }
+        fixture.commandResponse = { request ->
+            if (request.method == "POST" && request.path == "/api/projects") {
+                val body = request.jsonCommandBody()
+                val id = body.getValue("id").jsonPrimitive.content
+                check(body.getValue("eventId").jsonPrimitive.content == id)
+                check(body.getValue("fromThreadId").jsonPrimitive.content == CHAT_PERSONAL)
+                check(body.getValue("name").jsonPrimitive.content == "Field notes")
+                events +=
+                    24L to
+                        chatEventWire(
+                            id = id,
+                            seq = 24,
+                            kind = "project_updated",
+                            extra = ",\"projectId\":\"$id\"",
+                        )
+                projectId.set(id)
+                projectReceipt(id).setResponseCode(201)
+            } else null
+        }
+        val _ = startList()
+        val chat = chatRow()
+        fun openMoveCreation() {
+            chat.performTouchInput { longClick() }
+            text("Move chat").performClick()
+            node(hasText("Outside Projects") and hasAnyAncestor(isDialog())).assertDoesNotExist()
+            node(hasText("New Project") and hasAnyAncestor(isDialog())).performClick()
+        }
+        openMoveCreation()
+        text("Cancel").performClick()
+        assertEquals(null, projectId.get())
+        chat.assertIsDisplayed()
+
+        openMoveCreation()
+        desc("Project name").performTextReplacement("Field notes")
+        text("Create and move").performClick()
+        waitFor {
+            val id = projectId.get() ?: return@waitFor false
+            currentList()?.confirmedThreads?.any { it.id == CHAT_PERSONAL && it.projectId == id } ==
+                true
+        }
+        waitOne(createdProject())
+        chat.assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun confirmedCreationRevealsTheExpandedProjectBeforeRefreshWithoutChangingWideDetail() =
+        withKeyboardMode { app ->
+            val releaseWrite = CountDownLatch(1)
+            val releaseRefresh = CountDownLatch(1)
+            val projectId = AtomicReference<String>()
+            app.fixture.commandResponse = { request ->
+                if (request.method == "POST" && request.path == "/api/projects") {
+                    val body = request.jsonCommandBody()
+                    val id = body.getValue("id").jsonPrimitive.content
+                    check(id == body.getValue("eventId").jsonPrimitive.content)
+                    check(body.getValue("name").jsonPrimitive.content == "Field notes")
+                    projectId.set(id)
+                    releaseWrite.await()
+                    projectReceipt(id).setResponseCode(201)
+                } else null
+            }
+            app.fixture.projectEvents = {
+                if (projectId.get() != null) releaseRefresh.await()
+                jsonResponse("""{"events":[],"hasMore":false}""")
+            }
+            releaseLatches(releaseWrite, releaseRefresh) {
+                val _ = startList()
+                chatRow().performClick()
+                waitOne(hasText("Native history reply"))
+                openFilter("Archived")
+                tag("chat_filter_heading").assertTextContains("Archived")
+                val name = openCreate()
+                name.assertIsFocused().performTextReplacement("  Field notes  ")
+                val action = confirmCreate()
+                val actionBounds = action.getUnclippedBoundsInRoot()
+                val fieldBounds = name.getUnclippedBoundsInRoot()
+                action.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+                action.performClick()
+                waitFor { projectId.get() != null }
+                val pending = text("Creating…")
+                pending.assertIsDisplayed().assertIsNotEnabled().assertIsFocused()
+                assertEquals(actionBounds, pending.getUnclippedBoundsInRoot())
+                assertEquals(fieldBounds, name.getUnclippedBoundsInRoot())
+                text("Cancel").assertIsNotEnabled()
+                node(createdProject()).assertDoesNotExist()
+
+                releaseWrite.countDown()
+                waitOne(createdProject())
+                node(createdProject()).assertIsDisplayed().assertIsFocused()
+                text("New chat in this Project").assertIsDisplayed()
+                tag("chat_filter_heading").assertDoesNotExist()
+                text("Native history reply").assertIsDisplayed()
+
+                openFilter("Archived")
+                tag("chat_filter_heading").assertTextContains("Archived")
+                text("Native history reply").assertIsDisplayed()
+            }
+        }
+
+    @Test
+    fun nameLengthIsValidatedOnlyOnSubmitAndRejectionKeepsTheNameEditable() =
+        withKeyboardMode { app ->
+            val writes = AtomicInteger()
+            app.fixture.commandResponse = { request ->
+                if (request.method == "POST" && request.path == "/api/projects") {
+                    writes.incrementAndGet()
+                    httpStatusResponse(400)
+                } else null
+            }
+            val _ = startList()
+            val filter = desc("Filter")
+            filter.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            val field = openCreate()
+            val warning = "Project name must be 120 characters or fewer."
+            val overlong = "a".repeat(121)
+            confirmCreate().assertIsNotEnabled()
+            field.performTextReplacement(overlong)
+            text(warning).assertDoesNotExist()
+            confirmCreate().performClick()
+            text(warning).assertIsDisplayed()
+            assertEquals(0, writes.get())
+            field.performTextReplacement("Field notes")
+            text(warning).assertDoesNotExist()
+            field.performTextReplacement(overlong)
+            text(warning).assertDoesNotExist()
+            field.performTextReplacement("Field notes")
+            confirmCreate().performClick()
+            val failure = "Couldn’t create the Project. Your name is kept."
+            waitOne(hasText(failure))
+            field.assertTextContains("Field notes").performTextReplacement("Revised")
+            text("Cancel").performClick()
+            filter.assertIsFocused()
+
+            text("Research").performSemanticsAction(SemanticsActions.OnLongClick)
+            text("Rename").performClick()
+            desc("Project name").performTextReplacement(overlong)
+            text(warning).assertDoesNotExist()
+            text("Save").performClick()
+            text(warning).assertIsDisplayed()
+        }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun aCreationDeletedBeforeItsReplySettlesWithoutChangingTheFilter() = withKeyboardMode { app ->
+        val releaseWrite = CountDownLatch(1)
+        val projectId = AtomicReference<String>()
+        val publishedEvents = AtomicReference("")
+        app.fixture.commandResponse = { request ->
+            if (request.method == "POST" && request.path == "/api/projects") {
+                projectId.set(request.jsonCommandBody().getValue("id").jsonPrimitive.content)
+                releaseWrite.await()
+                httpStatusResponse(404)
+            } else null
+        }
+        app.fixture.projectEvents = { request ->
+            val events =
+                publishedEvents
+                    .get()
+                    .takeIf { request.requestUrl?.queryParameter("sinceSeqId") == "0" }
+                    .orEmpty()
+            jsonResponse("""{"events":[$events],"hasMore":false}""")
+        }
+        releaseLatches(releaseWrite) {
+            val _ = startList()
+            val filter = desc("Filter")
+            openFilter("Archived")
+            filter.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            val name = openCreate()
+            name.performTextReplacement("Field notes")
+            confirmCreate().performClick()
+            waitFor { projectId.get() != null }
+            text("Creating…").assertIsDisplayed()
+
+            val id = checkNotNull(projectId.get())
+            publishedEvents.set(
+                """
+                        {"id":"$id","seqId":1,"projectId":"$id","kind":"created","name":"Field notes","createdAt":"$CHAT_DATE"},
+                        {"id":"00000002-0000-4000-8000-000000000000","seqId":2,"projectId":"$id","kind":"deleted","name":null,"createdAt":"$CHAT_DATE"}
+                    """
+                    .trimIndent(),
+            )
+            refreshWorkspaceChats()
+            waitGone(hasTestTag("create_project_sheet"))
+            tag("chat_filter_heading").assertTextContains("Archived")
+            filter.assertIsFocused()
+            openFilter("Inbox")
+            text("Field notes").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun anUnconfirmedResponseRestoresEditingAndCreateChecksTheOriginalId() {
+        val id = AtomicReference<String>()
+        val writes = AtomicInteger()
+        val committed = AtomicBoolean(false)
+        val lookups = AtomicInteger()
+        val releaseReceipt = CountDownLatch(1)
+        chatApp.fixture.commandResponse = { request ->
+            when {
+                request.method == "POST" && request.path == "/api/projects" -> {
+                    writes.incrementAndGet()
+                    val project = request.jsonCommandBody().getValue("id").jsonPrimitive.content
+                    id.set(project)
+                    jsonResponse(
+                            """{"id":"$project","name":"Field notes","createdAt":"invalid","updatedAt":"$CHAT_DATE"}""",
+                        )
+                        .setResponseCode(201)
+                }
+                request.method == "GET" && request.path == "/api/projects/${id.get()}" -> {
+                    lookups.incrementAndGet()
+                    if (committed.get()) {
+                        check(releaseReceipt.await(10, TimeUnit.SECONDS))
+                        projectReceipt(id.get())
+                    } else httpStatusResponse(404)
+                }
+                else -> null
+            }
+        }
+        val _ = startList()
+        text("Research").assertIsDisplayed()
+        val field = openCreate()
+        field.performTextReplacement("Field notes")
+        confirmCreate().performClick()
+        val failed = hasText("Couldn’t create the Project. Your name is kept.")
+        waitOne(failed)
+        assertEquals(1, writes.get())
+        assertEquals(1, lookups.get())
+        field.assertTextContains("Field notes")
+        confirmCreate().assertIsEnabled()
+        field.performTextReplacement("Another draft")
+        field.assertTextContains("Another draft")
+        text("Cancel").performClick()
+        field.assertDoesNotExist()
+        openCreate().assertTextContains("Another draft")
+        field.performTextReplacement("  Field notes  ")
+        committed.set(true)
+        releaseLatches(releaseReceipt) {
+            confirmCreate().performClick()
+            text("Checking whether the Project was created.").assertIsDisplayed()
+            text("Checking…").assertIsNotEnabled()
+            text("Cancel").assertIsNotEnabled()
+            node(failed).assertDoesNotExist()
+        }
+        waitOne(createdProject())
+        field.assertDoesNotExist()
+        text("New chat in this Project").assertIsDisplayed()
+        assertEquals(1, writes.get())
+        assertEquals(2, lookups.get())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
+    fun aLateCreationReceiptKeepsTheNewerDraftOpen() {
+        val id = AtomicReference<String>()
+        val publishCreation = AtomicBoolean(false)
+        chatApp.fixture.commandResponse = { request ->
+            when {
+                request.method == "POST" && request.path == "/api/projects" -> {
+                    id.set(request.jsonCommandBody().getValue("id").jsonPrimitive.content)
+                    jsonResponse("{}").setResponseCode(201)
+                }
+                request.method == "GET" && request.path == "/api/projects/${id.get()}" ->
+                    httpStatusResponse(404)
+                else -> null
+            }
+        }
+        chatApp.fixture.projectEvents = { request ->
+            val events =
+                if (
+                    publishCreation.get() && request.requestUrl?.queryParameter("sinceSeqId") == "0"
+                )
+                    """{"id":"${id.get()}","seqId":1,"projectId":"${id.get()}","kind":"created","name":"Field notes","createdAt":"$CHAT_DATE"}"""
+                else ""
+            jsonResponse("""{"events":[$events],"hasMore":false}""")
+        }
+        val _ = startList()
+        val field = openCreate()
+        field.performTextReplacement("Field notes")
+        confirmCreate().performClick()
+        val failed = hasText("Couldn’t create the Project. Your name is kept.")
+        waitOne(failed)
+        field.performTextReplacement("Another draft")
+
+        publishCreation.set(true)
+        refreshWorkspaceChats()
+        waitFor {
+            val state = currentList() ?: return@waitFor false
+            state.projectList.creation == null && state.projects.count { it.id == id.get() } == 1
+        }
+        field.assertTextContains("Another draft")
+        confirmCreate().assertIsEnabled()
+        node(failed).assertDoesNotExist()
+    }
+
     private fun confirmDelete(name: String) {
         text(name).performTouchInput { longClick() }
         text("Delete Project").assertIsEnabled().performClick()
@@ -451,4 +763,22 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         row.performKeyInput { pressKey(Key.Menu) }
     }
+
+    private fun openCreate() =
+        desc("Project name").also {
+            openFilter("New Project")
+            waitOne(hasTestTag("create_project_sheet"))
+            val bounds = it.getUnclippedBoundsInRoot()
+            assertTrue(bounds.bottom - bounds.top >= 56.dp)
+        }
+
+    private fun confirmCreate() = text("Create")
+
+    private fun createdProject() =
+        hasText("Field notes") and SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse)
+
+    private fun projectReceipt(id: String) =
+        jsonResponse(
+            """{"id":"$id","name":"Field notes","sortOrder":"a1","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE"}""",
+        )
 }

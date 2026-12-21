@@ -14,6 +14,29 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1337.0](https://github.com/okou-ai/okou/compare/app-v0.1336.0...app-v0.1337.0) (2026-12-21)
+
+
+### Features
+
+* **api:** support native gmail mcp forwarding with google approvals ([#58111](https://github.com/okou-ai/okou/issues/58111)) ([3db77d6](https://github.com/okou-ai/okou/commit/3db77d68dfb6d0f65493f5c745652b92304804a2))
+* **app:** add seven styles to the 3d & technical image category ([#57592](https://github.com/okou-ai/okou/issues/57592)) ([f0c7782](https://github.com/okou-ai/okou/commit/f0c7782edcd6499e1ca1bee60d3466d4bbb09f17))
+
+
+### Refactoring
+
+* **api:** move cron jobs to cloudflare and retire the traffic split ([#58085](https://github.com/okou-ai/okou/issues/58085)) ([98203bd](https://github.com/okou-ai/okou/commit/98203bd8ffb0e4378f7ffded94e15d34bad58a72))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.88.0
+    * @okouai/connectors bumped to 3.37.0
+    * @okouai/core bumped to 8.1015.0
+    * @okouai/ui bumped to 1.33.4
+
 ## [0.1336.0](https://github.com/okou-ai/okou/compare/app-v0.1335.0...app-v0.1336.0) (2026-12-21)
 
 

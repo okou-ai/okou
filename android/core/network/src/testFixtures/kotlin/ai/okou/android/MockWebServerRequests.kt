@@ -1,6 +1,9 @@
 package ai.okou.android
 
+import ai.okou.android.api.ApiTransport
+import ai.okou.android.api.WorkspaceTokenProvider
 import java.util.concurrent.TimeUnit
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
@@ -12,3 +15,21 @@ fun MockWebServer.requireRequest(): RecordedRequest =
 
 fun jsonResponse(body: String): MockResponse =
     MockResponse().setHeader("Content-Type", "application/json").setBody(body)
+
+inline fun <T> withMockApiTransport(
+    tokens: WorkspaceTokenProvider = WorkspaceTokenProvider { "token" },
+    version: String = "0.1.0",
+    dispatcher: Dispatcher? = null,
+    block: (MockWebServer, ApiTransport) -> T,
+): T =
+    MockWebServer().use { server ->
+        if (dispatcher != null) server.dispatcher = dispatcher
+        server.start()
+        ApiTransport(
+                origin = server.url("/"),
+                tokens = tokens,
+                version = version,
+                allowLoopbackCleartext = true,
+            )
+            .use { transport -> block(server, transport) }
+    }

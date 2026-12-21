@@ -21,6 +21,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -247,11 +248,9 @@ class MailAppIntegrationTest : MailAppPanelFixture() {
                     content(fixture)
                     openReconnectDraft()
                     text("Reconnect").performClick()
-                    compose.waitUntilExactlyOneExists(connectorSheet, 5_000)
-                    waitIdle { authorization.uiState.value.canChangeAccounts }
-                    compose.runOnIdle {
-                        authorization.startAuthorization(null, "oauth", emptyMap())
-                    }
+                    val submit = hasText("Continue to provider") and inSheet and isEnabled()
+                    compose.waitUntilExactlyOneExists(submit, 5_000)
+                    node(submit).performClick()
                     waitIdle {
                         val action = authorization.uiState.value.action
                         action?.authorization is ConnectorAuthorization.Browser && !action.busy

@@ -2,7 +2,18 @@ package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactChatReturn
 import ai.okou.android.artifacts.ArtifactDocumentChatOrigin
+import ai.okou.android.chat.ChatModelPickerState
+import ai.okou.android.chat.ComposerEntry
+import ai.okou.android.chat.ComposerJournal
+import ai.okou.android.chat.ComposerState
+import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConversationLinkSource
+import ai.okou.android.chat.DraftModelSelection
+import ai.okou.android.settings.DefaultModelChoice
+import ai.okou.android.settings.DefaultModelOptions
+import ai.okou.android.settings.DefaultModelPreference
+import ai.okou.android.settings.DefaultModelRecord
+import ai.okou.android.settings.DefaultModelState
 import ai.okou.android.state.ArtifactsDestination
 import ai.okou.android.state.ConversationLinkReturn
 import ai.okou.android.state.SettingsDestination
@@ -10,10 +21,14 @@ import ai.okou.android.state.WorkflowsMode
 import ai.okou.android.state.WorkflowsRoute
 import ai.okou.android.state.WorkspaceNavigation
 import ai.okou.android.state.WorkspaceTarget
+import androidx.compose.ui.input.InputMode
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okio.ByteString.Companion.encodeUtf8
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -393,5 +408,145 @@ internal class WorkspaceNavigationRoutesTest {
         state.completeReturn(linkOrigin)
         state.onArtifactSelected("art-2")
         assertNull(state.pending)
+    }
+
+    @Test
+    fun anOldCallbackCannotClearANewReturnToTheSameRow() {
+        val returnFocus = DirectoryReturnFocus().apply { returningFrom("row", InputMode.Keyboard) }
+        val first = checkNotNull(returnFocus.pending)
+        returnFocus.returningFrom("row", InputMode.Keyboard)
+        val latest = checkNotNull(returnFocus.pending)
+
+        returnFocus.finish(first)
+
+        assertSame(latest, returnFocus.pending)
+    }
+
+    @Test
+    fun touchReturnTracksARefreshingRowWithoutRequestingFocus() {
+        val returns = DirectoryReturnFocus()
+        returns.returningFrom("row", InputMode.Touch, keyboardOnly = false)
+        val request = checkNotNull(returns.pending)
+        val row = DirectoryReturnFocus.RowPosition("row", 3)
+        fun restore(refreshRow: DirectoryReturnFocus.RowPosition?) {
+            returns.restore(
+                request,
+                InputMode.Touch,
+                requestFocus = { error("Touch should not focus the row") },
+                requestFallback = { error("Touch should not focus the fallback") },
+                refreshRow = refreshRow,
+            )
+        }
+
+        restore(row)
+        assertSame(request, returns.pending)
+        assertSame(row, request.refreshRow)
+        restore(null)
+        assertNull(returns.pending)
+    }
+
+    @Test
+    fun conversationBrowserSessionUrlEncodesThreadIdAsSinglePathSegment() {
+        assertEquals(
+            "https://app.okou.ai/browsers/thread-1".toHttpUrl(),
+            conversationBrowserSessionUrl("thread-1", "https://app.okou.ai"),
+        )
+        assertEquals(
+            "https://app.okou.ai/browsers/thread-1".toHttpUrl(),
+            conversationBrowserSessionUrl("thread-1", "https://app.okou.ai/"),
+        )
+        val encoded = conversationBrowserSessionUrl("../other?x=1#frag", "https://app.okou.ai")
+        assertEquals(listOf("browsers", "../other?x=1#frag"), encoded.pathSegments)
+        assertNull(encoded.encodedQuery)
+        assertNull(encoded.fragment)
+    }
+
+    @Test
+    fun returnInboxAssignsDistinctEventIdsAndConsumesExactlyOnce() {
+        val validAttempt = "11111111-2222-4333-8444-555555555555"
+        val inbox = ConnectorAuthorizationReturnInbox()
+        val first = inbox.submit(validAttempt)
+        val second = inbox.submit(validAttempt)
+        assertNotEquals(first.id, second.id)
+        assertNull(inbox.consume(first.id))
+        assertEquals(second, inbox.consume(second.id))
+        assertNull(inbox.pending.value)
+        assertFalse(inbox.consume(second.id) != null)
+    }
+
+    @Test
+    fun acceptedChatRetainsSubmittedModelDisabledUntilListArrives() {
+        val threadId = "11111111-1111-4111-8111-111111111111"
+        val target = ComposerTarget()
+        val options =
+            DefaultModelOptions(
+                listOf(
+                    DefaultModelChoice(
+                        id = "gpt-test",
+                        label = "GPT 5.6 Sol",
+                        canSelect = true,
+                        efforts = emptyList(),
+                        defaultEffort = null,
+                        fastMultiplier = null,
+                    ),
+                ),
+            )
+        val knownDefaults =
+            DefaultModelState(
+                record =
+                    DefaultModelRecord(
+                        confirmed = DefaultModelPreference("gpt-test", null, emptyMap()),
+                        lastRefreshMillis = 1L,
+                        confirmedLabel = "GPT 5.6 Sol",
+                    ),
+                options = options,
+            )
+        fun stateWith(entry: ComposerEntry) =
+            ComposerState(
+                journal =
+                    ComposerJournal(
+                        format = 5,
+                        entries = mapOf(target.key to entry),
+                        newChatModel = null,
+                    ),
+            )
+        fun picker(defaults: DefaultModelState, state: ComposerState) =
+            ChatModelPickerState(
+                defaults = defaults,
+                conversation = null,
+                draft = state.draftModel(target),
+                draftReady = state.displaysDraftModel(target),
+                draftEditable = state.canEditDraftModel(target),
+            )
+
+        val overrideState =
+            stateWith(
+                ComposerEntry(
+                    createdThreadId = threadId,
+                    createdModel = DraftModelSelection(null),
+                ),
+            )
+        assertFalse(overrideState.usesDraftModel(target))
+        assertFalse(overrideState.canEditDraftModel(target))
+        assertTrue(overrideState.displaysDraftModel(target))
+        assertEquals(DraftModelSelection(null), overrideState.draftModel(target))
+        val overridePicker = picker(knownDefaults, overrideState)
+        assertTrue(overridePicker.selectionKnown)
+        assertNull(overridePicker.selectedId)
+        assertFalse(overridePicker.enabled)
+
+        val inheritedState = stateWith(ComposerEntry(createdThreadId = threadId))
+        assertTrue(inheritedState.displaysDraftModel(target))
+        assertNull(inheritedState.draftModel(target))
+        val inheritedPicker = picker(knownDefaults, inheritedState)
+        assertTrue(inheritedPicker.selectionKnown)
+        assertEquals("gpt-test", inheritedPicker.selectedId)
+        assertEquals("GPT 5.6 Sol", inheritedPicker.choice?.label)
+        assertFalse(inheritedPicker.enabled)
+
+        val unknownPicker =
+            picker(DefaultModelState(record = null, options = options), inheritedState)
+        assertFalse(unknownPicker.selectionKnown)
+        assertFalse(unknownPicker.enabled)
     }
 }

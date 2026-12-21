@@ -56,7 +56,6 @@ internal class WorkflowApiFixture(
     @Volatile var beforeDraftRead: () -> Unit = {}
     @Volatile var beforeInstructionSave: () -> Unit = {}
     @Volatile var disconnectDraftRead = false
-    @Volatile var rejectDraftRead = false
     @Volatile var disconnectInstructionSave = false
     @Volatile var instructionSaveConflict = false
     @Volatile var previousDraft = if (chinese) "保留原有草稿" else "Keep my existing draft"
@@ -75,8 +74,7 @@ internal class WorkflowApiFixture(
     val ruleTitle = if (chinese) "工作日 09:00" else "Weekdays at 09:00"
 
     init {
-        val composerResponse = chats.commandResponse
-        chats.commandResponse = { request -> respond(request) ?: composerResponse(request) }
+        chats.interceptCommand(::respond)
     }
 
     private fun respond(request: RecordedRequest): MockResponse? {
@@ -118,7 +116,7 @@ internal class WorkflowApiFixture(
                                 """{"error":{"code":"CONFLICT","message":"Workflow changed during update; retry the request"}}""",
                             )
                             .setResponseCode(409)
-                    val body = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                    val body = request.jsonBody()
                     body["displayName"]?.jsonPrimitive?.content?.let { releaseTitle = it }
                     body["description"]?.jsonPrimitive?.content?.let { releasePurpose = it }
                     body["instruction"]?.jsonPrimitive?.content?.let { instruction = it }
@@ -136,7 +134,7 @@ internal class WorkflowApiFixture(
             "/api/workflows/$WORKFLOW_SHARED/automations" -> {
                 if (request.method != "POST") return null
                 beforeSharedScheduleCreate()
-                val body = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                val body = request.jsonBody()
                 val confirmed =
                     readSharedSchedule(body, body.getValue("enabled").jsonPrimitive.boolean)
                 sharedAutomation = confirmed
@@ -165,14 +163,14 @@ internal class WorkflowApiFixture(
                 jsonResponse(confirmed.response())
             }
             "/api/workflow-automations/shared-weekday" -> {
-                val body = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                val body = request.jsonBody()
                 val confirmed = readSharedSchedule(body, checkNotNull(sharedAutomation).enabled)
                 sharedAutomation = confirmed
                 jsonResponse(confirmed.response())
             }
             "/api/workflows/$WORKFLOW_RELEASE/automations" -> {
                 if (request.method != "POST") return null
-                val body = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                val body = request.jsonBody()
                 calendarEvent =
                     body
                         .getValue("eventType")
@@ -188,7 +186,7 @@ internal class WorkflowApiFixture(
             }
             "/api/workflow-automations/calendar-$calendarEvent" -> {
                 if (request.method != "PATCH") return null
-                val body = Json.parseToJsonElement(request.body.clone().readUtf8()).jsonObject
+                val body = request.jsonBody()
                 val savedId = calendarIdFromRequest(body)
                 calendarId = savedId
                 jsonResponse(calendar(savedId))
@@ -217,18 +215,9 @@ internal class WorkflowApiFixture(
                     beforeDraftRead()
                     if (disconnectDraftRead)
                         return MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)
-                    if (rejectDraftRead) {
-                        return jsonResponse(
-                                """{"error":{"code":"BAD_REQUEST","message":"Draft unavailable"}}""",
-                            )
-                            .setResponseCode(400)
-                    }
                     jsonResponse(plainDraftDocument(previousDraft).toString())
                 } else {
-                    val document =
-                        Json.parseToJsonElement(request.body.clone().readUtf8())
-                            .jsonObject["draftUserMessage"]
-                            as? JsonObject
+                    val document = request.jsonBody()["draftUserMessage"] as? JsonObject
                     previousDraft =
                         document
                             ?.let {
@@ -416,3 +405,50 @@ private val fixtureJson = Json {
 private data class DraftFixtureMessage(val version: Int, val parts: List<DraftFixturePart>)
 
 @Serializable private data class DraftFixturePart(val type: String, val text: String)
+
+internal object WorkflowGithubRuleFixtures {
+    val closedPr =
+        githubRule(
+            "closed-pr",
+            "pull-request",
+            """{"provider":"github","event":"pull_request","repository":"example/release","action":"closed","merged":false,"filters":{"baseBranches":["main","release/2026"],"authors":["octocat"],"pullRequestNumbers":["42"],"labels":["ready-to-merge"]}}""",
+        )
+
+    val deployment =
+        githubRule(
+            "deployment",
+            "deployment-status-created",
+            """{"provider":"github","event":"deployment_status_created","filters":{"repositories":["example/release"],"environments":["Preview"],"states":["pending","success"],"refs":["refs/heads/main"],"productionEnvironment":false,"creators":["octocat"],"apps":["vercel"]}}""",
+        )
+
+    val comment =
+        githubRule(
+            "comment",
+            "issue-comment-created",
+            """{"provider":"github","event":"issue_comment_created","filters":{"repositories":["example/release"],"subject":"pull_requests","trustedAuthors":["octocat"],"commentPrefixes":["/verify, full","/review"]}}""",
+        )
+
+    val review =
+        githubRule(
+            "review",
+            "pull-request-review-submitted",
+            """{"provider":"github","event":"pull_request_review_submitted","filters":{"repositories":["example/release"],"reviewStates":["changes_requested","approved"],"baseBranches":["main"],"headBranches":["feature/example"],"trustedAuthors":["octocat"]}}""",
+        )
+
+    val job =
+        githubRule(
+            "job",
+            "workflow-job-completed",
+            """{"provider":"github","event":"workflow_job_completed","filters":{"repositories":["example/release"],"workflows":["Android"],"jobs":["build"],"conclusions":["failure","timed_out"],"branches":["main"],"runnerLabels":["linux"],"runnerGroups":["Default"]}}""",
+        )
+
+    val run =
+        githubRule(
+            "run",
+            "workflow-run-completed",
+            """{"provider":"github","event":"workflow_run_completed","filters":{"repositories":["example/release"],"workflows":["Android"],"conclusions":["failure","cancelled"],"branches":["main"],"events":["push","workflow_dispatch"],"actors":["octocat"]}}""",
+        )
+
+    private fun githubRule(id: String, event: String, config: String): String =
+        """{"id":"$id","ownerUserId":"user-a","enabled":true,"chatThreadId":null,"nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"github-$event","eventConfig":$config,"schedule":null,"scheduleSummary":null}"""
+}

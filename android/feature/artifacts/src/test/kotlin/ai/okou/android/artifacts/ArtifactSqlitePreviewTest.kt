@@ -8,6 +8,7 @@ import android.content.ClipboardManager
 import android.text.format.Formatter
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
@@ -98,6 +99,58 @@ class ArtifactSqlitePreviewTest {
             initiallyExpanded = initiallyExpanded,
         )
 
+    private fun renderTableDetail(
+        overlay: () -> SqliteTableOverlay,
+        wide: Boolean = false,
+        dark: Boolean = false,
+        onBack: () -> Unit = {},
+        inputMode: InputModeManager? = null,
+        readPage: (suspend (File, SqliteSchemaObject) -> SqliteTableReadResult)? = null,
+    ) {
+        compose.setContent {
+            val locals = buildList {
+                add(LocalDestinationInteractive provides true)
+                if (inputMode != null) add(LocalInputModeManager provides inputMode)
+            }
+            CompositionLocalProvider(*locals.toTypedArray()) {
+                OkouTheme(dark = dark) {
+                    val current = overlay()
+                    if (readPage != null) {
+                        SqliteTableDetailScreen(
+                            overlay = current,
+                            wide = wide,
+                            onBack = onBack,
+                            canExport = current.canExport,
+                            readPage = readPage,
+                        )
+                    } else {
+                        SqliteTableDetailScreen(
+                            overlay = current,
+                            wide = wide,
+                            onBack = onBack,
+                            canExport = current.canExport,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun renderTableDetail(
+        file: File,
+        schemaObject: SqliteSchemaObject,
+        wide: Boolean = false,
+        dark: Boolean = false,
+        canExport: Boolean = true,
+        initiallyExpanded: Boolean = false,
+        onBack: () -> Unit = {},
+        inputMode: InputModeManager? = null,
+        readPage: (suspend (File, SqliteSchemaObject) -> SqliteTableReadResult)? = null,
+    ) {
+        val overlay = sampleOverlay(file, schemaObject, canExport, initiallyExpanded)
+        renderTableDetail({ overlay }, wide, dark, onBack, inputMode, readPage)
+    }
+
     @Test
     fun overviewRendersSummarySectionsAndDisablesVirtualTables() {
         val opened = mutableListOf<String>()
@@ -182,17 +235,7 @@ class ArtifactSqlitePreviewTest {
                 rowCount = 2,
             )
 
-        compose.setContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                OkouTheme(dark = false) {
-                    SqliteTableDetailScreen(
-                        overlay = sampleOverlay(db, schemaObject),
-                        wide = false,
-                        onBack = {},
-                    )
-                }
-            }
-        }
+        renderTableDetail(db, schemaObject)
 
         compose.waitUntil(5_000) {
             runCatching {
@@ -230,17 +273,7 @@ class ArtifactSqlitePreviewTest {
                 rowCount = 0,
             )
 
-        compose.setContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                OkouTheme(dark = false) {
-                    SqliteTableDetailScreen(
-                        overlay = sampleOverlay(db, schemaObject),
-                        wide = false,
-                        onBack = {},
-                    )
-                }
-            }
-        }
+        renderTableDetail(db, schemaObject)
 
         compose.onNodeWithTag("artifact_sqlite_schema_button").performClick()
         compose.onNodeWithTag("artifact_sqlite_schema_sheet").assertIsDisplayed()
@@ -257,20 +290,11 @@ class ArtifactSqlitePreviewTest {
                 kind = SqliteObjectKind.View,
                 columns = emptyList(),
             )
-        val dummyFile = temporary.newFile("missing.sqlite")
-
-        compose.setContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                OkouTheme(dark = false) {
-                    SqliteTableDetailScreen(
-                        overlay = sampleOverlay(dummyFile, schemaObject),
-                        wide = false,
-                        onBack = {},
-                        readPage = { _, _ -> SqliteTableReadResult.Failed },
-                    )
-                }
-            }
-        }
+        renderTableDetail(
+            temporary.newFile("missing.sqlite"),
+            schemaObject,
+            readPage = { _, _ -> SqliteTableReadResult.Failed },
+        )
 
         compose.onNodeWithTag("artifact_sqlite_schema_button").performClick()
         compose.onNodeWithTag("artifact_sqlite_schema_sheet").assertIsDisplayed()
@@ -310,18 +334,11 @@ class ArtifactSqlitePreviewTest {
                 truncatedColumns = false,
             )
 
-        compose.setContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                OkouTheme(dark = false) {
-                    SqliteTableDetailScreen(
-                        overlay = sampleOverlay(temporary.newFile("copy.sqlite"), schemaObject),
-                        wide = false,
-                        onBack = {},
-                        readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
-                    )
-                }
-            }
-        }
+        renderTableDetail(
+            temporary.newFile("copy.sqlite"),
+            schemaObject,
+            readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
+        )
 
         val blobSize = Formatter.formatShortFileSize(compose.activity, 4L)
         compose.onNodeWithTag("artifact_sqlite_copy_button").assertIsEnabled().performClick()
@@ -333,78 +350,59 @@ class ArtifactSqlitePreviewTest {
     }
 
     @Test
-    fun tableDetailTruncationNoticeRespectsCanExport() {
-        val schemaObject =
+    fun tableDetailTruncationNoticeRespectsCanExportAndGuidance() {
+        val nonExportableSchema =
             SqliteSchemaObject(
                 name = "wide_table",
                 kind = SqliteObjectKind.Table,
                 columns = listOf(SqliteColumn("c1", "INTEGER", false)),
             )
-        val truncatedPage =
-            SqliteTablePage(
-                columns = schemaObject.columns,
-                rows = listOf(listOf(SqliteCellValue.Number("1"))),
-                truncatedRows = true,
-                truncatedColumns = true,
-            )
-
-        compose.setContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                OkouTheme(dark = false) {
-                    SqliteTableDetailScreen(
-                        overlay =
-                            sampleOverlay(
-                                temporary.newFile("trunc.sqlite"),
-                                schemaObject,
-                                canExport = false,
-                            ),
-                        wide = false,
-                        onBack = {},
-                        canExport = false,
-                        readPage = { _, _ -> SqliteTableReadResult.Ready(truncatedPage) },
-                    )
-                }
-            }
-        }
-
-        compose.onNodeWithText("Showing first 1 rows and 1 columns.").assertIsDisplayed()
-    }
-
-    @Test
-    fun tableDetailTruncationNoticeIncludesExportGuidanceWhenExportable() {
-        val schemaObject =
+        val exportableSchema =
             SqliteSchemaObject(
                 name = "wide_table_export",
                 kind = SqliteObjectKind.Table,
                 columns = listOf(SqliteColumn("c1", "INTEGER", false)),
             )
-        val truncatedPage =
-            SqliteTablePage(
-                columns = schemaObject.columns,
-                rows = listOf(listOf(SqliteCellValue.Number("1"))),
-                truncatedRows = false,
-                truncatedColumns = true,
+        val pages =
+            mapOf(
+                nonExportableSchema.name to
+                    SqliteTablePage(
+                        columns = nonExportableSchema.columns,
+                        rows = listOf(listOf(SqliteCellValue.Number("1"))),
+                        truncatedRows = true,
+                        truncatedColumns = true,
+                    ),
+                exportableSchema.name to
+                    SqliteTablePage(
+                        columns = exportableSchema.columns,
+                        rows = listOf(listOf(SqliteCellValue.Number("1"))),
+                        truncatedRows = false,
+                        truncatedColumns = true,
+                    ),
             )
+        val overlay =
+            mutableStateOf(
+                sampleOverlay(
+                    temporary.newFile("trunc.sqlite"),
+                    nonExportableSchema,
+                    canExport = false,
+                ),
+            )
+        renderTableDetail(
+            overlay = { overlay.value },
+            readPage = { _, schema -> SqliteTableReadResult.Ready(pages.getValue(schema.name)) },
+        )
 
-        compose.setContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                OkouTheme(dark = false) {
-                    SqliteTableDetailScreen(
-                        overlay =
-                            sampleOverlay(
-                                temporary.newFile("trunc_exp.sqlite"),
-                                schemaObject,
-                                canExport = true,
-                            ),
-                        wide = false,
-                        onBack = {},
-                        canExport = true,
-                        readPage = { _, _ -> SqliteTableReadResult.Ready(truncatedPage) },
-                    )
-                }
-            }
+        compose.onNodeWithText("Showing first 1 rows and 1 columns.").assertIsDisplayed()
+
+        compose.runOnIdle {
+            overlay.value =
+                sampleOverlay(
+                    temporary.newFile("trunc_exp.sqlite"),
+                    exportableSchema,
+                    canExport = true,
+                )
         }
-
         compose
             .onNodeWithText(
                 "Showing first 1 columns. Save or open the file for the full table.",
@@ -428,18 +426,11 @@ class ArtifactSqlitePreviewTest {
                 truncatedColumns = false,
             )
 
-        compose.setContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                OkouTheme(dark = false) {
-                    SqliteTableDetailScreen(
-                        overlay = sampleOverlay(temporary.newFile("empty_ui.sqlite"), schemaObject),
-                        wide = false,
-                        onBack = {},
-                        readPage = { _, _ -> SqliteTableReadResult.Ready(emptyPage) },
-                    )
-                }
-            }
-        }
+        renderTableDetail(
+            temporary.newFile("empty_ui.sqlite"),
+            schemaObject,
+            readPage = { _, _ -> SqliteTableReadResult.Ready(emptyPage) },
+        )
 
         compose
             .onNodeWithText(compose.activity.getString(R.string.artifact_sqlite_table_empty))
@@ -457,18 +448,11 @@ class ArtifactSqlitePreviewTest {
                 columns = listOf(SqliteColumn("id", "INTEGER", true)),
             )
 
-        compose.setContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                OkouTheme(dark = false) {
-                    SqliteTableDetailScreen(
-                        overlay = sampleOverlay(temporary.newFile("fail_ui.sqlite"), schemaObject),
-                        wide = false,
-                        onBack = {},
-                        readPage = { _, _ -> SqliteTableReadResult.Failed },
-                    )
-                }
-            }
-        }
+        renderTableDetail(
+            temporary.newFile("fail_ui.sqlite"),
+            schemaObject,
+            readPage = { _, _ -> SqliteTableReadResult.Failed },
+        )
 
         compose
             .onNodeWithText(compose.activity.getString(R.string.artifact_sqlite_table_load_failed))
@@ -502,18 +486,11 @@ class ArtifactSqlitePreviewTest {
                 truncatedColumns = false,
             )
 
-        compose.setContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                OkouTheme(dark = false) {
-                    SqliteTableDetailScreen(
-                        overlay = sampleOverlay(temporary.newFile("find.sqlite"), schemaObject),
-                        wide = false,
-                        onBack = {},
-                        readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
-                    )
-                }
-            }
-        }
+        renderTableDetail(
+            temporary.newFile("find.sqlite"),
+            schemaObject,
+            readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
+        )
 
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_find_button"), 5_000)
         compose.onNodeWithTag("artifact_sqlite_find_button").performClick()
@@ -568,18 +545,11 @@ class ArtifactSqlitePreviewTest {
                 truncatedColumns = false,
             )
 
-        compose.setContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                OkouTheme(dark = false) {
-                    SqliteTableDetailScreen(
-                        overlay = sampleOverlay(temporary.newFile("sort.sqlite"), schemaObject),
-                        wide = false,
-                        onBack = {},
-                        readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
-                    )
-                }
-            }
-        }
+        renderTableDetail(
+            temporary.newFile("sort.sqlite"),
+            schemaObject,
+            readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
+        )
 
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_header_1"), 5_000)
         val scoreHeader = compose.onNodeWithTag("artifact_sqlite_header_1")
@@ -668,23 +638,14 @@ class ArtifactSqlitePreviewTest {
             )
         var exitCount = 0
 
-        compose.setContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                OkouTheme(dark = false) {
-                    SqliteTableDetailScreen(
-                        overlay =
-                            sampleOverlay(
-                                temporary.newFile("wide_back.sqlite"),
-                                schemaObject,
-                                initiallyExpanded = true,
-                            ),
-                        wide = true,
-                        onBack = { exitCount += 1 },
-                        readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
-                    )
-                }
-            }
-        }
+        renderTableDetail(
+            temporary.newFile("wide_back.sqlite"),
+            schemaObject,
+            wide = true,
+            initiallyExpanded = true,
+            onBack = { exitCount += 1 },
+            readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
+        )
 
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_find_button"), 5_000)
         compose
@@ -779,18 +740,11 @@ class ArtifactSqlitePreviewTest {
                 truncatedColumns = false,
             )
 
-        compose.setContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                OkouTheme(dark = false) {
-                    SqliteTableDetailScreen(
-                        overlay = sampleOverlay(temporary.newFile("tall.sqlite"), schemaObject),
-                        wide = false,
-                        onBack = {},
-                        readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
-                    )
-                }
-            }
-        }
+        renderTableDetail(
+            temporary.newFile("tall.sqlite"),
+            schemaObject,
+            readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
+        )
 
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_header_1"), 5_000)
         compose.onNodeWithText("row-00").assertIsDisplayed()
@@ -867,22 +821,12 @@ class ArtifactSqlitePreviewTest {
         instrumentation.setInTouchMode(false)
         try {
             compose.activityRule.scenario.recreate()
-            compose.setContent {
-                CompositionLocalProvider(
-                    LocalDestinationInteractive provides true,
-                    LocalInputModeManager provides keyboardInput,
-                ) {
-                    OkouTheme(dark = false) {
-                        SqliteTableDetailScreen(
-                            overlay =
-                                sampleOverlay(temporary.newFile("focus.sqlite"), schemaObject),
-                            wide = false,
-                            onBack = {},
-                            readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
-                        )
-                    }
-                }
-            }
+            renderTableDetail(
+                temporary.newFile("focus.sqlite"),
+                schemaObject,
+                inputMode = keyboardInput,
+                readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
+            )
 
             compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_find_button"), 5_000)
             val findButton = compose.onNodeWithTag("artifact_sqlite_find_button")
@@ -938,18 +882,12 @@ class ArtifactSqlitePreviewTest {
                 truncatedColumns = false,
             )
 
-        compose.setContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                OkouTheme(dark = true) {
-                    SqliteTableDetailScreen(
-                        overlay = sampleOverlay(temporary.newFile("narrow.sqlite"), schemaObject),
-                        wide = false,
-                        onBack = {},
-                        readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
-                    )
-                }
-            }
-        }
+        renderTableDetail(
+            temporary.newFile("narrow.sqlite"),
+            schemaObject,
+            dark = true,
+            readPage = { _, _ -> SqliteTableReadResult.Ready(page) },
+        )
 
         compose.waitUntilExactlyOneExists(hasTestTag("artifact_sqlite_find_button"), 5_000)
         compose.onNodeWithTag("artifact_sqlite_schema_button").assertIsDisplayed()

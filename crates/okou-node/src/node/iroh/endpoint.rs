@@ -298,10 +298,6 @@ fn relay_auth_failure(statuses: &[iroh::endpoint::RelayStatus]) -> Option<String
     })
 }
 
-pub(crate) fn relay_auth_denied(endpoint: &Endpoint) -> bool {
-    relay_auth_failure(&endpoint.home_relay_status().get()).is_some()
-}
-
 /// Only an explicit authentication rejection needs new credentials. Leave
 /// connectivity changes, timeouts and transport errors to iroh itself.
 pub async fn wait_relay_auth_failure(endpoint: &Endpoint) -> Option<String> {

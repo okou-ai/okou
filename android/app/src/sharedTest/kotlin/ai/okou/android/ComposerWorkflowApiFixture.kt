@@ -3,7 +3,6 @@ package ai.okou.android
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
 /** The real composer session reaches the canonical catalog, recency, and chat endpoints. */
@@ -16,8 +15,7 @@ internal class ComposerWorkflowApiFixture(composer: ComposerApiFixture) {
     @Volatile var recent = listOf(ReviewId, ReleaseId)
 
     init {
-        val previous = composer.chats.commandResponse
-        composer.chats.commandResponse = { request ->
+        composer.chats.interceptCommand { request ->
             when (request.requestUrl?.encodedPath) {
                 "/api/workflows/for-composer" -> {
                     catalogReads += Unit
@@ -35,16 +33,14 @@ internal class ComposerWorkflowApiFixture(composer: ComposerApiFixture) {
                 }
                 "/api/workflows/recent/use" -> {
                     val ids =
-                        Json.parseToJsonElement(request.body.clone().readUtf8())
-                            .jsonObject
-                            .getValue("workflowIds")
-                            .jsonArray
-                            .map { it.jsonPrimitive.content }
+                        request.jsonBody().getValue("workflowIds").jsonArray.map {
+                            it.jsonPrimitive.content
+                        }
                     recentWrites += ids
                     recent = (ids + recent).distinct()
                     jsonResponse("""{"workflowIds":${Json.encodeToString(recent)}}""")
                 }
-                else -> previous(request)
+                else -> null
             }
         }
     }

@@ -21,7 +21,7 @@ import { command } from "ccstate";
 import { Hono, type Context, type Next } from "hono";
 import { HTTPException } from "hono/http-exception";
 import { bodyLimit } from "hono/body-limit";
-import { matchedRoutes, routePath } from "hono/route";
+import { routePath } from "hono/route";
 
 import { compareAppVersions } from "./lib/app-version";
 import { corsMiddleware } from "./lib/cors";
@@ -44,7 +44,10 @@ import {
   requestHasPreviewAutomationBypassHeaderOrCookie,
   VERCEL_PROTECTION_BYPASS_HEADER,
 } from "./lib/preview-automation-bypass";
-import { currentRequestRuntime } from "./lib/request-runtime";
+import {
+  currentRequestRuntime,
+  type RequestRoute,
+} from "./lib/request-runtime";
 import { monotonicNow, now } from "./lib/time";
 import { isSupportedWebClientVersion } from "./lib/web-client-compatibility";
 import {
@@ -101,13 +104,12 @@ interface ClientHeaderLogFields {
   readonly x_client_request_id?: string;
 }
 
-interface AxiomRequestLogEvent
+interface AxiomRequestLogFields
   extends ClientHeaderLogFields, Record<string, unknown> {
   readonly _time: string;
   readonly method: string;
   readonly status: number;
   readonly host: string;
-  readonly path_template: string;
   readonly request_time_ms: number;
   readonly body_bytes_sent?: number;
   readonly remote_addr?: string;
@@ -300,29 +302,24 @@ function structuredErrorCode(error: unknown): string | undefined {
   return undefined;
 }
 
-function isTemplateRoute(path: string): boolean {
-  return path !== "*" && path !== "/*";
+function requestRouteTemplate(context: Context): string | undefined {
+  const path = routePath(context);
+  return path && path !== "*" && path !== "/*" ? path : undefined;
 }
 
-// `matchedRoutes` lists every registration matching the path, including ones
-// that never ran: `/api/chat-threads/events` also matches the later
-// `/api/chat-threads/:id`. Report the route that answered, as the OTel span
-// does; when a middleware answered first (e.g. the client force-upgrade
-// gate), report the first match, which is the handler Hono would have run.
-function requestRouteTemplate(context: Context): string | undefined {
-  const result = safeSync(() => {
-    return { answered: routePath(context), matched: matchedRoutes(context) };
-  });
-  if (!("ok" in result)) {
-    return undefined;
+// A global middleware can answer before any candidate route runs.
+function requestRoute(context: Context): RequestRoute {
+  const template = requestRouteTemplate(context);
+  if (template) {
+    return { path_template: template };
   }
-  const { answered, matched } = result.ok;
-  if (isTemplateRoute(answered)) {
-    return answered;
+  if (isCorsPreflightRequest(context)) {
+    return { request_kind: "cors_preflight" };
   }
-  return matched.find((route) => {
-    return isTemplateRoute(route.path);
-  })?.path;
+  if (context.get("clientUpgradeRequired") === true) {
+    return { request_kind: "client_upgrade" };
+  }
+  return { request_kind: "unknown" };
 }
 
 function presentHeaderValue(value: string | null): string | undefined {
@@ -445,6 +442,19 @@ function clientHeaderLogFields(context: Context): ClientHeaderLogFields {
   };
 }
 
+function requireClientUpgrade(
+  context: Context,
+  body:
+    | { error: string }
+    | ReturnType<typeof iosUpgradeRequired>
+    | ReturnType<typeof androidUpgradeRequired>,
+): Response {
+  context.set("clientUpgradeRequired", true);
+  return context.json(body, CLIENT_FORCE_UPGRADE_STATUS, {
+    "Cache-Control": "no-store",
+  });
+}
+
 async function clientCompatibilityMiddleware(
   context: Context,
   next: Next,
@@ -461,16 +471,13 @@ async function clientCompatibilityMiddleware(
   const clientVersion = requestHeader(context, CLIENT_VERSION_HEADER);
   if (
     clientType === CLIENT_TYPE_APP &&
-    clientVersion &&
-    !isSupportedWebClientVersion(clientVersion)
+    ((clientVersion && !isSupportedWebClientVersion(clientVersion)) ||
+      // A supported tab can have cached the disabled Thread switch. Reload
+      // to fetch the enabled key. Retire when the Web floor is Thread-only.
+      (context.req.method === "POST" &&
+        context.req.path === "/api/node-tunnel/sandbox/context"))
   ) {
-    return context.json(
-      { error: "Client update required" },
-      CLIENT_FORCE_UPGRADE_STATUS,
-      {
-        "Cache-Control": "no-store",
-      },
-    );
+    return requireClientUpgrade(context, { error: "Client update required" });
   }
 
   if (clientType === CLIENT_TYPE_IOS && clientVersion) {
@@ -482,12 +489,9 @@ async function clientCompatibilityMiddleware(
       minimumSupportedVersion !== null &&
       (compareAppVersions(clientVersion, minimumSupportedVersion) ?? 0) < 0
     ) {
-      return context.json(
+      return requireClientUpgrade(
+        context,
         iosUpgradeRequired(minimumSupportedVersion, channel),
-        CLIENT_FORCE_UPGRADE_STATUS,
-        {
-          "Cache-Control": "no-store",
-        },
       );
     }
   }
@@ -498,12 +502,9 @@ async function clientCompatibilityMiddleware(
       minimumSupportedVersion !== null &&
       !isSupportedAndroidClientVersion(clientVersion)
     ) {
-      return context.json(
+      return requireClientUpgrade(
+        context,
         androidUpgradeRequired(minimumSupportedVersion),
-        CLIENT_FORCE_UPGRADE_STATUS,
-        {
-          "Cache-Control": "no-store",
-        },
       );
     }
   }
@@ -543,7 +544,7 @@ function responseBodyBytes(response: Response): number | undefined {
 function axiomRequestLogEvent(
   context: Context,
   startedAt: number,
-): AxiomRequestLogEvent {
+): AxiomRequestLogFields & RequestRoute {
   const response = context.res;
   const bodyBytes = responseBodyBytes(response);
   const remoteAddress = requestRemoteAddress(context);
@@ -554,8 +555,7 @@ function axiomRequestLogEvent(
     method: context.req.method,
     status: response.status,
     host: requestHost(context),
-    // Preflights and unknown paths can contain user-supplied identifiers.
-    path_template: requestRouteTemplate(context) ?? "unmatched",
+    ...requestRoute(context),
     request_time_ms: Math.max(0, now() - startedAt),
     ...(bodyBytes !== undefined ? { body_bytes_sent: bodyBytes } : {}),
     ...(remoteAddress ? { remote_addr: remoteAddress } : {}),
@@ -700,7 +700,7 @@ export function createAppWithRoutes({
       return next().finally(() => {
         runtime.observeHttp(
           context.req.method,
-          requestRouteTemplate(context) ?? "unmatched",
+          requestRoute(context),
           context.res.status,
         );
       });

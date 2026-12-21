@@ -8,5 +8,6 @@ plugins {
 dependencies {
     api(project(":core:api"))
     api(libs.coroutines.core)
+    testImplementation(libs.coroutines.test)
     testImplementation(libs.junit)
 }

@@ -7,7 +7,6 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.CopyOnWriteArrayList
-import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.mockwebserver.MockResponse
 import okio.Buffer
@@ -25,10 +24,7 @@ internal class InlineImageFixture(private val api: ChatListApiFixture) {
     val references = CopyOnWriteArrayList<String>()
     val thumbnails = CopyOnWriteArrayList<String>()
     val originals = CopyOnWriteArrayList<String>()
-    val previewUrls = CopyOnWriteArrayList<String>()
-    private val signatures = AtomicInteger()
     @Volatile var revisedImage: String? = null
-    var rotatePreviewUrls = false
     var missingThumbnail = false
     @Volatile var readyReferenceDenied = false
     @Volatile var readyFileId = "10000000-1000-4000-8000-000000000007"
@@ -45,8 +41,7 @@ internal class InlineImageFixture(private val api: ChatListApiFixture) {
         posterUrls: Map<String, String> = emptyMap(),
     ) {
         val image = chart()
-        val previous = api.commandResponse
-        api.commandResponse = { request ->
+        api.interceptCommand { request ->
             val path = checkNotNull(request.requestUrl).encodedPath
             val name = path.substringAfterLast('/')
             when {
@@ -63,18 +58,11 @@ internal class InlineImageFixture(private val api: ChatListApiFixture) {
                             .setResponseCode(404)
                     else {
                         val file = if (name == readyReference) filename else "staging-baseline.png"
-                        val signature =
-                            if (rotatePreviewUrls)
-                                "?X-Amz-Signature=${signatures.incrementAndGet()}"
-                            else ""
                         val objectName = if (name == readyReference) revisedImage ?: name else name
-                        val original = api.server.url("/inline-original/$objectName$signature")
+                        val original = api.server.url("/inline-original/$objectName")
                         val thumbnail =
                             posterUrls[name]
-                                ?: api.server
-                                    .url("/inline-thumbnail/$objectName$signature")
-                                    .toString()
-                        if (name == readyReference) previewUrls.add(thumbnail)
+                                ?: api.server.url("/inline-thumbnail/$objectName").toString()
                         val poster =
                             if (missingThumbnail) "" else ""","previewImageUrl":"$thumbnail""""
                         jsonResponse(
@@ -98,7 +86,7 @@ internal class InlineImageFixture(private val api: ChatListApiFixture) {
                                 else Buffer().write(image),
                             )
                 }
-                else -> previous(request)
+                else -> null
             }
         }
         fun event(seq: Long, type: String, payload: String) =

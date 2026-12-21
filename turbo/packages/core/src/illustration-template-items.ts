@@ -556,6 +556,20 @@ const ILLUSTRATION_TEMPLATE_CARD_PREVIEW_IMAGES: Readonly<
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/c2eb6835-5711-4085-968c-00c02484f613/template-card-illustration-cutaway-view-512.jpg",
   "flow-visualization":
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/a70d7591-1c32-4d55-8698-9dc8c125eba8/template-card-illustration-flow-visualization-512.jpg",
+  "point-cloud":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/ec6891b1-48a8-4042-a21a-716812030773/template-card-illustration-point-cloud-512.jpg",
+  "clay-render":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/27a52d19-30cb-42b6-9cda-0d5fd3e217d9/template-card-illustration-clay-render-512.jpg",
+  "x-ray-view":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/57480380-1af3-4537-8a8c-1ee0b52b93b4/template-card-illustration-x-ray-view-512.jpg",
+  "parametric-design":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/9cfde663-fe15-4468-a9a8-60ab5e7d98d2/template-card-illustration-parametric-design-512.jpg",
+  "low-poly":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/38b1d11d-8548-4219-afdc-8dfe6d7a5683/template-card-illustration-low-poly-512.jpg",
+  "voxel-art":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/66aa392e-aa32-4afd-8a59-085145532481/template-card-illustration-voxel-art-512.jpg",
+  "topographic-map":
+    "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/b147f9d5-2a2e-4200-b20e-55135f769a17/template-card-illustration-topographic-map-512.jpg",
   "precision-minimalism":
     "https://static.vm0.io/vm0/artifact-templates/illustration/card-previews/4850a5e5-4497-41df-901d-21ffed450191/template-card-illustration-precision-minimalism-512.jpg",
   "functional-design":
@@ -809,6 +823,48 @@ export const TECHNICAL_IMAGE_TEMPLATE_ITEMS: readonly IllustrationTemplateItem[]
       "flow-visualization",
       "Flow Visualization",
       "ref-slipstream.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "point-cloud",
+      "Point Cloud",
+      "ref-sailboat.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "clay-render",
+      "Clay Render",
+      "ref-coupe.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "x-ray-view",
+      "X-Ray View",
+      "ref-film-camera.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "parametric-design",
+      "Parametric Design",
+      "ref-pavilion.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "low-poly",
+      "Low Poly",
+      "ref-fox.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "voxel-art",
+      "Voxel Art",
+      "voxel-art-lunar.png",
+      TECHNICAL_IMAGE_SIZE,
+    ),
+    singleReferenceTemplate(
+      "topographic-map",
+      "Topographic Map",
+      "ref-alpine-lake.png",
       TECHNICAL_IMAGE_SIZE,
     ),
   ];

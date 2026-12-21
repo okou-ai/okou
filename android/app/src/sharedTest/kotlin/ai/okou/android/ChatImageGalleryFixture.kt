@@ -80,9 +80,8 @@ internal class ChatImageGalleryFixture(
                 ),
             )
         }
-        val previous = api.commandResponse
-        api.commandResponse = response@{ request ->
-            val url = request.requestUrl ?: return@response previous(request)
+        api.interceptCommand { request ->
+            val url = request.requestUrl ?: return@interceptCommand null
             val path = url.encodedPath
             when {
                 path == "/api/web/file-url" -> {
@@ -95,7 +94,7 @@ internal class ChatImageGalleryFixture(
                                 """{"url":"$file","downloadUrl":"$file","previewImageUrl":null,"expiresAt":"2099-01-01T00:00:00Z","publicUrl":null}""",
                             )
                         }
-                        image == null -> previous(request)
+                        image == null -> null
                         image.filename == denied -> MockResponse().setResponseCode(404)
                         else -> {
                             val original = api.server.url("/chat-gallery/${image.id}/original")
@@ -119,13 +118,13 @@ internal class ChatImageGalleryFixture(
                         "thumbnail" -> thumbnailReads += image.filename
                         "download" ->
                             if (image.filename == downloadDenied)
-                                return@response MockResponse().setResponseCode(403)
+                                return@interceptCommand MockResponse().setResponseCode(403)
                     }
                     MockResponse()
                         .addHeader("Content-Type", "image/png")
                         .setBody(Buffer().write(image.bytes))
                 }
-                else -> previous(request)
+                else -> null
             }
         }
     }
