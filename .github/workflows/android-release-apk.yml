@@ -118,6 +118,8 @@ jobs:
           # R8 and Release lint share the Gradle JVM on the hosted runner.
           GRADLE_OPTS: >-
             -Dorg.gradle.jvmargs='-Xmx4g -Dfile.encoding=UTF-8'
+            -Dorg.gradle.parallel=true
+            -Dorg.gradle.workers.max=4
         run: |
           set -euo pipefail
           : "${SENTRY_DSN_ANDROID:?Set the public Android Sentry DSN}"

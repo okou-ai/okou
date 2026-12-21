@@ -246,6 +246,11 @@ class GradleWrapperTest(unittest.TestCase):
         self.write_stub("sysctl", f"#!/usr/bin/env bash\nprintf '{4 * GIB}\\n'\n")
         for env_key, value in (
             ("GRADLE_OPTS", "-Dorg.gradle.jvmargs='-Xmx4g -Dfile.encoding=UTF-8'"),
+            (
+                "GRADLE_OPTS",
+                "-Dorg.gradle.jvmargs='-Xmx4g -Dfile.encoding=UTF-8' "
+                "-Dorg.gradle.parallel=true -Dorg.gradle.workers.max=4",
+            ),
             ("GRADLE_OPTS", "-Xmx512m -Dorg.gradle.jvmargs=-Xmx3g"),
             ("JAVA_OPTS", '"-Dorg.gradle.jvmargs=-Xmx3g"'),
         ):

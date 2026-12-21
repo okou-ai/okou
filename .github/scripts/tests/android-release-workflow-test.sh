@@ -89,16 +89,27 @@ smoke, = (step for step in android['release-smoke']['steps'] if step.get('id') =
 assert smoke['env']['SENTRY_DSN_ANDROID'] == publisher['env']['SENTRY_DSN_ANDROID']
 smoke_opts = smoke['env']['GRADLE_OPTS'].replace(
     '${{ env.GRADLE_OPTS }}', android_workflow['env']['GRADLE_OPTS'])
+ci_gradle_opts = shlex.split(android_workflow['env']['GRADLE_OPTS'])
+assert '-Dorg.gradle.parallel=true' in ci_gradle_opts
+assert '-Dorg.gradle.workers.max=4' in ci_gradle_opts
+assert shlex.split(publisher['env']['GRADLE_OPTS']) == ci_gradle_opts
 assert shlex.split(smoke_opts) == [
-    *shlex.split(publisher['env']['GRADLE_OPTS']),
+    *ci_gradle_opts,
     '-Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false',
 ]
 capture_workflow = json.loads(subprocess.check_output(
     ['yq', '-o=json', '.', str(root / '.github/workflows/android-capture.yml')], text=True))
 capture_job = capture_workflow['jobs']['capture']
+capture_run = next(s for s in capture_job['steps'] if 'GRADLE_OPTS' in s.get('env', {}))
+assert shlex.split(capture_run['env']['GRADLE_OPTS']) == ci_gradle_opts
 manual_workflow = json.loads(subprocess.check_output(
     ['yq', '-o=json', '.', str(root / '.github/workflows/android-release-apk.yml')], text=True))
 manual_job = manual_workflow['jobs']['build-release-apk']
+manual_build = next(s for s in manual_job['steps'] if 'SENTRY_DSN_ANDROID' in s.get('env', {}))
+assert shlex.split(manual_build['env']['GRADLE_OPTS']) == ci_gradle_opts
+local_gradle_props = (root / 'android/gradle.properties').read_text().splitlines()
+assert 'org.gradle.parallel=false' in local_gradle_props
+assert 'org.gradle.workers.max=2' in local_gradle_props
 
 resolver_name = 'resolve-r2-cache-credentials'
 assert set(job['needs']) == {'release-please', resolver_name}
@@ -827,7 +838,7 @@ fi
     ]:
         result = subprocess.run(['bash', '-c', step['run']], cwd=work, env=ci_env, text=True, capture_output=True)
         assert result.returncode == 7, result.stderr
-        assert result.stdout.splitlines() == [*expected, '--no-daemon', '--parallel', '--stacktrace'], result.stdout
+        assert result.stdout.splitlines() == [*expected, '--no-daemon', '--stacktrace'], result.stdout
     local = subprocess.check_output(['bash', 'scripts/check.sh'], cwd=work, env=env, text=True).splitlines()
     assert local[:2] == script_checks, local
     assert local[2] in {

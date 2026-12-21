@@ -14,9 +14,11 @@ permissions:
 env:
   npm_config_audit: false
   OKOU_ANDROID_CI_BUILD_CACHE: "true"
-  # Match the hosted Android publishing build's Gradle heap.
+  # Match the hosted Android publishing build's Gradle heap and CI concurrency.
   GRADLE_OPTS: >-
     -Dorg.gradle.jvmargs='-Xmx4g -Dfile.encoding=UTF-8'
+    -Dorg.gradle.parallel=true
+    -Dorg.gradle.workers.max=4
 
 concurrency:
   group: android-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
@@ -221,7 +223,7 @@ jobs:
           node scripts/theme/generate.mjs --check
       - name: Run source checks and module tests
         working-directory: android
-        run: bash scripts/check.sh --ci-build --no-daemon --parallel --stacktrace
+        run: bash scripts/check.sh --ci-build --no-daemon --stacktrace
       - name: Check core and feature JVM test class size
         run: >-
           python3 android/scripts/check-jvm-test-counts.py
@@ -270,7 +272,7 @@ jobs:
       - *android-sdk
       - name: Run Debug lint
         working-directory: android
-        run: bash scripts/check.sh --ci-lint --no-daemon --parallel --stacktrace
+        run: bash scripts/check.sh --ci-lint --no-daemon --stacktrace
 
   instrumentation:
     needs: detect
