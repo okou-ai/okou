@@ -244,15 +244,16 @@ internal fun <M> runComposerActionCardModel(
         key = key,
         build = { scope -> buildStores(api, history, { accepted += it }, failureHandler, scope) },
     ) { cards ->
-        ActionCardModelEnv(
+        block(
+            ActionCardModelEnv(
                 this,
                 api,
                 checkNotNull(selectModel(cards)),
                 history,
                 accepted,
                 sessionFailures,
-            )
-            .block()
+            ),
+        )
     }
 }
 

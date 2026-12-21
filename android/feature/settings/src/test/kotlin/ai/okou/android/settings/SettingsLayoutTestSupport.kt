@@ -16,6 +16,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
@@ -83,7 +84,7 @@ internal fun <A : ComponentActivity> AndroidComposeTestRule<*, A>.assertMonogram
     }
 }
 
-internal fun ComposeTestRule.setScaledContent(
+internal fun ComposeContentTestRule.setScaledContent(
     widthDp: Int? = null,
     fontScale: Float? = null,
     dark: (() -> Boolean)? = null,

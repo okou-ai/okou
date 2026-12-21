@@ -12,6 +12,7 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.GZIPOutputStream
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
@@ -108,7 +109,7 @@ internal fun bytesResponse(bytes: ByteArray): MockResponse =
     MockResponse().setBody(Buffer().write(bytes))
 
 internal class ArtifactFileRoutes(private val api: ChatListApiFixture) {
-    private val routes = LinkedHashMap<String, () -> MockResponse>()
+    private val routes = ConcurrentHashMap<String, () -> MockResponse>()
 
     fun file(
         id: String,

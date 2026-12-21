@@ -59,7 +59,7 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
         var onDelete: (suspend (String) -> Unit)? = null,
         var onMarkRead: (suspend () -> ReadState)? = null,
         var onMarkUnread: (suspend () -> ReadState)? = null,
-        private val readIndicators: Boolean = false,
+        private val allowIndicators: Boolean = false,
         private val allowThreadDetail: Boolean = false,
         private val allowHistory: Boolean = false,
     ) : Service() {
@@ -73,7 +73,7 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
         }
 
         override suspend fun indicators() =
-            if (!readIndicators) super.indicators()
+            if (!allowIndicators) super.indicators()
             else if (unread) unreadIndicators() else readIndicators
 
         override suspend fun threadDetail(threadId: String) =
@@ -187,7 +187,7 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
         val unreadWrites = mutableListOf<Long>()
         val source =
             RetryService(
-                readIndicators = true,
+                allowIndicators = true,
                 allowThreadDetail = true,
                 onMarkUnread = {
                     unreadWrites += testScheduler.currentTime
@@ -223,7 +223,7 @@ internal class ChatListReadAndRetryModelTest : ChatListModelTestFixture() {
         var failWithTimeout = false
         val source =
             RetryService(
-                readIndicators = true,
+                allowIndicators = true,
                 allowHistory = true,
                 onMarkRead = {
                     markTimes += testScheduler.currentTime

@@ -228,7 +228,8 @@ internal fun chatConfirmedChat(
 internal fun projectEvents(
     events: List<HistoryEvent>,
     threadId: String = CHAT_PERSONAL,
-    cursor: HistoryCursor = events.last().cursor(),
+    cursor: HistoryCursor =
+        events.lastOrNull()?.let { HistoryCursor(it.id, it.seqId) } ?: HistoryCursor(),
 ): HistoryTranscript = projectHistory(HistoryCheckpoint(threadId, events, cursor))
 
 internal fun projectEvents(
