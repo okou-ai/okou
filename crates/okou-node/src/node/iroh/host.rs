@@ -158,7 +158,7 @@ impl IrohHost {
             let server = spawn_server(endpoint.clone(), self.node.clone(), self.shutdown.clone());
             self.events = events(endpoint, true);
             let old = std::mem::replace(&mut self.server, server);
-            old.shutdown().await;
+            old.retire(&self.node.tunnel_tasks);
             self.refresh_pending = false;
             self.config.relay_auth_token = token;
         } else {
@@ -192,15 +192,18 @@ impl IrohHost {
         Ok(true)
     }
 
-    pub(crate) async fn stop_accepting(self) -> Endpoint {
-        self.shutdown.cancel();
-        let endpoint = self.server.endpoint();
-        self.server.shutdown().await;
-        endpoint
+    pub(crate) async fn shutdown_and_wait(self) {
+        self.node.shutdown();
+        let tasks = &self.node.tunnel_tasks;
+        self.server.retire(tasks);
+        tasks.close();
+        tasks.wait().await;
     }
 
     pub(crate) async fn shutdown(self) {
-        let endpoint = self.stop_accepting().await;
+        self.shutdown.cancel();
+        let endpoint = self.server.endpoint();
+        self.server.shutdown().await;
         let _ = tokio::time::timeout(Duration::from_secs(2), endpoint.close()).await;
     }
 }

@@ -276,6 +276,60 @@ async fn shutdown_joins_blocked_handlers_and_cancels_pending_admission_before_re
     next.host.shutdown().await;
 }
 
+#[cfg(feature = "dev-relay")]
+#[tokio::test]
+async fn shutdown_drains_direct_sessions_after_relay_refresh() {
+    use iroh::endpoint::ConnectionError;
+
+    let (mut phone, mut session, file) = blocked_file().await;
+    let relay = httpmock::MockServer::start_async().await;
+    relay
+        .mock_async(|when, then| {
+            when.path("/ping");
+            then.status(200);
+        })
+        .await;
+    relay
+        .mock_async(|when, then| {
+            when.path("/relay")
+                .header("Authorization", "Bearer okr1.expired");
+            then.status(401);
+        })
+        .await;
+    let urls = [relay.base_url()];
+    phone
+        .host
+        .configure_relays(&urls, Some("okr1.expired".into()), Duration::ZERO)
+        .await
+        .unwrap();
+    assert!(matches!(
+        event(&mut phone.host).await,
+        HostEvent::RefreshCredentials
+    ));
+    // Only the old direct path matters here. Do not wait for a new relay session.
+    assert!(
+        phone
+            .host
+            .configure_relays(&urls, Some("okr1.fresh".into()), Duration::ZERO)
+            .await
+            .unwrap()
+    );
+    let ticket = phone.ticket(json!({}));
+    timeout(WAIT, session.reauth(&ticket))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!file.released.is_cancelled());
+
+    timeout(WAIT, phone.host.shutdown()).await.unwrap();
+    assert!(file.released.is_cancelled());
+    let reason = timeout(WAIT, session.connection().closed()).await.unwrap();
+    assert!(
+        matches!(reason, ConnectionError::ApplicationClosed(_)),
+        "{reason}"
+    );
+}
+
 #[tokio::test]
 async fn empty_host_rejects_unversioned_shared_interactive_and_unhandled_access() {
     let mut phone = Phone::start(Handlers::default()).await;

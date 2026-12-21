@@ -109,7 +109,6 @@ pub enum Event {
 
 pub struct Host {
     transport: IrohHost,
-    node: Arc<NodeContext>,
     requests: mpsc::Receiver<v3_presence::Request>,
     presence: Option<AbortOnDropHandle<()>>,
     _stop: DropGuard,
@@ -161,11 +160,9 @@ impl Host {
         );
         node.set_v3(client);
         let shutdown = node.shutdown.clone();
-        let transport =
-            IrohHost::bind_with(identity, node.clone(), shutdown.clone(), config).await?;
+        let transport = IrohHost::bind_with(identity, node, shutdown.clone(), config).await?;
         Ok(Self {
             transport,
-            node,
             requests,
             presence: Some(presence),
             _stop: shutdown.drop_guard(),
@@ -225,14 +222,8 @@ impl Host {
 
     /// Wait for this generation's listeners, sessions and handler futures to exit.
     pub async fn shutdown(mut self) {
-        self.node.shutdown();
         self.requests.close();
-        let endpoint = self.transport.stop_accepting().await;
-        self.node.tunnel_tasks.close();
-        self.node.tunnel_tasks.wait().await;
-        // The process stays alive. Let iroh finish its own QUIC drain and
-        // stop its drivers even when the peer is slow to acknowledge closure.
-        endpoint.close().await;
+        self.transport.shutdown_and_wait().await;
         if let Some(presence) = self.presence {
             let _ = presence.await;
         }

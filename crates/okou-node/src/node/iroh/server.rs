@@ -7,6 +7,7 @@ use iroh::Endpoint;
 use iroh::endpoint::{PathEvent, VarInt};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 use super::TUNNEL_V3_ALPN;
 use super::endpoint::describe_connection_path;
@@ -18,6 +19,7 @@ pub struct IrohServerHandle {
     endpoint: Endpoint,
     cancel: CancellationToken,
     task: JoinHandle<()>,
+    connections: TaskTracker,
 }
 
 impl IrohServerHandle {
@@ -30,6 +32,18 @@ impl IrohServerHandle {
     pub async fn shutdown(self) {
         self.cancel.cancel();
         let _ = self.task.await;
+    }
+
+    // A replacement can accept immediately while direct sessions stay on
+    // this endpoint. Keep its QUIC driver alive to flush their close frames.
+    pub(super) fn retire(self, tasks: &TaskTracker) {
+        self.cancel.cancel();
+        tasks.spawn(async move {
+            let _ = self.task.await;
+            self.connections.close();
+            self.connections.wait().await;
+            self.endpoint.close().await;
+        });
     }
 }
 
@@ -47,10 +61,13 @@ pub fn spawn_server(
     let local_endpoint_id = endpoint.id().to_string();
     let loop_endpoint = endpoint.clone();
     let loop_cancel = cancel.clone();
+    let connections = TaskTracker::new();
+    let loop_connections = connections.clone();
 
     let task = tokio::spawn(async move {
         loop {
             let incoming = tokio::select! {
+                biased;
                 _ = loop_cancel.cancelled() => break,
                 incoming = loop_endpoint.accept() => match incoming {
                     Some(incoming) => incoming,
@@ -61,7 +78,7 @@ pub fn spawn_server(
             let ctx_conn = ctx.clone();
             let endpoint = loop_endpoint.clone();
             let local_id = local_endpoint_id.clone();
-            ctx.tunnel_tasks.spawn(async move {
+            loop_connections.spawn(async move {
                 let accepted = tokio::select! {
                     _ = ctx_conn.shutdown.cancelled() => return,
                     result = incoming => result,
@@ -112,7 +129,7 @@ pub fn spawn_server(
                     }
                 });
 
-                // Keep the endpoint alive when relay credential refresh retires the accept loop.
+                // An accept-only shutdown leaves existing sessions running.
                 let reason = session::run_iroh(conn, ctx_conn, endpoint.clone()).await;
                 drop(endpoint);
                 path_monitor.abort();
@@ -130,5 +147,6 @@ pub fn spawn_server(
         endpoint,
         cancel,
         task,
+        connections,
     }
 }
