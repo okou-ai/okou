@@ -192,10 +192,15 @@ impl IrohHost {
         Ok(true)
     }
 
-    pub(crate) async fn shutdown(self) {
+    pub(crate) async fn stop_accepting(self) -> Endpoint {
         self.shutdown.cancel();
         let endpoint = self.server.endpoint();
         self.server.shutdown().await;
+        endpoint
+    }
+
+    pub(crate) async fn shutdown(self) {
+        let endpoint = self.stop_accepting().await;
         let _ = tokio::time::timeout(Duration::from_secs(2), endpoint.close()).await;
     }
 }

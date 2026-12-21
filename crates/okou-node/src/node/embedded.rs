@@ -213,9 +213,12 @@ impl Host {
     pub async fn shutdown(mut self) {
         self.node.shutdown();
         self.requests.close();
-        self.transport.shutdown().await;
-        let _ = self.presence.await;
+        let endpoint = self.transport.stop_accepting().await;
         self.node.tunnel_tasks.close();
         self.node.tunnel_tasks.wait().await;
+        // The process stays alive. Let iroh finish its own QUIC drain and
+        // stop its drivers even when the peer is slow to acknowledge closure.
+        endpoint.close().await;
+        let _ = self.presence.await;
     }
 }

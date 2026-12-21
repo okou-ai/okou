@@ -147,7 +147,13 @@ impl Files for BlockedFiles {
     }
 }
 
-async fn blocked_file() -> (Phone, IrohSession, IrohBiStream, CancellationToken) {
+struct FileRequest {
+    _stream: IrohBiStream,
+    released: CancellationToken,
+    handlers: mpsc::UnboundedReceiver<CancellationToken>,
+}
+
+async fn blocked_file() -> (Phone, IrohSession, FileRequest) {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let mut phone = Phone::start(Handlers {
         files: Some(Box::new(BlockedFiles(tx))),
@@ -162,12 +168,20 @@ async fn blocked_file() -> (Phone, IrohSession, IrohBiStream, CancellationToken)
     assert_eq!(timeout(WAIT, stream.read_u8()).await.unwrap().unwrap(), 42);
     let released = timeout(WAIT, rx.recv()).await.unwrap().unwrap();
     assert!(!released.is_cancelled());
-    (phone, session, stream, released)
+    (
+        phone,
+        session,
+        FileRequest {
+            _stream: stream,
+            released,
+            handlers: rx,
+        },
+    )
 }
 
 #[tokio::test]
 async fn renew_without_expansion_and_revoke_a_blocked_handler() {
-    let (mut phone, mut session, _stream, released) = blocked_file().await;
+    let (mut phone, mut session, file) = blocked_file().await;
     let exp = now_unix() + 600;
     assert_eq!(
         session
@@ -195,7 +209,7 @@ async fn renew_without_expansion_and_revoke_a_blocked_handler() {
             .await
             .is_err_and(|err| err.contains("policy_denied"))
     );
-    assert!(!released.is_cancelled());
+    assert!(!file.released.is_cancelled());
     phone
         .events
         .send(Event::Message(ably_subscriber::Message {
@@ -208,7 +222,7 @@ async fn renew_without_expansion_and_revoke_a_blocked_handler() {
         .await
         .unwrap();
     respond_access(&mut phone.host, 1).await;
-    timeout(WAIT, released.cancelled()).await.unwrap();
+    timeout(WAIT, file.released.cancelled()).await.unwrap();
     timeout(WAIT, session.connection().closed()).await.unwrap();
     let stale = phone.ticket(json!({}));
     assert!(
@@ -222,7 +236,7 @@ async fn renew_without_expansion_and_revoke_a_blocked_handler() {
 
 #[tokio::test]
 async fn shutdown_joins_blocked_handlers_and_cancels_pending_admission_before_restart() {
-    let (mut phone, session, _stream, released) = blocked_file().await;
+    let (mut phone, session, file) = blocked_file().await;
     let ticket = phone.ticket(json!({}));
     let dial = IrohSession::connect(&phone.dialer, phone.addr.clone(), &ticket, "cli");
     tokio::pin!(dial);
@@ -234,17 +248,21 @@ async fn shutdown_joins_blocked_handlers_and_cancels_pending_admission_before_re
         panic!("expected access request")
     };
     timeout(WAIT, phone.host.shutdown()).await.unwrap();
-    assert!(released.is_cancelled());
+    assert!(file.released.is_cancelled());
+    // The accept loop and every session retain the handler set. Its release
+    // observes host shutdown without racing the OS for an ephemeral UDP port.
+    assert!(file.handlers.is_closed());
     assert!(phone.events.is_closed());
     assert!(reply.is_closed());
     timeout(WAIT, session.connection().closed()).await.unwrap();
     assert!(timeout(WAIT, dial).await.unwrap().is_err());
-    let old_address = *phone.addr.ip_addrs().next().unwrap();
-    let _reused = std::net::UdpSocket::bind(old_address).unwrap();
-    let next = Phone::start(Handlers::default()).await;
+    let mut next = Phone::start(Handlers::default()).await;
     assert_ne!(phone.addr.id, next.addr.id);
-    let result = IrohSession::connect(&next.dialer, next.addr, &ticket, "cli").await;
+    let result = IrohSession::connect(&next.dialer, next.addr.clone(), &ticket, "cli").await;
     assert!(result.is_err_and(|err| err.contains("ticket_invalid")));
+    let current = next.ticket(json!({}));
+    let fresh = next.connect(&current, 0).await.unwrap();
+    assert!(fresh.welcome().services.is_empty());
     next.host.shutdown().await;
 }
 
