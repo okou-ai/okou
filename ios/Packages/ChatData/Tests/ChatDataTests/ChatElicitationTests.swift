@@ -279,3 +279,27 @@ final class ChatElicitationTests: XCTestCase {
     XCTAssertEqual(try response(message)["content"], .object(["t": .string(""), "a": .array([])]))
   }
 }
+
+extension ChatElicitationTests {
+  func testGmailReviewOnlyAllowsGoogleWorkspaceChoicesOfferedForThisRequest() throws {
+    let json = """
+      {"requestId":"\(id)","payload":{"v":1,"source":"gmail","message":"Send?",
+        "requestedSchema":{"type":"object","properties":{"approval_choice":{"type":"string",
+          "oneOf":[{"const":"ALLOW_ONCE","title":"Once"},{"const":"DENY_ONCE","title":"No"},
+                   {"const":"ALLOW_AUDIENCE_ALWAYS","title":"Always for this audience"}]}}}}}
+      """
+    let approval = try JSONDecoder().decode(ChatGmailApproval.self, from: Data(json.utf8))
+    XCTAssertEqual(approval.allow.label, "Once")
+    XCTAssertEqual(approval.deny.label, "No")
+    XCTAssertEqual(approval.persistent.map(\.value), ["ALLOW_AUDIENCE_ALWAYS"])
+    XCTAssertEqual(approval.answer(approval.allow)?.requestId, id)
+    for bad in [
+      json.replacingOccurrences(of: "ALLOW_AUDIENCE_ALWAYS", with: "ALLOW_ALL"),
+      json.replacingOccurrences(of: "DENY_ONCE", with: "ALLOW_ONCE"),
+      json.replacingOccurrences(of: "approval_choice", with: "other"),
+      json.replacingOccurrences(of: "gmail", with: "other")
+    ] {
+      XCTAssertThrowsError(try JSONDecoder().decode(ChatGmailApproval.self, from: Data(bad.utf8)))
+    }
+  }
+}

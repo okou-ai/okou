@@ -138,7 +138,7 @@ private struct MailDraftBatchPendingCard: View {
 }
 
 private enum MailDraftBatchConfirmation {
-  case send([String])
+  case send([MailSendTarget])
   case discard(String)
 }
 
@@ -161,6 +161,7 @@ private struct MailDraftBatchCard: View {
   @State private var visibleLimit = pageSize
   @State private var selected = Set<String>()
   @State private var touched = Set<String>()
+  @State private var restoring = Set<String>()
   @State private var expanded = Set<String>()
   @State private var confirmation: MailDraftBatchConfirmation?
 
@@ -225,6 +226,11 @@ private struct MailDraftBatchCard: View {
   var body: some View {
     Button {
       visibleLimit = Self.pageSize
+      if let remaining = store.restoredSelection() {
+        restoring = remaining
+        selected = remaining
+        touched = Set(store.cards.map(\.id))
+      }
       showsDetails = true
     } label: {
       ChatCardSummary(
@@ -233,7 +239,7 @@ private struct MailDraftBatchCard: View {
     }
     .buttonStyle(.plain)
     .accessibilityIdentifier("mail-draft-batch")
-    .sheet(isPresented: $showsDetails) {
+    .sheet(isPresented: $showsDetails, onDismiss: store.dismissReview) {
       sheetContent
     }
   }
@@ -262,7 +268,16 @@ private struct MailDraftBatchCard: View {
         }
       }
     } footer: {
-      footerContent
+      if let prompt = items.compactMap({ $0.attempt.gmailReview }).first(where: {
+        $0.batchID == store.action.batchID
+      }),
+        let card = store.cards.first(where: { $0.id == prompt.draftID })
+      {
+        GmailSendReviewFooter(prompt: prompt, card: card)
+          .id(prompt.id)
+      } else {
+        footerContent
+      }
     }
     // Stream verified headers whenever the sheet opens or the conversation reactivates them.
     .task(id: activation.data ?? []) {
@@ -272,6 +287,12 @@ private struct MailDraftBatchCard: View {
       syncAutoSelection(ready: newReady)
     }
     .onChange(of: filter) { visibleLimit = Self.pageSize }
+    .onChange(of: result?.deselected) { _, cleared in
+      if let cleared {
+        touched.formUnion(cleared)
+        selected.subtract(cleared)
+      }
+    }
     .confirmationDialog(
       confirmationTitle,
       isPresented: Binding(
@@ -279,10 +300,10 @@ private struct MailDraftBatchCard: View {
       titleVisibility: .visible, presenting: confirmation
     ) { pending in
       switch pending {
-      case .send(let ids):
+      case .send(let targets):
         Button("Send") {
           confirmation = nil
-          Task { await store.send(ids: ids) }
+          Task { await store.send(confirmed: targets) }
         }
       case .discard(let id):
         Button("Discard", role: .destructive) {
@@ -292,8 +313,8 @@ private struct MailDraftBatchCard: View {
       }
       Button("Cancel", role: .cancel) { confirmation = nil }
     } message: { pending in
-      if case .send(let ids) = pending,
-        let summary = mailBatchConfirmationRecipients(ids: ids, items: items)
+      if case .send(let targets) = pending,
+        let summary = mailBatchConfirmationRecipients(targets.map(\.summary))
       {
         Text(verbatim: summary)
       }
@@ -308,7 +329,7 @@ private struct MailDraftBatchCard: View {
           .foregroundStyle(result.isClean ? OkouColor.mutedForeground : OkouColor.destructive)
       }
       Button {
-        confirmation = .send(selectedIDs)
+        confirmation = .send(items.filter { selected.contains($0.id) }.compactMap(\.sendTarget))
       } label: {
         ChatSettingsActionLabel(
           title: sendTitle, isBusy: isWorking || (isLoadingReview && selectedIDs.isEmpty))
@@ -329,6 +350,9 @@ private struct MailDraftBatchCard: View {
   private func syncAutoSelection(ready: [String]) {
     let readySet = Set(ready)
     selected.formIntersection(readySet)
+    // A restored selection may arrive before its verified headers.
+    selected.formUnion(restoring.intersection(readySet))
+    restoring.subtract(readySet)
     for id in ready where !touched.contains(id) {
       selected.insert(id)
     }
@@ -530,9 +554,11 @@ private struct MailDraftBatchRow: View {
           Button("Discard", role: .destructive) { confirmation = .discard(item.id) }
             .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true))
             .disabled(commandsDisabled || !item.isDiscardable)
-          Button("Send") { confirmation = .send([item.id]) }
-            .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true))
-            .disabled(commandsDisabled || !item.isReady)
+          Button("Send") {
+            if let target = item.sendTarget { confirmation = .send([target]) }
+          }
+          .buttonStyle(OkouButtonStyle(isPrimary: true, isCompact: true))
+          .disabled(commandsDisabled || !item.isReady)
         }
       }
     }
@@ -644,13 +670,7 @@ private func mailRecipientSummary(_ summary: ChatMailReviewDraft) -> String? {
   return total > 1 ? "\(first) +\(total - 1)" : first
 }
 
-private func mailBatchConfirmationRecipients(
-  ids: [String], items: [MailDraftBatchStore.Item]
-) -> String? {
-  let selected = Set(ids.map { $0.lowercased() })
-  let summaries = items.compactMap { item -> ChatMailReviewDraft? in
-    selected.contains(item.id) ? item.summary : nil
-  }
+private func mailBatchConfirmationRecipients(_ summaries: [ChatMailReviewDraft]) -> String? {
   guard !summaries.isEmpty else { return nil }
   if summaries.count == 1, let only = summaries.first {
     var lines: [String] = []

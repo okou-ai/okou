@@ -92,7 +92,7 @@ private struct MailDraftCardContent: View {
   let phase: Loadable<ChatMailDraft?>
   var retrying = false
   @State private var showsDetails = false
-  @State private var confirmsSend = false
+  @State private var confirmsSend: ChatMailDraft?
   @State private var confirmsDiscard = false
 
   private var draft: ChatMailDraft? { phase.data.flatMap { $0 } }
@@ -157,7 +157,7 @@ private struct MailDraftCardContent: View {
         summary
       }
     }
-    .sheet(isPresented: $showsDetails) {
+    .sheet(isPresented: $showsDetails, onDismiss: { store.dismissGmailReview() }) {
       OkouApprovalSheet(title: String(localized: "Email")) {
         detailSections
       } footer: {
@@ -165,12 +165,18 @@ private struct MailDraftCardContent: View {
       }
       .sensoryFeedback(.success, trigger: attempt.sentCount)
       .confirmationDialog(
-        "Send this email?", isPresented: $confirmsSend, titleVisibility: .visible
-      ) {
-        Button("Send") { Task { await store.send() } }
+        "Send this email?",
+        isPresented: Binding(get: { confirmsSend != nil }, set: { if !$0 { confirmsSend = nil } }),
+        titleVisibility: .visible, presenting: confirmsSend
+      ) { draft in
+        Button("Send") {
+          let target = MailSendTarget(
+            id: store.id, summary: ChatMailReviewDraft(draft: draft), draft: draft)
+          Task { await store.send(reviewed: target) }
+        }
         Button("Cancel", role: .cancel) {}
-      } message: {
-        if let draft = draft { Text(verbatim: recipients(draft)) }
+      } message: { draft in
+        Text(verbatim: recipients(draft))
       }
       .confirmationDialog(
         "Discard this draft?", isPresented: $confirmsDiscard, titleVisibility: .visible
@@ -301,7 +307,10 @@ private struct MailDraftCardContent: View {
   }
 
   @ViewBuilder private var footerActions: some View {
-    if attempt.requiresReadback && phase.error == nil {
+    if let prompt = attempt.gmailReview, prompt.batchID == nil {
+      GmailSendReviewFooter(prompt: prompt, card: store)
+        .id(prompt.id)
+    } else if attempt.requiresReadback && phase.error == nil && !attempt.isReviewingGmail {
       Button("Check draft status") { Task { await store.refresh() } }
         .buttonStyle(OkouButtonStyle(isPrimary: false, isCapsule: true))
         .disabled(attempt.isWorking || isLoading)
@@ -311,7 +320,7 @@ private struct MailDraftCardContent: View {
           .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true, isCapsule: true))
           .disabled(attempt.isWorking || isLoading || attempt.requiresReadback)
         Button {
-          confirmsSend = true
+          confirmsSend = draft
         } label: {
           ChatSettingsActionLabel(title: "Send", isBusy: attempt.isWorking)
         }

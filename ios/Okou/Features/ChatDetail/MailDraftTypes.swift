@@ -9,6 +9,8 @@ struct MailDraftAttempt: Equatable {
   var requiresReadback = false
   var error: String?
   var sentCount = 0
+  var isReviewingGmail = false
+  var gmailReview: GmailSendReview?
   // A definite non-send rejection still requires a fresh read before explicit retry.
   var sendWasRejected = false
 }
@@ -101,6 +103,7 @@ struct MailDraftBatchResult: Equatable {
   var awaitingConfirmation = 0
   var skipped = 0
   var notStarted = 0
+  var deselected = Set<String>()
 
   var isClean: Bool {
     failed == 0 && awaitingConfirmation == 0 && notStarted == 0
