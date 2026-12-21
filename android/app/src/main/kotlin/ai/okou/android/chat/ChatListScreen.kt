@@ -24,6 +24,7 @@ import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.updateFocusOutline
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.SnapSpec
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
@@ -1962,7 +1963,13 @@ private fun ProjectRowContent(
     val target = if (collapsed) 0f else 1f
     val expansion =
         if (iconMotion == null) rememberUpdatedState(target)
-        else animateFloatAsState(target, iconMotion, label = "Project")
+        else {
+            // Keep the transition choice through unrelated refreshes. Even snap() waits for
+            // a frame, so show restored icons at their destination immediately.
+            val motion = remember(target) { iconMotion }
+            val animated = animateFloatAsState(target, motion, label = "Project")
+            if (motion is SnapSpec<*>) rememberUpdatedState(target) else animated
+        }
     val turn = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -90f else 90f
     val status = activity?.status ?: ChatRowStatus.None
     val colors = MaterialTheme.colorScheme

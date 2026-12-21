@@ -1948,7 +1948,13 @@ internal class ChatListRootTest : ChatListRootTestFixture() {
             project.performSemanticsAction(SemanticsActions.Expand)
             advance(48)
             val reversing = icons()
-            assertTrue(reversing != closed && reversing != open)
+            for (i in closed.indices) {
+                assertTrue("Icon $i continues moving", reversing[i] != closing[i])
+                assertTrue(
+                    "Icon $i reverses in place",
+                    reversing[i] != closed[i] && reversing[i] != open[i],
+                )
+            }
             compose.runOnIdle { animationScale.floatValue = 0f }
             compose.mainClock.advanceTimeByFrame()
             assertEquals(open, icons())

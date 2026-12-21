@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
@@ -427,6 +428,26 @@ class UiFocusAndTintConformanceTest {
     }
 
     @Test
+    fun projectIconsMatchTheFirstFrameOfAnImmediateExpansion() {
+        val expanded = mutableStateOf(emptySet<String>())
+        renderChatListScreen(state = { projectList() }, expandProjects = { expanded.value })
+        val header = compose.onNodeWithText("Research")
+        fun icons() = header.captureToImage().asAndroidBitmap()
+
+        val closed = icons()
+        compose.runWithManualClock {
+            compose.runOnIdle { expanded.value = setOf(ACTION_COLOR_PROJECT) }
+            compose.mainClock.advanceTimeByFrame()
+            compose.onNodeWithText("New chat in this Project").assertIsDisplayed()
+            val first = icons()
+            compose.mainClock.advanceTimeBy(250)
+            val settled = icons()
+            assertFalse(closed.sameAs(settled))
+            assertTrue("The icons must open with the child row", first.sameAs(settled))
+        }
+    }
+
+    @Test
     fun enabledRowUsesPrimaryContentAndHoverWithOnSurfaceKeyboardFocusInBothModes() =
         withTouchModeDisabled {
             compose.activityRule.scenario.recreate()
@@ -435,7 +456,7 @@ class UiFocusAndTintConformanceTest {
             renderChatListScreen(
                 dark = { dark.value },
                 state = { uiState.value },
-                expandProjects = setOf(ACTION_COLOR_PROJECT),
+                expandProjects = { setOf(ACTION_COLOR_PROJECT) },
             )
 
             val action = compose.onNodeWithText("New chat in this Project")
@@ -485,7 +506,7 @@ class UiFocusAndTintConformanceTest {
             state = { uiState.value },
             newChat = { clicks += it },
             newChatEnabled = { false },
-            expandProjects = setOf(ACTION_COLOR_PROJECT),
+            expandProjects = { setOf(ACTION_COLOR_PROJECT) },
         )
 
         val action = compose.onNodeWithText("New chat in this Project")
@@ -547,7 +568,7 @@ class UiFocusAndTintConformanceTest {
         renderChatListScreen(
             state = { uiState.value },
             newChatEnabled = { enabledState.value },
-            expandProjects = setOf(ACTION_COLOR_PROJECT),
+            expandProjects = { setOf(ACTION_COLOR_PROJECT) },
             performRowAction = { id, action ->
                 assertEquals(ACTION_COLOR_CHAT_A, id)
                 assertEquals(ChatRowAction.Archive, action)
@@ -658,7 +679,7 @@ class UiFocusAndTintConformanceTest {
         newChatEnabled: () -> Boolean = { true },
         chatActionsEnabled: () -> Boolean = { true },
         forYou: () -> ForYouEntry? = { null },
-        expandProjects: Set<String> = emptySet(),
+        expandProjects: () -> Set<String> = { emptySet() },
     ) {
         compose.setContent {
             val content: @Composable () -> Unit = {
@@ -695,7 +716,7 @@ class UiFocusAndTintConformanceTest {
                     startupPending = false,
                     startupRecovery = null,
                     forYou = forYou(),
-                    expandProjects = expandProjects,
+                    expandProjects = expandProjects(),
                     feedback = {},
                 )
             }
