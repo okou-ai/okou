@@ -459,11 +459,25 @@ class ArtifactZipPreviewUiTest {
     }
 
     @Test
-    fun hidesExportWhenOnlyTheLocalZipHeaderMarksTheEntryEncrypted() {
-        val archive = buildZipBytes(listOf("locked.txt" to byteArrayOf(1)))
-        // Set the encryption flag in the local header only. The directory still lists a plain file.
+    fun hidesExportForAnExternalOnlyEntryMarkedEncryptedInTheLocalHeader() {
+        val archive = buildZipBytes(listOf("locked.docx" to byteArrayOf(1)))
         archive[6] = (archive[6].toInt() or 1).toByte()
         mountZipArtifact(archive) { _, _ ->
+            waitTag("artifact_zip_all_encrypted_notice")
+            openEntry("locked.docx")
+            waitText(str(ArtifactsR.string.artifact_zip_entry_encrypted))
+            toolbarMore().assertDoesNotExist()
+            compose.onNodeWithTag("artifact_open_with_button").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun hidesExportWhenReadingRevealsEncryptionAfterIndexing() {
+        val archive = buildZipBytes(listOf("locked.txt" to byteArrayOf(1)))
+        mountZipArtifact(archive) { model, id ->
+            val indexed = model.observePreview(id).value?.content as ArtifactContent.Zip
+            archive[6] = (archive[6].toInt() or 1).toByte()
+            indexed.file.writeBytes(archive)
             openEntry("locked.txt")
             waitText(str(ArtifactsR.string.artifact_zip_entry_encrypted))
             toolbarMore().assertDoesNotExist()

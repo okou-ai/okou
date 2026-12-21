@@ -376,7 +376,7 @@ object ZipArchiveReader {
         }
         val scan =
             try {
-                scanCentralDirectory(file, maxEntries)
+                scanCentralDirectory(file, maxEntries, checkActive)
             } catch (_: IOException) {
                 return ZipInspectResult.Corrupt
             } catch (_: SecurityException) {
@@ -417,9 +417,6 @@ object ZipArchiveReader {
                     val filename =
                         if (lastSlash >= 0) normalized.substring(lastSlash + 1) else normalized
                     if (filename.isEmpty()) continue
-                    val isEncrypted =
-                        (record.gpbf and GPBF_ENCRYPTED) != 0 ||
-                            record.compressionMethod == COMPRESSION_AES
                     val entry =
                         ZipArchiveEntry(
                             index = index,
@@ -429,7 +426,7 @@ object ZipArchiveReader {
                             filename = filename,
                             uncompressedSize = record.uncompressedSize.coerceAtLeast(0L),
                             compressedSize = record.compressedSize.coerceAtLeast(0L),
-                            isEncrypted = isEncrypted,
+                            isEncrypted = record.isEncrypted,
                             compressionMethod = record.compressionMethod,
                             kind = classifyEntry(filename),
                             mimeType = mimeTypeForEntry(filename),
@@ -723,6 +720,12 @@ object ZipArchiveReader {
         data object Failed : EntryPayloadOpen
     }
 
+    private fun marksEncryption(flags: Int, method: Int): Boolean =
+        (flags and GPBF_ENCRYPTED) != 0 || method == COMPRESSION_AES
+
+    private fun ByteBuffer.localHeaderMarksEncryption(): Boolean =
+        marksEncryption(getShort(6).toInt(), getShort(8).toInt())
+
     private fun openValidatedEntryPayload(
         raf: RandomAccessFile,
         entry: ZipArchiveEntry,
@@ -732,7 +735,7 @@ object ZipArchiveReader {
         if (!isStored && !isDeflated) return EntryPayloadOpen.Failed
         val fileLength = raf.length()
         val lfhOffset = entry.localHeaderOffset
-        if (lfhOffset < 0L || lfhOffset + LOCAL_HEADER_FIXED_SIZE > fileLength) {
+        if (lfhOffset < 0L || lfhOffset > fileLength - LOCAL_HEADER_FIXED_SIZE) {
             return EntryPayloadOpen.Failed
         }
         val lfh = ByteArray(LOCAL_HEADER_FIXED_SIZE)
@@ -740,10 +743,8 @@ object ZipArchiveReader {
         raf.readFully(lfh)
         val lfhBuf = ByteBuffer.wrap(lfh).order(ByteOrder.LITTLE_ENDIAN)
         if (lfhBuf.getInt(0) != LOCAL_HEADER_SIGNATURE) return EntryPayloadOpen.Failed
-        val lfhGpbf = lfhBuf.getShort(6).toInt() and 0xFFFF
-        if ((lfhGpbf and GPBF_ENCRYPTED) != 0) return EntryPayloadOpen.Encrypted
+        if (lfhBuf.localHeaderMarksEncryption()) return EntryPayloadOpen.Encrypted
         val lfhMethod = lfhBuf.getShort(8).toInt() and 0xFFFF
-        if (lfhMethod == COMPRESSION_AES) return EntryPayloadOpen.Encrypted
         if (lfhMethod != entry.compressionMethod) return EntryPayloadOpen.Failed
         val lfhNameLen = lfhBuf.getShort(26).toInt() and 0xFFFF
         val lfhExtraLen = lfhBuf.getShort(28).toInt() and 0xFFFF
@@ -932,6 +933,7 @@ object ZipArchiveReader {
 
     private data class CentralDirRecord(
         val gpbf: Int,
+        val isEncrypted: Boolean,
         val compressionMethod: Int,
         val crc32: Long,
         val compressedSize: Long,
@@ -955,7 +957,11 @@ object ZipArchiveReader {
         data object Corrupt : CentralDirScan
     }
 
-    private fun scanCentralDirectory(file: File, maxEntries: Int): CentralDirScan {
+    private fun scanCentralDirectory(
+        file: File,
+        maxEntries: Int,
+        checkActive: () -> Unit,
+    ): CentralDirScan {
         RandomAccessFile(file, "r").use { raf ->
             val fileLength = raf.length()
             if (fileLength < EOCD_MIN_SIZE) return CentralDirScan.Corrupt
@@ -1034,8 +1040,12 @@ object ZipArchiveReader {
             raf.readFully(cdBytes)
             val cdBuf = ByteBuffer.wrap(cdBytes).order(ByteOrder.LITTLE_ENDIAN)
             val records = ArrayList<CentralDirRecord>(totalEntries.toInt())
+            // Entries without a preview can be exported directly from the listing metadata.
+            // Check both headers before offering export, without reading the entry payload.
+            val prefix = ByteBuffer.allocate(10).order(ByteOrder.LITTLE_ENDIAN)
             var cursor = 0
             for (i in 0 until totalEntries.toInt()) {
+                checkActive()
                 if (cursor + CENTRAL_DIR_FIXED_SIZE > cdBytes.size) return CentralDirScan.Corrupt
                 if (cdBuf.getInt(cursor) != CENTRAL_DIR_SIGNATURE) return CentralDirScan.Corrupt
                 val gpbf = cdBuf.getShort(cursor + 8).toInt() and 0xFFFF
@@ -1076,14 +1086,25 @@ object ZipArchiveReader {
                     uncompressedSize < 0L ||
                         compressedSize < 0L ||
                         localHeaderOffset < 0L ||
-                        localHeaderOffset + LOCAL_HEADER_FIXED_SIZE > fileLength
+                        localHeaderOffset > fileLength - LOCAL_HEADER_FIXED_SIZE
                 ) {
                     return CentralDirScan.Corrupt
                 }
 
+                if (localHeaderOffset >= tailStart) {
+                    tailBuf.position((localHeaderOffset - tailStart).toInt())
+                    tailBuf.get(prefix.array())
+                } else {
+                    raf.seek(localHeaderOffset)
+                    raf.readFully(prefix.array())
+                }
+                val validSignature = prefix.getInt(0) == LOCAL_HEADER_SIGNATURE
+                if (i == 0 && !validSignature) return CentralDirScan.Corrupt
+                val localEncrypted = validSignature && prefix.localHeaderMarksEncryption()
                 records.add(
                     CentralDirRecord(
                         gpbf = gpbf,
+                        isEncrypted = marksEncryption(gpbf, method) || localEncrypted,
                         compressionMethod = method,
                         crc32 = crc32,
                         compressedSize = compressedSize,
@@ -1094,13 +1115,6 @@ object ZipArchiveReader {
                     ),
                 )
                 cursor = nextCursor
-            }
-            if (records.isNotEmpty()) {
-                val sigBytes = ByteArray(4)
-                raf.seek(records.first().localHeaderOffset)
-                raf.readFully(sigBytes)
-                val sig = ByteBuffer.wrap(sigBytes).order(ByteOrder.LITTLE_ENDIAN).getInt(0)
-                if (sig != LOCAL_HEADER_SIGNATURE) return CentralDirScan.Corrupt
             }
             return CentralDirScan.Parsed(records)
         }
