@@ -466,6 +466,24 @@ async function mailGetProviderDraft(
     : await gmailGetDraft({ ...args, gmailDraftId: args.draftId }, signal);
 }
 
+function hasMailScopes(
+  slug: MailConnectorSlug,
+  runtimeMethod: MailConnection["runtimeMethod"],
+  scopes: readonly string[] | null,
+): boolean {
+  if (scopes === null) {
+    return true;
+  }
+  if (slug === "outlook-mail") {
+    return outlookHasRequiredMailScopes(scopes);
+  }
+  if (slug === "gmail") {
+    // Filter management is independent of the grant used for Gmail drafts.
+    return scopes.includes("https://www.googleapis.com/auth/gmail.modify");
+  }
+  return connectorAuthMethodHasRequiredScopes(runtimeMethod.method, scopes);
+}
+
 const loadMailConnections$ = command(
   async (
     { set },
@@ -543,14 +561,11 @@ const loadMailConnections$ = command(
           oauthScopes,
           stateRevision: row.stateRevision,
           storageVersion: access.storageVersion,
-          scopesReady:
-            oauthScopes === null ||
-            (row.connectorSlug === "outlook-mail"
-              ? outlookHasRequiredMailScopes(oauthScopes)
-              : connectorAuthMethodHasRequiredScopes(
-                  runtimeMethod.method,
-                  oauthScopes,
-                )),
+          scopesReady: hasMailScopes(
+            row.connectorSlug,
+            runtimeMethod,
+            oauthScopes,
+          ),
           tokenExpiresAt: row.tokenExpiresAt,
         },
       ];

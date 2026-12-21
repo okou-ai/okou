@@ -777,7 +777,9 @@ describe("POST /api/mail/drafts/link", () => {
     await expect(draftOf(actor, mailDraftId)).resolves.toMatchObject(expected);
   });
 
-  it("mail-027 uses a healthy Gmail connection with its provider-granted scope", async () => {
+  it("mail-027 keeps Gmail drafts usable without filter access in preview", async () => {
+    mockEnv("ENV", "preview");
+    mockEnv("APP_URL", "https://staging-app.omby.ai");
     const { actor, gmail, thread } = await gmailMember();
     mockGmail(gmail.token, { "r-draft": gmailJson("r-draft") });
     const saved = await gmailAccounts(actor);
@@ -792,6 +794,24 @@ describe("POST /api/mail/drafts/link", () => {
     const response = await link(actor, thread.id, "r-draft");
     expect(response.status).toBe(200);
   });
+  it("rejects a Gmail grant that only permits filter management", async () => {
+    const actor = bdd.user();
+    const gmail = await connectGmail(actor, {
+      grantedScope: "https://www.googleapis.com/auth/gmail.settings.filters",
+    });
+    const thread = await chats.createThread(actor, { model: null });
+    let reads = 0;
+    mockGmail(gmail.token, {
+      "r-draft": () => {
+        reads++;
+        return HttpResponse.json(gmailDraftResource("r-draft"));
+      },
+    });
+    const response = await link(actor, thread.id, "r-draft");
+    expect(response.status).toBe(409);
+    expect(reads).toBe(0);
+  });
+
   it("mail-028 rejects a known-insufficient Gmail grant before provider access", async () => {
     const actor = bdd.user();
     const gmail = await connectGmail(actor, { grantedScope: "" });

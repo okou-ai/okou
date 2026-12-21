@@ -419,8 +419,43 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
     });
   });
 
+  it("requests filter access from the ordinary Gmail connector in preview", async () => {
+    configureClient("GOOGLE", "google-test-client-id");
+    mockEnv("ENV", "preview");
+    mockEnv("APP_URL", "https://staging-app.omby.ai");
+    signIn();
+
+    const { url } = await start("gmail");
+    expect(url.searchParams.get("redirect_uri")).toBe(
+      "https://staging-app.omby.ai/connectors/gmail/callback",
+    );
+    expect(url.searchParams.get("scope")?.split(" ")).toStrictEqual([
+      "https://www.googleapis.com/auth/gmail.modify",
+      "https://www.googleapis.com/auth/gmail.settings.filters",
+      "openid",
+      "email",
+      "profile",
+    ]);
+  });
+
+  it("keeps Gmail MCP on its own grant in preview", async () => {
+    configureClient("GOOGLE", "google-test-client-id");
+    mockEnv("ENV", "preview");
+    mockEnv("APP_URL", "https://staging-app.omby.ai");
+    await signInWithSwitch(FeatureSwitchKey.GmailMcpConnector);
+
+    const { url } = await start("google-gmail-mcp");
+    expect(url.searchParams.get("scope")?.split(" ")).toStrictEqual([
+      "https://www.googleapis.com/auth/gmail.modify",
+      "openid",
+      "email",
+      "profile",
+    ]);
+  });
+
   it("connectors-oauth-start-014 reuses the direct Okou redirect URI for a Google token exchange", async () => {
     configureClient("GOOGLE", "google-test-client-id");
+    mockEnv("ENV", "production");
     const requests = mockTokenEndpoint("https://oauth2.googleapis.com/token", {
       ...tokens,
       scope: "https://www.googleapis.com/auth/gmail.modify",
@@ -434,6 +469,12 @@ describe("POST /api/connectors/:connectorSlug/oauth/start", () => {
 
     const started = await connectThroughApp("gmail");
 
+    expect(started.url.searchParams.get("scope")?.split(" ")).toStrictEqual([
+      "https://www.googleapis.com/auth/gmail.modify",
+      "openid",
+      "email",
+      "profile",
+    ]);
     expect(started.url.searchParams.get("redirect_uri")).toBe(
       appCallback("gmail"),
     );

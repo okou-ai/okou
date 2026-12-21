@@ -34,6 +34,7 @@ import {
 } from "@okouai/connectors/connector-config";
 
 import type { ConnectorCatalogAuthMethod } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
+import { env } from "../../lib/env";
 import { singleton } from "../../lib/singleton";
 import {
   authMethodDetailForCatalog,
@@ -407,7 +408,29 @@ function deviceStartOptions(
   return Object.keys(options).length === 0 ? undefined : options;
 }
 
+const GMAIL_FILTER_SCOPE =
+  "https://www.googleapis.com/auth/gmail.settings.filters";
+
+function authCodeScopes(
+  connectorSlug: ConnectorSlug,
+  authMethodId: ConnectorAuthMethodId,
+  scopes: readonly string[],
+): string[] {
+  // Google verification runs on preview before the shared catalog can
+  // request filter access in production. Keep the accepted entry immutable.
+  if (
+    connectorSlug === "gmail" &&
+    authMethodId === "oauth" &&
+    env("ENV") === "preview" &&
+    !scopes.includes(GMAIL_FILTER_SCOPE)
+  ) {
+    return [...scopes, GMAIL_FILTER_SCOPE];
+  }
+  return [...scopes];
+}
+
 function runtimeMethod(
+  connectorSlug: ConnectorSlug,
   method: ConnectorCatalogAuthMethod,
 ): ConnectorAuthMethodRuntimeConfig {
   const access = runtimeAccess(method.access);
@@ -474,7 +497,7 @@ function runtimeMethod(
         storage,
         grant: {
           kind: "auth-code",
-          scopes: [...method.grant.scopes],
+          scopes: authCodeScopes(connectorSlug, method.id, method.grant.scopes),
           callbackOrigin: method.grant.callbackOrigin,
           outputs: outputBindings(method.grant.outputs),
         },
@@ -579,7 +602,7 @@ function runtimeConnectorMethods(
       runtimeMethodEntry({
         connectorSlug,
         catalogMethod,
-        method: runtimeMethod(method),
+        method: runtimeMethod(connectorSlug, method),
       }),
     );
   }
