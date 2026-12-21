@@ -4643,6 +4643,58 @@ data class ChatThreadUsageRequest(
 )
 
 @Serializable
+enum class ChatResponseFeedbackRequestRating {
+    @SerialName("up") UP,
+    @SerialName("down") DOWN,
+}
+
+@Serializable
+enum class ChatResponseFeedbackRequestReasonsItem {
+    @SerialName("inaccurate") INACCURATE,
+    @SerialName("instructions") INSTRUCTIONS,
+    @SerialName("incomplete") INCOMPLETE,
+    @SerialName("formatting") FORMATTING,
+    @SerialName("slow") SLOW,
+    @SerialName("other") OTHER,
+}
+
+@Serializable
+data class ChatResponseFeedbackRequest(
+    val `rating`: ChatResponseFeedbackRequestRating,
+    val `reasons`: List<ChatResponseFeedbackRequestReasonsItem>,
+    val `comment`: String,
+)
+
+@Serializable
+enum class ChatResponseFeedbackRating {
+    @SerialName("up") UP,
+    @SerialName("down") DOWN,
+}
+
+@Serializable
+enum class ChatResponseFeedbackReasonsItem {
+    @SerialName("inaccurate") INACCURATE,
+    @SerialName("instructions") INSTRUCTIONS,
+    @SerialName("incomplete") INCOMPLETE,
+    @SerialName("formatting") FORMATTING,
+    @SerialName("slow") SLOW,
+    @SerialName("other") OTHER,
+}
+
+@Serializable
+data class ChatResponseFeedback(
+    val `rating`: ChatResponseFeedbackRating,
+    val `reasons`: List<ChatResponseFeedbackReasonsItem>,
+    val `comment`: String,
+    val `runId`: String,
+)
+
+@Serializable
+data class ChatResponseFeedbackList(
+    val `feedback`: List<ChatResponseFeedback>,
+)
+
+@Serializable
 data class SettledRunUsageBreakdownItemProvidersItem(
     val `provider`: String,
     val `displayName`: String? = null,

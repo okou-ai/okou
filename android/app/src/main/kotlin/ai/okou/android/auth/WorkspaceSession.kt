@@ -42,6 +42,7 @@ import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.AssistantRecoveryService
 import ai.okou.android.chat.CanonicalRealtimeService
 import ai.okou.android.chat.CanonicalRemoteDeviceActionService
+import ai.okou.android.chat.CanonicalResponseFeedbackService
 import ai.okou.android.chat.CanonicalVoiceService
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatAttachmentService
@@ -59,6 +60,7 @@ import ai.okou.android.chat.HistoryPage
 import ai.okou.android.chat.InputObservation
 import ai.okou.android.chat.RealtimeService
 import ai.okou.android.chat.RemoteDeviceActionService
+import ai.okou.android.chat.ResponseFeedbackService
 import ai.okou.android.chat.RunControlService
 import ai.okou.android.chat.SearchArtifactHit
 import ai.okou.android.chat.SearchArtifactPage
@@ -291,6 +293,8 @@ private constructor(
     override val conversationRunUsage = ConversationRunUsageService { threadId, runIds ->
         api.chatThreadUsage(threadId, runIds).runs.associate { it.runId to it.usage }
     }
+
+    override val responseFeedback: ResponseFeedbackService = CanonicalResponseFeedbackService(api)
 
     override val composerWorkflowService: ComposerWorkflowService
         get() = workflowService.composer

@@ -89,4 +89,19 @@
         <item quantity="many">%1$d citas</item>
         <item quantity="other">%1$d citas</item>
     </plurals>
+    <string name="response_feedback_good">Buena respuesta</string>
+    <string name="response_feedback_bad">Mala respuesta</string>
+    <string name="response_feedback_title">¿Qué se podría mejorar?</string>
+    <string name="response_feedback_reasons">Motivos (opcionales)</string>
+    <string name="response_feedback_formatting">Formato deficiente</string>
+    <string name="response_feedback_inaccurate">Resultado incorrecto</string>
+    <string name="response_feedback_incomplete">Contenido incompleto</string>
+    <string name="response_feedback_instructions">No siguió las instrucciones</string>
+    <string name="response_feedback_other">Otro</string>
+    <string name="response_feedback_slow">Demasiado lento o bloqueado</string>
+    <string name="response_feedback_comment">Comentario adicional (opcional)</string>
+    <string name="response_feedback_count">%1$d / %2$d</string>
+    <string name="response_feedback_submit">Enviar comentarios</string>
+    <string name="response_feedback_load_failed">No se pudieron cargar los comentarios.</string>
+    <string name="response_feedback_save_failed">No se pudieron guardar los comentarios.</string>
 </resources>

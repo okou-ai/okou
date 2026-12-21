@@ -1274,7 +1274,7 @@ private fun WorkspaceConversationTranscriptHost(
                                 }
                             }
                         } else null,
-                    usageAuthorized = frame.workspaceReady,
+                    remoteAccessVerified = frame.workspaceReady,
                     debugRunLinksEnabled = models.debugRunLinksEnabled,
                     htmlPreviewEnabled = models.htmlPreviewEnabled,
                     chatFormsEnabled = models.chatFormsEnabled,

@@ -170,6 +170,7 @@ internal constructor(
     internal val followupKey: String? = null,
     internal val inputReceipts: Map<String, FollowupDelivery> = emptyMap(),
     internal val optionsSelections: Map<String, ChatOptionsSelection> = emptyMap(),
+    internal val responseRunIds: Set<String> = emptySet(),
 ) {
     internal fun searchMessage(sequence: Long): HistoryMessage? = messages.firstOrNull {
         it.sourceSeqId == sequence && it.visibleInConversation() && it.id !in pendingInputIds
@@ -225,6 +226,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
         val workflowId = row.workflowRecap?.workflowId ?: continue
         row.runId?.let { latestRecaps[it to workflowId] = row.id }
     }
+    val responseRunIds = mutableSetOf<String>()
     var previousModelRun: String? = null
     var previousModel: HistoryModelSelection? = null
     var runStartedAt: Long? = null
@@ -289,6 +291,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
                     val recap = row.workflowRecap
                     val content = row.content
                     val runId = row.runId
+                    if (runId != null && !content.isNullOrBlank()) responseRunIds.add(runId)
                     if (recap != null) {
                         val workflowId = recap.workflowId
                         if (
@@ -383,6 +386,7 @@ fun projectHistory(checkpoint: HistoryCheckpoint): HistoryTranscript {
         followupKey = timeline.followupKey,
         inputReceipts = inputReceipts,
         optionsSelections = optionsSelections,
+        responseRunIds = responseRunIds,
     )
 }
 

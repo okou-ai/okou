@@ -469,7 +469,7 @@ class ChatListModel(
                 mutable.value.canConfirmCachedRead(id, confirmation.readBoundary)
             },
             runUsageService = runUsageService,
-            usageAuthorized = remoteAccessVerified,
+            remoteAccessVerified = remoteAccessVerified,
         )
     private val mutableShareVisit = MutableStateFlow<ConversationShareVisit?>(null)
     internal val shareVisit = mutableShareVisit.asStateFlow()

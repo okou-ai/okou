@@ -52,6 +52,7 @@ internal data class ConversationTurns(
 internal data class ConversationTurnActions(
     val runId: String? = null,
     val reply: ConversationReplyTarget? = null,
+    val latestResponse: Boolean = false,
 ) {
     init {
         require(runId == null || runId.isNotBlank()) { "Turn action runId must not be blank" }
@@ -198,6 +199,7 @@ internal fun conversationTurns(
 
     var nextInput: HistoryMessage? = null
     var latestTurn = true
+    val respondingRuns = mutableSetOf<String>()
     var completion: ConversationCompletion? = null
     val reversedMessages = buildList {
         for (turn in turns.asReversed()) {
@@ -288,7 +290,14 @@ internal fun conversationTurns(
             }
             val turnActions =
                 if (turnRunId != null || replyTarget != null) {
-                    ConversationTurnActions(runId = turnRunId, reply = replyTarget)
+                    ConversationTurnActions(
+                        runId = turnRunId,
+                        reply = replyTarget,
+                        latestResponse =
+                            turnRunId != null &&
+                                replyTarget != null &&
+                                respondingRuns.add(turnRunId),
+                    )
                 } else {
                     null
                 }
