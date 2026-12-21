@@ -51,6 +51,9 @@ const BALLOON_SETTLE_TOLERANCE_CAP_MIB: u32 = 256;
 const BALLOON_SETTLE_TOLERANCE_TARGET_DIVISOR: u32 = 8;
 const BALLOON_SEVERE_DEFICIT_MIN_MIB: u32 = 256;
 const BALLOON_PRESSURE_LIMITED_REASON: &str = "pressure_limited_partial_reclaim";
+const ACTUAL_NOT_PROGRESSING: &str = "actual_not_progressing";
+const CACHED_RESERVE_INSUFFICIENT: &str = "cached_available_reserve_insufficient";
+const FRESH_RESERVE_INSUFFICIENT: &str = "fresh_guest_available_reserve_insufficient";
 pub(super) const BYTES_PER_MIB: i64 = 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -226,7 +229,7 @@ impl BalloonSettleSummary {
         };
 
         if last_actual_mib <= previous_actual_mib {
-            return BalloonProgressExtensionDecision::Ineligible("actual_not_progressing");
+            return BalloonProgressExtensionDecision::Ineligible(ACTUAL_NOT_PROGRESSING);
         }
 
         let (Some(free_mib), Some(available_mib)) =
@@ -236,9 +239,7 @@ impl BalloonSettleSummary {
         };
 
         if available_mib < i64::from(deficit_mib) + balloon::PRESSURE_AVAILABLE_MIB {
-            return BalloonProgressExtensionDecision::Ineligible(
-                "cached_available_reserve_insufficient",
-            );
+            return BalloonProgressExtensionDecision::Ineligible(CACHED_RESERVE_INSUFFICIENT);
         }
 
         if free_mib >= i64::from(deficit_mib) {
@@ -330,6 +331,15 @@ fn log_balloon_settle_timeout(
     summary: &BalloonSettleSummary,
     outcome: &SandboxParkOutcome,
 ) {
+    // The supervisor reports these policy rejections after preparation and
+    // cancellation checks determine the final disposition.
+    if matches!(
+        summary.progress_extension_blocker,
+        Some(ACTUAL_NOT_PROGRESSING | CACHED_RESERVE_INSUFFICIENT | FRESH_RESERVE_INSUFFICIENT)
+    ) {
+        return;
+    }
+
     macro_rules! emit_timeout {
         ($level:expr) => {
             tracing::event!(
@@ -580,7 +590,7 @@ pub(super) async fn wait_for_balloon_with_optional_handoff(
                             }
                             FreshGuestMemorySnapshotResult::Snapshot(snapshot) => {
                                 summary.record_terminal_guest_memory_probe(
-                                    "fresh_guest_available_reserve_insufficient",
+                                    FRESH_RESERVE_INSUFFICIENT,
                                     Some(snapshot),
                                 );
                                 return balloon_settle_deadline_result(

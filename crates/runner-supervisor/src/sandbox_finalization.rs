@@ -900,7 +900,7 @@ async fn finalize_sandbox_for_completion_inner(
             match &reason {
                 sandbox::SandboxParkNonReusableReason::SevereMemoryRetention(diagnostics) => {
                     let guest = diagnostics.guest_memory_snapshot;
-                    warn!(
+                    info!(
                         run_id = %run_id,
                         sandbox_id = %sandbox_id,
                         runner_id = %runner_id,
