@@ -1174,8 +1174,9 @@ After cancellation or failure, a retry revalidates the cached APK or offers
 another download if needed.
 Activity recreation retains work. OS process termination can interrupt it.
 A later launch checks the installed version, discards partial files and offers
-explicit retry or revalidates a completed APK. Before its first install, the new
-process releases uncommitted self-update sessions left by the previous process.
+explicit retry or revalidates a completed APK. Before the first APK recovery
+or download, the new process releases uncommitted self-update sessions so
+their staged copies do not consume space needed for a replacement download.
 Android retains control of submitted sessions.
 
 After validating the release tag against the checked-out source,
