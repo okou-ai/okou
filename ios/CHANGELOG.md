@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.115.3](https://github.com/okou-ai/okou/compare/ios-v0.115.2...ios-v0.115.3) (2026-12-21)
+
+
+### CI
+
+* **ios:** run iphone 18 pro simulator tests on ios 27.2 ([#58229](https://github.com/okou-ai/okou/issues/58229)) ([86f7901](https://github.com/okou-ai/okou/commit/86f7901d90a121470e42b34857b213b287473b28))
+
 ## [0.115.2](https://github.com/okou-ai/okou/compare/ios-v0.115.1...ios-v0.115.2) (2026-12-21)
 
 

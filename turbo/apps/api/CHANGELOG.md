@@ -11,6 +11,13 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.95.2](https://github.com/okou-ai/okou/compare/api-v3.95.1...api-v3.95.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* **api:** stop querying claude subscription usage ([#58236](https://github.com/okou-ai/okou/issues/58236)) ([220b7ea](https://github.com/okou-ai/okou/commit/220b7eafff9eeae77220f80d959f2f92e1a97dfe))
+
 ## [3.95.1](https://github.com/okou-ai/okou/compare/api-v3.95.0...api-v3.95.1) (2026-12-21)
 
 
