@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import type { R2Bucket } from "@cloudflare/workers-types";
+
 import type { ApiDb } from "./db-types";
 import { singleton } from "./singleton";
 
@@ -14,10 +16,18 @@ export type RequestRoute =
   | { readonly path_template: string }
   | { readonly request_kind: "cors_preflight" | "client_upgrade" | "unknown" };
 
+export interface StorageBindings {
+  readonly USER_STORAGES_BUCKET?: R2Bucket;
+  readonly PUBLIC_ARTIFACTS_BUCKET?: R2Bucket;
+  readonly PRIVATE_ARTIFACTS_BUCKET?: R2Bucket;
+  readonly HOSTED_SITES_BUCKET?: R2Bucket;
+}
+
 /** Worker request bindings and lifecycle hooks. */
 export interface RequestRuntime {
   /** Application work, including waitUntil tasks, can outlive the HTTP client. */
   readonly signal: AbortSignal;
+  readonly storage: StorageBindings;
   /** The host owns the client-certificate private key and TLS handshake. */
   readonly gcpMtls?: {
     readonly fetch: (url: string, init: RequestInit) => Promise<Response>;

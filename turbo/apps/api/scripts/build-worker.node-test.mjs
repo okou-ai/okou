@@ -10,6 +10,7 @@ import { test } from "node:test";
 import { build } from "esbuild";
 import { SignJWT } from "jose";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+import { workerBuildOptions } from "./worker-build-options.mjs";
 import { bundleWorker } from "./worker-modules.mjs";
 import { workerRequireBanner } from "./worker-bundle-banner.mjs";
 import { lowerSchemas, workerSchemas } from "./worker-schemas.mjs";
@@ -255,6 +256,94 @@ test("Worker authenticates Google Pub/Sub pushes with the configured audience", 
   const rejected = await push("gmail", forms);
   assert.equal(rejected.status, 401);
   assert.deepEqual(await rejected.json(), { error: "Unauthorized" });
+});
+
+test("Worker keeps same-key objects isolated in all four R2 buckets", async (t) => {
+  const { outputFiles } = await build({
+    ...workerBuildOptions(apiRoot),
+    write: false,
+    stdin: {
+      resolveDir: apiRoot,
+      contents: `
+        import { createStore } from "ccstate";
+        import { withRequestRuntime } from "./src/lib/request-runtime";
+        import {
+          putS3Object, downloadS3Buffer, deleteS3Objects, s3ObjectHead, s3ObjectHead$,
+          putHostedSitesS3Object, downloadHostedSitesS3Buffer, headHostedSiteFileSize$,
+        } from "./src/signals/external/s3";
+        export default {
+          fetch({ signal }, storage) {
+            return withRequestRuntime({ signal, storage }, async () => {
+              const store = createStore();
+              await store.get(putS3Object("private", "file", "secret", "text/plain", {
+                metadata: { visibility: "internal" },
+              }));
+              await store.get(putS3Object("public", "file", "shared", "text/plain"));
+              await store.get(putS3Object("user", "file", "user data", "text/plain"));
+              await store.get(putHostedSitesS3Object("sites", "file", "site data", "text/html"));
+              const head = await store.set(s3ObjectHead$, "private", "file", signal);
+              await store.get(deleteS3Objects("public", ["file"], signal));
+              return Response.json({
+                head,
+                contents: (await store.get(downloadS3Buffer("private", "file"))).toString(),
+                user: (await store.get(downloadS3Buffer("user", "file"))).toString(),
+                siteSize: await store.set(headHostedSiteFileSize$, "sites", "file", signal),
+                site: (await store.get(downloadHostedSitesS3Buffer("sites", "file"))).toString(),
+                removed: await store.get(s3ObjectHead("public", "file")),
+              });
+            });
+          },
+        };
+      `,
+    },
+  });
+  const runtime = new Miniflare(
+    convertV4MiniflareOptions({
+      name: "worker-storage",
+      compatibilityDate: "2026-09-02",
+      compatibilityFlags: ["nodejs_compat"],
+      cf: false,
+      telemetry: { enabled: false },
+      modules: true,
+      script: outputFiles[0].text,
+      r2Buckets: [
+        "PRIVATE_ARTIFACTS_BUCKET",
+        "PUBLIC_ARTIFACTS_BUCKET",
+        "USER_STORAGES_BUCKET",
+        "HOSTED_SITES_BUCKET",
+      ],
+      bindings: {
+        API_VALIDATED_ENV: JSON.stringify({
+          ENV: "preview",
+          GIT_COMMIT_SHA: "worker-test",
+          R2_USER_STORAGES_BUCKET_NAME: "user",
+          R2_HOSTED_SITES_BUCKET_NAME: "sites",
+          R2_PRIVATE_ARTIFACTS_BUCKET_NAME: "private",
+          R2_USER_ARTIFACTS_BUCKET_NAME: "public",
+        }),
+      },
+      outboundService() {
+        throw new Error("Bound R2 operations must stay inside the Worker");
+      },
+    }),
+  );
+  t.after(() => {
+    return runtime.dispose();
+  });
+  const response = await runtime.dispatchFetch("https://api.test/storage");
+  assert.equal(response.status, 200);
+  const { head, contents, removed, user, site, siteSize } =
+    await response.json();
+  assert.equal(user, "user data");
+  assert.equal(site, "site data");
+  assert.equal(siteSize, 9);
+  assert.equal(contents, "secret");
+  assert.equal(head.contentType, "text/plain");
+  assert.equal(head.metadata.visibility, "internal");
+  assert.match(head.etag, /^".+"$/);
+  assert.equal(removed.kind, "missing");
+  const privateBucket = await runtime.getR2Bucket("PRIVATE_ARTIFACTS_BUCKET");
+  assert.equal(await (await privateBucket.get("file")).text(), "secret");
 });
 
 test("Worker pg shim preserves real JS client initialization without connecting", () => {
