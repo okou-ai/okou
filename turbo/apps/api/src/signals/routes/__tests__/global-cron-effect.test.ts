@@ -485,7 +485,9 @@ describe("chat event snapshots", () => {
   const context = testContext();
   const { bdd, chat, headers, events, sendAuto, coldStartRows } =
     createChatEventSnapshotFixture(context);
-  it("ignores a cross-thread replay until the thread has an event to snapshot", async () => {
+  const { shares, signIn, threadWithMessage, setupVisibilityStorage } =
+    createThreadSharingFixture(context);
+  it("shares a selected archived message and snapshots the replaying thread only after a new event", async () => {
     const operator = await setupApp({
       context,
       routes: [
@@ -511,14 +513,15 @@ describe("chat event snapshots", () => {
       return result.body;
     };
 
-    bdd.acceptStorageWrites();
+    setupVisibilityStorage();
     const owner = bdd.user();
+    const source = await threadWithMessage(owner);
     const input = {
       prompt: "First message",
       clientEventId: randomUUID(),
       model: null,
     };
-    await sendAuto(owner, input);
+    await sendAuto(owner, { ...input, threadId: source.threadId });
     const { id: threadId } = await chat.createThread(owner, { model: null });
     await sendAuto(owner, { ...input, threadId });
     await flushWaitUntilForTest();
@@ -541,6 +544,21 @@ describe("chat event snapshots", () => {
     await archive();
     const published = await accept(snapshot(), [200]);
     expect(published.body.lastEventId).toBe(rows.at(-1)?.id);
+
+    // A missing ID forces an archive read. UUID casing must work as it does in SQL.
+    const created = await accept(
+      shares.create({
+        headers: signIn(owner),
+        params: { threadId: source.threadId.toUpperCase() },
+        body: { eventIds: [source.eventId.toUpperCase(), randomUUID()] },
+      }),
+      [201],
+    );
+    const read = await accept(
+      shares.get({ headers: signIn(null), params: { id: created.body.id } }),
+      [200],
+    );
+    expect(read.body.messages).toMatchObject([{ content: source.content }]);
   });
 });
 
@@ -4365,55 +4383,6 @@ describe("browser window reconciliation", () => {
       expect(activeInstance(await fixtures.view(sibling))).toBe(instanceId);
     },
   );
-});
-
-describe("archived thread sharing", () => {
-  const context = testContext();
-  const { shares, signIn, threadWithMessage, setupVisibilityStorage } =
-    createThreadSharingFixture(context);
-  it("shares a selected message from archived history with an anonymous reader", async () => {
-    const operator = await setupApp({
-      context,
-      routes: [
-        ...cronProjectChatEventSearchRoutes,
-        ...cronSnapshotChatEventsRoutes,
-      ],
-      isolatePg: true,
-    });
-    setupVisibilityStorage();
-    const owner = createBddApi(context).user();
-    const { threadId, eventId, content } = await threadWithMessage(owner);
-    await flushWaitUntilForTest();
-    const cronHeaders = { authorization: `Bearer ${env("CRON_SECRET")}` };
-    await accept(
-      operator(cronProjectChatEventSearchContract).project({
-        headers: cronHeaders,
-      }),
-      [200],
-    );
-    const archived = await accept(
-      operator(cronSnapshotChatEventsContract).snapshot({
-        headers: cronHeaders,
-      }),
-      [200],
-    );
-    expect(archived.body.snapshots).toBe(1);
-
-    // A missing ID forces an archive read. UUID casing must work as it does in SQL.
-    const created = await accept(
-      shares.create({
-        headers: signIn(owner),
-        params: { threadId: threadId.toUpperCase() },
-        body: { eventIds: [eventId.toUpperCase(), randomUUID()] },
-      }),
-      [201],
-    );
-    const read = await accept(
-      shares.get({ headers: signIn(null), params: { id: created.body.id } }),
-      [200],
-    );
-    expect(read.body.messages).toMatchObject([{ content }]);
-  });
 });
 
 describe("invoice grant reconciliation", () => {
