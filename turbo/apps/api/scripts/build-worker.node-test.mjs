@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { generateKeyPairSync } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -7,6 +8,7 @@ import process from "node:process";
 import { test } from "node:test";
 
 import { build } from "esbuild";
+import { SignJWT } from "jose";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { bundleWorker } from "./worker-modules.mjs";
 import { workerRequireBanner } from "./worker-bundle-banner.mjs";
@@ -167,6 +169,90 @@ test("Worker SDK imports load each real module on first synchronous use", async 
   const response = await runtime.dispatchFetch("https://worker.test/");
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), ["function", "function", true]);
+});
+
+test("Worker authenticates Google Pub/Sub pushes with the configured audience", async (t) => {
+  const { outputFiles } = await bundleWorker(apiRoot, [workerSchemas]);
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+  });
+  const email = "push@example.test";
+  const gmail = "https://original.test/api/webhooks/gmail";
+  const forms = "https://original.test/api/webhooks/google-forms";
+  const runtime = new Miniflare(
+    convertV4MiniflareOptions({
+      name: "worker-pubsub",
+      compatibilityDate: "2026-09-02",
+      compatibilityFlags: ["nodejs_compat", "global_fetch_strictly_public"],
+      cf: false,
+      telemetry: { enabled: false },
+      modulesRoot: resolve(apiRoot, "dist-worker"),
+      modules: outputFiles
+        .filter((file) => {
+          return file.path.endsWith(".js");
+        })
+        .map((file) => {
+          return {
+            type: "ESModule",
+            path: file.path,
+            contents: file.text,
+          };
+        }),
+      bindings: {
+        API_VALIDATED_ENV: JSON.stringify({
+          ENV: "production",
+          GIT_COMMIT_SHA: "worker-test",
+        }),
+        GMAIL_PUBSUB_PUSH_AUDIENCE: gmail,
+        GMAIL_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL: email,
+        GOOGLE_FORMS_PUBSUB_PUSH_AUDIENCE: forms,
+        GOOGLE_FORMS_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL: email,
+      },
+      outboundService(request) {
+        assert.equal(request.method, "GET");
+        assert.equal(request.url, "https://www.googleapis.com/oauth2/v1/certs");
+        return globalThis.Response.json({
+          test: publicKey.export({ type: "spki", format: "pem" }),
+        });
+      },
+    }),
+  );
+  t.after(() => {
+    return runtime.dispose();
+  });
+
+  async function push(path, audience) {
+    const token = await new SignJWT({ email, email_verified: true })
+      .setProtectedHeader({ alg: "RS256", kid: "test" })
+      .setIssuer("https://accounts.google.com")
+      .setAudience(audience)
+      .setIssuedAt()
+      .setExpirationTime("1h")
+      .sign(privateKey);
+    // An invalid envelope exercises the real authentication boundary without a database.
+    return runtime.dispatchFetch(`https://worker.test/api/webhooks/${path}`, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: "{}",
+    });
+  }
+
+  for (const [path, audience] of [
+    ["gmail", gmail],
+    ["google-forms", forms],
+  ]) {
+    const response = await push(path, audience);
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), {
+      error: "Invalid Pub/Sub push payload",
+    });
+  }
+  const rejected = await push("gmail", forms);
+  assert.equal(rejected.status, 401);
+  assert.deepEqual(await rejected.json(), { error: "Unauthorized" });
 });
 
 test("Worker pg shim preserves real JS client initialization without connecting", () => {
