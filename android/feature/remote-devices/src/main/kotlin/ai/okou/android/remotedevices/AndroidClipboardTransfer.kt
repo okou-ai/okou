@@ -43,6 +43,7 @@ internal class AndroidClipboardTransfer(
         val item = clipboard { checkNotNull(it.primaryClip).singleClipboardItem() }
         val uri = item.uri
         if (uri == null) {
+            check(active())
             stream.sendClipboardText(requireNotNull(item.text).toString())
             return
         }
@@ -61,6 +62,7 @@ internal class AndroidClipboardTransfer(
                 val signature = ByteArray(PngMagic.size)
                 java.io.DataInputStream(input).readFully(signature)
                 require(signature.contentEquals(PngMagic))
+                check(active())
                 stream.clipboardHeader(2, left)
                 stream.write(signature)
                 left -= signature.size

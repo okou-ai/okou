@@ -9,6 +9,7 @@ import ai.okou.android.WorkspaceMenu
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.remotedevices.R
+import ai.okou.android.hasSystemClipboardFeedback
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -220,15 +221,6 @@ private fun ClipboardSheet(
                 enabled = state.canTransfer,
                 pending = busy && offer == null,
             )
-            if (offer != null) {
-                val label =
-                    when (offer) {
-                        is ClipboardOffer.Text -> stringResource(R.string.computer_clip_text)
-                        is ClipboardOffer.Image -> "PNG"
-                        is ClipboardOffer.File -> offer.name
-                    }
-                Text(label, style = MaterialTheme.typography.bodyMedium)
-            }
             OkouActionButton(
                 stringResource(R.string.computer_clip_receive),
                 { exchange.request(AndroidClipboardTransfer(view, active), state, receive = true) },
@@ -243,20 +235,28 @@ private fun ClipboardSheet(
                         if (offer == null) R.string.computer_clip_empty else null
                     TransferStatus.Busy -> null
                     TransferStatus.Sent -> R.string.computer_clip_sent
-                    TransferStatus.Copied -> R.string.computers_setup_copied
+                    TransferStatus.Copied ->
+                        if (hasSystemClipboardFeedback) null else R.string.computers_setup_copied
                     TransferStatus.Failed,
                     TransferStatus.Unavailable -> R.string.computer_clip_failed
                 }
-            if (feedback != null)
-                Text(
-                    stringResource(feedback),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color =
-                        if (feedback == R.string.computer_clip_failed)
-                            MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                )
+            val status =
+                when {
+                    feedback != null -> stringResource(feedback)
+                    offer is ClipboardOffer.Text -> stringResource(R.string.computer_clip_text)
+                    offer is ClipboardOffer.Image -> "PNG"
+                    offer is ClipboardOffer.File -> offer.name
+                    else -> ""
+                }
+            Text(
+                status,
+                minLines = 2,
+                style = MaterialTheme.typography.bodyMedium,
+                color =
+                    if (feedback == R.string.computer_clip_failed) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
         }
     }
 }

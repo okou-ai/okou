@@ -290,7 +290,12 @@ class RemoteDeviceDirectoryModel(
     internal suspend fun observeResources(deviceId: String, sample: (ComputerUsage) -> Unit) =
         withComputer(deviceId, { resourceHost(it) }, interactive = false) { access, host, checkOwner
             ->
-            access.resources(host, checkOwner, sample)
+            access.resources(host, checkOwner) { usage ->
+                withContext(Dispatchers.Main.immediate) {
+                    checkOwner()
+                    sample(usage)
+                }
+            }
         }
 
     private suspend fun withComputer(

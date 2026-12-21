@@ -55,7 +55,7 @@ internal fun JsonObject.usage(): ComputerUsage {
 /** Okou Node sends a close-delimited HTTP/1.0 body with one JSON line per event. */
 internal suspend fun readResourceEvents(
     read: suspend () -> ByteArray,
-    sample: (ComputerUsage) -> Unit,
+    sample: suspend (ComputerUsage) -> Unit,
 ) {
     val line = ByteArrayOutputStream()
     var headerBytes = 0

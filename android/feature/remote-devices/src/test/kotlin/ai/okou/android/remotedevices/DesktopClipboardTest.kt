@@ -7,6 +7,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
@@ -81,10 +82,31 @@ internal class DesktopClipboardTest {
         assertEquals(TransferStatus.Sent, exchange.state.value.status)
         assertArrayEquals(expected, stream.sent.sent)
         exchange.request(phone, exchange.state.value, receive = false)
+        runCurrent()
         stream.frame(7)
         runCurrent()
         assertEquals(TransferStatus.Failed, exchange.state.value.status)
         serving.cancelAndJoin()
+    }
+
+    @Test
+    fun missingAcknowledgementExpiresWithoutReplayingTheUpload() = runTest {
+        val stream = Stream()
+        val exchange = ClipboardExchange { true }
+        val serving = launch {
+            val failure = runCatching { exchange.serve(stream) }.exceptionOrNull()
+            assertTrue(failure is SessionException)
+            exchange.unavailable()
+        }
+        stream.frame(9)
+        runCurrent()
+        exchange.request(Phone(), exchange.state.value, receive = false)
+        runCurrent()
+        assertEquals(TransferStatus.Busy, exchange.state.value.status)
+        advanceTimeBy(120_001)
+        serving.join()
+        assertEquals(TransferStatus.Unavailable, exchange.state.value.status)
+        assertEquals(10, stream.sent.sent.size)
     }
 
     @Test

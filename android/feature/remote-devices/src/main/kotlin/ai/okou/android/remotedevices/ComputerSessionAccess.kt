@@ -78,7 +78,7 @@ internal constructor(
     internal suspend fun resources(
         host: String,
         checkOwner: suspend () -> Unit,
-        sample: (ComputerUsage) -> Unit,
+        sample: suspend (ComputerUsage) -> Unit,
     ) =
         withControl(host, checkOwner, interactive = false) { connection, _ ->
             connection.openBi().useStream { stream ->

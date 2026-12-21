@@ -642,6 +642,28 @@ internal class ChatComposerModelTest : ChatComposerModelTestFixture() {
         }
 
     @Test
+    fun rejectedComputerChatKeepsTheBoundReferenceAndUnboundTextDistinct() =
+        checkOpened(homeTarget) { service, _, model ->
+            model.edit(homeTarget, "@Mac is a label")
+            advanceUntilIdle()
+            assertEquals(
+                ComposerPrefillResult.Ready,
+                model.prefillComputer(CHAT_PERSONAL, "Mac", null),
+            )
+            advanceUntilIdle()
+            service.firstWrite = { throw httpError(409, "CONFLICT") }
+            model.send(homeTarget)
+            runCurrent()
+            assertNull(model.entry(homeTarget).pending)
+            assertEquals("@Mac @Mac is a label", model.entry(homeTarget).text)
+            val bound = ComposerMentionTarget.Computer(CHAT_PERSONAL, "Mac")
+            assertEquals(
+                listOf(ComposerInlineMention(0, 4, bound)),
+                model.uiState.value.mentions(homeTarget),
+            )
+        }
+
+    @Test
     fun workflowPrefillWaitsForTheQueuedReadAndRequiresAReadyWorkspace() =
         check { service, _, create ->
             val initial = CompletableDeferred<Unit>()

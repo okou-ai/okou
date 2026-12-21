@@ -202,13 +202,17 @@ the screen private in system previews.
     a new stream and retains view-only mode. Keep the host display unchanged.
   - **Connection statistics** shows actual image size and codec, rendered
     frames per second, desktop upload and download rates, selected path and
-    round-trip time. Refresh once per second. Exclude clipboard transfers.
+    round-trip time. Sample once per second while the panel is visible.
+    Exclude clipboard transfers.
   - **Clipboard** is available during control on supported computers. Read
     the phone clipboard only on explicit send. Support one plain text item,
     PNG or file within the host limits. Skip sensitive items. Confirm the
     host write before reporting success. Never type or paste automatically.
     For a new computer copy, show its type or file name before the member
-    chooses to copy to the phone. Fetch file bytes only on request. Discard
+    chooses to copy to the phone. Fetch file bytes only on request. Use the
+    system copy feedback when available. Keep transfer actions in place
+    when an offer changes. Dismissing a pending transfer cancels only the
+    clipboard helper. Offer retry when the helper stops responding. Discard
     earlier offers on change, lock, view-only, interruption or reconnect.
 - **Remote terminal.** Create when no shell exists on first entry, attach
   the only shell or present the shared adaptive `Terminal sessions` panel

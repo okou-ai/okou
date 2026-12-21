@@ -94,6 +94,7 @@ internal fun ComputerSessionActions(
     val viewer = remember(model, device.id, interactive) { ComputerViewerState() }
     val resumed = rememberDestinationResumed()
     var chatFailed by remember(viewer) { mutableStateOf(false) }
+    var openingChat by remember(viewer) { mutableStateOf(false) }
     FlowRow(
         Modifier.fillMaxWidth().padding(top = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -102,31 +103,34 @@ internal fun ComputerSessionActions(
         modes.forEachIndexed { index, mode ->
             OkouActionButton(
                 label = stringResource(mode.label),
-                enabled = enabled && resumed && state.sessionHost(device, mode) != null,
+                enabled =
+                    interactive &&
+                        resumed &&
+                        !openingChat &&
+                        state.sessionHost(device, mode) != null,
                 treatment =
                     if (index == 0) OkouActionTreatment.Primary else OkouActionTreatment.Outline,
                 leadingIcon = { Icon(painterResource(mode.icon), null, Modifier.size(18.dp)) },
                 onClick = { viewer.open(mode) },
             )
         }
-        if (usage) ComputerUsageAction(device, state, model, interactive, resumed)
+        if (usage) ComputerUsageAction(device, state, model, interactive && !openingChat, resumed)
         if (chat != null) {
             key(viewer) {
                 val scope = rememberCoroutineScope()
-                var pending by remember { mutableStateOf(false) }
                 OkouActionButton(
                     stringResource(R.string.computer_new_chat),
-                    enabled = interactive && resumed && !pending,
-                    pending = pending,
+                    enabled = interactive && resumed && !openingChat,
+                    pending = openingChat,
                     treatment = OkouActionTreatment.Outline,
                     onClick = {
-                        pending = true
+                        openingChat = true
                         chatFailed = false
                         scope.launch {
                             try {
                                 chatFailed = !chat(device.id, device.displayName)
                             } finally {
-                                pending = false
+                                openingChat = false
                             }
                         }
                     },

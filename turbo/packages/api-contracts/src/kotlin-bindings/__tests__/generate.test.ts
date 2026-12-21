@@ -143,6 +143,9 @@ describe("selected Kotlin wire generation", () => {
     expect(files.get("ApiHeaders.kt")).toContain(
       'CHAT_UPLOADED_FILE_PATH = "/api/web/file-url"',
     );
+    expect(files.get("ApiHeaders.kt")).toContain(
+      'DESKTOP_DMG_PATH = "/api/desktop/updates/stable/darwin/arm64/dmg"',
+    );
     expect(files.get("ApiModels.kt")).toContain(
       'SerialName("ANDROID_UPDATE_REQUIRED")',
     );

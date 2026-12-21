@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -52,16 +53,26 @@ internal fun ComputerUsageAction(
     )
     if (!open || host == null) return
     val context = LocalContext.current.applicationContext
+    ComputerUsageSheet(onDismiss = { open = false }) { publish ->
+        withContext(Dispatchers.IO) { IrohAndroid.installAndroidContext(context) }
+        model.observeResources(device.id, publish)
+    }
+}
+
+@Composable
+internal fun ComputerUsageSheet(
+    onDismiss: () -> Unit,
+    observe: suspend ((ComputerUsage) -> Unit) -> Unit,
+) {
     val scope = rememberCoroutineScope()
     var retry by remember { mutableIntStateOf(0) }
     var sample by remember { mutableStateOf<ComputerUsage?>(null) }
     var failure by remember { mutableStateOf<ViewerFailure?>(null) }
-    LifecycleResumeEffect(model, host, retry) {
+    LifecycleResumeEffect(retry) {
         failure = null
         val job = scope.launch {
             try {
-                withContext(Dispatchers.IO) { IrohAndroid.installAndroidContext(context) }
-                model.observeResources(device.id) { sample = it }
+                observe { sample = it }
             } catch (error: SessionException) {
                 sample = null
                 failure = error.failure
@@ -76,8 +87,8 @@ internal fun ComputerUsageAction(
     }
     SettingsSheet(
         title = stringResource(R.string.computer_usage),
-        onDismiss = { open = false },
-        actions = { MetricActions({ open = false }, if (failure != null) ({ retry++ }) else null) },
+        onDismiss = onDismiss,
+        actions = { MetricActions(onDismiss, if (failure != null) ({ retry++ }) else null) },
     ) {
         val error = failure
         val current = sample
@@ -123,8 +134,9 @@ internal fun ComputerUsageRows(usage: ComputerUsage) {
 @Composable
 internal fun TrafficRows(download: Long?, upload: Long?) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     fun rate(bytes: Long?) = bytes?.let {
-        context.getString(R.string.computer_rate, Formatter.formatShortFileSize(context, it))
+        resources.getString(R.string.computer_rate, Formatter.formatShortFileSize(context, it))
     }
     MetricRow(stringResource(R.string.computer_download), rate(download))
     MetricRow(stringResource(R.string.computer_upload), rate(upload))

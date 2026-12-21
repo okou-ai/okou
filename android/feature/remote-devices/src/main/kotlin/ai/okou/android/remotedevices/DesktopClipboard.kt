@@ -112,7 +112,7 @@ internal class DesktopClipboard {
 }
 
 internal class ClipboardExchange(private val controls: () -> Boolean) {
-    private class Request(val phone: PhoneClipboard, val offer: ClipboardOffer?)
+    private class Request(val phone: PhoneClipboard, val busy: ClipboardStatus)
 
     private val requests = Channel<Request>(1)
     private val mutable = MutableStateFlow(ClipboardStatus(TransferStatus.Waiting))
@@ -125,95 +125,92 @@ internal class ClipboardExchange(private val controls: () -> Boolean) {
     fun request(phone: PhoneClipboard, expected: ClipboardStatus, receive: Boolean) {
         val offer = if (receive) expected.offer ?: return else null
         if (!controls() || !expected.canTransfer) return
-        if (mutable.compareAndSet(expected, ClipboardStatus(TransferStatus.Busy, offer))) {
-            if (!requests.trySend(Request(phone, offer)).isSuccess) unavailable()
+        val busy = ClipboardStatus(TransferStatus.Busy, offer)
+        if (mutable.compareAndSet(expected, busy)) {
+            if (!requests.trySend(Request(phone, busy)).isSuccess) unavailable()
         }
     }
 
-    /**
-     * Keep at most one outstanding request. Only this loop reads bodies or writes to the stream.
-     */
+    /** A single reader owns the header, including while an explicit transfer waits for a reply. */
     suspend fun serve(stream: ComputerStream): Unit = coroutineScope {
         var ready = false
-        var pending: Request? = null
         var header = async { stream.read(5) }
         while (isActive && controls()) {
             select<Unit> {
                 header.onAwait { bytes ->
-                    val packet = ByteBuffer.wrap(bytes)
-                    val kind = packet.get().toInt()
-                    val size = packet.int
+                    val frame = ByteBuffer.wrap(bytes)
+                    val kind = frame.get().toInt()
+                    val size = frame.int
                     require(controls())
-                    val waiting = pending
                     mutable.value =
                         when {
-                            kind in 9..12 && size == 0 -> {
-                                require(waiting == null && kind != 12)
+                            kind in 9..11 && size == 0 -> {
                                 ready = kind != 10
                                 ClipboardStatus(
                                     if (ready) TransferStatus.Ready else TransferStatus.Waiting,
                                 )
                             }
-                            !ready -> error("Inactive clipboard")
-                            kind == 6 && size == 4 -> {
-                                require(waiting != null && waiting.offer == null)
-                                stream.read(4)
-                                pending = null
-                                ClipboardStatus(TransferStatus.Sent)
-                            }
-                            kind == 7 && size == 0 -> {
-                                pending = null
-                                ClipboardStatus(TransferStatus.Failed)
-                            }
-                            kind == 5 -> {
-                                val offer = waiting?.offer
-                                require(offer is ClipboardOffer.File && size == offer.size)
-                                handshake(120_000) { waiting.phone.receive(offer, stream) }
-                                pending = null
-                                ClipboardStatus(TransferStatus.Copied)
-                            }
-                            else -> {
-                                // A host copy invalidates the previous offer, including a requested
-                                // file.
-                                require(waiting == null)
-                                val offer = stream.readClipboardOffer(kind, size)
-                                ClipboardStatus(TransferStatus.Ready, offer)
-                            }
+                            !ready || kind == 12 -> error("Inactive clipboard")
+                            else ->
+                                handshake(120_000) {
+                                    ClipboardStatus(
+                                        TransferStatus.Ready,
+                                        stream.readClipboardOffer(kind, size),
+                                    )
+                                }
                         }
                     header = async { stream.read(5) }
                 }
-                if (pending == null)
-                    requests.onReceive { request ->
-                        val busy = mutable.value
-                        if (
-                            !ready ||
-                                busy.status != TransferStatus.Busy ||
-                                busy.offer !== request.offer ||
-                                !controls()
-                        )
-                            return@onReceive
-                        val offer = request.offer
-                        handshake(120_000) {
-                            when (offer) {
-                                null -> {
-                                    request.phone.send(stream)
-                                    pending = request
-                                }
-                                is ClipboardOffer.File -> {
-                                    stream.clipboardHeader(4, 4)
-                                    stream.write(ByteBuffer.allocate(4).putInt(offer.id).array())
-                                    pending = request
-                                }
-                                else -> {
-                                    request.phone.receive(offer, stream)
-                                    mutable.value = ClipboardStatus(TransferStatus.Copied)
+                requests.onReceive { request ->
+                    if (!ready || mutable.value !== request.busy || !controls()) return@onReceive
+                    val offer = request.busy.offer
+                    if (offer != null && offer !is ClipboardOffer.File) {
+                        request.phone.receive(offer, stream)
+                        mutable.value = ClipboardStatus(TransferStatus.Copied)
+                    } else {
+                        // Include the acknowledgement or file response in the deadline. A silent
+                        // helper can be restarted without interrupting the primary desktop.
+                        mutable.value =
+                            handshake(120_000) {
+                                transfer(stream, request.phone, offer as? ClipboardOffer.File) {
+                                    header.await()
                                 }
                             }
-                        }
+                        header = async { stream.read(5) }
                     }
+                }
             }
         }
         header.cancel()
+    }
+
+    private suspend fun transfer(
+        stream: ComputerStream,
+        phone: PhoneClipboard,
+        file: ClipboardOffer.File?,
+        reply: suspend () -> ByteArray,
+    ): ClipboardStatus {
+        if (file == null) phone.send(stream)
+        else {
+            stream.clipboardHeader(4, 4)
+            stream.write(ByteBuffer.allocate(4).putInt(file.id).array())
+        }
+        val frame = ByteBuffer.wrap(reply())
+        val kind = frame.get().toInt()
+        val size = frame.int
+        require(controls())
+        return when {
+            kind == 7 && size == 0 -> ClipboardStatus(TransferStatus.Failed)
+            kind == 6 && file == null && size == 4 -> {
+                stream.read(4)
+                ClipboardStatus(TransferStatus.Sent)
+            }
+            kind == 5 && file != null && size == file.size -> {
+                phone.receive(file, stream)
+                ClipboardStatus(TransferStatus.Copied)
+            }
+            else -> error("Clipboard changed during transfer")
+        }
     }
 }
 

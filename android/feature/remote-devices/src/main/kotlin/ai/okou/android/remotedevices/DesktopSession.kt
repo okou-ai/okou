@@ -16,6 +16,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
@@ -79,10 +80,6 @@ internal class DesktopSession(private val preferences: DesktopPreferences = Desk
                 format.setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
             }
             codec.configure(format, output, null, 0)
-            codec.setOnFrameRenderedListener(
-                { _, _, _ -> meter.rendered() },
-                Handler(Looper.getMainLooper()),
-            )
             codec.start()
             coroutineScope {
                 launch {
@@ -91,15 +88,27 @@ internal class DesktopSession(private val preferences: DesktopPreferences = Desk
                 }
                 launch { while (isActive) input.writeNext(meter) }
                 launch {
-                    while (isActive) {
-                        delay(1000)
-                        val visible = stats.subscriptionCount.value > 0
-                        val sample =
-                            meter.sample(
-                                SystemClock.elapsedRealtime(),
-                                if (visible) welcome.desktopLink?.path() else null,
-                            )
-                        if (visible) stats.value = sample
+                    stats.subscriptionCount.collectLatest { readers ->
+                        if (readers == 0) return@collectLatest
+                        // Avoid posting a callback for every frame while the panel is closed.
+                        meter.sample(SystemClock.elapsedRealtime(), null)
+                        codec.setOnFrameRenderedListener(
+                            { _, _, _ -> meter.rendered() },
+                            Handler(Looper.getMainLooper()),
+                        )
+                        try {
+                            while (isActive) {
+                                delay(1000)
+                                stats.value =
+                                    meter.sample(
+                                        SystemClock.elapsedRealtime(),
+                                        welcome.desktopLink?.path(),
+                                    )
+                            }
+                        } finally {
+                            codec.setOnFrameRenderedListener(null, null)
+                            stats.value = null
+                        }
                     }
                 }
                 val firstPicture = CompletableDeferred<Unit>()

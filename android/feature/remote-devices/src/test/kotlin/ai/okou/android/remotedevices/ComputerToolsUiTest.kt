@@ -5,10 +5,15 @@ import android.content.ClipData
 import android.os.PersistableBundle
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -61,6 +66,36 @@ internal class ComputerToolsUiTest {
     }
 
     @Test
+    fun monitorReleasesItsReaderOnPauseAndCloseAndStartsFreshOnResume() {
+        val visible = mutableStateOf(true)
+        var readers = 0
+        var starts = 0
+        compose.setContent {
+            OkouTheme(false) {
+                if (visible.value)
+                    ComputerUsageSheet(onDismiss = { visible.value = false }) { publish ->
+                        readers++
+                        starts++
+                        try {
+                            publish(ComputerUsage(starts.toDouble(), null, null, null, null))
+                            awaitCancellation()
+                        } finally {
+                            readers--
+                        }
+                    }
+            }
+        }
+        compose.onNodeWithText("1%").assertExists()
+        compose.activityRule.scenario.moveToState(Lifecycle.State.STARTED)
+        compose.runOnIdle { assertEquals(0, readers) }
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.onNodeWithText("2%").assertExists()
+        compose.runOnIdle { assertEquals(1, readers) }
+        compose.onNodeWithText("Close").performClick()
+        compose.runOnIdle { assertEquals(0, readers) }
+    }
+
+    @Test
     fun absentDiskIsNotPresentedAsUnused() {
         compose.setContent {
             OkouTheme(false) {
@@ -71,6 +106,23 @@ internal class ComputerToolsUiTest {
         compose.onNodeWithText("—").assertExists()
         compose.onNodeWithText("Download").assertExists()
         compose.onNodeWithText("Upload").assertExists()
+    }
+
+    @Test
+    fun anExplicitFileCopyRoundTripsUsingAContentUriAndItsOriginalDisplayName() = runTest {
+        val phone = AndroidClipboardTransfer(compose.activity.window.decorView) { true }
+        val content = "hello".encodeToByteArray()
+        val name = "report.txt"
+        phone.receive(ClipboardOffer.File(7, content.size, name), WireFixture(content))
+        val wire = WireFixture()
+        phone.send(wire)
+        val label = name.encodeToByteArray()
+        assertArrayEquals(
+            byteArrayOf(5, 0, 0, 0, (content.size + 1 + label.size).toByte(), label.size.toByte()) +
+                label +
+                content,
+            wire.sent,
+        )
     }
 
     @Test

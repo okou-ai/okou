@@ -10,6 +10,7 @@ import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetFeedback
+import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.chat.TrustedPlatformUrls
 import ai.okou.android.copyPlainTextWithFeedback
 import ai.okou.android.core.ui.R as UiR
@@ -266,10 +267,7 @@ private fun ComputerSetupInstructions(
                     )
                 },
                 onClick = {
-                    onCopy(
-                        TrustedPlatformUrls.defaultApiOrigin +
-                            "/api/desktop/updates/stable/darwin/arm64/dmg",
-                    )
+                    onCopy(TrustedPlatformUrls.defaultApiOrigin + ApiHeaders.DESKTOP_DMG_PATH)
                 },
             )
             SetupText(stringResource(R.string.computers_setup_sign_in_mac))
