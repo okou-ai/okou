@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.141.2](https://github.com/okou-ai/okou/compare/guest-agent-v0.141.1...guest-agent-v0.141.2) (2026-12-21)
+
+
+### Bug Fixes
+
+* **guest-agent:** classify codex workspace routing 401 as invalid credentials ([#58105](https://github.com/okou-ai/okou/issues/58105)) ([a0b6b11](https://github.com/okou-ai/okou/commit/a0b6b11dafbda2674dd002bbbc8d43e79afb2410))
+
 ## [0.141.1](https://github.com/okou-ai/okou/compare/guest-agent-v0.141.0...guest-agent-v0.141.1) (2026-12-21)
 
 
