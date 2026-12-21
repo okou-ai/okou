@@ -7,7 +7,6 @@ struct ComputerSessionView: View {
   let resources: RemoteDeviceResources
   let selection: ComputerSelection
   @Environment(\.dismiss) private var dismiss
-  @Environment(\.scenePhase) private var scenePhase
   @State private var mode: ChatComputer.Mode
   @State private var stream: ComputerStream
   private var input: ComputerInput { stream.input }
@@ -114,11 +113,13 @@ struct ComputerSessionView: View {
       if !value.current.isEmpty { resume = value.current }
     }
     .onChange(of: mode) { _, _ in reconnect() }
-    .onChange(of: scenePhase) { _, phase in
-      if phase == .background {
-        keyboard = false
-        stream.suspend()
-      }
+    // A restored UIHostingController does not inherit the SwiftUI scene's
+    // environment. Both presentation paths use the same app lifecycle event.
+    .onReceive(
+      NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)
+    ) { _ in
+      keyboard = false
+      stream.suspend()
     }
     .privacySensitive()
   }
@@ -156,11 +157,11 @@ struct ComputerSessionView: View {
   }
 
   @ViewBuilder private var pictureButton: some View {
-    if mode == .desktop, sessionState.failure == nil, stream.pip.available {
+    if mode == .desktop, stream.hasVideo, sessionState.failure == nil, stream.pip.available {
       Button {
         keyboard = false
         zoom = false
-        stream.pip.start()
+        stream.pip.start(stream)
       } label: {
         Image(uiImage: AVPictureInPictureController.pictureInPictureButtonStartImage)
           .renderingMode(.template)

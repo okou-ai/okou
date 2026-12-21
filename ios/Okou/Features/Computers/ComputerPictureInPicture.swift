@@ -35,6 +35,7 @@ final class ComputerViewer {
     .environment(\.computerOrientation, stream.input.orientation)
     let host = UIHostingController(rootView: session)
     host.modalPresentationStyle = .fullScreen
+    host.overrideUserInterfaceStyle = .dark
     // AVKit animates the transition from the system window.
     presenter.present(host, animated: false)
     guard host.presentingViewController != nil else { return false }
@@ -78,16 +79,19 @@ final class ComputerPictureInPicture: NSObject {
   private(set) var paused = false
   var failed = false
 
-  var available: Bool { controller != nil && phase == .inline }
+  var available: Bool {
+    phase == .inline && AVPictureInPictureController.isPictureInPictureSupported()
+  }
   var starting: Bool { phase == .starting }
   var isFloating: Bool { phase == .floating }
   var retainsViewer: Bool { phase == .floating || phase == .restoring }
 
-  func prepare(_ layer: AVSampleBufferDisplayLayer, stream: ComputerStream) {
-    guard phase == .inline, AVPictureInPictureController.isPictureInPictureSupported() else {
-      return
-    }
-    self.stream = stream
+  // Full-screen playback can enter system PiP automatically even with
+  // automatic *inline* playback disabled. Only attach AVKit on an explicit tap
+  // and retire it on restoration, leaving no eligible source in normal use.
+  private func makeController(_ layer: AVSampleBufferDisplayLayer)
+    -> AVPictureInPictureController
+  {
     let source = AVPictureInPictureController.ContentSource(
       sampleBufferDisplayLayer: layer, playbackDelegate: self)
     let controller = AVPictureInPictureController(contentSource: source)
@@ -95,12 +99,34 @@ final class ComputerPictureInPicture: NSObject {
     controller.requiresLinearPlayback = true
     controller.delegate = self
     self.controller = controller
+    return controller
   }
 
-  func start() {
-    guard phase == .inline, let controller, let stream, let view = stream.input.view,
+  private func waitForAvailability(_ controller: AVPictureInPictureController) async {
+    guard !controller.isPictureInPicturePossible else { return }
+    let (changes, signal) = AsyncStream<Bool>.makeStream()
+    let observation = controller.observe(
+      \.isPictureInPicturePossible, options: [.initial, .new]
+    ) { @Sendable _, change in
+      if change.newValue == true { signal.yield(true) }
+    }
+    let timeout = Task {
+      try? await Task.sleep(for: .seconds(3))
+      signal.finish()
+    }
+    defer {
+      observation.invalidate()
+      timeout.cancel()
+      signal.finish()
+    }
+    for await ready in changes where ready { break }
+  }
+
+  func start(_ stream: ComputerStream) {
+    guard available, stream.hasVideo, let view = stream.input.view,
       stream.frame.failure == nil, stream.resources?.viewer.current === stream
     else { return }
+    self.stream = stream
     phase = .starting
     activation?.cancel()
     activation = Task { [weak self, weak stream, weak view] in
@@ -116,10 +142,14 @@ final class ComputerPictureInPicture: NSObject {
           """,
           arguments: [:], in: nil, contentWorld: .defaultClient)
         guard !Task.isCancelled, phase == .starting else { return }
-        guard result as? Bool == true, view === stream.input.view else {
+        guard result as? Bool == true, view === stream.input.view,
+          let layer = stream.viewport?.layerForVideo,
+          view.window?.windowScene?.activationState == .foregroundActive
+        else {
           startFailed()
           return
         }
+        let controller = makeController(layer)
         let claim = UUID()
         try await AppAudioSession.shared.acquire(.pictureInPicture, owner: claim)
         guard !Task.isCancelled, phase == .starting else {
@@ -127,6 +157,8 @@ final class ComputerPictureInPicture: NSObject {
           return
         }
         audioID = claim
+        await waitForAvailability(controller)
+        guard !Task.isCancelled, phase == .starting else { return }
         guard view === stream.input.view,
           view.window?.windowScene?.activationState == .foregroundActive,
           stream.frame.phase == "watching", controller.isPictureInPicturePossible
@@ -145,7 +177,7 @@ final class ComputerPictureInPicture: NSObject {
   private func startFailed() {
     guard phase == .starting else { return }
     phase = .inline
-    releaseAudio()
+    retireController()
     failed = true
   }
 
@@ -176,6 +208,10 @@ final class ComputerPictureInPicture: NSObject {
     guard phase != .closed else { return }
     phase = .closed
     completeRestoration(false)
+    retireController()
+  }
+
+  private func retireController() {
     controller?.delegate = nil
     controller?.stopPictureInPicture()
     controller?.contentSource = nil
@@ -200,7 +236,8 @@ extension ComputerPictureInPicture: @MainActor AVPictureInPictureControllerDeleg
   func pictureInPictureControllerDidStartPictureInPicture(
     _ pictureInPictureController: AVPictureInPictureController
   ) {
-    guard phase == .starting, let stream, let view = stream.input.view,
+    guard pictureInPictureController === controller, phase == .starting,
+      let stream, let view = stream.input.view,
       stream.resources?.viewer.current === stream
     else {
       pictureInPictureController.stopPictureInPicture()
@@ -214,7 +251,7 @@ extension ComputerPictureInPicture: @MainActor AVPictureInPictureControllerDeleg
     _ pictureInPictureController: AVPictureInPictureController,
     failedToStartPictureInPictureWithError error: Error
   ) {
-    startFailed()
+    if pictureInPictureController === controller { startFailed() }
   }
 
   func pictureInPictureController(
@@ -222,7 +259,8 @@ extension ComputerPictureInPicture: @MainActor AVPictureInPictureControllerDeleg
     restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler:
       @escaping @Sendable (Bool) -> Void
   ) {
-    guard phase == .floating, let stream, let viewer = stream.resources?.viewer,
+    guard pictureInPictureController === controller, phase == .floating,
+      let stream, let viewer = stream.resources?.viewer,
       viewer.current === stream
     else {
       completionHandler(false)
@@ -238,7 +276,8 @@ extension ComputerPictureInPicture: @MainActor AVPictureInPictureControllerDeleg
   func pictureInPictureControllerDidStopPictureInPicture(
     _ pictureInPictureController: AVPictureInPictureController
   ) {
-    releaseAudio()
+    guard pictureInPictureController === controller else { return }
+    retireController()
     if phase == .restoring, restoration == nil {
       phase = .inline
       play(true)

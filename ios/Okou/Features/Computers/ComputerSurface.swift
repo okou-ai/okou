@@ -203,7 +203,7 @@ final class ComputerStream: NSObject, WKNavigationDelegate, WKScriptMessageHandl
   private let decoder = ComputerVideoDecoder()
   private let resume: String
   private let watching: Bool
-  private var hasVideo = false
+  private(set) var hasVideo = false
   private var started = false
   private var requestedStream = false
   private var closed = false
@@ -243,7 +243,7 @@ final class ComputerStream: NSObject, WKNavigationDelegate, WKScriptMessageHandl
   }
 
   func suspend() {
-    if !pip.retainsViewer { update(ComputerFrame(phase: "disconnected")) }
+    if !pip.isFloating { update(ComputerFrame(phase: "disconnected")) }
   }
 
   func update(_ value: ComputerFrame) {
@@ -408,10 +408,7 @@ final class ComputerStream: NSObject, WKNavigationDelegate, WKScriptMessageHandl
           return (nil, "Closed")
         }
         try viewport.display(picture, paused: pip.paused)
-        if !hasVideo {
-          hasVideo = true
-          pip.prepare(viewport.layerForVideo, stream: self)
-        }
+        if !hasVideo { hasVideo = true }
         return ("", nil)
       } catch {
         if !closed { update(ComputerFrame(phase: "nativeUnavailable")) }
