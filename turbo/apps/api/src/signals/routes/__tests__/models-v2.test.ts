@@ -114,7 +114,8 @@ describe("GET /api/v2/models", () => {
       modelSettings: preferredEffort
         ? { [claudeModel.id]: { effort: preferredEffort } }
         : {},
-      selectedImageModel: "gpt-image-2",
+      selectedImageModel: null,
+      selectedExpandedImageModel: "openai/gpt-image-2.6-sunburst",
       updatedAt: expect.any(String),
     });
 

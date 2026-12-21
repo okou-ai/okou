@@ -99,6 +99,11 @@ function mockProvider() {
         status_url: `${key}/status`,
       });
     }),
+    http.get("https://queue.fal.run/requests/:id", () => {
+      return HttpResponse.json(successfulImage().payload, {
+        headers: { "x-fal-billable-units": "0.053" },
+      });
+    }),
     http.get(`${imageOrigin}/:image`, ({ params }) => {
       const suffix = String(params.image).split(".").at(-1);
       const contentType = suffix === "jpg" ? "image/jpeg" : `image/${suffix}`;
@@ -110,9 +115,11 @@ function mockProvider() {
   return requests;
 }
 
-async function activeImage(model = "gpt-image-2", credits = 1000) {
+async function activeImage(
+  model = "openai/gpt-image-2.6-sunburst",
+  credits = 1000,
+) {
   mockEnv("FAL_KEY", "image-fixture-fal-key");
-  mockEnv("OPENAI_API_KEY", "image-fixture-openai-key");
   mockEnv("OKOU_API_BACKEND_URL", "https://api.okou.test");
   context.mocks.ably.createTokenRequest.mockResolvedValue(tokenRequest);
   context.mocks.ably.publish.mockResolvedValue(undefined);
@@ -462,7 +469,7 @@ test(
       }),
     ).toStrictEqual([
       "/bytedance/seedream/v5.5/text-to-image",
-      "/openai/gpt-image-2",
+      "/openai/gpt-image-2.6/sunburst/text-to-image",
     ]);
     await image.settle(fromRun.body.generationId, successfulImage());
     await image.settle(fromMember.body.generationId, successfulImage());
@@ -505,7 +512,7 @@ test(
       status: "completed",
       result: {
         creditsCharged: 53,
-        billingCategory: "output_image.medium.standard",
+        billingCategory: "fal.cost_microusd",
       },
     });
     await expect(imageCredits(image)).resolves.toBe(image.initialCredits - 53);
@@ -521,7 +528,7 @@ test(
   "image-io-generate-010 admits three pending images and rejects a fourth before it reaches Fal",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const image = await activeImage("gpt-image-2", 10_000);
+    const image = await activeImage("openai/gpt-image-2.6-sunburst", 10_000);
     await accept(image.submit(), [202]);
     await accept(image.submit(), [202]);
     await accept(image.submit(), [202]);
@@ -536,7 +543,7 @@ test(
             num_images: 1,
             output_format: "png",
             quality: "medium",
-            openai_api_key: "image-fixture-openai-key",
+            background: "auto",
           }),
         });
       }),
@@ -549,7 +556,7 @@ test(
   "image-io-generate-012 reclaims one image slot on completion and keeps it occupied on callback replay",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const image = await activeImage("gpt-image-2", 10_000);
+    const image = await activeImage("openai/gpt-image-2.6-sunburst", 10_000);
     const first = await accept(image.submit({ outputFormat: "webp" }), [202]);
     await accept(image.submit(), [202]);
     await accept(image.submit(), [202]);
@@ -577,7 +584,7 @@ test(
   "image-io-generate-013 publishes and bills a private WebP once after repeated provider callbacks",
   { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const image = await activeImage("gpt-image-2", 10_000);
+    const image = await activeImage("openai/gpt-image-2.6-sunburst", 10_000);
     const { body } = await accept(
       image.submit({
         quality: "auto",
@@ -598,11 +605,11 @@ test(
         contentType: "image/webp",
         size: imageBytes.length,
         creditsCharged: 53,
-        model: "gpt-image-2",
+        model: "openai/gpt-image-2.6-sunburst",
         provider: "fal",
         privateArtifacts: true,
         quality: "auto",
-        background: "auto",
+        background: "opaque",
         outputFormat: "webp",
         url: expect.stringMatching(/\/artifacts\//u),
       },

@@ -75,7 +75,6 @@ export const admitMcpFirewallRequest$ = command(
         toolName: name,
         requestId: confirmationId,
       },
-      signal,
       ({ state, answer }) => {
         return (
           !refused(answer) &&
@@ -88,6 +87,7 @@ export const admitMcpFirewallRequest$ = command(
           isDeepStrictEqual(inputResponses, { [state.prompt.key]: answer })
         );
       },
+      signal,
     );
     return approved !== null;
   },

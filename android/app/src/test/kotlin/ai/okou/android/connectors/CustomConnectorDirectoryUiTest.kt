@@ -19,6 +19,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -125,11 +126,12 @@ class CustomConnectorDirectoryUiTest {
             compose.onNodeWithText("Workspace · Can view").assertIsDisplayed()
             compose.onNodeWithText("Permissions").assertDoesNotExist()
 
-            // Open healthy account sheet and trigger proactive Reconnect using Basic auth helper.
             compose.onNodeWithTag("connector-account-$UI_CUSTOM_HTTP_ACCOUNT").performClick()
             val onSheet = hasAnyAncestor(hasTestTag("connector-sheet"))
-            val reconnect = compose.onNode(hasText("Reconnect") and onSheet)
-            reconnect.assertIsDisplayed().assertIsEnabled().performClick()
+            val reconnect = hasText("Reconnect") and onSheet
+            // The overview can show a healthy account before the account list enables changes.
+            compose.waitUntilAtLeastOneExists(reconnect and isEnabled(), 10_000)
+            compose.onNode(reconnect).assertIsDisplayed().assertIsEnabled().performClick()
 
             compose.waitUntilAtLeastOneExists(hasText("Reconnect · Billing API"), 10_000)
             compose.onNodeWithText("Configured", substring = true).assertIsDisplayed()

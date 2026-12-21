@@ -353,7 +353,6 @@ internal fun dismissOverlaysNavigation(navigation: WorkspaceNavigation): Workspa
     navigation.copy(
         settings = null,
         settingsReturnDirectly = false,
-        creditUsageFromBalance = false,
         search = SearchRoute.Closed,
         artifacts = null,
         chatResourcesId = null,
@@ -373,23 +372,6 @@ internal fun appendDismissedComposerOption(
     return ((current - composerKey) + composerKey).takeLast(limit)
 }
 
-private fun settingsParentDestination(
-    settings: SettingsDestination?,
-    settingsReturnDirectly: Boolean,
-    creditUsageFromBalance: Boolean = false,
-): SettingsDestination? =
-    when (settings) {
-        SettingsDestination.OpenSourceLicenseDetail -> SettingsDestination.OpenSourceLicenses
-        SettingsDestination.FeatureSwitches -> SettingsDestination.DeveloperOptions
-        SettingsDestination.MemberCreditBalances -> SettingsDestination.CreditBalance
-        SettingsDestination.CreditUsage ->
-            if (creditUsageFromBalance) SettingsDestination.CreditBalance
-            else SettingsDestination.Overview.takeUnless { settingsReturnDirectly }
-        null,
-        SettingsDestination.Overview -> null
-        else -> SettingsDestination.Overview.takeUnless { settingsReturnDirectly }
-    }
-
 internal sealed interface WorkspaceBackStep {
     data object CloseFind : WorkspaceBackStep
 
@@ -399,7 +381,6 @@ internal sealed interface WorkspaceBackStep {
         val next: SettingsDestination?,
         val resetReturnDirectly: Boolean,
         val clearModelAccountsFailure: Boolean,
-        val resetCreditUsageFromBalance: Boolean = true,
     ) : WorkspaceBackStep
 
     data class ReturnFromLink(val expectedDepth: Int) : WorkspaceBackStep
@@ -431,7 +412,6 @@ internal fun resolveWorkspaceBackStep(
     artifactSource: String?,
     searchOpen: Boolean,
     chatFromWorkflows: Boolean,
-    creditUsageFromBalance: Boolean = false,
 ): WorkspaceBackStep {
     if (settings == null && hasFind) {
         return if (!hasFindTarget) WorkspaceBackStep.CloseFind
@@ -456,19 +436,6 @@ internal fun resolveWorkspaceBackStep(
                     next = SettingsDestination.CreditBalance,
                     resetReturnDirectly = false,
                     clearModelAccountsFailure = false,
-                    resetCreditUsageFromBalance = false,
-                )
-            SettingsDestination.CreditUsage ->
-                WorkspaceBackStep.NavigateSettings(
-                    next =
-                        settingsParentDestination(
-                            settings,
-                            settingsReturnDirectly,
-                            creditUsageFromBalance,
-                        ),
-                    resetReturnDirectly = !creditUsageFromBalance,
-                    clearModelAccountsFailure = false,
-                    resetCreditUsageFromBalance = true,
                 )
             SettingsDestination.Overview ->
                 WorkspaceBackStep.NavigateSettings(
@@ -478,12 +445,7 @@ internal fun resolveWorkspaceBackStep(
                 )
             else ->
                 WorkspaceBackStep.NavigateSettings(
-                    next =
-                        settingsParentDestination(
-                            settings,
-                            settingsReturnDirectly,
-                            creditUsageFromBalance,
-                        ),
+                    next = SettingsDestination.Overview.takeUnless { settingsReturnDirectly },
                     resetReturnDirectly = true,
                     clearModelAccountsFailure = false,
                 )
@@ -657,7 +619,6 @@ internal fun popLinkReturn(
         source.navigation.copy(
             settings = currentNavigation.settings,
             settingsReturnDirectly = currentNavigation.settingsReturnDirectly,
-            creditUsageFromBalance = currentNavigation.creditUsageFromBalance,
             search = search,
         )
     val fallbackArtifactId =
@@ -787,7 +748,6 @@ internal fun resolveOuterScreen(
     workflowDepth: Int,
     workspaceDepth: Int,
     searchOpen: Boolean,
-    creditUsageFromBalance: Boolean = false,
 ): WorkspaceScreen =
     when {
         workflowConnectorVisit != null ->
@@ -798,8 +758,7 @@ internal fun resolveOuterScreen(
                 else workspaceDepth + 1,
             )
         showingDirectWorkflow -> WorkspaceScreen.DirectWorkflow(workflowRoute, workflowDepth)
-        settings != null ->
-            WorkspaceScreen.Settings(settings, workspaceDepth, creditUsageFromBalance)
+        settings != null -> WorkspaceScreen.Settings(settings, workspaceDepth)
         else -> WorkspaceScreen.Workspace(workspaceDepth)
     }
 
@@ -813,7 +772,6 @@ internal fun buildOuterBackStack(
     settingsReturnDirectly: Boolean,
     chatFromWorkflows: Boolean,
     wide: Boolean,
-    creditUsageFromBalance: Boolean = false,
 ): List<WorkspaceScreen> =
     when (screen) {
         is WorkspaceScreen.DirectConnector -> {
@@ -877,20 +835,6 @@ internal fun buildOuterBackStack(
                                 workspaceDepth,
                             ),
                         )
-                    SettingsDestination.CreditUsage ->
-                        if (creditUsageFromBalance) {
-                            listOfNotNull(
-                                workflowBase,
-                                base,
-                                overview,
-                                WorkspaceScreen.Settings(
-                                    SettingsDestination.CreditBalance,
-                                    workspaceDepth,
-                                ),
-                            )
-                        } else {
-                            listOfNotNull(workflowBase, base, overview)
-                        }
                     else -> listOfNotNull(workflowBase, base, overview)
                 }
             deduplicateBackStack(ancestors + screen, WorkspaceScreen::key)

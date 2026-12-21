@@ -34,13 +34,16 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.structuralEqualityPolicy
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
@@ -105,7 +108,9 @@ internal data class OkouAppHost(
     val startupRecovery: @Composable (() -> Unit)? = null,
     val settingsProgress: @Composable (SettingsDestination) -> Unit = {},
     val settingsActions: @Composable (SettingsDestination) -> Unit = {},
-    val settingsVisibility: @Composable (SettingsDestination?) -> Unit = {},
+    val settingsVisibility: @Composable (SettingsDestination?, () -> Boolean, Boolean) -> Unit =
+        { _, _, _ ->
+        },
     val conversationDebugVisibility: @Composable (Boolean) -> Unit = {},
     val consumeIncomingShare: (String) -> IncomingShare? = { null },
     val onWorkspaceApplied: (() -> Unit)? = null,
@@ -256,10 +261,14 @@ private fun WorkspaceContentHost(
         val currentEpoch = state.deepLinkEpoch
         SideEffect { state.renderedDeepLinkEpoch = currentEpoch }
     }
+    var mountedSettingsScenes by remember { mutableIntStateOf(0) }
+    val settingsMounted = remember { { mountedSettingsScenes > 0 } }
     host.settingsVisibility(
         state.navigation.settings.takeUnless {
             state.showingDirectConnector || state.hub.showingDirectWorkflow
         },
+        settingsMounted,
+        !state.navigation.settingsReturnDirectly,
     )
 
     val session = rememberWorkspaceConversationSession(state)
@@ -316,7 +325,11 @@ private fun WorkspaceContentHost(
                 WorkspaceDirectConnectorHost(page, state, host.startupRecovery)
             is WorkspaceScreen.DirectWorkflow ->
                 WorkspaceDirectWorkflowHost(page.route, state, host.startupRecovery)
-            is WorkspaceScreen.Settings ->
+            is WorkspaceScreen.Settings -> {
+                DisposableEffect(Unit) {
+                    mountedSettingsScenes++
+                    onDispose { mountedSettingsScenes-- }
+                }
                 WorkspaceSettingsScreenHost(
                     destination = page.page,
                     state = state,
@@ -325,6 +338,7 @@ private fun WorkspaceContentHost(
                     settingsActions = host.settingsActions,
                     settingsContent = host.settingsContent,
                 )
+            }
         }
     }
 

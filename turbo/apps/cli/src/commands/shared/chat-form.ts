@@ -100,7 +100,15 @@ export function createFormCommand(name: "form" | "elicitation-url"): Command {
       `
 Use a flat object with properties and optional required keys. Fields support
 string, enum, array of enum values, boolean, number and integer. Use title for
-labels. Never request credentials or use forms to authorize protected actions.
+labels. Never request credentials or use forms to authorize protected actions.${
+        name === "form"
+          ? `
+
+Prefer choices (enum) in chat forms. Ask a single free-text question directly
+in chat without a form. Multi-question forms can mix choices and free text,
+such as an audience selection and a field for notes.`
+          : ""
+      }
 
   okou ${name === "form" ? "chat form" : "mcp elicitation-url"} --message "Who is this for?" --schema '{"type":"object","properties":{"audience":{"type":"string","enum":["Design","Engineering"]},"notes":{"type":"string"}},"required":["audience"]}' --json
 

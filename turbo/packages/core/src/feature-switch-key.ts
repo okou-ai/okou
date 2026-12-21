@@ -4,7 +4,6 @@
  * Defines all available feature switch identifiers.
  */
 export enum FeatureSwitchKey {
-  CloudflareApi = "cloudflareApi",
   SessionOutputRpc = "sessionOutputRpc",
   SessionRestore = "sessionRestore",
   RealtimeDrafts = "realtimeDrafts",

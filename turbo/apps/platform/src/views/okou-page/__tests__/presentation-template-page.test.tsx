@@ -390,7 +390,12 @@ test("Add > Create lets a member preview a document, switch to Chart and keep th
   ).not.toBeInTheDocument();
 });
 
-test("an image opens at full size before Use adds it to the draft", async () => {
+async function openImageWithPendingCatalog() {
+  const gate = context.mocks.deferred<void>();
+  context.mocks.api(builtinTemplatesContract.get, async ({ respond }) => {
+    await gate.promise;
+    return respond(200, buildBuiltinTemplatesResponse());
+  });
   await setupPage({
     context,
     path: "/",
@@ -402,6 +407,54 @@ test("an image opens at full size before Use adds it to the draft", async () => 
   const editor = await screen.findByLabelText("Message");
   click(await findAction("button", "Image"));
   const page = await screen.findByRole("region", { name: "Image" });
+  return { editor, page, gate };
+}
+
+test("Image shows social covers in All and keeps focus as custom and built-in templates arrive", async () => {
+  const custom = context.mocks.deferred<void>();
+  context.mocks.api(userTemplatesContract.list, async ({ respond }) => {
+    await custom.promise;
+    return respond(200, [
+      {
+        id: crypto.randomUUID(),
+        title: "My illustration",
+        sourceFilename: "illustration.png",
+        kind: "illustration",
+        coverUrl: null,
+        coverHasMorePages: false,
+        pageCount: null,
+        visibility: "private",
+        ownerUserId: "test-user-123",
+        ownerDisplayName: "Workspace member",
+        canManage: true,
+        createdAt: "2026-06-01T00:00:00Z",
+        updatedAt: "2026-06-02T00:00:00Z",
+        previewAssets: [],
+      },
+    ]);
+  });
+  const { page, gate } = await openImageWithPendingCatalog();
+  const all = await within(page).findByRole("tabpanel", { name: "All" });
+  const card = getAction("button", "In Motion", all);
+  expect(card.querySelector("img")).toHaveAttribute(
+    "src",
+    expect.stringContaining("/in-motion/feed.webp"),
+  );
+  expect(within(all).queryByText("Bauhaus")).not.toBeInTheDocument();
+  card.focus();
+  expect(card).toHaveFocus();
+
+  custom.resolve();
+  await findAction("button", "My illustration", all);
+  expect(getAction("button", "In Motion", all)).toHaveFocus();
+
+  gate.resolve();
+  await findAction("button", "Bauhaus", all);
+  expect(getAction("button", "In Motion", all)).toHaveFocus();
+});
+
+test("an image opens at full size and can be used before the catalog arrives", async () => {
+  const { editor, page, gate } = await openImageWithPendingCatalog();
   click(await findAction("button", "Solar Veil", page));
   const modal = await screen.findByRole("dialog");
   const image = await within(modal).findByRole("img", { name: "Solar Veil" });
@@ -414,6 +467,7 @@ test("an image opens at full size before Use adds it to the draft", async () => 
   await waitFor(() => {
     expect(editor).toHaveTextContent("Solar Veil");
   });
+  gate.resolve();
 });
 
 test("slash Create in a thread previews a website and returns to the same draft", async () => {
@@ -478,7 +532,7 @@ test("website purpose and search narrow the gallery before using an example", as
   ).resolves.toBeInTheDocument();
 });
 
-test("Add > Create in an ongoing conversation keeps the transcript and composer mounted", async () => {
+async function openOngoingConversation() {
   const runId = crypto.randomUUID();
   createChatRunFixtures(context).installRunChat({
     chatEvents: [
@@ -500,10 +554,35 @@ test("Add > Create in an ongoing conversation keeps the transcript and composer 
   await setupPage({
     context,
     path: "/chats/" + RUN_THREAD_ID,
-    featureSwitches: { [FeatureSwitchKey.PresentationTemplatePage]: true },
+    featureSwitches: {
+      [FeatureSwitchKey.PresentationTemplatePage]: true,
+      [FeatureSwitchKey.SlashActions]: true,
+      [FeatureSwitchKey.ComposerWebsiteCategories]: true,
+    },
   });
   const reply = await screen.findByText("Your brief is ready.");
   const editor = await screen.findByLabelText("Message");
+  return { reply, editor };
+}
+
+test("switching from /presentation to /website keeps the same draft and only restores the thread on close", async () => {
+  const { reply, editor } = await openOngoingConversation();
+  await fill(editor, "Keep this brief. ");
+  for (const name of ["Presentation", "Website"]) {
+    await userEvent.keyboard("/" + name.toLowerCase());
+    const menu = await screen.findByTestId("slash-workflow-menu");
+    click(await within(menu).findByText(name, { exact: true }));
+    await screen.findByRole("heading", { name });
+    expect(reply.closest("[inert]")).not.toBeNull();
+    expect(editor).toHaveTextContent("Keep this brief.");
+  }
+  click(await findAction("button", "All capabilities"));
+  expect(reply).toBeInTheDocument();
+  expect(reply.closest("[inert]")).toBeNull();
+});
+
+test("Add > Create in an ongoing conversation keeps the transcript and composer mounted", async () => {
+  const { reply, editor } = await openOngoingConversation();
   await fill(editor, "Use the brief.");
   await clickComposerAddMenuItem("Create");
   await findAction("button", deck.title);

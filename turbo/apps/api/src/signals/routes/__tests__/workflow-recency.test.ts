@@ -139,7 +139,8 @@ test("workflow-recency-002 recorded uses move to the front without duplicates or
     selectedModel: saved.body.selectedModel,
     serviceTier: saved.body.serviceTier,
     modelSettings: saved.body.modelSettings,
-    selectedImageModel: "gpt-image-2",
+    selectedImageModel: null,
+    selectedExpandedImageModel: "openai/gpt-image-2.6-sunburst",
   });
 });
 

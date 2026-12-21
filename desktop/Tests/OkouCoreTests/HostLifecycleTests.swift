@@ -94,6 +94,7 @@ private func nodeTestRuntime(
       baseURL: URL(string: "https://api.example.test")!, version: "0.56.0", session: session),
     node: node,
     installationId: UUID().uuidString, hostName: "Test Mac", version: "0.56.0",
+    registrationRetryDelay: .zero,
     tokenProvider: { _ in "clerk-session" }, onChange: onChange)
 }
 
@@ -202,6 +203,50 @@ private final class StateTransitions: @unchecked Sendable {
 }
 
 final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
+  func testStopDuringChildStartupRetiresRegistrationBeforeExit() async {
+    let configured = expectation(description: "Child is waiting for readiness")
+    let closing = expectation(description: "Desktop closed the child's input")
+    let interrupted = expectation(description: "Startup returned while the child drains")
+    let offline = expectation(description: "Host finished stopping")
+    let recorder = NodeLaunchRecorder(automaticallyReady: false) { message, _ in
+      if message["type"].string == "configure" { configured.fulfill() }
+    }
+    // Delay the OS exit notification until the interrupted startup has returned.
+    let pendingExit = AsyncStream<@Sendable () -> Void>.makeStream()
+    let node = NodeProcessManager(launcher: { output, exit in
+      recorder.launch(onOutputLine: output, onExit: {
+        pendingExit.continuation.yield(exit)
+        closing.fulfill()
+      })
+    })
+    let session = hostTestSession()
+    defer { session.invalidateAndCancel() }
+    URLProtocolFixture.boundary.set { connection in
+      XCTFail("A draining child cannot register: \(connection.request.url!.path)")
+      connection.reply(.object([:]), status: 503)
+    }
+    let runtime = HostRuntime(
+      api: APIClient(
+        baseURL: URL(string: "https://api.example.test")!, version: "0.56.0", session: session),
+      node: node, installationId: UUID().uuidString, hostName: "Test Mac", version: "0.56.0",
+      tokenProvider: { _ in "clerk-session" },
+      onChange: { state in
+        if state.status == "offline" { offline.fulfill() }
+      })
+    let starting = Task {
+      await runtime.start()
+      interrupted.fulfill()
+    }
+    await fulfillment(of: [configured], timeout: 2)
+    let stopping = Task { await runtime.stop() }
+    await fulfillment(of: [closing, interrupted], timeout: 2)
+    pendingExit.continuation.finish()
+    for await exit in pendingExit.stream { exit() }
+    await starting.value
+    await stopping.value
+    await fulfillment(of: [offline], timeout: 2)
+  }
+
   func testStopWaitsForDelayedRegistrationAndStopsItsConnection() async throws {
     let received = expectation(description: "Server received registration")
     let stopping = expectation(description: "Admission is closed")
@@ -1193,6 +1238,83 @@ final class HostLifecycleTests: XCTestCase, @unchecked Sendable {
     await runtime.start()
     await fulfillment(of: [rejected], timeout: 3)
     await runtime.stop()
+  }
+
+  func testRegistrationRecoversFrom503WithoutAnotherSessionEvent() async throws {
+    let online = expectation(description: "Retry joins presence")
+    let transitions = StateTransitions()
+    let (recorder, _) = makeV3ProofRecorder()
+    let session = hostTestSession()
+    addTeardownBlock { session.invalidateAndCancel() }
+    let registrations = RequestCount()
+    URLProtocolFixture.boundary.set { connection in
+      let path = connection.request.url!.path
+      if path.hasSuffix("/register") {
+        if registrations.next() == 1 {
+          connection.reply(.object([:]), status: 503)
+        } else {
+          connection.reply(registeredHostResponse())
+        }
+      } else if path.hasSuffix("/stop") {
+        connection.reply(.object([:]))
+      } else {
+        XCTFail("Unexpected request: \(path)")
+      }
+    }
+    let runtime = nodeTestRuntime(
+      session: session, recorder: recorder,
+      onChange: { state in
+        if state.status == "online" { transitions.notify("online", expectation: online) }
+      })
+    addTeardownBlock { await runtime.stop() }
+    await runtime.start()
+    await fulfillment(of: [online], timeout: 3)
+    XCTAssertEqual(registrations.value, 2)
+    XCTAssertEqual(recorder.processes.count, 2)
+  }
+
+  func testRejectedPresenceRenewalRetiresTheHostAfterClerkRefresh() async throws {
+    let online = expectation(description: "Host joined presence")
+    let rejected = expectation(description: "Renewal reports a rejected session")
+    let transitions = StateTransitions()
+    let (recorder, _) = makeV3ProofRecorder()
+    let session = hostTestSession()
+    addTeardownBlock { session.invalidateAndCancel() }
+    let renewals = RequestCount()
+    URLProtocolFixture.boundary.set { connection in
+      let path = connection.request.url!.path
+      if path.hasSuffix("/register") {
+        connection.reply(registeredHostResponse())
+      } else if path.hasSuffix("/realtime-token") {
+        let expected = renewals.next() == 1 ? "cached" : "refreshed"
+        XCTAssertEqual(
+          connection.request.value(forHTTPHeaderField: "Authorization"), "Bearer \(expected)")
+        connection.reply(.object([:]), status: 401)
+      } else if path.hasSuffix("/stop") {
+        connection.reply(.object([:]))
+      } else {
+        XCTFail("Unexpected request: \(path)")
+        connection.reply(.object([:]), status: 404)
+      }
+    }
+    let runtime = hostTestRuntime(
+      session: session, recorder: recorder,
+      tokenProvider: { $0 ? "refreshed" : "cached" },
+      onChange: { state in
+        if state.status == "online" {
+          transitions.notify("online", expectation: online)
+        } else if state.authorityFailure == .authentication {
+          transitions.notify("rejected", expectation: rejected)
+        }
+      })
+    addTeardownBlock { await runtime.stop() }
+    await runtime.start()
+    await fulfillment(of: [online], timeout: 3)
+    let node = try XCTUnwrap(recorder.processes.first)
+    node.output(#"{"type":"v3Request","id":"renew","route":"realtime-token"}"#)
+    await fulfillment(of: [rejected], timeout: 3)
+    XCTAssertEqual(renewals.value, 2)
+    XCTAssertTrue(node.messageTypes.contains("accessRevoked"))
   }
 
   func testAccessCheckKeepsTheHostThrough503AndRevokesItOn403() async throws {

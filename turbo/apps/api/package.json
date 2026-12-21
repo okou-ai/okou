@@ -1,12 +1,12 @@
 {
   "name": "api",
-  "version": "3.93.0",
+  "version": "3.94.1",
   "private": true,
   "type": "module",
   "scripts": {
     "build": "vite build",
     "build:worker": "node scripts/build-worker.mjs",
-    "test:worker-build": "node --test scripts/api-router.node-test.mjs scripts/build-worker.node-test.mjs scripts/worker-contract-boundaries.node-test.mjs",
+    "test:worker-build": "node --test scripts/build-worker.node-test.mjs scripts/worker-contract-boundaries.node-test.mjs",
     "test:s3-client": "node --test scripts/s3-client.node-test.mjs scripts/content-bundle-url-signing.node-test.mjs",
     "check:prompt-budget": "node --import tsx scripts/prompt-budget.mjs",
     "test:runner-dispatch-transport": "node --import tsx scripts/runner-dispatch-transport.node-test.mjs",

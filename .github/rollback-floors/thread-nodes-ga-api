@@ -1,0 +1,4 @@
+The first-parent main commit adding this marker enables Thread nodes for all
+eligible Runs. A Beta API would reject registration, presence refresh and
+new tickets for non-staff owners that rely on this default. Recover forward
+while these publications are active.

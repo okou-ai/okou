@@ -237,7 +237,7 @@ internal fun SessionRoot(
                             rememberSettingsReturnFocus(),
                             rememberSettingsFlag(),
                             rememberSettingsFlag(),
-                            rememberSettingsReturnFocus(),
+                            rememberSettingsFlag(),
                         )
                     var feedbackInOverlay by remember { mutableStateOf(false) }
                     var avatarDismissToken by remember { mutableIntStateOf(0) }
@@ -394,17 +394,19 @@ internal fun SessionRoot(
                                         )
                                     }
                                 },
-                                settingsVisibility = { destination ->
+                                settingsVisibility = { destination, settingsMounted, fromSettings ->
                                     WorkspaceSettingsVisibility(
                                         settingsModel,
                                         destination,
+                                        settingsMounted,
+                                        fromSettings = fromSettings,
                                     )
                                     LaunchedEffect(destination) {
                                         if (destination == null) {
                                             settingsReturn.page = null
                                             settingsReturn.email = false
                                             settingsReturn.featureSwitches = false
-                                            settingsReturn.creditBalanceRow = null
+                                            settingsReturn.memberBalances = false
                                         }
                                     }
                                 },
@@ -596,12 +598,12 @@ private class WorkspaceSettingsReturn(
     pageState: MutableState<SettingsDestination?>,
     emailState: MutableState<Boolean>,
     featureSwitchesState: MutableState<Boolean>,
-    creditBalanceRowState: MutableState<SettingsDestination?>,
+    memberBalancesState: MutableState<Boolean>,
 ) {
     var page by pageState
     var email by emailState
     var featureSwitches by featureSwitchesState
-    var creditBalanceRow by creditBalanceRowState
+    var memberBalances by memberBalancesState
 }
 
 @Composable
@@ -674,15 +676,9 @@ private fun WorkspaceSettingsContent(
         }
     fun openPage(page: SettingsDestination) {
         returnFocus.email = false
-        when {
-            page == SettingsDestination.FeatureSwitches -> {
-                returnFocus.featureSwitches = page == focused
-            }
-            destination == SettingsDestination.CreditBalance &&
-                (page == SettingsDestination.MemberCreditBalances ||
-                    page == SettingsDestination.CreditUsage) -> {
-                returnFocus.creditBalanceRow = page.takeIf { it == focused }
-            }
+        when (page) {
+            SettingsDestination.FeatureSwitches -> returnFocus.featureSwitches = page == focused
+            SettingsDestination.MemberCreditBalances -> returnFocus.memberBalances = page == focused
             else -> returnFocus.page = page.takeIf { it == focused }
         }
         open(page)
@@ -715,7 +711,7 @@ private fun WorkspaceSettingsContent(
             destination == SettingsDestination.MemberCreditBalances &&
                 (memberBalancesUnavailable || (settings == null && !waitingForSettings))
         ) {
-            returnFocus.creditBalanceRow = SettingsDestination.CreditUsage
+            returnFocus.memberBalances = false
             open(SettingsDestination.CreditBalance)
         }
     }
@@ -737,21 +733,11 @@ private fun WorkspaceSettingsContent(
             rowFocus.getValue(SettingsDestination.FeatureSwitches).requestFocus()
             returnFocus.featureSwitches = false
         }
-        if (destination == SettingsDestination.CreditBalance) {
-            if (hasPageContent || waitingForSettings) {
-                returnFocus.creditBalanceRow?.let { row ->
-                    val target =
-                        if (
-                            row == SettingsDestination.MemberCreditBalances &&
-                                (creditState?.usagePack?.value == null ||
-                                    !creditState.showMemberCreditBalances)
-                        ) {
-                            SettingsDestination.CreditUsage
-                        } else row
-                    rowFocus.getValue(target).requestFocus()
-                }
+        if (destination == SettingsDestination.CreditBalance && returnFocus.memberBalances) {
+            if (creditState?.usagePack?.value != null && creditState.showMemberCreditBalances) {
+                rowFocus.getValue(SettingsDestination.MemberCreditBalances).requestFocus()
             }
-            returnFocus.creditBalanceRow = null
+            returnFocus.memberBalances = false
         }
         if (destination == SettingsDestination.Overview) {
             if (returnFocus.email) emailFocus.requestFocus()
@@ -790,12 +776,9 @@ private fun WorkspaceSettingsContent(
                 workspace = workspaceName,
                 model = settings,
                 viewportHeight = viewportHeight,
-                snackbar = snackbar,
-                webOrigin = BuildConfig.WEB_ORIGIN,
                 actionsEnabled = actionsEnabled,
                 startupReadFailed = startupReadFailed,
                 onOpenMemberBalances = { openPage(SettingsDestination.MemberCreditBalances) },
-                onOpenCreditUsage = { openPage(SettingsDestination.CreditUsage) },
                 rowFocusModifier = ::focusFor,
             )
         SettingsDestination.CreditUsage ->

@@ -1,4 +1,5 @@
 import {
+  CLIENT_TYPE_APP,
   CLIENT_TYPE_HEADER,
   CLIENT_TYPE_IOS,
 } from "@okouai/api-contracts/contracts/client-headers";
@@ -84,10 +85,15 @@ const enabledFeatureSwitchesResponse$ = command(
     readonly body: EnabledFeatureSwitchesResponse;
   }> => {
     const { effective } = await set(loadEffectiveFeatureSwitches$, signal);
-    const enabled = Object.values(FeatureSwitchKey).filter((key) => {
+    const enabled: string[] = Object.values(FeatureSwitchKey).filter((key) => {
       return effective[key];
     });
     const clientType = get(request$).header(CLIENT_TYPE_HEADER);
+    // Supported Web builds choose Context by this key. Retire with the
+    // stale-tab refresh once the Web floor requires Thread-only builds.
+    if (clientType === CLIENT_TYPE_APP) {
+      enabled.push("threadNodes");
+    }
     return {
       status: 200 as const,
       body: {

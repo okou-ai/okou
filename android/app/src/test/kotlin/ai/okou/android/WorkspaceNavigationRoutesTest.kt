@@ -66,22 +66,13 @@ internal class WorkspaceNavigationRoutesTest {
         assertEquals(
             WorkspacePageDirection.Push,
             workspaceScreenDirection(
-                WorkspaceScreen.Settings(SettingsDestination.CreditBalance, baseDepth = 0),
-                WorkspaceScreen.Settings(
-                    SettingsDestination.CreditUsage,
-                    baseDepth = 0,
-                    creditUsageFromBalance = true,
-                ),
+                WorkspaceScreen.Settings(SettingsDestination.Overview, baseDepth = 0),
+                WorkspaceScreen.Settings(SettingsDestination.CreditUsage, baseDepth = 0),
             ),
         )
         assertEquals(
             2,
-            WorkspaceScreen.Settings(
-                    SettingsDestination.CreditUsage,
-                    baseDepth = 0,
-                    creditUsageFromBalance = false,
-                )
-                .depth,
+            WorkspaceScreen.Settings(SettingsDestination.CreditUsage, baseDepth = 0).depth,
         )
     }
 

@@ -180,26 +180,13 @@ private fun ArtifactContent?.awaitsViewerPresentation(): Boolean =
         ArtifactContent.PreparedPdf,
         ArtifactContent.LocalPdf,
         is ArtifactContent.Pdf,
-        ArtifactContent.PreparedZip,
-        ArtifactContent.PreparedSqlite,
+        ArtifactContent.PreparedFile,
         is ArtifactContent.HostedPresentation -> true
         is ArtifactContent.Media -> video
         is ArtifactContent.Text,
         is ArtifactContent.Image,
-        is ArtifactContent.LocalZip,
-        is ArtifactContent.Zip,
-        ArtifactContent.ZipEmpty,
-        ArtifactContent.ZipOversized,
-        ArtifactContent.ZipTooManyEntries,
-        ArtifactContent.ZipUnsafe,
-        ArtifactContent.ZipInvalid,
-        is ArtifactContent.LocalSqlite,
-        is ArtifactContent.Sqlite,
-        ArtifactContent.SqliteEmpty,
-        ArtifactContent.SqliteOversized,
-        ArtifactContent.SqliteInvalid,
         is ArtifactContent.WebsiteCover,
-        ArtifactContent.Unsupported -> false
+        is ArtifactContent.FilePreview -> false
     }
 
 @Composable

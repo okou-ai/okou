@@ -123,7 +123,10 @@ sealed interface PreviewFindStatus {
         val searching: Boolean = false,
     ) : PreviewFindStatus
 
-    data class Filtered(val matched: Int, val total: Int) : PreviewFindStatus
+    sealed interface Filtered : PreviewFindStatus {
+        val matched: Int
+        val total: Int
+    }
 }
 
 data class TextFindMatches(val ranges: List<IntRange>, val hasMore: Boolean = false)

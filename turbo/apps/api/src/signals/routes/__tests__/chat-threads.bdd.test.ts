@@ -2253,6 +2253,47 @@ describe("Chat artifact validation and Drive lookup recovery", () => {
     },
   );
 
+  it("chat-threads.bdd-103 distinguishes full storage from other quota refusals before sending file content", async () => {
+    const session = await startArtifactRun("upload-session-quota");
+    const artifact = await uploadDriveSource(
+      session,
+      "report.txt",
+      "text/plain",
+      Buffer.from("Quarterly report"),
+    );
+    let reason = "storageQuotaExceeded";
+    const upload = mockGoogleDriveArtifactUpload(
+      { id: "unexpected-copy", name: "report.txt" },
+      {
+        sessionResponse: () => {
+          return HttpResponse.json(
+            { error: { errors: [{ reason }] } },
+            { status: 403 },
+          );
+        },
+      },
+    );
+    const full = await uploadFailure(session, artifact, 400);
+    expect(full.body).toStrictEqual({
+      error: {
+        code: "GOOGLE_DRIVE_STORAGE_FULL",
+        message:
+          "Your Google Drive storage is full. Free up space or switch to another account, then try again.",
+      },
+    });
+    expect(upload.metadata).toHaveLength(1);
+    expect(upload.bodies).toStrictEqual([]);
+
+    reason = "quotaExceeded";
+    const other = await uploadFailure(session, artifact, 400);
+    expect(other.body).toStrictEqual({
+      error: {
+        code: "BAD_REQUEST",
+        message: "Google Drive upload failed with HTTP 403",
+      },
+    });
+  });
+
   it("chat-threads.bdd-077 distinguishes account-scope 403s from other upload refusals and preserves retry safety", async () => {
     const actor = fixture.bdd.user();
     installArtifactStorageHttp(context);
@@ -2366,8 +2407,9 @@ describe("Chat artifact validation and Drive lookup recovery", () => {
     );
     expect(quotaDenied.body).toStrictEqual({
       error: {
-        code: "BAD_REQUEST",
-        message: "Google Drive upload failed with HTTP 403",
+        code: "GOOGLE_DRIVE_STORAGE_FULL",
+        message:
+          "Your Google Drive storage is full. Free up space or switch to another account, then try again.",
       },
     });
 

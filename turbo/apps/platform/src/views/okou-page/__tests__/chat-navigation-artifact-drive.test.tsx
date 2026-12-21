@@ -9,6 +9,7 @@ import { HttpResponse } from "msw";
 import { screen, within, waitFor } from "@testing-library/react";
 import { test, expect } from "vitest";
 import { click, setupPage } from "../../../__tests__/page-helper.ts";
+import { initSentry } from "../../../lib/sentry.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   artifactFile,
@@ -238,6 +239,66 @@ test("chat-navigation-artifact-drive-003 syncing without an editor URL yields a 
   const toast = success.closest<HTMLElement>("[data-sonner-toast]")!;
   expect(toast).toBeInTheDocument();
   expect(within(toast).queryByText("View it")).toBeNull();
+});
+
+test("a full Drive keeps the newly authorized account available for retry without reporting an exception", async () => {
+  const sentry = context.mocks.sentry();
+  initSentry();
+  installArtifactConversation("report.txt", addAccount);
+  const auth = authorization("add");
+  const message =
+    "Your Google Drive storage is full. Free up space or switch to another account, then try again.";
+  context.mocks.api(
+    artifactGoogleDriveContract.uploadFromChat,
+    ({ respond }) => {
+      return respond(400, {
+        error: { code: "GOOGLE_DRIVE_STORAGE_FULL", message },
+      });
+    },
+  );
+  const dialog = await preview();
+  await choose(dialog, "Upload to Google Docs");
+  await waitFor(() => {
+    expect(auth.popup.location.href).toBe(providerUrl);
+  });
+  auth.complete();
+  await expect(screen.findByText(message)).resolves.toBeInTheDocument();
+  expect(screen.queryByText("Synced to Google Drive")).not.toBeInTheDocument();
+  googleNoteUpload();
+  await choose(dialog, "Upload to Google Docs");
+  await expect(
+    screen.findByText("Synced to Google Drive"),
+  ).resolves.toBeInTheDocument();
+  expect(auth.browser.calls).toHaveLength(1);
+  expect(sentry.reports).not.toContainEqual(
+    expect.objectContaining({
+      type: "exception",
+      error: expect.objectContaining({ message }),
+    }),
+  );
+});
+
+test("an unexpected Drive upload refusal still reports an exception", async () => {
+  const sentry = context.mocks.sentry();
+  initSentry();
+  installArtifactConversation("report.pdf", { status: "not_synced" });
+  const message = "Google Drive upload failed with HTTP 403";
+  context.mocks.api(
+    artifactGoogleDriveContract.uploadFromChat,
+    ({ respond }) => {
+      return respond(400, { error: { code: "BAD_REQUEST", message } });
+    },
+  );
+  await choose(await preview(), "Upload to Google Drive");
+  await expect(screen.findByText(message)).resolves.toBeInTheDocument();
+  await waitFor(() => {
+    expect(sentry.reports).toContainEqual(
+      expect.objectContaining({
+        type: "exception",
+        error: expect.objectContaining({ message }),
+      }),
+    );
+  });
 });
 
 test("chat-navigation-artifact-drive-005 a file without Drive metadata still downloads", async () => {

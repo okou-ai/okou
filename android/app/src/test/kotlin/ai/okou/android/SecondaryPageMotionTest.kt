@@ -3,8 +3,13 @@ package ai.okou.android
 import ai.okou.android.state.WorkspaceTarget
 import android.graphics.Insets
 import android.view.WindowInsets
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -42,6 +47,12 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [35], qualifiers = "en-rUS-w1000dp-h800dp", application = ChatListApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
+    private val motion =
+        object : MotionDurationScale {
+            override var scaleFactor by mutableFloatStateOf(1f)
+        }
+    override val composeConfig = ComposeUiTestConfig(motion)
+
     @Test
     fun findSlidesInsideDetailPaneWhileNavigatingAndChangingImeInsets() {
         app.fixture.setHistoryEvents(
@@ -262,11 +273,16 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
                     .isNotEmpty()
             }
             tag("conversation_find_query").performTextReplacement("checklist")
-            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
-                compose
-                    .onAllNodes(hasText("Launch checklist", substring = true) and hasClickAction())
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
+            val match = hasText("Launch checklist", substring = true) and hasClickAction()
+            // Find runs on IO. Let frames render its result without finishing the chat's exit.
+            motion.scaleFactor = Float.MAX_VALUE
+            try {
+                compose.waitUntil("clickable Find result", 5_000) {
+                    compose.mainClock.advanceTimeByFrame()
+                    compose.onAllNodes(match).fetchSemanticsNodes().size == 1
+                }
+            } finally {
+                motion.scaleFactor = 1f
             }
             // Confirm base conversation is still mounted mid-exit before interrupting into the
             // match and then immediately into Chat resources without letting transitions settle.
@@ -277,9 +293,7 @@ internal class SecondaryPageMotionTest : ArtifactCatalogRootTestFixture() {
                     .fetchSemanticsNodes()
                     .size,
             )
-            compose
-                .onNode(hasText("Launch checklist", substring = true) and hasClickAction())
-                .performSemanticsAction(SemanticsActions.OnClick)
+            compose.onNode(match).performSemanticsAction(SemanticsActions.OnClick)
             compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
                 compose
                     .onAllNodesWithContentDescription("Chat actions")

@@ -6,7 +6,7 @@
  * Image models are compared on a 1024x1024 output at the default quality.
  * Revisit a tier when its pricing row moves.
  */
-import { DEFAULT_IMAGE_MODEL, type ImageModelId } from "./image-models";
+import type { ImageModelId } from "./image-models";
 import type { ModelPriceTier } from "./model-price-tiers";
 
 export const IMAGE_MODEL_PRICE_TIER = Object.freeze<
@@ -39,7 +39,8 @@ export function isImageModelRestrictedForPlan(
   planKey: string | null,
 ): boolean {
   return (
-    model !== DEFAULT_IMAGE_MODEL &&
+    // Runs started before the catalog change may still pin the old free default.
+    model !== "gpt-image-2" &&
     IMAGE_MODEL_PRICE_TIER[model] === "$$$" &&
     (planKey === null || planKey === FREE_IMAGE_MODEL_PLAN_KEY)
   );

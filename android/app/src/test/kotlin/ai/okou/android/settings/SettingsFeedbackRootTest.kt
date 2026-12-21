@@ -104,8 +104,13 @@ class SettingsFeedbackRootTest {
 
     private fun settingsModel() = compose.runOnIdle { checkNotNull(sessionReady()).settings }
 
-    private fun modelCatalog(id: String, name: String, provider: String) =
-        """{"preference":{"selectedModel":null,"serviceTier":null,"modelSettings":{},"selectedImageModel":null},"models":[{"id":"$id","name":"$name","shortName":"$name","provider":"$provider"}]}"""
+    private fun modelCatalog(
+        id: String,
+        name: String,
+        provider: String,
+        selected: Boolean = false,
+    ) =
+        """{"preference":{"selectedModel":${if (selected) "\"$id\"" else "null"},"serviceTier":null,"modelSettings":{},"selectedImageModel":null},"models":[{"id":"$id","name":"$name","shortName":"$name","provider":"$provider"}]}"""
 
     private fun withKeyboard(exercise: () -> Unit) {
         val inst = InstrumentationRegistry.getInstrumentation()
@@ -121,14 +126,13 @@ class SettingsFeedbackRootTest {
     private fun assertCustomTabAndBrowserError(
         trigger: SemanticsNodeInteraction,
         expectedUrl: String,
-        label: String = expectedUrl,
     ) {
         val error = text("Couldn’t open a browser.")
         trigger.performClick()
         val intent = checkNotNull(shadowOf(compose.activity).nextStartedActivity)
-        assertEquals(label, Intent.ACTION_VIEW, intent.action)
-        assertEquals(label, expectedUrl, intent.dataString)
-        assertTrue(label, intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals(expectedUrl, intent.dataString)
+        assertTrue(intent.hasExtra(CustomTabsIntent.EXTRA_SESSION))
         error.assertDoesNotExist()
         val application = shadowOf(compose.activity.application)
         compose.runOnIdle { application.checkActivities(true) }
@@ -179,29 +183,178 @@ class SettingsFeedbackRootTest {
     }
 
     @Test
-    fun settingsWebActionsUseCustomTabsAndShowFailureInTheirChildPages() {
+    fun accountSecurityUsesCustomTabsAndShowsBrowserFailureOnItsPage() {
         openSettings()
-        val pages =
-            listOf(
-                Triple("Model accounts", "Manage model accounts on Web", "model"),
-                Triple("Account and security", "Manage account on Web", "preference"),
-            )
-        for ((page, action, section) in pages) {
-            openSection(page)
-            await(action)
-            val url =
-                BuildConfig.WEB_ORIGIN.toHttpUrl()
-                    .newBuilder()
-                    .addQueryParameter("settings", section)
-                    .build()
-                    .toString()
-            assertCustomTabAndBrowserError(
-                text(action).performScrollTo(),
-                url,
-                label = "page=$page",
-            )
-            clickBack()
-            absent("Couldn’t open a browser.")
+        openSection("Account and security")
+        val action = "Manage account on Web"
+        await(action)
+        val url =
+            BuildConfig.WEB_ORIGIN.toHttpUrl()
+                .newBuilder()
+                .addQueryParameter("settings", "preference")
+                .build()
+                .toString()
+        assertCustomTabAndBrowserError(text(action).performScrollTo(), url)
+        clickBack()
+        absent("Couldn’t open a browser.")
+    }
+
+    @Test
+    fun modelAccountPickerReceivesThePendingSettingsSwitchRead() {
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val previous = app.transport.commandResponse
+        app.settings.enabledFeatureSwitches = listOf("_geminiAntigravity")
+        app.transport.commandResponse = { request ->
+            when (request.requestUrl?.encodedPath) {
+                "/api/feature-switches/enabled" -> {
+                    started.countDown()
+                    check(release.await(10, TimeUnit.SECONDS))
+                    previous(request)
+                }
+                "/api/me/3rd-party-subscriptions" -> jsonResponse("""{"subscriptions":[]}""")
+                else -> previous(request)
+            }
+        }
+        try {
+            openSettings()
+            val model = settingsModel()
+            compose.waitUntil("Settings starts the switch read", 10_000) {
+                // The cache restore resumes on the Android main looper before the network read.
+                shadowOf(Looper.getMainLooper()).idle()
+                started.count == 0L
+            }
+            openSection("Model accounts")
+            awaitClick("Connect account")
+            awaitShown("ChatGPT", "Claude")
+            absent("Google AI")
+            release.countDown()
+            compose.waitUntil("Settings receives Google AI eligibility", 10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.uiState.value.conversationOptions.value?.googleAi == true
+            }
+            awaitShown("Google AI")
+            assertEquals(1, app.settings.featureSwitchReads.get())
+        } finally {
+            release.countDown()
+        }
+    }
+
+    @Test
+    fun accountRemovedWhileAwayClosesItsDisconnectConfirmationOnRefresh() {
+        openSettings()
+        openSection("Model accounts")
+        val more = hasContentDescription("More actions for ChatGPT, work@example.com")
+        awaitNode(more)
+        compose.onNode(more).performScrollTo().performClick()
+        awaitClick("Disconnect")
+        val title = "Disconnect ChatGPT account?"
+        awaitShown(title)
+
+        app.settings.onlyGoogleAi = true
+        compose.activityRule.scenario.recreate()
+        await("google-personal@example.com")
+        absent(title, "work@example.com")
+    }
+
+    @Test
+    fun connectInBrowserThenDisconnectTheOnlyModelAccount() {
+        val linked = AtomicBoolean(false)
+        val rejected = AtomicBoolean(false)
+        val failNextCatalog = AtomicBoolean(false)
+        val previous = app.transport.commandResponse
+        val route = "/api/model-providers/claude-code/device-auth/sessions"
+        fun authUrl(token: String) = "https://claude.example/approve?state=$token"
+        val id = SettingsApiFixture.claudeAccount
+        val claude = modelCatalog("claude-test", "Claude Test", "claude", selected = true)
+        val auto = modelCatalog("auto", "Okou", "built-in")
+        val item =
+            """{"id":"$id","type":"claude-code-oauth-token","framework":"claude-code","isActive":true,"accountEmail":"claude@example.com","createdAt":"$CHAT_DATE","updatedAt":"$CHAT_DATE","needsReconnect":false,"lastRefreshErrorCode":null}"""
+        app.transport.commandResponse = { request ->
+            when (request.requestUrl?.encodedPath) {
+                "/api/v2/models" ->
+                    if (failNextCatalog.getAndSet(false)) {
+                        jsonResponse("""{"error":{"code":"BAD_REQUEST","message":"Unavailable"}}""")
+                            .setResponseCode(400)
+                    } else jsonResponse(if (linked.get()) claude else auto)
+                "/api/me/3rd-party-subscriptions" ->
+                    jsonResponse("""{"subscriptions":[${if (linked.get()) item else ""}]}""")
+                route -> {
+                    val token = if (rejected.get()) "new-attempt" else "original"
+                    jsonResponse(
+                        """{"sessionToken":"$token","type":"claude-code","status":"pending","scope":"personal","browserUrl":"${authUrl(token)}","expiresIn":300}""",
+                    )
+                }
+                "$route/cancel" -> jsonResponse("""{"status":"cancelled"}""")
+                "$route/complete" -> {
+                    val body = request.body.readUtf8()
+                    if (!rejected.getAndSet(true)) {
+                        check(body.contains("original") && body.contains("spent-code"))
+                        jsonResponse(
+                                """{"error":{"code":"BAD_REQUEST","message":"Invalid grant"}}""",
+                            )
+                            .setResponseCode(400)
+                    } else {
+                        check(body.contains("new-attempt") && body.contains("pasted-code"))
+                        linked.set(true)
+                        jsonResponse("""{"status":"complete","provider":$item,"created":true}""")
+                    }
+                }
+                "/api/me/model-provider-accounts/$id" -> {
+                    check(request.method == "DELETE")
+                    linked.set(false)
+                    failNextCatalog.set(true)
+                    MockResponse().setResponseCode(204)
+                }
+                else -> previous(request)
+            }
+        }
+        openSettings()
+        openSection("Model accounts")
+        awaitClick("Connect account")
+        awaitShown("ChatGPT", "Claude")
+        absent("Google AI")
+        text("Claude").performClick()
+        awaitShown("Open Claude")
+        assertCustomTabAndBrowserError(text("Open Claude"), authUrl("original"))
+        text("Connect").assertIsNotEnabled()
+        compose.onNode(hasSetTextAction()).performTextInput("spent-code")
+        text("Connect").performClick()
+        await("Restart sign-in")
+        compose.onNode(hasSetTextAction()).assertIsFocused()
+        text("Connect").assertIsEnabled()
+        text("Restart sign-in").performScrollTo().performClick()
+        awaitClick("Open Claude")
+        assertEquals(
+            authUrl("new-attempt"),
+            shadowOf(compose.activity).nextStartedActivity?.dataString,
+        )
+        text("Connect").assertIsNotEnabled()
+        compose.onNode(hasSetTextAction()).performTextInput("pasted-code")
+        text("Connect").assertIsEnabled().performClick()
+        await("claude@example.com")
+        val models = settingsModel().defaultModel
+        awaitIdle("Connected subscription updates the workspace model") {
+            models.state.value.selectedModel == "claude-test"
+        }
+        val more = hasContentDescription("More actions for Claude, claude@example.com")
+        compose.onNode(more).performScrollTo().performClick()
+        awaitClick("Disconnect")
+        awaitShown("Disconnect Claude account?")
+        assertTrue(linked.get())
+        compose.onNode(hasText("Disconnect") and hasAnyAncestor(isDialog())).performClick()
+        await("No model accounts connected")
+        assertFalse(linked.get())
+        awaitIdle("The failed catalog refresh keeps the last confirmed model") {
+            val current = models.state.value
+            current.catalogUnavailable && current.selectedModel == "claude-test"
+        }
+        clickBack()
+        awaitIdle("Returning to Settings recovers the server selection after disconnect") {
+            val current = models.state.value
+            !current.catalogUnavailable &&
+                isAutoDefaultModel(current.selectedModel) &&
+                current.options?.choices?.isEmpty() == true
         }
     }
 

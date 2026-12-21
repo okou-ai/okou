@@ -79,7 +79,6 @@ const AUTH_PATHS = ["/sign-in", "/sign-up"] as const;
 const PREVIEW_AUTOMATION_BYPASS_ERROR = "Preview automation bypass required";
 const BYPASS_FINGERPRINT_LENGTH = 12;
 const UNHANDLED_REQUEST_ERROR_TYPE = "unhandled_request_error" as const;
-const REQUEST_LOG_DATASET = "request-log";
 const ERROR_CHAIN_MAX_DEPTH = 32;
 const ERROR_SUMMARY_MAX_LENGTH = 240;
 const ERROR_SUMMARY_SOURCE_MAX_LENGTH = 4096;
@@ -462,8 +461,11 @@ async function clientCompatibilityMiddleware(
   const clientVersion = requestHeader(context, CLIENT_VERSION_HEADER);
   if (
     clientType === CLIENT_TYPE_APP &&
-    clientVersion &&
-    !isSupportedWebClientVersion(clientVersion)
+    ((clientVersion && !isSupportedWebClientVersion(clientVersion)) ||
+      // A supported tab can have cached the disabled Thread switch. Reload
+      // to fetch the enabled key. Retire when the Web floor is Thread-only.
+      (context.req.method === "POST" &&
+        context.req.path === "/api/node-tunnel/sandbox/context"))
   ) {
     return context.json(
       { error: "Client update required" },
@@ -512,11 +514,6 @@ async function clientCompatibilityMiddleware(
   await next();
 }
 
-function requestPathname(context: Context): string {
-  const url = safeUrlParse(context.req.url);
-  return url?.pathname ?? context.req.path;
-}
-
 function requestHost(context: Context): string {
   const headerHost = requestHeader(context, "host");
   if (headerHost) {
@@ -560,31 +557,14 @@ function axiomRequestLogEvent(
     method: context.req.method,
     status: response.status,
     host: requestHost(context),
-    path_template: requestRouteTemplate(context) ?? requestPathname(context),
+    // Preflights and unknown paths can contain user-supplied identifiers.
+    path_template: requestRouteTemplate(context) ?? "unmatched",
     request_time_ms: Math.max(0, now() - startedAt),
     ...(bodyBytes !== undefined ? { body_bytes_sent: bodyBytes } : {}),
     ...(remoteAddress ? { remote_addr: remoteAddress } : {}),
     ...(userAgent ? { user_agent: userAgent } : {}),
     ...clientHeaderLogFields(context),
   };
-}
-
-function scheduleAxiomRequestLog(context: Context, startedAt: number): void {
-  const ingested = safeSync(() => {
-    return ingestToAxiom(getDatasetName(REQUEST_LOG_DATASET), [
-      axiomRequestLogEvent(context, startedAt),
-    ]);
-  });
-  if (currentRequestRuntime() || !("ok" in ingested) || !ingested.ok) {
-    return;
-  }
-
-  const flushed = safeSync(() => {
-    return flushAxiom();
-  });
-  if ("ok" in flushed) {
-    waitUntil(Promise.resolve(flushed.ok));
-  }
 }
 
 interface RequestLifecycleTiming {
@@ -595,18 +575,23 @@ interface RequestLifecycleTiming {
   handlerFailed: boolean;
 }
 
-async function recordAxiomRequestLifecycle(
+function recordAxiomRequest(
   context: Context,
   timing: RequestLifecycleTiming,
-  { taskCount, failureCount }: WaitUntilLifecycleResult,
-): Promise<void> {
-  const lifecycleTimeMs = Math.max(
-    0,
-    monotonicNow() - timing.startedMonotonicAt,
-  );
+  lifecycle?: WaitUntilLifecycleResult,
+): Promise<void> | undefined {
   const ingested = safeSync(() => {
-    // Keep lifecycle events out of request-log so existing request RED queries
-    // continue to count exactly one event per request.
+    if (!lifecycle) {
+      return ingestToAxiom(getDatasetName("request-log"), [
+        axiomRequestLogEvent(context, timing.startedAt),
+      ]);
+    }
+    // Only the foreground event counts toward request RED.
+    const { taskCount, failureCount } = lifecycle;
+    const lifecycleTimeMs = Math.max(
+      0,
+      monotonicNow() - timing.startedMonotonicAt,
+    );
     return ingestToAxiom(getDatasetName("web-logs"), [
       {
         ...axiomRequestLogEvent(context, timing.startedAt),
@@ -624,15 +609,10 @@ async function recordAxiomRequestLifecycle(
       },
     ]);
   });
-  if (currentRequestRuntime() || !("ok" in ingested) || !ingested.ok) {
-    return;
-  }
-  const flushed = safeSync(() => {
+  if ("ok" in ingested && ingested.ok && !currentRequestRuntime()) {
     return flushAxiom();
-  });
-  if ("ok" in flushed) {
-    await flushed.ok;
   }
+  return undefined;
 }
 
 function unhandledRequestErrorLogFields(
@@ -756,10 +736,13 @@ export function createAppWithRoutes({
         if (!result.ok) {
           throw result.error;
         }
-        scheduleAxiomRequestLog(c, timing.startedAt);
+        const flush = recordAxiomRequest(c, timing);
+        if (flush) {
+          waitUntil(flush);
+        }
       },
       (result) => {
-        return recordAxiomRequestLifecycle(c, timing, result);
+        return recordAxiomRequest(c, timing, result);
       },
     );
   });

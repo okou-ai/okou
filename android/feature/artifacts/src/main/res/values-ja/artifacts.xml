@@ -33,6 +33,11 @@
     <string name="chat_resources_related_load_failed">現在、関連するチャットを読み込めません</string>
     <string name="chat_resources_workflows_load_failed">関連するワークフローを一時的に読み込めません</string>
     <string name="artifact_copy_link">リンクをコピー</string>
+    <string name="artifact_copy_content">内容をコピー</string>
+    <string name="artifact_copy_preview">プレビューをコピー</string>
+    <string name="artifact_content_copied">内容をコピーしました</string>
+    <string name="artifact_content_copy_failed">内容をコピーできませんでした。</string>
+    <string name="artifact_wrap_lines">行を折り返す</string>
     <string name="artifact_share_link">リンクを共有</string>
     <string name="artifact_manage_access">アクセスを管理</string>
     <string name="artifact_link_private">招待された人</string>

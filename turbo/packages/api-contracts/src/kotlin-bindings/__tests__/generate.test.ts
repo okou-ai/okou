@@ -228,10 +228,10 @@ describe("selected Kotlin wire generation", () => {
     }
     expect(catalog).toContain("val vendor: ImageToolVendor?,");
     expect(catalog).toContain(
-      'ImageToolOption("gpt-image-2", "GPT Image 2", "\\$\\$\\$", false, true, ImageToolVendor.OPEN_AI),',
+      'ImageToolOption("openai/gpt-image-2.6-sunburst", "GPT Image 2.6 Sunburst", "\\$\\$\\$", true, true, ImageToolVendor.OPEN_AI),',
     );
     expect(catalog).toContain(
-      'ImageToolOption("google/nano-banana-2-lite", "Nano Banana 2 Lite", "\\$\\$", false, true, ImageToolVendor.GOOGLE),',
+      'ImageToolOption("google/gemini-nano-banana-3", "Nano Banana 3", "\\$\\$", false, true, ImageToolVendor.GOOGLE),',
     );
     expect(catalog).toContain(
       'ImageToolOption("bytedance-seed/seedream-5-5", "Seedream 5.5", "\\$\\$", false, true, ImageToolVendor.BYTE_DANCE),',

@@ -15,7 +15,7 @@ export const mailCommand = new Command()
       : "Check okou mail list if unclear.";
     return `
 Web chat delivery:
-  - Web email is draft-only. The user sends after review. Never call provider send endpoints.
+  - ${workspaceMcpOnly() ? "For an explicitly requested Gmail forward, use only the official MCP forward tool with the exact messageId and recipients. Gmail includes original attachments. Return Google's confirmation link only if requested and stop on refusal, expiry or uncertainty. All new messages and replies stay draft-only for user review." : "Web email is draft-only. The user sends after review. Never call provider send endpoints."}
   - Use the sender requested or selected in the thread. ${accounts} If Gmail and Outlook are both available and the sender is ambiguous, ask which to use.
   - Before creating or revising a provider draft read okou mail link --help. Update an existing draft in place and reuse its review link.
   - When the Run offers batch review, prepare all drafts before linking. Use the advertised batch command for one review card instead of separate links.`;

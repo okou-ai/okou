@@ -78,7 +78,7 @@ function FormatOptions({
       <div className="hidden w-52 shrink-0 flex-col items-center gap-2 rounded-lg bg-muted p-2 sm:flex">
         <img
           alt={design.title}
-          className="h-48 min-h-0 w-full flex-1 object-contain"
+          className="h-48 min-h-0 w-full grow object-contain"
           src={r2ImageTransformUrl(socialImageSelection(design, preview).url, {
             width: 480,
           })}

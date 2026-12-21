@@ -60,7 +60,9 @@ const loadApprovalCard$ = command(
     const elicitation = parseElicitationActionUrl(link, context);
     if (elicitation.status === "valid") {
       const signals = createElicitationActionSignals(elicitation.descriptor);
-      if (!(await set(signals.load$, signal))) {
+      const form = await get(signals.form$);
+      signal.throwIfAborted();
+      if (!form) {
         return null;
       }
       return createElement(ElicitationActionCard, {

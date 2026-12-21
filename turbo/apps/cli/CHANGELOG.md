@@ -1,5 +1,41 @@
 # Changelog
 
+## [11.51.0](https://github.com/okou-ai/okou/compare/cli-v11.50.2...cli-v11.51.0) (2026-12-21)
+
+
+### Features
+
+* **app:** add six material finish styles to product & material ([#57650](https://github.com/okou-ai/okou/issues/57650)) ([a8e3cb4](https://github.com/okou-ai/okou/commit/a8e3cb499917f45c5af9cbd4349ccd6e90327896))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.1014.0
+    * @okouai/pi-agent-runtime bumped to 1.59.17
+
+## [11.50.2](https://github.com/okou-ai/okou/compare/cli-v11.50.1...cli-v11.50.2) (2026-12-21)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.87.0
+    * @okouai/core bumped to 8.1013.0
+    * @okouai/pi-agent-runtime bumped to 1.59.16
+
+## [11.50.1](https://github.com/okou-ai/okou/compare/cli-v11.50.0...cli-v11.50.1) (2026-12-21)
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/core bumped to 8.1012.0
+    * @okouai/pi-agent-runtime bumped to 1.59.15
+
 ## [11.50.0](https://github.com/okou-ai/okou/compare/cli-v11.49.1...cli-v11.50.0) (2026-12-20)
 
 

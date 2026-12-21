@@ -178,41 +178,45 @@ sealed interface ArtifactContent {
 
     data class Pdf(val source: ArtifactPdfFile, val prepared: Boolean = false) : ArtifactContent
 
-    data object PreparedZip : ArtifactContent
+    data object PreparedFile : ArtifactContent
 
-    data class LocalZip(val file: java.io.File, val index: ZipArchiveIndex) : ArtifactContent
+    sealed interface FilePreview : ArtifactContent
+
+    sealed interface ReadyFile : FilePreview {
+        val file: File
+        val source: PinnedDiskFile?
+        val prepared: Boolean
+    }
 
     data class Zip(
-        val source: ArtifactZipFile,
+        override val file: File,
         val index: ZipArchiveIndex,
-        val prepared: Boolean = false,
-    ) : ArtifactContent
+        override val source: PinnedDiskFile? = null,
+        override val prepared: Boolean = false,
+    ) : ReadyFile
 
-    data object ZipEmpty : ArtifactContent
+    data object ZipEmpty : FilePreview
 
-    data object ZipOversized : ArtifactContent
+    data object ZipOversized : FilePreview
 
-    data object ZipTooManyEntries : ArtifactContent
+    data object ZipTooManyEntries : FilePreview
 
-    data object ZipUnsafe : ArtifactContent
+    data object ZipUnsafe : FilePreview
 
-    data object ZipInvalid : ArtifactContent
-
-    data object PreparedSqlite : ArtifactContent
-
-    data class LocalSqlite(val file: File, val index: SqliteDatabaseIndex) : ArtifactContent
+    data object ZipInvalid : FilePreview
 
     data class Sqlite(
-        val source: PinnedDiskFile,
+        override val file: File,
         val index: SqliteDatabaseIndex,
-        val prepared: Boolean = false,
-    ) : ArtifactContent
+        override val source: PinnedDiskFile? = null,
+        override val prepared: Boolean = false,
+    ) : ReadyFile
 
-    data object SqliteEmpty : ArtifactContent
+    data object SqliteEmpty : FilePreview
 
-    data object SqliteOversized : ArtifactContent
+    data object SqliteOversized : FilePreview
 
-    data object SqliteInvalid : ArtifactContent
+    data object SqliteInvalid : FilePreview
 
     data class WebsiteCover(val image: Image?) : ArtifactContent {
         val bitmap: Bitmap?
@@ -235,7 +239,7 @@ sealed interface ArtifactContent {
         val stream: MediaStream = MediaStream(url, video, cacheKey, posterUrl)
     }
 
-    data object Unsupported : ArtifactContent
+    data object Unsupported : FilePreview
 }
 
 val ArtifactContent.previewBitmap: Bitmap?
@@ -1190,6 +1194,19 @@ private val thumbnailImageTypes =
 const val MAX_TEXT_BYTES = MAX_ARTIFACT_TEXT_BYTES
 private val codeMimeLanguages =
     mapOf(
+        "application/jsonc" to "jsonc",
+        "text/jsonc" to "jsonc",
+        "text/x-proto" to "proto",
+        "text/x-protobuf" to "proto",
+        "application/graphql" to "graphql",
+        "text/graphql" to "graphql",
+        "text/x-terraform" to "tf",
+        "text/x-hcl" to "hcl",
+        "application/dart" to "dart",
+        "text/x-dart" to "dart",
+        "application/x-httpd-php" to "php",
+        "text/x-php" to "php",
+        "text/x-powershell" to "ps1",
         "application/xml" to "xml",
         "text/xml" to "xml",
         "text/yaml" to "yaml",
@@ -1234,6 +1251,7 @@ private val codeMimeLanguages =
         "text/x-makefile" to "makefile",
         "text/x-dockerfile" to "dockerfile",
     )
+private val jsonDocumentTypes = setOf("application/json", "text/json", "application/geo+json")
 private val documentTypes =
     setOf(
         "text/plain",
@@ -1242,9 +1260,7 @@ private val documentTypes =
         "text/csv",
         "text/comma-separated-values",
         "text/tab-separated-values",
-        "application/json",
-        "text/json",
-    ) + codeMimeLanguages.keys
+    ) + jsonDocumentTypes + codeMimeLanguages.keys
 private val markdownExtensions = setOf("md", "markdown")
 
 sealed interface ArtifactDocumentFormat {
@@ -1274,8 +1290,9 @@ fun artifactDocumentFormat(contentType: String, filename: String): ArtifactDocum
         "text/csv",
         "text/comma-separated-values" -> ArtifactDocumentFormat.Csv
         "text/tab-separated-values" -> ArtifactDocumentFormat.Tsv
-        "application/json",
-        "text/json" -> ArtifactDocumentFormat.Json
+        in jsonDocumentTypes ->
+            if (extension == "jsonc") ArtifactDocumentFormat.Code("jsonc")
+            else ArtifactDocumentFormat.Json
         "text/html" -> ArtifactDocumentFormat.Code("html")
         in codeMimeLanguages -> ArtifactDocumentFormat.Code(codeMimeLanguages.getValue(type))
         "text/plain",
@@ -1285,7 +1302,8 @@ fun artifactDocumentFormat(contentType: String, filename: String): ArtifactDocum
                 extension in markdownExtensions -> ArtifactDocumentFormat.Markdown
                 extension == "csv" -> ArtifactDocumentFormat.Csv
                 extension == "tsv" -> ArtifactDocumentFormat.Tsv
-                extension == "json" -> ArtifactDocumentFormat.Json
+                documentExtensionMimeTypes[extension] in jsonDocumentTypes ->
+                    ArtifactDocumentFormat.Json
                 extension == "html" || extension == "htm" -> ArtifactDocumentFormat.Code("html")
                 extension in documentCodeExtensionLanguages ->
                     ArtifactDocumentFormat.Code(documentCodeExtensionLanguages.getValue(extension))

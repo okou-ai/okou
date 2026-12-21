@@ -225,7 +225,8 @@ private fun ArtifactPreviewSequenceContent(
     var pdfPagingLocked by remember(visit, settledPage, selected) { mutableStateOf(false) }
     val currentUnavailable = current?.problem.isImageUnavailable
     val original = current?.access?.save.takeUnless { currentUnavailable }
-    val allowOpenWith = !presentation && current?.content !is ArtifactContent.ZipUnsafe
+    val allowOpenWith =
+        !presentation && current?.content.allowsExternalOpen(archive = current?.isZip == true)
     val export =
         rememberArtifactExportControls(
             model,
@@ -607,10 +608,9 @@ private fun ArtifactPreviewSequenceContent(
                                         preview?.content == null && preview?.problem != null
                                     val restoringDocument =
                                         actions?.restoring == true ||
-                                            model.previewStore.hasPendingZipReturn(entry.source) ||
-                                            model.previewStore.hasPendingSqliteReturn(
+                                            model.previewStore.overlays.returnFocusFor(
                                                 entry.source,
-                                            ) ||
+                                            ) != null ||
                                             (allowDocumentOverlay &&
                                                 (model.previewStore.hasPendingDocumentReturn(
                                                     entry.source,
@@ -671,18 +671,9 @@ private fun ArtifactPreviewSequenceContent(
                                     localFile = entry.localFile,
                                     sourceId = entry.source,
                                 )
-                            val pendingZipReturn =
-                                model.previewStore.zipReturnFocus?.takeIf {
-                                    active &&
-                                        it.targetArtifactId == entry.source &&
-                                        it.targetOverlayId == null
-                                }
-                            val pendingSqliteReturn =
-                                model.previewStore.sqliteReturnFocus?.takeIf {
-                                    active &&
-                                        it.targetArtifactId == entry.source &&
-                                        it.targetOverlayId == null
-                                }
+                            val pendingReturn =
+                                if (active) model.previewStore.overlays.returnFocusFor(entry.source)
+                                else null
                             ArtifactPreview(
                                 source = previewSource,
                                 position = position,
@@ -716,12 +707,6 @@ private fun ArtifactPreviewSequenceContent(
                                         export.leavePreview()
                                     }
                                 },
-                                zipReturnFocusKey = pendingZipReturn?.entryKey,
-                                onConsumeZipReturnFocus = {
-                                    if (pendingZipReturn != null) {
-                                        model.previewStore.consumeZipReturnFocus(pendingZipReturn)
-                                    }
-                                },
                                 onOpenSqliteObject = { schemaObject ->
                                     if (
                                         model.previewStore.openRootSqliteTableOverlay(
@@ -733,13 +718,12 @@ private fun ArtifactPreviewSequenceContent(
                                         export.leavePreview()
                                     }
                                 },
-                                sqliteReturnFocusKey = pendingSqliteReturn?.objectKey,
-                                onConsumeSqliteReturnFocus = {
-                                    if (pendingSqliteReturn != null) {
-                                        model.previewStore.consumeSqliteReturnFocus(
-                                            pendingSqliteReturn,
+                                returnFocusKey = pendingReturn?.key,
+                                onReturnFocusConsumed = {
+                                    if (pendingReturn != null)
+                                        model.previewStore.overlays.consumeReturnFocus(
+                                            pendingReturn,
                                         )
-                                    }
                                 },
                                 onOpenWith = toolbarOpenWith.takeIf { active },
                                 openWithEnabled = export.enabled,

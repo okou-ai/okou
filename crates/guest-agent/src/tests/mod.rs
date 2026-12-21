@@ -1051,7 +1051,7 @@ async fn complete_execution_treats_combined_report_failure_as_finalization_failu
         when.method(POST)
             .path("/api/webhooks/run/complete")
             .json_body_includes(r#"{"exitCode":0,"completion":{}}"#);
-        then.status(500);
+        then.status(500).body("private response details");
     });
 
     let config = test_guest_config(server, Some("/combined-finalization-failure"));
@@ -1080,9 +1080,12 @@ async fn complete_execution_treats_combined_report_failure_as_finalization_failu
     assert_eq!(exit_code, 1);
     complete_mock.assert_calls_async(3).await;
     let error = std::fs::read_to_string(guest_paths.finalization_error_file()).unwrap();
-    assert!(
-        error.contains("POST failed after 3 attempts"),
-        "got: {error}"
+    assert_eq!(
+        error,
+        format!(
+            "Finalization failed: http: POST failed after 3 attempts to {}/api/webhooks/run/complete (last attempt: HTTP 500)",
+            server.base_url()
+        )
     );
     let diagnostic: FailureDiagnostic =
         serde_json::from_slice(&std::fs::read(guest_paths.failure_diagnostic_file()).unwrap())

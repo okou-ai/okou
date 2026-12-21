@@ -4,13 +4,13 @@ import type {
 } from "@earendil-works/pi-ai";
 import { AssistantMessageEventStream } from "@earendil-works/pi-ai/utils/event-stream";
 import {
-  classifyProviderFailure,
-  classifyProviderHttpFailure,
-} from "@okouai/api-contracts/contracts/provider-failure";
-import {
   knownRunFailureReasonSchema,
   type KnownRunFailureReason,
 } from "@okouai/api-contracts/contracts/run-failure-reasons";
+import {
+  classifyProviderFailure,
+  classifyProviderHttpFailure,
+} from "./provider-failure";
 import { preserveProviderErrorStatus } from "./provider-error-body";
 import { guardPiUpstreamErrorBody } from "./upstream-error-body";
 import {

@@ -149,17 +149,59 @@ class ArtifactSqlitePreviewStoreTest {
                     schemaObject = usersTable,
                 ),
             )
-            val overlay = checkNotNull(model.previewStore.sqliteTableOverlay)
+            val overlay = checkNotNull(model.previewStore.overlays.sqliteTableOverlay)
             assertEquals(id, overlay.openerArtifactId)
             assertNotNull(overlay.sourcePin)
 
-            model.previewStore.popSqliteTableOverlay(overlay)
-            assertNull(model.previewStore.sqliteTableOverlay)
-            val returnFocus = checkNotNull(model.previewStore.sqliteReturnFocus)
+            model.previewStore.overlays.popSqliteTableOverlay(overlay)
+            assertNull(model.previewStore.overlays.sqliteTableOverlay)
+            val returnFocus = checkNotNull(model.previewStore.overlays.returnFocus)
             assertEquals(id, returnFocus.targetArtifactId)
-            assertEquals(usersTable.key, returnFocus.objectKey)
-            model.previewStore.consumeSqliteReturnFocus(returnFocus)
-            assertNull(model.previewStore.sqliteReturnFocus)
+            assertEquals(usersTable.key, returnFocus.key)
+            model.previewStore.overlays.consumeReturnFocus(returnFocus)
+            assertNull(model.previewStore.overlays.returnFocus)
+        }
+    }
+
+    @Test
+    fun opensTheCurrentSchemaWhenTheDatabaseChangesBeforeATap() {
+        val id = sqliteId(10)
+        val original =
+            createSqliteBytes(
+                "CREATE TABLE users (name TEXT)",
+                "CREATE VIEW names AS SELECT name FROM users",
+            )
+        val updated =
+            createSqliteBytes(
+                "CREATE TABLE users (full_name TEXT)",
+                "INSERT INTO users VALUES ('Bob')",
+            )
+        lateinit var routes: SqliteRoutes
+        withSqliteCatalog(
+            setup = {
+                routes = this
+                database(id, "original.sqlite", original, "sqlrev0001.sqlite")
+            },
+        ) { model ->
+            model.select(id)
+            val displayed =
+                model.await<ArtifactContent.Sqlite>(id).content as ArtifactContent.Sqlite
+            model.pause()
+            routes.database(id, "updated.sqlite", updated, "sqlrev0001.sqlite")
+            model.resume()
+            model.observePreview(id).first {
+                it?.access?.name == "updated.sqlite" && it.content is ArtifactContent.Sqlite
+            }
+
+            val store = model.previewStore
+            assertFalse(store.openRootSqliteTableOverlay(id, displayed.index.views.single()))
+            assertTrue(store.openRootSqliteTableOverlay(id, displayed.index.tables.single()))
+            val overlay = checkNotNull(store.overlays.sqliteTableOverlay)
+            val result =
+                SqliteDatabaseReader.readTablePage(overlay.databaseFile, overlay.schemaObject)
+            val page = (result as SqliteTableReadResult.Ready).page
+            assertEquals("full_name", page.columns.single().name)
+            assertEquals(SqliteCellValue.Text("Bob"), page.rows.single().single())
         }
     }
 
@@ -258,8 +300,8 @@ class ArtifactSqlitePreviewStoreTest {
             model.await<ArtifactContent.Sqlite>(firstId)
 
             model.previewStore.prepareNeighbors(visit, index = 1, ready = true)
-            assertNull(model.await<ArtifactContent.PreparedSqlite>(hugeId).access?.save)
-            assertNull(model.await<ArtifactContent.PreparedSqlite>(emptyId).access?.save)
+            assertNull(model.await<ArtifactContent.PreparedFile>(hugeId).access?.save)
+            assertNull(model.await<ArtifactContent.PreparedFile>(emptyId).access?.save)
             assertEquals(0, hugeDownloads.get())
 
             visit.selectedIndex = 2
@@ -322,11 +364,11 @@ class ArtifactSqlitePreviewStoreTest {
                     schemaObject = sqlite.index.tables.single(),
                 ),
             )
-            assertNotNull(model.previewStore.sqliteTableOverlay)
+            assertNotNull(model.previewStore.overlays.sqliteTableOverlay)
 
             unavailable.value = setOf(CHAT_PERSONAL)
             runCurrent()
-            assertNull(model.previewStore.sqliteTableOverlay)
+            assertNull(model.previewStore.overlays.sqliteTableOverlay)
         }
     }
 
