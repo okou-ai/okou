@@ -1710,6 +1710,8 @@
       "add": "जोड़ें",
       "configureModel": "मॉडल कॉन्फ़िगर करें",
       "create": {
+        "imageSize": "इमेज का आकार",
+        "imageSizeAuto": "अपने आप आकार चुनें",
         "slideCount": "स्लाइड की संख्या",
         "slideCountAuto": "स्वचालित",
         "slideCountRange": "{{range}} स्लाइड"

@@ -1,8 +1,4 @@
 import type { SocialImageChip } from "./composer-social-image.ts";
-import {
-  socialImageSelection,
-  type SocialFormat,
-} from "@okouai/core/social-image-templates";
 import { createWebsiteExampleSignals } from "./composer-website-examples.ts";
 import { createComposerHomeSignals } from "./composer-home.ts";
 import { command, computed, state, type Command } from "ccstate";
@@ -66,39 +62,14 @@ function createTemplatePersistenceCommands(
       await set(actions.saveDraft$, signal);
     },
   );
-  return { insertTemplateAndSave$, selectTemplateAndSave$ };
-}
-
-function createSocialImageChoiceSignals(
-  saveDraft$: WorkflowRecommendationActions["saveDraft$"],
-) {
-  const internalSocialChoices$ = state<
-    ReadonlyMap<string, SocialImageChip["selection"]>
-  >(new Map());
-  const socialChoices$ = computed((get) => {
-    return get(internalSocialChoices$);
-  });
-  const chooseSocialImageFormat$ = command(
-    async (
-      { set },
-      chip: SocialImageChip,
-      next: SocialFormat | null,
-      signal: AbortSignal,
-    ) => {
-      set(chip.choose$, next);
-      if (next) {
-        const { design } = chip.selection;
-        set(internalSocialChoices$, (previous) => {
-          return new Map(previous).set(
-            design.slug,
-            socialImageSelection(design, next),
-          );
-        });
-      }
-      await set(saveDraft$, signal);
+  const removeSocialImage$ = command(
+    async ({ set }, chip: SocialImageChip, signal: AbortSignal) => {
+      signal.throwIfAborted();
+      set(chip.remove$);
+      await set(actions.saveDraft$, signal);
     },
   );
-  return { socialChoices$, chooseSocialImageFormat$ };
+  return { insertTemplateAndSave$, selectTemplateAndSave$, removeSocialImage$ };
 }
 
 export function createComposerTaskChipsSignals(
@@ -188,6 +159,7 @@ export function createComposerTaskChipsSignals(
       home: get(home.task$),
       menuRevision: get(home.menuRevision$),
       slides: get(create.presentationSlideCount$),
+      imageSize: get(create.imageSize$),
       format: get(create.presentationFormat$),
       visualizationRevision: get(visualization.revision$),
     };
@@ -213,7 +185,6 @@ export function createComposerTaskChipsSignals(
     clearSubmittedTask$,
     home,
     task$,
-    ...createSocialImageChoiceSignals(workflowActions.saveDraft$),
     customTemplates$,
     selectTask$,
     selectTemplate$,

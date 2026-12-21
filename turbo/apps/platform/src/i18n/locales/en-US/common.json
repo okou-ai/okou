@@ -1710,6 +1710,8 @@
       "add": "Add",
       "configureModel": "Configure model",
       "create": {
+        "imageSize": "Image size",
+        "imageSizeAuto": "Auto size",
         "slideCount": "Slide count",
         "slideCountAuto": "Auto",
         "slideCountRange": "{{range}} slides"

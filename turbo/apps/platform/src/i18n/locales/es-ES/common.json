@@ -1727,6 +1727,8 @@
       "add": "Añadir",
       "configureModel": "Configurar modelo",
       "create": {
+        "imageSize": "Tamaño de imagen",
+        "imageSizeAuto": "Tamaño automático",
         "slideCount": "Número de diapositivas",
         "slideCountAuto": "Automático",
         "slideCountRange": "{{range}} diapositivas"

@@ -1704,6 +1704,8 @@
       "add": "追加",
       "configureModel": "モデルの構成",
       "create": {
+        "imageSize": "画像サイズ",
+        "imageSizeAuto": "自動サイズ",
         "slideCount": "スライド数",
         "slideCountAuto": "自動",
         "slideCountRange": "{{range}}枚"

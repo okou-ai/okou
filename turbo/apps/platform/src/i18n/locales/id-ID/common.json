@@ -1704,6 +1704,8 @@
       "add": "Tambah",
       "configureModel": "Konfigurasikan model",
       "create": {
+        "imageSize": "Ukuran gambar",
+        "imageSizeAuto": "Ukuran otomatis",
         "slideCount": "Jumlah slide",
         "slideCountAuto": "Otomatis",
         "slideCountRange": "{{range}} slide"
