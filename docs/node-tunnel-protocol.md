@@ -410,6 +410,9 @@ A desktop grant lets the owner or current sharing recipient select one
 authorized display. Switching keeps the same session, grant and revocation
 checks. A Wayland portal offers only the sources approved for that session.
 Adding another source outside that grant requires reconnecting for consent.
+The portal grant supplies logical input coordinates. If the source changes
+pixel dimensions or its aspect ratio conflicts with the grant, the helper
+stops input and ends the stream. Reconnect to obtain a fresh mapping.
 Without bit 5 the initial geometry stays fixed and no extension packets
 or commands are sent.
 

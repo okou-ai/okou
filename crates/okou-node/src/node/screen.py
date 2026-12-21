@@ -152,7 +152,7 @@ class Portal:
             self.cursor = PipeWire(self.fd, self.stream, self.loop)
             self.source = self.cursor.source
         else:
-            self.source = f"pipewiresrc fd={self.fd} path={self.stream}"
+            self.source = f"pipewiresrc name=capture fd={self.fd} path={self.stream}"
 
     def close(self):
         if self.cursor:
@@ -604,6 +604,8 @@ class Screen:
         self.sources = {}
         self.next_id = 1
         self.portal = isinstance(desktop, Portal)
+        self.portal_sizes = {}
+        self.mapping_valid = True
         self.watch = not self.portal and flags & 32 and desktop.watch_monitors()
         self.sources = self.enumerate()
         if not self.sources:
@@ -654,6 +656,21 @@ class Screen:
         self.announce()
         return True
 
+    def portal_format(self, pad, _property):
+        caps = pad.get_current_caps()
+        if caps is None:  # Pipeline teardown.
+            return
+        frame = caps.get_structure(0)
+        w, h = frame.get_value("width"), frame.get_value("height")
+        monitor = self.sources[self.active]
+        # The grant fixes logical coordinates. A compositor can resize a stream
+        # in place, or rotate an unselected output before its first capture.
+        # Allow one logical pixel of rounding per axis for fractional scaling.
+        previous = self.portal_sizes.setdefault(self.active, (w, h))
+        if previous != (w, h) or abs(w * monitor.height - h * monitor.width) > w + h:
+            self.mapping_valid = False
+            GLib.idle_add(self.loop.quit, priority=GLib.PRIORITY_HIGH)
+
     def start(self):
         monitor = self.sources[self.active]
         width, height = capture_size(monitor, self.flags)
@@ -662,6 +679,9 @@ class Screen:
         if self.flags & 4 and not self.portal:
             source = source.replace("framerate=60/1", "framerate=120/1")
         self.pipe = pipe = pipeline(source, width, height)
+        if self.portal:
+            pad = pipe.get_by_name("capture").get_static_pad("src")
+            pad.connect("notify::caps", self.portal_format)
         self.controls = Input(self.desktop, width, height)
         self.grants = SimpleQueue()
         cursor = self.desktop.cursor
@@ -717,7 +737,7 @@ class Screen:
                 encoder.set_property("bitrate", bps // 1000 if kbps else bps)
             elif line == b"G":
                 self.grants.put(True)
-            else:
+            elif self.mapping_valid:
                 self.controls.apply(line)
 
 

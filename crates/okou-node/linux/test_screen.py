@@ -11,6 +11,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 import dbus.service
 from dbus.mainloop.glib import DBusGMainLoop
@@ -440,7 +441,7 @@ class ScreenTest(unittest.TestCase):
         for index, visible in enumerate([True, False, True]):
             self.assertEqual(max(pixels[index * size:(index + 1) * size]) > 128, visible)
 
-    def test_pipewire_separates_cursor_for_controllers_and_composites_for_observers(self):
+    def screen_module(self):
         script = (SCREEN.parent / "screen/pipewire.py").read_text() + "\n" + SCREEN.read_text()
         with tempfile.TemporaryDirectory() as tmp:
             mod_path = Path(tmp) / "okou_screen.py"
@@ -449,6 +450,58 @@ class ScreenTest(unittest.TestCase):
             mod = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(mod)
         mod.Gst.init(None)
+        return mod
+
+    def test_wayland_stops_input_when_the_portal_mapping_is_stale(self):
+        mod = self.screen_module()
+
+        class PortalSource(mod.Portal):
+            def __init__(self):
+                self.monitors = [mod.Monitor(51, False, 640, 360)]
+                self.cursor = None
+                self.events = []
+
+            def open(self, monitor):
+                self.stream = monitor.source
+                self.size = monitor.width, monitor.height
+                self.source = "appsrc name=capture is-live=true format=time"
+
+            def close(self):
+                pass
+
+            def notify(self, method, signature, *args):
+                self.events.append((method, *args))
+
+        def click(screen, width, height):
+            source = screen.pipe.get_by_name("capture")
+            negotiated = threading.Event()
+            source.get_static_pad("src").connect("notify::caps", lambda *_: negotiated.set())
+            source.set_property("caps", mod.Gst.Caps.from_string(
+                f"video/x-raw,format=BGRx,width={width},height={height},framerate=60/1"))
+            self.assertTrue(negotiated.wait(2))
+            screen.command(b"P 1 480 180")
+            screen.command(b"P 0 480 180")
+
+        # A monitor can rotate before selection, or resize while it is being captured.
+        for initial, stale in [(None, (720, 1280)), ((1280, 720), (960, 540))]:
+            with self.subTest(initial=initial, stale=stale):
+                portal = PortalSource()
+                closed = threading.Event()
+                screen = mod.Screen(portal, 41, SimpleNamespace(quit=closed.set))
+                self.addCleanup(screen.stop)
+                screen.command(b"R 1")
+                if initial:
+                    # Physical pixels can differ from the portal's logical coordinates.
+                    click(screen, *initial)
+                    self.assertEqual(portal.events[0], ("PointerMotionAbsolute", 51, 480, 180))
+                    self.assertIn(("PointerButton", 272, 1), portal.events)
+                    portal.events.clear()
+                click(screen, *stale)
+                self.assertEqual(portal.events, [])
+                self.assertTrue(closed.wait(2))
+
+    def test_pipewire_separates_cursor_for_controllers_and_composites_for_observers(self):
+        mod = self.screen_module()
 
         fixed_pod = mod.pod(
             0x40003, 4,

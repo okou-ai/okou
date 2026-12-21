@@ -89,8 +89,11 @@ On GNOME Wayland, install
 `gstreamer1.0-pipewire`, `xdg-desktop-portal` and `xdg-desktop-portal-gnome`.
 Approve the system prompt on the host and select the monitors to share with
 keyboard and pointer access. Switch between granted monitors in the viewer.
-Reconnect to authorize an additional monitor. A compositor without a RemoteDesktop portal cannot
-provide this session. Headless hosts still need a graphical session.
+Reconnect to authorize an additional monitor. If the source changes size
+or its aspect ratio no longer matches the grant, the session ends to
+prevent misplaced clicks. Reconnect to obtain the new coordinates.
+A compositor without a RemoteDesktop portal cannot provide this session.
+Headless hosts still need a graphical session.
 Linux requires H.264 support in the viewer and either `x264enc` or
 `openh264enc` on the host. The helper prefers `x264enc` from plugins-ugly.
 For OpenH264, use a distribution build of `gstreamer1.0-plugins-bad` with
