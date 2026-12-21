@@ -183,8 +183,8 @@ const forwardAccount$ = command(
   async (
     { set },
     owner: ToolRun,
+    expected: ForwardAccount | undefined,
     signal: AbortSignal,
-    expected?: ForwardAccount,
   ) => {
     const { orgId, userId, slug } = owner;
     const features = await set(
@@ -240,7 +240,7 @@ export const runGmailForward$ = command(
     if (!isGmailConnector(slug)) {
       return unavailable;
     }
-    const account = await set(forwardAccount$, owner, signal);
+    const account = await set(forwardAccount$, owner, undefined, signal);
     if (
       !account ||
       (request.action === "forward" && request.server !== account.server)
@@ -256,7 +256,6 @@ export const runGmailForward$ = command(
         consumeToolForm$,
         chat,
         request,
-        signal,
         ({ state }) => {
           return (
             !!state.forwardRunId &&
@@ -267,6 +266,7 @@ export const runGmailForward$ = command(
             state.prompt.key === "approval_choice"
           );
         },
+        signal,
       );
       if (
         !prior ||
@@ -305,7 +305,7 @@ export const runGmailForward$ = command(
     }
     signal.throwIfAborted();
     // Refresh may change scopes. Also honor revocation during the handoff.
-    if (!(await set(forwardAccount$, owner, signal, account))) {
+    if (!(await set(forwardAccount$, owner, account, signal))) {
       return unavailable;
     }
     signal.throwIfAborted();

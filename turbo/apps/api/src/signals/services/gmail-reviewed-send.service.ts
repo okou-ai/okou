@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { command } from "ccstate";
-import { and, desc, eq, gt } from "drizzle-orm";
+import { and, desc, eq, gt, sql } from "drizzle-orm";
 import { array, literal, object, string } from "zod";
 import { callGmailMcp, decodedResult, gmailPromptSchema } from "./gmail-mcp";
 import { mailDrafts } from "@okouai/db/schema/mail-draft";
@@ -150,7 +150,14 @@ const restoreApproval$ = command(
     const rows = await set(writeDb$)
       .select()
       .from(mcpElicitations)
-      .where(activeReview(args))
+      .where(
+        and(
+          activeReview(args),
+          // The UUID version nibble starts the third group. Exclude forward
+          // receipts and forms (v5) before limiting the draft review window.
+          sql`substring(${mcpElicitations.id}::text from 15 for 1) <> '5'`,
+        ),
+      )
       .orderBy(desc(mcpElicitations.expiresAt))
       .limit(20);
     signal.throwIfAborted();

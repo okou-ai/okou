@@ -39,10 +39,12 @@ function measure(surface, framework, limited, onDemandConnectorSkills) {
       : surface;
   const interactive = channel !== "automation" && channel !== "proactive";
   // The MCP section and on-demand discovery instructions are mutually exclusive.
+  const workspaceMcpOnly = false;
   const variables = {
     ...agentInstructions(
       {
         disabledPaidTools: [],
+        workspaceMcpOnly,
         dataRouterEnabled: channel !== "proactive",
         bankingEnabled: true,
         onDemandConnectorSkills,
@@ -84,6 +86,7 @@ function measure(surface, framework, limited, onDemandConnectorSkills) {
         },
       },
       channel,
+      workspaceMcpOnly,
     );
   }
   const initial = render(1);
@@ -110,7 +113,11 @@ function measure(surface, framework, limited, onDemandConnectorSkills) {
     onDemandConnectorSkills,
     variables: {
       ...variables,
-      surfaceInstructions: surfaceInstructions(channel, surface),
+      surfaceInstructions: surfaceInstructions(
+        channel,
+        surface,
+        workspaceMcpOnly,
+      ),
     },
   };
 }

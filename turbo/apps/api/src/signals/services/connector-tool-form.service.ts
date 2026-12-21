@@ -1,5 +1,6 @@
 import { connectorCatalogReleaseSchema } from "@okouai/api-contracts/contracts/connector-catalog";
 import { randomUUID } from "node:crypto";
+import { v5 as uuidv5 } from "uuid";
 import { command } from "ccstate";
 import { and, eq, gt } from "drizzle-orm";
 import {
@@ -160,7 +161,11 @@ export const saveToolForm$ = command(
     pending: PendingToolCall,
     signal: AbortSignal,
   ) => {
-    const requestId = randomUUID();
+    // Keep native forward forms in the same UUIDv5 space as their receipts
+    // so neither can displace a pending draft in restoreApproval$.
+    const requestId = pending.forwardRunId
+      ? uuidv5(randomUUID(), pending.forwardRunId)
+      : randomUUID();
     // Neither the invocation nor the member's answer token belongs in Chat.
     const actionUrl = buildElicitationActionUrl({
       origin: env("APP_URL"),
@@ -403,8 +408,8 @@ export const consumeToolForm$ = command(
     { set },
     owner: Owner,
     request: Extract<ToolRequest, { action: "resume" }>,
+    matchesRequest: ((continuation: ToolContinuation) => boolean) | undefined,
     signal: AbortSignal,
-    matchesRequest?: (continuation: ToolContinuation) => boolean,
   ) => {
     const { requestId } = request;
     const form = await set(loadToolForm$, owner, requestId, signal);

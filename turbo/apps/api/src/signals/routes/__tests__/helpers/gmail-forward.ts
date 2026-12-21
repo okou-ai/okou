@@ -21,7 +21,7 @@ const slug = "google-gmail-mcp";
 const target = { kind: "builtin", connectorSlug: slug } as const;
 const endpoint = "https://gmailmcp.googleapis.com/mcp/v1";
 async function setup(context: TestContext, enabled = true) {
-  const { bdd, connectors, chats, connectGmail, as } =
+  const { bdd, connectors, chats, connectGmail, as, mail, linked } =
     createGmailDraftFixture(context);
   const runs = createRunConnectorSelectionHelper(context);
   const access = createChatConnectorAccessApi(context);
@@ -120,6 +120,9 @@ async function setup(context: TestContext, enabled = true) {
   };
   return {
     bdd,
+    linked,
+    mail,
+    as,
     api,
     runs,
     connectors,
@@ -510,6 +513,62 @@ async function checkStaleConfirmation(context: TestContext) {
   expect(calls).toHaveLength(3);
 }
 
+async function checkPendingDraftReview(context: TestContext) {
+  const {
+    api,
+    runs,
+    actor,
+    threadId,
+    responses,
+    body,
+    challenge,
+    calls,
+    mail,
+    as,
+    linked,
+  } = await setup(context);
+  const draftId = "pending-draft";
+  const messageId = "pending-revision";
+  const draft = {
+    structuredContent: { id: draftId, messageId, threadId: "draft-thread" },
+  };
+  responses.push(draft, draft, gmailSendApproval());
+  const { mailDraftId } = await linked(actor, threadId, draftId);
+  const review = () => {
+    return accept(
+      mail.sendReviewedDraft({
+        headers: as(actor),
+        params: { mailDraftId },
+        body: { messageId },
+      }),
+      [202],
+    );
+  };
+  const first = await review();
+  await runs.withThreadRun(actor, threadId, async ({ headers }) => {
+    for (let index = 0; index < 20; index++) {
+      responses.push(challenge);
+      const result = await accept(
+        api.tools({
+          headers,
+          body: {
+            ...body,
+            arguments: {
+              messageId: "forward-" + index,
+              to: ["reader@example.com"],
+            },
+          },
+        }),
+        [200],
+      );
+      expect(result.body.kind).toBe("approval");
+    }
+  });
+  const beforeRestore = calls.length;
+  expect((await review()).body.requestId).toBe(first.body.requestId);
+  expect(calls).toHaveLength(beforeRestore);
+}
+
 // All cases share the same catalog promotion. Each creates an independent
 // member, Gmail credential and Chat through the normal public endpoints.
 export async function checkGmailForwarding(context: TestContext) {
@@ -519,4 +578,5 @@ export async function checkGmailForwarding(context: TestContext) {
   await checkRequestBoundary(context);
   await checkStaleConfirmation(context);
   await checkTerminalDecisions(context);
+  await checkPendingDraftReview(context);
 }

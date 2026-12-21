@@ -79,8 +79,8 @@ interface RenderedRunPrompts {
 
 export function surfaceInstructions(
   surface: PromptSurface,
-  platform?: string,
-  mcpOnly = false,
+  platform: string | undefined,
+  mcpOnly: boolean,
 ) {
   switch (surface) {
     case "proactive": {
@@ -116,7 +116,7 @@ export function surfaceInstructions(
 export function renderRunPrompts(
   part: RunPrompt,
   surface: PromptSurface,
-  mcpOnly = false,
+  mcpOnly: boolean,
 ): RenderedRunPrompts {
   const variables = part.systemPromptVariables;
   const user = part.userPromptVariables;
