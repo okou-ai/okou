@@ -21,6 +21,8 @@ import {
   Input,
   Radio,
   RadioGroup,
+  ScrollArea,
+  ScrollBar,
   Select,
   SelectContent,
   SelectItem,
@@ -74,7 +76,6 @@ export function ElicitationActionCard({
   readonly signals: ElicitationActionSignals;
   readonly variant?: ElicitationActionCardVariant;
 }) {
-  const form = useLastLoadable(signals.form$);
   return (
     <div
       className={
@@ -87,21 +88,43 @@ export function ElicitationActionCard({
         data-testid="elicitation-action-card"
         className={cn(
           "grid w-full items-start @max-3xs:px-2",
-          signals.memberConfirmation && "min-h-96 @max-lg:min-h-112",
+          signals.memberConfirmation && "h-96 @max-lg:h-112",
           variant === "standalone" ? "p-5 sm:p-6" : "p-4",
         )}
       >
-        {form.state === "hasData" && form.data ? (
-          <ElicitationActionCardBody signals={form.data} variant={variant} />
+        {signals.memberConfirmation ? (
+          <ScrollArea.Root className="h-full min-h-0 min-w-0">
+            <ScrollArea.Viewport focusable={false} className="h-full w-full">
+              <ScrollArea.Content className="grid min-w-0">
+                <ElicitationFormResource signals={signals} variant={variant} />
+              </ScrollArea.Content>
+            </ScrollArea.Viewport>
+            <ScrollBar />
+          </ScrollArea.Root>
         ) : (
-          <ElicitationFormLoading
-            signals={signals}
-            unavailable={form.state === "hasData" && form.data === null}
-            failed={form.state === "hasError"}
-          />
+          <ElicitationFormResource signals={signals} variant={variant} />
         )}
       </ChatCard>
     </div>
+  );
+}
+
+function ElicitationFormResource({
+  signals,
+  variant,
+}: {
+  readonly signals: ElicitationActionSignals;
+  readonly variant: ElicitationActionCardVariant;
+}) {
+  const form = useLastLoadable(signals.form$);
+  return form.state === "hasData" && form.data ? (
+    <ElicitationActionCardBody signals={form.data} variant={variant} />
+  ) : (
+    <ElicitationFormLoading
+      signals={signals}
+      unavailable={form.state === "hasData" && form.data === null}
+      failed={form.state === "hasError"}
+    />
   );
 }
 
