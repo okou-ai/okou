@@ -1,4 +1,4 @@
-import type { CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactElement } from "react";
 import { cn } from "@okouai/ui/lib/utils";
 import { ComposerRailPager } from "./rail-pager.tsx";
 import { COMPOSER_RAIL_FADE, RAIL_ROOT_CLASS } from "./rail-boundary.ts";
@@ -91,8 +91,8 @@ export function ComposerRail({
   readonly rail: string;
   /** The frame owns width; its tile fills it rather than choosing another one. */
   readonly itemWidth: number;
-  /** The row's items, in order; the rail frames and staggers each one. */
-  readonly items: readonly ReactNode[];
+  /** Frames share their cards' keys so prepending templates preserves focus. */
+  readonly items: readonly ReactElement[];
 }) {
   if (page) {
     return (
@@ -104,7 +104,7 @@ export function ComposerRail({
           const enters = index < PAGE_ITEM_ENTER_COUNT;
           return (
             <div
-              key={`page-item-${String(index)}`}
+              key={item.key}
               className={cn("min-w-0", enters && RAIL_ITEM_ENTER)}
               style={
                 enters
@@ -138,7 +138,7 @@ export function ComposerRail({
           {items.map((item, index) => {
             return (
               <div
-                key={`rail-item-${String(index)}`}
+                key={item.key}
                 className={cn(RAIL_ITEM_FRAME, RAIL_ITEM_ENTER)}
                 style={{ animationDelay: railItemEnterDelay(index) }}
               >
