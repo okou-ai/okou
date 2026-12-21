@@ -14,6 +14,7 @@ use super::{GIB, HomeImageCache};
 use crate::error::LifecycleResult;
 
 const MAX_VICTIM_ATTEMPTS: usize = 16;
+const MAX_BACKUP_ATTEMPTS: usize = 4;
 const MUTATION_TURN: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy)]
@@ -78,6 +79,7 @@ pub(super) struct GcContinuation {
     pending: Option<BackupJob>,
     completed: Option<(BackupJob, BackupResult)>,
     backup_attempts: usize,
+    backup_failures: usize,
     entry_count: usize,
     prospective_released_bytes: u64,
 }
@@ -111,8 +113,29 @@ impl GcContinuation {
             pending: None,
             completed: None,
             backup_attempts: 0,
+            backup_failures: 0,
             prospective_released_bytes,
         }
+    }
+
+    pub(super) fn background(cache: &HomeImageCache, candidates: Vec<GcCandidate>) -> Self {
+        let mut batch = Self::new(candidates, 0);
+        // Routine GC can run less often than the retry backoff. Resume a
+        // stalled sweep only if its first deferred generation is still present.
+        if let Some(policy) = &cache.session_backup
+            && let Some(generation) = policy
+                .resume_at
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take()
+            && let Some(index) = batch
+                .candidates
+                .iter()
+                .position(|c| c.image_generation == generation)
+        {
+            batch.candidates.drain(..index);
+        }
+        batch
     }
 
     pub(super) fn has_pending_backup(&self) -> bool {
@@ -124,6 +147,9 @@ impl GcContinuation {
     pub(super) async fn finish_backup(&mut self, cache: &HomeImageCache) {
         if let Some(job) = self.pending.take() {
             let result = job.run(cache).await;
+            if matches!(result, BackupResult::Failed | BackupResult::Conflict) {
+                self.backup_failures += 1;
+            }
             self.completed = Some((job, result));
         }
     }
@@ -245,7 +271,14 @@ impl HomeImageCache {
                     } else {
                         // Bound slow work per maintenance pass independently of the
                         // short mutation budget. Retain the original victim order.
-                        if continuation.backup_attempts >= 4 {
+                        if continuation.backup_attempts >= MAX_BACKUP_ATTEMPTS {
+                            if continuation.backup_failures == MAX_BACKUP_ATTEMPTS {
+                                *policy
+                                    .resume_at
+                                    .lock()
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                                    Some(candidate.image_generation);
+                            }
                             outcome.status = HomeCacheReclaimStatus::NoEligibleProgress;
                             return Ok(outcome);
                         }

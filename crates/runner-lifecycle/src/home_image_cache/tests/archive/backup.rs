@@ -377,6 +377,52 @@ async fn checkout_wins_while_export_holds_a_pinned_descriptor() {
 }
 
 #[tokio::test]
+async fn routine_collection_reaches_later_homes_after_a_full_batch_of_failures() {
+    let fixture = Fixture::new().await;
+    let server = MockServer::start();
+    let cache = collector(&fixture.cache, server.base_url());
+    let valid = server.mock(|when, then| {
+        when.path(ROUTE).body_includes(&THREAD[7..]);
+        then.status(200).json_body(json!({"action":"exists"}));
+    });
+    let rejected = server.mock(|when, then| {
+        when.path(ROUTE);
+        then.status(404);
+    });
+    let mut retained = Vec::new();
+    for second in 0..8 {
+        let reuse = format!("thread:{}", Uuid::new_v4());
+        promote_real_ext4_at(&fixture, &reuse, "superseded", second).await;
+        retained.push(
+            cache
+                .entry_paths(&cache.scoped_cache_key(PROFILE, &reuse, EXT4_SIZE))
+                .metadata(),
+        );
+    }
+    promote_real_ext4_at(&fixture, THREAD, "current", 8).await;
+    space(&cache, 65);
+    for _ in 0..2 {
+        cache
+            .try_routine_gc(std::time::Duration::ZERO)
+            .await
+            .unwrap();
+        assert!(entry(&cache).metadata().exists());
+        // Routine passes can be farther apart than the failure backoff.
+        tokio::time::pause();
+        tokio::time::advance(std::time::Duration::from_secs(61)).await;
+        tokio::time::resume();
+    }
+    cache
+        .try_routine_gc(std::time::Duration::ZERO)
+        .await
+        .unwrap();
+    assert!(!entry(&cache).metadata().exists());
+    assert!(retained.iter().all(|path| path.exists()));
+    rejected.assert_calls(8);
+    valid.assert_calls(1);
+}
+
+#[tokio::test]
 async fn burst_limits_backup_attempts_in_victim_order_and_continues_past_failures() {
     let fixture = Fixture::new().await;
     let server = MockServer::start();

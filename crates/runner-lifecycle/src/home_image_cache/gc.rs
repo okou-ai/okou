@@ -218,7 +218,7 @@ impl HomeImageCache {
             .then_some(pressure.high_free_bytes);
         let budget_gc = entry_count > MAX_HELD_HOME_STATES || required.is_some();
         if budget_gc {
-            let mut continuation = GcContinuation::new(inventory.candidates, 0);
+            let mut continuation = GcContinuation::background(self, inventory.candidates);
             let reason = if required.is_some() {
                 "filesystem_pressure"
             } else {

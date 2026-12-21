@@ -4,7 +4,7 @@
 use std::collections::VecDeque;
 use std::fs::File;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use runner_host::lock::{TryLock, try_acquire_or_busy};
 use runner_provider::{SessionBackupWriter, SessionPutResult, SessionUpload};
@@ -13,6 +13,7 @@ use runner_storage::session_archive::{
     pack_extracted_session_archive,
 };
 use runner_types::ids::RunId;
+use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::archive::extract_pinned_session;
@@ -28,6 +29,7 @@ const BACKUP_BUDGET: Duration = Duration::from_secs(45);
 pub(super) struct BackupPolicy {
     writer: SessionBackupWriter,
     failed: Mutex<VecDeque<(RunId, Instant, BackupResult)>>,
+    pub(super) resume_at: Mutex<Option<String>>,
 }
 
 impl HomeImageCache {
@@ -37,6 +39,7 @@ impl HomeImageCache {
         self.session_backup = Some(Arc::new(BackupPolicy {
             writer,
             failed: Mutex::default(),
+            resume_at: Mutex::default(),
         }));
         self
     }

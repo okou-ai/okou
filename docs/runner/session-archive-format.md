@@ -166,7 +166,10 @@ and physical collection intact. Run completion performs no archive or R2 I/O.
 
 The Supervisor uses the existing pressure and count policies. Dry runs
 never export. A collector carries one victim between turns and attempts
-at most four backups per pass. One try-only writer lock per shared cache
+at most four backups per pass. If all four fail or conflict, the process
+remembers the first deferred generation. The next background pass resumes
+there if it still appears in the freshly ranked inventory. Foreground demand
+always starts at the top of the ranking. One try-only writer lock per shared cache
 limits extraction and transfer across overlapping processes. The collector
 and entry locks are released before extraction. A pinned image descriptor
 anchors the read, and a changed inode or path invalidates the private copy.

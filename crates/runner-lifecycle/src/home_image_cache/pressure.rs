@@ -1,4 +1,5 @@
-//! Single accepted pressure worker with bounded observers and joined physical IO.
+//! Coalesce pressure requests and join physical IO. With Session backups,
+//! foreground demand runs separately so it never queues behind a transfer.
 
 use std::os::unix::fs::MetadataExt;
 use std::sync::{Arc, Mutex};
@@ -373,7 +374,11 @@ impl HomeImageCache {
                         // release the owner and restart discovery if still needed.
                         continue;
                     };
-                    empty.insert(GcContinuation::new(candidates, 0))
+                    empty.insert(if urgent {
+                        GcContinuation::new(candidates, 0)
+                    } else {
+                        GcContinuation::background(self, candidates)
+                    })
                 }
             };
             #[cfg(any(test, feature = "test-support"))]

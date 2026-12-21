@@ -17,8 +17,11 @@ and [Fallbacks to Avoid](../fallback.md) for the Runner Home cache described in
 ([`crates/runner-lifecycle/src/home_image_cache/metadata.rs`](../../crates/runner-lifecycle/src/home_image_cache/metadata.rs))
 stores seven core cache-mechanism fields (`formatVersion`, `cacheScope`,
 `profileName`, `reuseKey`, `imageGeneration`, `lastCompletedAt`, `currentImage`)
-plus one business-coupled optimization hint (`storageFingerprints`). Classify
-every cache change before modifying `CACHE_FORMAT_VERSION`:
+plus two independently decoded hints (`storageFingerprints` and
+[`sessionSource`](session-archive-format.md#7-pressure-eviction)). A missing
+or invalid `sessionSource` disables automatic backup for that generation without
+affecting Home reuse. Classify every cache change before modifying
+`CACHE_FORMAT_VERSION`:
 
 | Change type                                                             | Bump `formatVersion`? | Required transition pattern                                                                                                                                    |
 | ----------------------------------------------------------------------- | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
