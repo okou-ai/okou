@@ -12,6 +12,7 @@ import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatPinOrderLock
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatRowAction
+import ai.okou.android.chat.ChatStatusSheet
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ProjectListUiState
@@ -76,6 +77,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 internal const val MENU_TEST_DATE = "2026-12-06T00:00:00.000Z"
 internal const val MENU_CHAT_A = "11111111-1111-4111-8111-111111111111"
@@ -1040,6 +1042,74 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         uiState.update { copy(activePinOrderLocks = emptyMap()) }
         assertDisplayed(text("Pin chat"), text("Rename chat"))
     }
+
+    @Test
+    fun chatStatusRequiresARealTitleWhileManualRenameRemainsAvailable() {
+        val uiState = mutableStateOf(networkList(chat(MENU_CHAT_A, " ")))
+        setChatListContent(uiState)
+        longClickChat(MENU_CHAT_A)
+        text("Rename chat").assertIsDisplayed()
+        text("Chat status").assertDoesNotExist()
+        uiState.setOnIdle(networkList(chat(MENU_CHAT_A, " \uFEFF ")))
+        text("Rename chat").assertIsDisplayed()
+        text("Chat status").assertDoesNotExist()
+        uiState.setOnIdle(networkList(chat(MENU_CHAT_A, "Chat A")))
+        text("Chat status").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h400dp")
+    fun emojiOnlyTitleCanBeReplacedButNeverClearedAtLargeFontSize() {
+        var chosen: String? = null
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, 2f),
+            ) {
+                OkouTheme {
+                    ChatStatusSheet(
+                        title = "\uFEFF🚀\uFEFF",
+                        enabled = true,
+                        pending = null,
+                        snackbar = remember { SnackbarHostState() },
+                        dismiss = {},
+                        select = { chosen = it },
+                    )
+                }
+            }
+        }
+        text("Shipped").assertIsDisplayed()
+        text("Clear status").assertDoesNotExist()
+        text("Watching").assertIsDisplayed().performClick()
+        assertEquals("👀", chosen)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "en-rUS-w320dp-h180dp")
+    fun chatStatusKeepsChoicesReachableInAnUltraShortWindowAtLargeFontSize() =
+        withTouchModeDisabled {
+            withTestFontScale(2f) {
+                var chosen: String? = null
+                compose.setContent {
+                    OkouTheme {
+                        ChatStatusSheet(
+                            title = "🚀",
+                            enabled = true,
+                            pending = null,
+                            snackbar = remember { SnackbarHostState() },
+                            dismiss = {},
+                            select = { chosen = it },
+                        )
+                    }
+                }
+                val last = text("Shipped").assertIsDisplayed().assertIsFocused()
+                last.performKeyInput { pressKey(Key.DirectionUp) }
+                text("Watching").assertIsDisplayed().assertIsFocused().performKeyInput {
+                    pressKey(Key.Enter)
+                }
+                assertEquals("👀", chosen)
+            }
+        }
 
     @Test
     fun chatRowMenuClosesWithoutReopeningWhenRowBecomesPendingOrIneligible() {
