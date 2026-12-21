@@ -370,7 +370,7 @@ class MessageArtifactResolutionTest {
             val privateId = "10000000-1000-4000-8000-000000000501"
             val publicId = "10000000-1000-4000-8000-000000000502"
             val catalogCover = api.server.url("/artifact-bytes/catalog-cover.png").toString()
-            val coverBytes = pngBytes(8)
+            val coverBytes = samplePng(8)
             api.commandResponse = { req ->
                 when (req.requestUrl?.encodedPath) {
                     "/api/artifacts/catalog/$privateId" ->
@@ -418,7 +418,7 @@ class MessageArtifactResolutionTest {
             model.setActive(true, showCatalog = false)
             val legacyId = "10000000-1000-4000-8000-000000000505"
             val catalogCover = api.server.url("/artifact-bytes/legacy-cover.png").toString()
-            val coverBytes = pngBytes(8)
+            val coverBytes = samplePng(8)
             val previewCalls = AtomicInteger()
             api.commandResponse = { req ->
                 val path = req.requestUrl?.encodedPath.orEmpty()
