@@ -36,6 +36,35 @@ describe("presentation runbook packages", () => {
     }
   });
 
+  it("allows the new native downloads before prompts or auto-selection start using them", () => {
+    const native = listPresentationRunbookPackages("pptx");
+    const prepared = listPresentationRunbookPackages("html").filter((pkg) => {
+      return pkg.supportedFormats?.includes("pptx") === false;
+    });
+    expect(prepared).toHaveLength(16);
+    for (const style of prepared) {
+      const resourceId = `template:pptx-${style.slug}-runbook`;
+      expect(findPresentationRunbookResource(resourceId)).toMatchObject({
+        id: resourceId,
+        kind: "template",
+        source: { path: `${style.slug}-native` },
+      });
+      expect(
+        findPresentationRunbookPackage(style.templateId, "pptx"),
+      ).toMatchObject({
+        resourceId: style.resourceId,
+        authoringFormat: "html",
+        outputFormat: "pptx",
+      });
+      expect(native).not.toContainEqual(
+        expect.objectContaining({ resourceId }),
+      );
+    }
+    expect(
+      findPresentationRunbookResource("template:pptx-plain-runbook"),
+    ).toBeUndefined();
+  });
+
   it("lists native packages only for styles that publish PPTX", () => {
     const htmlPackages = listPresentationRunbookPackages("html");
     const pptxPackages = listPresentationRunbookPackages("pptx");

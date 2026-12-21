@@ -9,6 +9,12 @@
   "deferredTemplates": ["plain-native"],
   "templates": [
     {
+      "slug": "ambient-native",
+      "resourceId": "template:pptx-ambient-runbook",
+      "defaultColorSystem": "tide",
+      "storageId": "99acb51a-9e27-4d67-b2db-cd8fe97c998a"
+    },
+    {
       "slug": "bloom-native",
       "resourceId": "template:pptx-bloom-runbook",
       "defaultColorSystem": "carnival",
@@ -37,6 +43,54 @@
       "resourceId": "template:pptx-business-data-runbook",
       "defaultColorSystem": "berry_pop",
       "storageId": "4cccdf0b-0af8-561b-831b-4ce28fa97efa"
+    },
+    {
+      "slug": "chalkboard-native",
+      "resourceId": "template:pptx-chalkboard-runbook",
+      "defaultColorSystem": "chalkboard",
+      "storageId": "ea024a9d-d2c1-4279-a51d-6cdcb2c9c481"
+    },
+    {
+      "slug": "cmf-anodized-aluminium-native",
+      "resourceId": "template:pptx-cmf-anodized-aluminium-runbook",
+      "defaultColorSystem": "cmf-anodized-aluminium",
+      "storageId": "7a958173-f52b-4cb5-9761-05b5c5bdef0b"
+    },
+    {
+      "slug": "cmf-brushed-steel-native",
+      "resourceId": "template:pptx-cmf-brushed-steel-runbook",
+      "defaultColorSystem": "cmf-brushed-steel",
+      "storageId": "36ff4de2-bf98-49e1-b69b-b9b28891814a"
+    },
+    {
+      "slug": "cmf-celadon-glaze-native",
+      "resourceId": "template:pptx-cmf-celadon-glaze-runbook",
+      "defaultColorSystem": "cmf-celadon-glaze",
+      "storageId": "120fa631-cda9-417c-b778-bc582f609794"
+    },
+    {
+      "slug": "cmf-cnc-chamfer-native",
+      "resourceId": "template:pptx-cmf-cnc-chamfer-runbook",
+      "defaultColorSystem": "cmf-cnc-chamfer",
+      "storageId": "3df9059e-0482-4fb9-9b48-19d0d1aac481"
+    },
+    {
+      "slug": "cmf-fluted-glass-native",
+      "resourceId": "template:pptx-cmf-fluted-glass-runbook",
+      "defaultColorSystem": "cmf-fluted-glass",
+      "storageId": "6e505756-e548-45bd-b733-f644345b443a"
+    },
+    {
+      "slug": "cmf-liquid-metal-native",
+      "resourceId": "template:pptx-cmf-liquid-metal-runbook",
+      "defaultColorSystem": "cmf-liquid-metal",
+      "storageId": "6883c4a3-ddbd-45f1-8084-7df41b222d64"
+    },
+    {
+      "slug": "cmf-smoked-titanium-native",
+      "resourceId": "template:pptx-cmf-smoked-titanium-runbook",
+      "defaultColorSystem": "cmf-smoked-titanium",
+      "storageId": "569cce8f-873c-4dd6-81a1-95678029269f"
     },
     {
       "slug": "crayon-native",

@@ -4052,6 +4052,34 @@ export function findPresentationRunbookPackage(
   });
 }
 
+// Deploy the API and CLI readers before the first archive publication.
+// Drop this list when the normal PPTX catalog takes over these downloads.
+const PREPARED_NATIVE_RUNBOOK_SLUGS = new Set([
+  "ambient",
+  "chalkboard",
+  "cmf-fluted-glass",
+  "cmf-cnc-chamfer",
+  "cmf-celadon-glaze",
+  "cmf-liquid-metal",
+  "cmf-anodized-aluminium",
+  "cmf-smoked-titanium",
+  "cmf-brushed-steel",
+]);
+
+const PULLABLE_PRESENTATION_RUNBOOKS = [
+  ...PRESENTATION_OUTPUT_FORMATS.flatMap(listPresentationRunbookPackages),
+  ...PRESENTATION_RUNBOOK_PACKAGE_DEFS.flatMap((style) => {
+    if (!PREPARED_NATIVE_RUNBOOK_SLUGS.has(style.slug)) {
+      return [];
+    }
+    const pkg = resolvePresentationRunbookPackage(
+      { ...style, supportedFormats: PRESENTATION_OUTPUT_FORMATS },
+      "pptx",
+    );
+    return pkg ? [pkg] : [];
+  }),
+];
+
 /**
  * Resolve a runbook package archive by its pull resource id, shaped as a
  * RegistryEntry so the download route and `okou resource pull` can treat it like
@@ -4060,9 +4088,7 @@ export function findPresentationRunbookPackage(
 export function findPresentationRunbookResource(
   resourceId: string,
 ): RegistryEntry | undefined {
-  const pkg = PRESENTATION_OUTPUT_FORMATS.flatMap(
-    listPresentationRunbookPackages,
-  ).find((entry) => {
+  const pkg = PULLABLE_PRESENTATION_RUNBOOKS.find((entry) => {
     return entry.resourceId === resourceId;
   });
   if (!pkg) {

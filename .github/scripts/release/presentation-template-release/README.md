@@ -20,8 +20,10 @@ The HTML configuration publishes 36 packages, including one shared by all eight
 Ambient scenes, the standalone Chalkboard presentation-lite package from
 `Template-Presentation-Lite/chalkboard/html`, and seven standalone locked-material
 CMF packages (`presentation-cmf`) under `Template-Presentation/cmf-*`. The native
-configuration publishes 27. Plain remains deferred
-in both formats. Existing hash namespaces and historical digest-pinned
+configuration also lists 36 packages. The eight Ambient selections share
+one native archive and choose their scene with the same color token as HTML.
+Chalkboard and each CMF material have individual native archives. Plain remains
+deferred in both formats. Existing hash namespaces and historical digest-pinned
 downloads are unchanged. Native hash namespaces are
 independent; their `storageId` values do not create or resolve Storage rows.
 The native build checks the generator, type declarations, locked npm manifests
@@ -37,6 +39,18 @@ The publish job downloads that same bundle, verifies it again, then advances onl
 the selected resources. Both configurations are bundled with the same dispatched
 tooling. Build, verify and publish commands accept `--format html|pptx`; omitting
 it retains HTML, and a bundle from the other format is rejected.
+
+### First native release for Ambient, Chalkboard and CMF
+
+1. Merge the source packages in Template-artifact and deploy the API and Runner
+   CLI with the nine new download IDs. Keep existing HTML authoring active for
+   the 16 affected styles during this step. The general native reader floor
+   predates these IDs, so verify both serving API revisions and the Runner CLI.
+2. Follow the initial publication procedure below. Verify a pull for each new
+   ID, including `template:pptx-ambient-runbook` with the `depth` palette.
+3. Once the downloads work and older incompatible readers have drained, enable
+   native authoring in the shared catalog. Keep the existing HTML resources
+   available to earlier runs and Web slides.
 
 For the **first publication of a new presentation template** (HTML or native PPTX),
 also select `initialize_missing_heads=true`. This explicit option is supported for
