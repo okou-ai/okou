@@ -860,10 +860,7 @@ function ElicitationCardContent({
   );
   const handleResponse = (action: ElicitationResponseAction) => {
     if (!controlsDisabled && (action !== "accept" || !needsChoice)) {
-      detach(
-        respond({ action, question: paged }, pageSignal),
-        Reason.DomCallback,
-      );
+      detach(respond({ action }, pageSignal), Reason.DomCallback);
     }
   };
 
