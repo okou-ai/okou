@@ -157,6 +157,12 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
     description: "Check emails sent through Gmail for bounced recipients.",
     enabled: true,
   },
+  [FeatureSwitchKey.HostedSiteMailStatus]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Read live send and bounce status for owned email drafts from hosted sites.",
+    enabled: false,
+  },
   [FeatureSwitchKey.OkouAnimatedAvatar]: {
     maintainer: "tongx@okou.ai",
     description:

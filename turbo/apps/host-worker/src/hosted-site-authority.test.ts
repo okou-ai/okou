@@ -721,6 +721,142 @@ it("reserves the favorite path for the banner's POST", async () => {
   expect(response.headers.get("Allow")).toBe("POST");
 });
 
+const mailStatusEndpoint = "https://authority.test/api/host/mail-status";
+const mailDraftId = "44444444-4444-4444-8444-444444444444";
+
+function mailStatusRequest(
+  headers: Record<string, string> = {},
+  body: unknown = { mailDraftIds: [mailDraftId] },
+) {
+  return new Request("https://demo.okou.app/.okou/mail-status", {
+    method: "POST",
+    headers: {
+      ...siteSessionHeaders,
+      Origin: "https://demo.okou.app",
+      "Sec-Fetch-Site": "same-origin",
+      "Content-Type": "application/json",
+      ...headers,
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+it("forwards same-origin mail-status lookups to the authority with the Site session", async () => {
+  const forwarded: unknown[] = [];
+  const expected = {
+    statuses: {
+      [mailDraftId]: {
+        status: "sent",
+        sentAt: "2026-12-21T04:06:00.000Z",
+        bounced: false,
+        bounceReasons: [],
+      },
+    },
+  };
+  server.use(
+    http.post(mailStatusEndpoint, async ({ request }) => {
+      expect(new URL(request.url).searchParams.get("origin")).toBe(
+        "https://demo.okou.app",
+      );
+      expect(request.headers.get("Authorization")).toBe(
+        `Bearer ${siteSession}`,
+      );
+      forwarded.push(await request.json());
+      return HttpResponse.json(expected);
+    }),
+  );
+  const response = await fetchWorker(mailStatusRequest(), environment());
+  expect(response.status).toBe(200);
+  expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+  expect(await response.json()).toStrictEqual(expected);
+  expect(forwarded).toStrictEqual([{ mailDraftIds: [mailDraftId] }]);
+});
+
+it("passes the authority's refusal of a mail-status lookup through", async () => {
+  server.use(
+    http.post(mailStatusEndpoint, () => {
+      return HttpResponse.json(
+        {
+          error: {
+            code: "FORBIDDEN",
+            message: "Hosted site mail status is not available",
+          },
+        },
+        { status: 403 },
+      );
+    }),
+  );
+  const response = await fetchWorker(mailStatusRequest(), environment());
+  expect(response.status).toBe(403);
+  expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+});
+
+const refusedMailStatus: readonly {
+  readonly from: string;
+  readonly headers: Record<string, string>;
+  readonly body?: unknown;
+  readonly status: number;
+}[] = [
+  {
+    from: "another Site's origin",
+    headers: {
+      Origin: "https://other.okou.app",
+      "Sec-Fetch-Site": "same-site",
+    },
+    status: 403,
+  },
+  {
+    from: "a same-site request",
+    headers: { "Sec-Fetch-Site": "same-site" },
+    status: 403,
+  },
+  {
+    from: "a simple form post",
+    headers: { "Content-Type": "text/plain" },
+    status: 403,
+  },
+  {
+    from: "a viewer without a Site session",
+    headers: { Cookie: "" },
+    status: 401,
+  },
+  {
+    from: "an invalid body",
+    headers: {},
+    body: { mailDraftIds: [] },
+    status: 400,
+  },
+  {
+    from: "a non-UUID draft ID",
+    headers: {},
+    body: { mailDraftIds: ["not-a-uuid"] },
+    status: 400,
+  },
+];
+
+it.each(refusedMailStatus)(
+  "refuses a mail-status lookup from $from without asking the authority",
+  async ({ headers, body, status }) => {
+    const response = await fetchWorker(
+      mailStatusRequest(headers, body),
+      environment(),
+    );
+    expect(response.status).toBe(status);
+    expect(response.headers.get("Cache-Control")).toBe("private, no-store");
+  },
+);
+
+it("reserves the mail-status path for POST", async () => {
+  const response = await fetchWorker(
+    new Request("https://demo.okou.app/.okou/mail-status", {
+      headers: siteSessionHeaders,
+    }),
+    environment(),
+  );
+  expect(response.status).toBe(405);
+  expect(response.headers.get("Allow")).toBe("POST");
+});
+
 it.each([
   "/.okou/files",
   `/.okou/download?deploymentId=${deploymentId}&path=%2Findex.html`,

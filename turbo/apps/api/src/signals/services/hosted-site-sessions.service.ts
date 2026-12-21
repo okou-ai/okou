@@ -252,6 +252,17 @@ export interface HostedSiteViewer {
   readonly orgId: string | null;
 }
 
+export interface HostedSiteSession extends HostedSiteViewer {
+  readonly siteId: string;
+}
+
+function bearerSiteSessionToken(authorization: string | undefined) {
+  const token = hostedSiteSessionTokenSchema.safeParse(
+    authorization?.startsWith("Bearer ") ? authorization.slice(7) : null,
+  );
+  return token.success ? token.data : undefined;
+}
+
 /** The user behind a verified site browser session. */
 export const hostedSiteSessionViewer$ = command(
   async (
@@ -259,11 +270,8 @@ export const hostedSiteSessionViewer$ = command(
     args: { readonly siteId: string; readonly origin: string },
     signal: AbortSignal,
   ): Promise<HostedSiteViewer | undefined> => {
-    const authorization = get(request$).header("Authorization");
-    const token = hostedSiteSessionTokenSchema.safeParse(
-      authorization?.startsWith("Bearer ") ? authorization.slice(7) : null,
-    );
-    if (!token.success) {
+    const token = bearerSiteSessionToken(get(request$).header("Authorization"));
+    if (!token) {
       return undefined;
     }
     const resolvedOrigin = await set(resolveSessionOrigin$, args, signal);
@@ -277,7 +285,7 @@ export const hostedSiteSessionViewer$ = command(
         and(
           eq(hostedSiteBrowserSessions.siteId, args.siteId),
           eq(hostedSiteBrowserSessions.origin, args.origin),
-          eq(hostedSiteBrowserSessions.tokenHash, hash(token.data)),
+          eq(hostedSiteBrowserSessions.tokenHash, hash(token)),
           gt(hostedSiteBrowserSessions.expiresAt, nowDate()),
         ),
       )
@@ -292,6 +300,50 @@ export const hostedSiteSessionViewer$ = command(
     const live = await set(liveSession$, session, signal);
     return live && session.expiresAt.getTime() > nowDate().getTime()
       ? { userId: session.userId, orgId: live.orgId }
+      : undefined;
+  },
+);
+
+/** Resolve the verified site browser session bound to an origin without a client-supplied site ID. */
+export const hostedSiteSessionByOrigin$ = command(
+  async (
+    { get, set },
+    args: { readonly origin: string },
+    signal: AbortSignal,
+  ): Promise<HostedSiteSession | undefined> => {
+    const token = bearerSiteSessionToken(get(request$).header("Authorization"));
+    if (!token) {
+      return undefined;
+    }
+    const [session] = await get(db$)
+      .select()
+      .from(hostedSiteBrowserSessions)
+      .where(
+        and(
+          eq(hostedSiteBrowserSessions.origin, args.origin),
+          eq(hostedSiteBrowserSessions.tokenHash, hash(token)),
+          gt(hostedSiteBrowserSessions.expiresAt, nowDate()),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (!session) {
+      return undefined;
+    }
+    const resolvedOrigin = await set(
+      resolveSessionOrigin$,
+      { siteId: session.siteId, origin: args.origin },
+      signal,
+    );
+    if (
+      !resolvedOrigin ||
+      session.customDomainRevision !== resolvedOrigin.customDomainRevision
+    ) {
+      return undefined;
+    }
+    const live = await set(liveSession$, session, signal);
+    return live && session.expiresAt.getTime() > nowDate().getTime()
+      ? { siteId: session.siteId, userId: session.userId, orgId: live.orgId }
       : undefined;
   },
 );

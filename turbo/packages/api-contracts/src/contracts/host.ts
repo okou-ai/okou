@@ -25,6 +25,10 @@ import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 
 import {
+  hostedSiteMailStatusRequestSchema,
+  hostedSiteMailStatusResponseSchema,
+} from "./hosted-site-mail-status";
+import {
   hostedSiteAccessDecisionSchema,
   hostedSiteVisibilitySchema,
   hostedSiteDownloadAuthorizationSchema,
@@ -518,6 +522,22 @@ export const hostContract = c.router({
       404: apiErrorSchema,
     },
     summary: "Favorite or unfavorite a site for its verified browser session",
+  },
+  siteMailStatus: {
+    method: "POST",
+    path: "/api/host/mail-status",
+    headers: authHeadersSchema,
+    query: object({ origin: url() }),
+    body: hostedSiteMailStatusRequestSchema,
+    responses: {
+      200: hostedSiteMailStatusResponseSchema,
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+    },
+    summary:
+      "Read send and bounce status for owned email drafts from a verified hosted-site session",
   },
   downloadAuthorization: {
     method: "GET",

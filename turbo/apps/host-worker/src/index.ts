@@ -55,6 +55,7 @@ import {
 } from "./site-banner";
 import { isSiteDownloadPath, siteDownloadResponse } from "./site-download";
 import { hostedSiteFavorite } from "./site-favorite";
+import { hostedSiteMailStatus } from "./site-mail-status";
 
 interface R2ObjectBody {
   readonly size: number;
@@ -1913,12 +1914,13 @@ export default {
     }
     // The reserved callback never reaches publisher-controlled HTML, including
     // missing/renamed Sites, storage outages and preparation-only configurations.
-    // The banner's favorite action is reserved the same way.
+    // The banner's favorite action and mail-status lookup are reserved the same way.
     return hostedSiteAuthCallback(request, env)
       .then(async (callback) => {
         return (
           callback ??
           (await hostedSiteFavorite(request, env)) ??
+          (await hostedSiteMailStatus(request, env)) ??
           serveHostedSite(request, env, execution)
         );
       })

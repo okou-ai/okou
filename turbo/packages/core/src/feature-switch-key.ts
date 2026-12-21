@@ -16,6 +16,7 @@ export enum FeatureSwitchKey {
   RemoteBatchApproval = "remoteBatchApproval",
   MailBatchSend = "mailBatchSend",
   MailBounceStatus = "mailBounceStatus",
+  HostedSiteMailStatus = "hostedSiteMailStatus",
   OkouAnimatedAvatar = "okouAnimatedAvatar",
   Dummy = "_dummy",
   OnDemandConnectorSkills = "onDemandConnectorSkills",

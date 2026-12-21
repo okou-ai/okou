@@ -221,6 +221,17 @@ export const hostContract: ClientDescriptor<typeof OriginalHostContract> = {
       404: true,
     },
   },
+  siteMailStatus: {
+    method: "POST",
+    path: "/api/host/mail-status",
+    statuses: {
+      200: true,
+      400: true,
+      401: true,
+      403: true,
+      404: true,
+    },
+  },
   downloadAuthorization: {
     method: "GET",
     path: "/api/host/downloads/:token",

@@ -22,9 +22,11 @@ import {
 import {
   authorizeHostedSiteSession$,
   exchangeHostedSiteSession$,
+  hostedSiteSessionByOrigin$,
   hostedSiteSessionViewer$,
 } from "../services/hosted-site-sessions.service";
 import { setHostedSiteFavorite$ } from "../services/hosted-site-favorites.service";
+import { readHostedSiteMailStatus$ } from "../services/hosted-site-mail-status.service";
 import { conflict, notFound, resourceUnavailable } from "../../lib/error";
 import type { RouteEntry } from "../route-entry";
 
@@ -227,6 +229,42 @@ const favorite$ = command(async ({ get, set }, signal: AbortSignal) => {
   return { status: 200 as const, body: { favorited: result.favorited } };
 });
 
+/** Only the site's same-origin Worker endpoint calls this for the site owner. */
+const mailStatus$ = command(async ({ get, set }, signal: AbortSignal) => {
+  set(setResHeader$, "Cache-Control", "private, no-store");
+  const input = await get(bodyResultOf(hostContract.siteMailStatus));
+  signal.throwIfAborted();
+  if (!input.ok) {
+    return input.response;
+  }
+  const session = await set(
+    hostedSiteSessionByOrigin$,
+    { origin: get(queryOf(hostContract.siteMailStatus)).origin },
+    signal,
+  );
+  signal.throwIfAborted();
+  if (!session) {
+    return sessionUnauthorized();
+  }
+  const policy = await set(readHostedSitePolicy$, session.siteId, signal);
+  if (!policy) {
+    return notFound("Published website not found");
+  }
+  const result = await set(
+    readHostedSiteMailStatus$,
+    {
+      viewer: { userId: session.userId, orgId: session.orgId },
+      policy,
+      mailDraftIds: input.data.mailDraftIds,
+    },
+    signal,
+  );
+  if (result.status === "unavailable") {
+    return resourceUnavailable("Hosted site mail status is not available");
+  }
+  return { status: 200 as const, body: { statuses: result.statuses } };
+});
+
 export const hostedSiteAccessRoutes: readonly RouteEntry[] = [
   {
     route: hostContract.siteBanner,
@@ -244,5 +282,6 @@ export const hostedSiteAccessRoutes: readonly RouteEntry[] = [
   { route: hostContract.exchangeSiteSession, handler: exchangeSession$ },
   { route: hostContract.siteAccess, handler: access$ },
   { route: hostContract.siteFavorite, handler: favorite$ },
+  { route: hostContract.siteMailStatus, handler: mailStatus$ },
   { route: hostContract.downloadAuthorization, handler: download$ },
 ];
