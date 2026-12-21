@@ -65,7 +65,7 @@ class ChatListProjection {
 
     private class ModelReceipt(
         val request: SetThreadModelRequest,
-        val cursorAtAcknowledgement: Long,
+        val cursorBeforeWrite: Long,
         val lastEventId: String,
     )
 
@@ -215,6 +215,9 @@ class ChatListProjection {
         private val threadId: String,
         private val request: SetThreadModelRequest,
     ) : AutoCloseable {
+        // An expired cursor can force a snapshot past this write before HTTP returns.
+        private val cursorBeforeWrite = checkNotNull(confirmedCheckpoint).cursor.seqId
+
         // The tier event follows the model event in the same committed write.
         private val lastEventId = checkNotNull(request.serviceTierEventId)
 
@@ -228,8 +231,7 @@ class ChatListProjection {
             val row =
                 confirmedRows.threads.firstOrNull { it.id == threadId && it.hidden != true }
                     ?: return false
-            val receipt =
-                ModelReceipt(request, checkNotNull(confirmedCheckpoint).cursor.seqId, lastEventId)
+            val receipt = ModelReceipt(request, cursorBeforeWrite, lastEventId)
             acknowledgedModels[threadId] = acknowledgedModels[threadId].orEmpty() + receipt
             confirmedRows =
                 confirmedRows.withModelRows(mapOf(threadId to row.withModelEdit(request)))
@@ -473,7 +475,7 @@ class ChatListProjection {
                     val eventId = receipt.lastEventId
                     eventId in observed ||
                         eventId in acknowledgedBeforeRead &&
-                            checkpoint.snapshotCursor.seqId > receipt.cursorAtAcknowledgement
+                            checkpoint.snapshotCursor.seqId > receipt.cursorBeforeWrite
                 }
             if (settledThrough < 0) continue
             val remaining = entry.value.drop(settledThrough + 1)

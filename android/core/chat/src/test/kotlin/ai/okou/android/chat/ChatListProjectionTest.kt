@@ -250,6 +250,28 @@ class ChatListProjectionTest {
     }
 
     @Test
+    fun snapshotSkippingAnInFlightModelWriteSettlesItOnTheNextRead() {
+        val initial = row(1)
+        val projection = projection(initial)
+        val request =
+            SetThreadModelRequest("local", eventId = id(101), serviceTierEventId = id(102))
+        val other = initial.copy(selectedModel = "other")
+        val replacement = snapshot(listOf(other), seq = 104)
+
+        // An expired cursor can force a snapshot past both events before the response arrives.
+        projection.beginModelWrite(initial.id, request).use { write ->
+            projection.read(replacement)
+            assertTrue(write.acknowledge())
+        }
+        assertEquals("local", projection.rows().threads.single().selectedModel)
+
+        val afterWrite = projection.acknowledgedEventIds(includeRenames = true)
+        projection.read(replacement, acknowledgedBeforeRead = afterWrite)
+        assertEquals(other, projection.rows().threads.single())
+        assertTrue(projection.acknowledgedEventIds(includeRenames = true).isEmpty())
+    }
+
+    @Test
     fun lateModelResponseKeepsTheNewerSelectionAfterCompaction() {
         val initial = row(1).copy(selectedModel = "first")
         val projection = projection(initial)
