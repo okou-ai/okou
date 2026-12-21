@@ -7,6 +7,7 @@ import ai.okou.android.chat.ChatRenameEditor
 import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.ChatRowActionFailure
 import ai.okou.android.chat.ChatRowUndo
+import ai.okou.android.chat.ChatStatusSheet
 import ai.okou.android.chat.ChatUndoPhase
 import ai.okou.android.chat.ConversationHistoryModel
 import ai.okou.android.chat.DeleteProjectDialog
@@ -473,21 +474,45 @@ private fun WorkspaceRenameForm(
                     failure != null -> RenameStatus.Rejected
                     else -> RenameStatus.Editing
                 }
+            val title = (list.threads.firstOrNull { it.id == id } ?: thread).title.orEmpty()
+            val enabled =
+                ChatRowAction.Rename in list.rowActions(thread) && id !in list.pendingRowActions
+            val close = {
+                if (failure != null) chats.dismissRowActionFailure(failure)
+                dismiss()
+            }
+            if (target.editStatus) {
+                val submitted = editor.submitted
+                if (
+                    title.isBlank() ||
+                        (submitted != null && submitted.eventId == list.confirmedRenameIds[id])
+                ) {
+                    LaunchedEffect(editor) { close() }
+                    return
+                }
+                ChatStatusSheet(
+                    title = title,
+                    enabled = enabled,
+                    pendingName = submitted?.name?.takeIf { status == RenameStatus.Saving },
+                    failed = submitted != null && submitted.eventId == failure?.renameEventId,
+                    dismiss = close,
+                    select = { emoji ->
+                        chats.setChatStatus(id, emoji, target.fromConversation)?.let {
+                            editor.submitted = it
+                        }
+                    },
+                )
+                return
+            }
             RenameListItemSheet(
                 editor = editor,
-                confirmedName =
-                    (list.threads.firstOrNull { it.id == id } ?: thread).title.orEmpty(),
+                confirmedName = title,
                 confirmedEventId = list.confirmedRenameIds[id],
                 titleRes = R.string.chat_rename,
                 labelRes = R.string.chat_title_field,
-                enabled =
-                    ChatRowAction.Rename in list.rowActions(thread) &&
-                        id !in list.pendingRowActions,
+                enabled = enabled,
                 status = status,
-                dismiss = {
-                    if (failure != null) chats.dismissRowActionFailure(failure)
-                    dismiss()
-                },
+                dismiss = close,
                 saved = dismiss,
                 save = { chats.renameThread(id, it, target.fromConversation) },
             )

@@ -15,7 +15,7 @@ end actions (Queue when non-empty, then More listing `Find messages`,
 workspace access is ready—opening `${WEB_ORIGIN}/browsers/<threadId>` via the
 [authenticated in-app WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
 or Custom Tabs fallback—eligible `Share conversation`, divider, and management
-actions).
+actions including the shared [chat status](inbox.md#chat-status) action).
 
 - **Title typography exception:** Use `18/24sp` Medium (`500`, `0sp` tracking)
   for the single-line chat title and default `labelMedium` for the subtitle

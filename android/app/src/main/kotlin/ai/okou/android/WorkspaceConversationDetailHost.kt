@@ -450,13 +450,8 @@ internal fun WorkspaceDetailActionsHost(state: WorkspaceState, frame: WorkspaceF
         thread = actionableThread.takeIf { models.chats != null },
         onRowAction = { id, action -> actions.rowAction(id, action, fromConversation = true) },
         onMove = { actions.requestMove(it, fromList = false) },
-        onRename = { id, restore ->
-            models.namePresentation?.openChat(
-                id,
-                fromConversation = true,
-                restoreFocus = restore,
-                list = models.listState.value,
-            )
+        onRename = { target, restore ->
+            models.namePresentation?.openChat(target, restore, models.listState.value)
         },
         renameFocus =
             (models.namePresentation?.focusReturn as? WorkspaceRenameTarget.Chat)?.takeIf {

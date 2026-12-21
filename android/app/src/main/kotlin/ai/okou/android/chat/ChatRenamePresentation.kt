@@ -12,7 +12,11 @@ import androidx.lifecycle.ViewModel
 internal sealed interface WorkspaceRenameTarget {
     val id: String
 
-    data class Chat(override val id: String, val fromConversation: Boolean) : WorkspaceRenameTarget
+    data class Chat(
+        override val id: String,
+        val fromConversation: Boolean,
+        val editStatus: Boolean = false,
+    ) : WorkspaceRenameTarget
 
     data class Project(override val id: String, val newlyCreated: Boolean = false) :
         WorkspaceRenameTarget
@@ -148,15 +152,15 @@ class WorkspaceNamePresentation : ViewModel() {
     }
 
     internal fun openChat(
-        id: String,
-        fromConversation: Boolean,
+        target: WorkspaceRenameTarget.Chat,
         restoreFocus: Boolean,
         list: ChatListUiState,
     ) {
+        val id = target.id
         val thread =
             list.confirmedThreads.firstOrNull { it.id == id && it.hidden != true } ?: return
         val title = (list.threads.firstOrNull { it.id == id } ?: thread).title.orEmpty()
-        open(WorkspaceRenameTarget.Chat(id, fromConversation), title, restoreFocus)
+        open(target, title, restoreFocus)
     }
 
     internal fun openProject(id: String, restoreFocus: Boolean, list: ChatListUiState) {

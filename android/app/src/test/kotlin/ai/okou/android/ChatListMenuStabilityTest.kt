@@ -12,6 +12,7 @@ import ai.okou.android.chat.ChatListUiState
 import ai.okou.android.chat.ChatPinOrderLock
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatRowAction
+import ai.okou.android.chat.ChatStatusSheet
 import ai.okou.android.chat.ConfirmedChat
 import ai.okou.android.chat.ConfirmedProject
 import ai.okou.android.chat.ProjectListUiState
@@ -1039,6 +1040,43 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
 
         uiState.update { copy(activePinOrderLocks = emptyMap()) }
         assertDisplayed(text("Pin chat"), text("Rename chat"))
+    }
+
+    @Test
+    fun chatStatusRequiresARealTitleWhileManualRenameRemainsAvailable() {
+        val uiState = mutableStateOf(networkList(chat(MENU_CHAT_A, " ")))
+        setChatListContent(uiState)
+        longClickChat(MENU_CHAT_A)
+        text("Rename chat").assertIsDisplayed()
+        text("Chat status").assertDoesNotExist()
+        uiState.setOnIdle(networkList(chat(MENU_CHAT_A, "Chat A")))
+        text("Chat status").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h400dp")
+    fun emojiOnlyTitleCanBeReplacedButNeverClearedAtLargeFontSize() {
+        var chosen: String? = null
+        compose.setContent {
+            CompositionLocalProvider(
+                LocalDensity provides Density(LocalDensity.current.density, 2f),
+            ) {
+                OkouTheme {
+                    ChatStatusSheet(
+                        title = "🚀",
+                        enabled = true,
+                        pendingName = null,
+                        failed = false,
+                        dismiss = {},
+                        select = { chosen = it },
+                    )
+                }
+            }
+        }
+        text("Shipped").assertIsDisplayed()
+        text("Clear status").assertDoesNotExist()
+        text("Watching").assertIsDisplayed().performClick()
+        assertEquals("👀", chosen)
     }
 
     @Test

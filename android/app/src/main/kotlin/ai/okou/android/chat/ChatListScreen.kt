@@ -165,7 +165,7 @@ internal fun ChatListScreen(
     requestMove: (String) -> Unit,
     moveFocus: ProjectMoveFocus?,
     onMoveFocusFinished: (ProjectMoveFocus) -> Unit,
-    renameThread: (String, Boolean) -> Unit,
+    renameThread: (WorkspaceRenameTarget.Chat, Boolean) -> Unit,
     renameProject: (String, Boolean) -> Unit,
     setProjectArchived: (String, Boolean) -> Boolean,
     stepProject: (String, Boolean) -> Boolean,
@@ -1089,7 +1089,7 @@ internal fun ChatListScreen(
                                     },
                                     deleteDialogOpen = deletingId == id,
                                     undoFocus = undoRowFocus.takeIf { id == undoFocus?.rowKey },
-                                    rename = { restore -> renameThread(id, restore) },
+                                    rename = renameThread,
                                     renameFocus =
                                         (renameFocus as? WorkspaceRenameTarget.Chat)?.takeIf {
                                             !it.fromConversation && it.id == id
@@ -2029,7 +2029,7 @@ private fun ChatRow(
     commitSwipe: (ChatRowAction, Float, IntSize) -> Unit,
     deleteDialogOpen: Boolean,
     undoFocus: FocusRequester?,
-    rename: (Boolean) -> Unit,
+    rename: (WorkspaceRenameTarget.Chat, Boolean) -> Unit,
     renameFocus: WorkspaceRenameTarget?,
     onRenameFocusFinished: (WorkspaceRenameTarget) -> Unit,
     performAction: (ChatRowAction) -> Unit,
@@ -2148,22 +2148,62 @@ private fun ChatRow(
             items =
                 if (!showMenu) emptyList()
                 else
-                    actions.map { action ->
-                        WorkspaceMenuItem(
-                            stringResource(action.label()),
-                            action.icon(),
-                            destructive = action == ChatRowAction.Delete,
-                            key = action.menuItemKey(),
-                        ) {
+                    chatActionMenuItems(
+                        actions,
+                        title,
+                        rename = { editStatus ->
                             menuOpen = false
-                            if (action == ChatRowAction.Rename) {
-                                rename(restoreMenuFocus)
-                                restoreMenuFocus = false
-                            } else performAction(action)
-                        }
+                            rename(
+                                WorkspaceRenameTarget.Chat(
+                                    threadId,
+                                    fromConversation = false,
+                                    editStatus = editStatus,
+                                ),
+                                restoreMenuFocus,
+                            )
+                            restoreMenuFocus = false
+                        },
+                    ) { action ->
+                        menuOpen = false
+                        performAction(action)
                     },
             close = { menuOpen = false },
         )
+    }
+}
+
+@Composable
+internal fun chatActionMenuItems(
+    actions: List<ChatRowAction>,
+    title: String?,
+    enabled: Boolean = true,
+    rename: (editStatus: Boolean) -> Unit,
+    performAction: (ChatRowAction) -> Unit,
+): List<WorkspaceMenuItem> = buildList {
+    for (action in actions) {
+        add(
+            WorkspaceMenuItem(
+                stringResource(action.label()),
+                action.icon(),
+                enabled = enabled,
+                destructive = action == ChatRowAction.Delete,
+                key = action.menuItemKey(),
+            ) {
+                if (action == ChatRowAction.Rename) rename(false) else performAction(action)
+            },
+        )
+        if (action == ChatRowAction.Rename && !title.isNullOrBlank()) {
+            add(
+                WorkspaceMenuItem(
+                    stringResource(R.string.chat_status),
+                    R.drawable.ic_check_circle,
+                    enabled = enabled,
+                    key = "chat-status",
+                ) {
+                    rename(true)
+                },
+            )
+        }
     }
 }
 

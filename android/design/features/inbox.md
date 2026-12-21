@@ -103,7 +103,7 @@ every frame, no center dot, distinct from the solid `8dp` unread dot):
   (native timing/haptics), right-click, or keyboard context key opens the
   anchored `DropdownMenu` directly on the first action.
   - *Chat actions:* Pin/unpin, pin order, eligible read/unread toggle, rename,
-    move, mute/unmute, archive/restore, delete.
+    [chat status](#chat-status), move, mute/unmute, archive/restore, delete.
   - *Project actions:* New chat inside (active Projects only), rename,
     archive/restore, move up/down, delete.
 - **Horizontal row swipes (mirrored in RTL):**
@@ -134,6 +134,31 @@ every frame, no center dot, distinct from the solid `8dp` unread dot):
     headers cleanly with their last child, reversing smoothly if interrupted or
     undone, and updating directly at reduced motion). Menu actions and
     background sync never trigger swipe exit motion.
+
+### Chat status
+
+- Show `Chat status` (`check_circle`) after `Rename chat` in the row menu and
+  conversation More menu when the chat can be renamed and has a nonblank
+  title. Leave untitled chats eligible for automatic naming.
+- Open the [adaptive single-choice panel](../shared/components.md#switches-and-single-choices)
+  titled `Chat status`. Pair each emoji with its label in order — ✅ `Done`,
+  🔥 `Urgent`, ❌ `No`, ⚠️ `Risk`, 💡 `Idea`, ❓ `Question`, ⏳ `Waiting`,
+  👀 `Watching`, 🚀 `Shipped`. Show a different existing emoji first as
+  `Current status`. Selecting the current status closes without writing.
+- The first whole emoji anywhere in the title is the status. A choice renames
+  the chat, placing the selected emoji before the remaining title. Trim the
+  fragments around the old emoji and join them with one space. Keep later
+  emoji and all other title content. Run, mute and unread indicators remain
+  independent.
+- End with `Clear status` (`close`) when removal leaves a nonempty title.
+  If another emoji would become the status, label the action
+  `Remove first emoji`. A single emoji can be replaced or edited through
+  `Rename chat`.
+- Apply a change immediately using the latest title. Keep the confirmed
+  selection and title while saving, show progress on the chosen row and
+  prevent dismissal and repeat actions. Close on confirmation. On failure
+  keep the panel open for retry and show `Couldn’t confirm the change to chat
+  status.` once in the panel.
 
 ## New chat action and list bottom
 
@@ -223,3 +248,6 @@ with one pane Snackbar.
   thresholds, haptics, and Undo rollback.
 - Verify Project create/rename/reorder/archive/delete and `Create and move`
   failure recovery, focus restoration, and narrow/`200%` font wrapping.
+- Verify status selection, replacement and removal from both menus, including
+  combined emoji, custom and emoji-only titles, retry, and keyboard access to
+  the last choice in a short window.
