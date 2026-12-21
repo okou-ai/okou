@@ -623,7 +623,7 @@ internal fun TestChatListScreen(
     requestMove: (String) -> Unit = {},
     moveFocus: ProjectMoveFocus? = null,
     onMoveFocusFinished: (ProjectMoveFocus) -> Unit = {},
-    renameThread: (String, Boolean) -> Unit = { _, _ -> },
+    renameThread: (WorkspaceRenameTarget.Chat, Boolean) -> Unit = { _, _ -> },
     renameProject: (String, Boolean) -> Unit = { _, _ -> },
     setProjectArchived: (String, Boolean) -> Boolean = { _, _ -> false },
     stepProject: (String, Boolean) -> Boolean = { _, _ -> false },

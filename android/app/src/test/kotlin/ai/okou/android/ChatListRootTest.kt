@@ -251,9 +251,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
         val failure = str(R.string.chat_status_failed)
         waitText(failure)
 
-        val originalQualifiers = RuntimeEnvironment.getQualifiers()
-        try {
-            RuntimeEnvironment.setQualifiers("en-rUS-w400dp-h800dp")
+        withQualifiers("en-rUS-w400dp-h800dp") {
             recreate()
             tag("chat_list").assertDoesNotExist()
             text(failure).assertIsDisplayed()
@@ -264,8 +262,6 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
             waitText("🔥 Personal chat")
             assertMissing(text("Urgent"), text(failure))
             assertEquals(2, writes.get())
-        } finally {
-            RuntimeEnvironment.setQualifiers(originalQualifiers)
         }
     }
 
