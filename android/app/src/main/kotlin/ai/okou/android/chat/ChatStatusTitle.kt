@@ -54,9 +54,16 @@ internal data class ChatStatusTitle(val emoji: String?, val text: String) {
         }
 }
 
+// Treat pasted byte order marks as whitespace like Web, and keep Android rename's blank checks.
+private fun Char.isStatusWhitespace() = isWhitespace() || isWebWhitespace()
+
+internal fun String?.canSetChatStatus() = this != null && any { !it.isStatusWhitespace() }
+
 internal fun chatStatusTitle(title: String): ChatStatusTitle {
-    val match = statusEmoji.find(title) ?: return ChatStatusTitle(null, title.trim())
-    val before = title.substring(0, match.range.first).trim()
-    val after = title.substring(match.range.last + 1).trim()
+    val match =
+        statusEmoji.find(title)
+            ?: return ChatStatusTitle(null, title.trim(Char::isStatusWhitespace))
+    val before = title.substring(0, match.range.first).trim(Char::isStatusWhitespace)
+    val after = title.substring(match.range.last + 1).trim(Char::isStatusWhitespace)
     return ChatStatusTitle(match.value, "$before $after".trim())
 }

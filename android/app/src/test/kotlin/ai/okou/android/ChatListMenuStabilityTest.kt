@@ -1050,6 +1050,9 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
         longClickChat(MENU_CHAT_A)
         text("Rename chat").assertIsDisplayed()
         text("Chat status").assertDoesNotExist()
+        uiState.setOnIdle(networkList(chat(MENU_CHAT_A, " \uFEFF ")))
+        text("Rename chat").assertIsDisplayed()
+        text("Chat status").assertDoesNotExist()
         uiState.setOnIdle(networkList(chat(MENU_CHAT_A, "Chat A")))
         text("Chat status").assertIsDisplayed()
     }
@@ -1064,7 +1067,7 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
             ) {
                 OkouTheme {
                     ChatStatusSheet(
-                        title = "🚀",
+                        title = "\uFEFF🚀\uFEFF",
                         enabled = true,
                         pending = null,
                         failed = false,

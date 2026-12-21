@@ -2192,7 +2192,7 @@ internal fun chatActionMenuItems(
                 if (action == ChatRowAction.Rename) rename(false) else performAction(action)
             },
         )
-        if (action == ChatRowAction.Rename && !title.isNullOrBlank()) {
+        if (action == ChatRowAction.Rename && title.canSetChatStatus()) {
             add(
                 WorkspaceMenuItem(
                     stringResource(R.string.chat_status),

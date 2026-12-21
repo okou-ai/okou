@@ -36,6 +36,13 @@ class ChatStatusTitleTest {
     }
 
     @Test
+    fun trimsPastedByteOrderMarksOnlyAtTitleAndEmojiBoundaries() {
+        assertEquals(ChatStatusTitle("🚀", ""), chatStatusTitle("\uFEFF🚀 \uFEFF "))
+        assertEquals("Alpha Beta", chatStatusTitle("Alpha\uFEFF✅\uFEFFBeta").withStatus(null))
+        assertEquals("🔥 A\uFEFFB", chatStatusTitle(" \uFEFFA\uFEFFB\uFEFF").withStatus("🔥"))
+    }
+
+    @Test
     fun aSingleEmojiCanBeReplacedWithoutAddingPlaceholderText() {
         val title = chatStatusTitle("  🧭 ")
         assertFalse(title.hasAnotherEmoji)

@@ -904,8 +904,8 @@ class ChatListModel(
         fromConversation: Boolean,
     ): RenameSubmission? {
         // A sync may have replaced the title since the menu opened.
-        val title = mutable.value.threads.firstOrNull { it.id == threadId }?.title
-        if (title.isNullOrBlank()) return null
+        val title = mutable.value.threads.firstOrNull { it.id == threadId }?.title ?: return null
+        if (!title.canSetChatStatus()) return null
         val parts = chatStatusTitle(title)
         if (emoji == parts.emoji) return null
         return renameThread(threadId, parts.withStatus(emoji), fromConversation)

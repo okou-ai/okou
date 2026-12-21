@@ -21,6 +21,7 @@ import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.WorkspaceRenameTarget
 import ai.okou.android.chat.canDeleteProject
 import ai.okou.android.chat.canRenameProject
+import ai.okou.android.chat.canSetChatStatus
 import ai.okou.android.chat.hasUsableList
 import ai.okou.android.chat.label
 import ai.okou.android.chat.liveRunsIncluding
@@ -484,7 +485,7 @@ private fun WorkspaceRenameForm(
                 // Sync may remove the clear action while it still owns the progress indicator.
                 val titleForChoices = pending?.titleAtSelection ?: title
                 if (
-                    titleForChoices.isBlank() ||
+                    !titleForChoices.canSetChatStatus() ||
                         (submitted != null && submitted.eventId == list.confirmedRenameIds[id])
                 ) {
                     LaunchedEffect(editor) { close() }

@@ -147,9 +147,10 @@ every frame, no center dot, distinct from the solid `8dp` unread dot):
   `Current status`. Selecting the current status closes without writing.
 - The first whole emoji anywhere in the title is the status. A choice renames
   the chat, placing the selected emoji before the remaining title. Trim the
-  fragments around the old emoji and join them with one space. Keep later
-  emoji and all other title content. Run, mute and unread indicators remain
-  independent.
+  fragments around the old emoji and join them with one space. Treat pasted
+  byte order marks (`U+FEFF`) as whitespace when checking for a blank title
+  and trimming fragment edges. Keep later emoji and all other title content.
+  Run, mute and unread indicators remain independent.
 - End with `Clear status` (`close`) when removal leaves a nonempty title.
   If another emoji would become the status, label the action
   `Remove first emoji`. A single emoji can be replaced or edited through
