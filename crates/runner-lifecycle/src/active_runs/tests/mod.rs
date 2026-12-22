@@ -98,6 +98,35 @@ async fn active_runs_prove_exact_predecessor_and_preserve_shared_reuse_key() {
     assert!(!no_reuse.release());
 }
 
+#[test]
+fn handoff_requires_one_publishable_producer_for_the_key_and_profile() {
+    let runs = ActiveRuns::new(Arc::new(Notify::new()));
+    let first = RunId::new_v4();
+    let second = RunId::new_v4();
+    let successor = RunId::new_v4();
+    let key = "thread:handoff";
+    let profile = "vm0/default";
+    let source = || {
+        runs.unique_handoff_source(successor, key, profile)
+            .map(|(id, _)| id)
+    };
+    let _self_run = runs.register(successor, Some(key.into()), profile.into());
+    let _other_key = runs.register(RunId::new_v4(), Some("thread:other".into()), profile.into());
+    let _other_profile = runs.register(RunId::new_v4(), Some(key.into()), "vm0/large".into());
+    assert_eq!(source(), None);
+
+    let pending = runs.register(first, Some(key.into()), profile.into());
+    assert_eq!(source(), Some(first));
+    let other = runs.register(second, Some(key.into()), profile.into());
+    assert_eq!(source(), None);
+    assert!(other.reuse_publisher().mark_finalizing(Instant::now()));
+    assert_eq!(source(), None);
+    assert!(pending.reuse_publisher().publish_no_exact_sandbox());
+    assert_eq!(source(), Some(second));
+    assert!(other.reuse_publisher().publish_exact_sandbox());
+    assert_eq!(source(), None);
+}
+
 #[tokio::test]
 async fn proof_observes_exact_publication_then_release() {
     let active_runs = ActiveRuns::new(Arc::new(Notify::new()));

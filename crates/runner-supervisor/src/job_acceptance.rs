@@ -76,14 +76,14 @@ pub(crate) enum SuppliedAcceptance {
     Unknown,
 }
 
-pub(crate) fn supplied_finalizing_predecessor<'a>(
+pub(crate) fn supplied_handoff_source<'a>(
     context: &'a ExecutionContext,
     profile_name: &str,
     active_runs: &ActiveRuns,
 ) -> Option<(RunId, &'a str, ActiveRunReuseProof)> {
     let reuse_key = context.reuse_key().filter(|key| !key.is_empty())?;
     let (source, predecessor) =
-        active_runs.unique_finalizing_reuse_source(context.run_id, reuse_key, profile_name)?;
+        active_runs.unique_handoff_source(context.run_id, reuse_key, profile_name)?;
     Some((source, reuse_key, predecessor))
 }
 
@@ -103,16 +103,15 @@ pub(crate) async fn accept_supplied(
     if ctx.cancel_tokens.handle(run_id).await.is_some() {
         return SuppliedAcceptance::Unknown;
     }
-    let finalizing =
-        supplied_finalizing_predecessor(&context, request.profile_name, ctx.active_runs).map(
-            |(source_run_id, reuse_key, predecessor)| FinalizingHandoffContext {
-                predecessor,
-                deadline: deadline.into_std(),
-                reuse_key: reuse_key.to_owned(),
-                source_run_id,
-            },
-        );
-    let (resource, blank_pool_selection) = if let Some(handoff) = finalizing {
+    let handoff = supplied_handoff_source(&context, request.profile_name, ctx.active_runs).map(
+        |(source_run_id, reuse_key, predecessor)| FinalizingHandoffContext {
+            predecessor,
+            deadline: deadline.into_std(),
+            reuse_key: reuse_key.to_owned(),
+            source_run_id,
+        },
+    );
+    let (resource, blank_pool_selection) = if let Some(handoff) = handoff {
         (AcceptedResource::Finalizing(handoff), None)
     } else {
         let Some(resource) = acquire_local_acceptance_resource(
