@@ -33,7 +33,7 @@ To cancel even under backpressure, the CLI writes the ID to the existing
 control socket or child stdin. IDs and records stay on the local machine.
 
 A Thread-addressed Sandbox uses one iroh endpoint per Run. Tickets bind
-the Thread, Run, endpoint, publication epoch and permitted target.
+the Thread, Run, endpoint and permitted service.
 
 ### Browser loopback adapter
 
@@ -69,10 +69,18 @@ using `bufferedAmount`. These messages stay on the local machine.
 
 ### Presence and access
 
+The host routes support two credential types under `/api/node-tunnel/v3`.
+A device sends its installation and runtime state to `register`. Its subsequent
+`state`, `realtime-token` and `unregister` requests carry `hostId` and
+`connectionGeneration` in the body. The same device credential or Desktop
+session must authorize that generation on both these routes and the installed
+`/api/computer-use/hosts` routes. Thread endpoints use the assignment and
+endpoint proof described below. Neither credential can substitute for the other.
+
 Registration returns a generation-specific `v3Channel`. The host authenticates
 with the API to attach and publish presence.
 Ably owns online status and reconnects. Notifications carry no grants,
-credentials or operation payloads. Each new session requires an attached
+credentials or operation payloads. Each new device session requires an attached
 host and a fresh generation-bound access check with the API.
 
 The API excludes hosts below their product's minimum version from new
@@ -96,7 +104,7 @@ relevant counters on admission and throughout the session. A counter advances
 in the same statement as the corresponding revocation, so a rapid regrant
 cannot restore an old ticket. Removing a recipient retires the member ID,
 including for interactive sessions. Interactive access is independent of
-agent service grants. Sandbox tickets use their publication's authorization.
+agent service grants. Sandbox streams require a live local publication.
 
 Interactive streams require `streamGrants: true`. The browser sends
 `connectionId`, `sessionId` and `operation` (`terminal` or `desktop`) to
@@ -116,7 +124,9 @@ Use `POST /api/node-tunnel/v3/connect` to obtain the signed ticket, endpoint
 ID and routes. The caller must request `service=control` or
 `service=network`. The API checks grants and signs one service in `scope`
 with an explicit `operations` allowlist. The welcome advertises that service.
-Sandbox tickets carry the exact allowed target directly.
+Thread dials use `service=sandbox`. A Sandbox network ticket carries the same
+`svc:network` scope and `tcp` operation as a device, plus the Run binding.
+Agent, Context and exact-port tickets name the authorized target directly.
 
 For a new dial, native agents and verified loopback adapters can use registered
 direct addresses if the relay directory is unavailable. Browser WASM needs a
@@ -125,10 +135,10 @@ and `renewEndpoint=<endpoint ID>`. The API verifies current access and the
 endpoint again and returns a ticket without fetching new routes or relay
 credentials.
 
-| Service       | Operations                                                        | Example stream header                                                   |
-| ------------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| Service       | Operations                                                                            | Example stream header                                                   |
+| ------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
 | `svc:control` | `exec`, `fs`, `terminal`, `desktop`, `resources`, `meta`, `chrome-profiles`, `chrome` | `{"target":"svc:control","operation":"fs"}`                             |
-| `svc:network` | `tcp`                                                             | `{"target":"svc:network","operation":"tcp","address":"127.0.0.1:8080"}` |
+| `svc:network` | `tcp`                                                                                 | `{"target":"svc:network","operation":"tcp","address":"127.0.0.1:8080"}` |
 
 Both sides use the existing framing and operation payloads. The Node checks
 the signed operation before dispatch. The browser and an agent have different
@@ -240,7 +250,7 @@ opening target streams. On failure the node sends `error` and closes the link.
 
 `kind` is `desktop`, `standalone` or `sandbox`. The `services` array contains
 one entry. A device advertises `svc:control` or `svc:network`. A Sandbox
-advertises its authorized target.
+advertises its authorized service.
 
 ```json
 { "type": "error", "code": "ticket_expired", "message": "Ticket expired" }
@@ -306,7 +316,7 @@ base64url(header) "." base64url(payload) "." base64url(signature)
 | `sub`            | `<orgId>:<userId>`, suffixed with `:<access_exp>` for time-limited access |
 | `owner`          | Optional true for interactive sessions. Also adds `:owner` to `sub`.      |
 | `access_exp`     | Optional absolute grant deadline in Unix seconds                          |
-| `scope`          | One device service or one exact Sandbox target                            |
+| `scope`          | One device or Sandbox service                                             |
 | `iat`            | Issued-at, Unix seconds                                                   |
 | `exp`            | Expiry in Unix seconds, at most 60 seconds for Sandbox tickets            |
 | `jti`            | Unique ticket ID                                                          |
@@ -464,13 +474,13 @@ With bit 5 the host sends downstream kind 4 after the probe, after every
 selection and whenever the authorized display list or mapping changes.
 It contains the following big-endian fields, with no padding.
 
-| Field | Format | Meaning |
-| --- | --- | --- |
-| Epoch | u32 | Starts at 1. Increments on every selection or change to the active capture mapping. |
-| Selection | u32 | Number of SELECT commands processed, initially zero. |
-| Active | u32 | Active display ID or zero when paused. |
-| Capture size | u16, u16 | Encoded width and height within the negotiated ceiling, both zero when paused. |
-| Displays | 0–64 records of 9 bytes | Nonzero u32 ID, u16 logical width, u16 logical height, u8 primary flag (0 or 1). |
+| Field        | Format                  | Meaning                                                                             |
+| ------------ | ----------------------- | ----------------------------------------------------------------------------------- |
+| Epoch        | u32                     | Starts at 1. Increments on every selection or change to the active capture mapping. |
+| Selection    | u32                     | Number of SELECT commands processed, initially zero.                                |
+| Active       | u32                     | Active display ID or zero when paused.                                              |
+| Capture size | u16, u16                | Encoded width and height within the negotiated ceiling, both zero when paused.      |
+| Displays     | 0–64 records of 9 bytes | Nonzero u32 ID, u16 logical width, u16 logical height, u8 primary flag (0 or 1).    |
 
 Display IDs are unique within the stream and retired on removal. The
 payload length is 16 + 9 × the record count. A catalog-only update keeps
@@ -809,7 +819,9 @@ The request carries only `irohTransport`. Use the same endpoint proof as a
 device, replacing the installation ID in the signed message with
 `thread:<threadId>:<runId>:<runnerId>:<heartbeatGeneration>` from the signed
 Run claims. The API checks those claims against the currently running,
-attached Run. Refreshes can update hints for the same endpoint. Withdraw an
+attached Run. `POST /api/node-tunnel/v3/state` accepts the same signed body
+and updates only a currently registered endpoint. A repeated `register` can
+also refresh hints for the same endpoint. Withdraw an
 endpoint by sending its `endpointId` to `POST /api/node-tunnel/v3/unregister`
 before registering a replacement. Reassignment clears the binding.
 
@@ -819,32 +831,36 @@ credentials and `v3Channel`. Send the registered `endpointId` to
 rights on that instance's channel. Presence never grants tunnel access.
 
 `POST /api/node-tunnel/v3/connect?service=sandbox` accepts `threadId` and one
-exact `target`. Browser sessions can request only `svc:agent:context`.
+service in `target`. Browser sessions can request only `svc:agent:context`.
 A different eligible Run owned by the same user and organization can request
-a canonical `tcp://127.0.0.1:<port>` or, with `chat-event:write`, an agent
-target. The API checks presence and rechecks the Run assignments before
-signing. Tickets last at most 60 seconds and bind `aud` to the Thread ID,
-`runId` to the target Run, `eid` to its endpoint and `scope` to the exact target.
-They convey no device operations. A receiver must check all of those claims,
-isolate built-in Context from custom agent publishers and enforce the current
-local publication before opening a stream. A ticket alone cannot publish
-a service or authorize a replacement publisher.
+`svc:network` or, with `chat-event:write`, an agent service. The API checks presence
+and rechecks the Run assignments before signing. Tickets last at most 60
+seconds and bind `aud` to the Thread ID, `runId` to the target Run, `eid` to
+its endpoint and `scope` to one service. They grant no device access.
+The receiver verifies those claims on admission and renewal. Built-in
+Context and custom agent sessions stay bound to their individual publishers.
 
 The Guest's existing child owns one in-memory key and the device host's relay
 and address watchers. It never starts a device loopback adapter. Only
 registration, changed hints or a relay credential rejection require a
 transport write. Local publication and withdrawal require no API requests.
 
-The local control socket owns all targets in one atomic publication.
-A new publication rotates a random, endpoint-wide `epoch` in Ably presence.
-The value is a UUID encoded as 32 lowercase hex digits. Presence carries
-no target names, ports or access rules. Reattach publishes the current
-value. The API copies that value into the signed ticket. Until the update
-arrives, new handshakes with a stale epoch fail closed, including unused
-tickets for a previous publisher at the same port. Established sessions
-stay bound to the original control socket. Closing it cancels those
-sessions and their forwarded streams. Reauthentication requires the
-current epoch and the original instance, principal and target.
+A TCP session can open streams to any currently published loopback port.
+Each OPEN carries `target: "svc:network"`, `operation: "tcp"` and a canonical
+`address: "127.0.0.1:<port>"`. The host checks the local registry before
+connecting and binds each stream to the publisher that owns its port.
+Closing a publishing socket withdraws its targets and cancels their streams.
+Other streams and the TCP session survive. Until ticket expiry, a new stream
+can reach a newly published port or a replacement publisher on the same Run.
+
+Presence advertises `tcpScope: true` when the host accepts network grants.
+A host without that capability can still serve exact requests. For
+`tcp://127.0.0.1:<port>` the API signs the exact target and the host echoes
+it in Welcome. Exact port, Agent and Context grants include the random
+publication `epoch` (32 lowercase hex digits) from presence. Each publication
+rotates the epoch. An exact grant with a stale epoch cannot start or renew
+a session. Network grants omit the epoch. Ably re-enters with the latest
+data after reconnect and never receives any port inventory.
 
 In the target Run, keep `okou remote publish --port 3000 --json` running.
 In the calling Run, use the returned Thread ID in

@@ -107,6 +107,11 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Record versioned research, generation, and authenticated completion observations in Axiom.",
     enabled: true,
   },
+  [FeatureSwitchKey.IosComposerComputers]: {
+    maintainer: "lancy@okou.ai",
+    description: "Open Computers below Connectors in Add to chat on iOS.",
+    enabled: false,
+  },
   [FeatureSwitchKey.OkouChromeExtension]: {
     maintainer: "lancy@okou.ai",
     description:

@@ -10,7 +10,7 @@ Only computers advertising Tunnel v3 and service sessions can open a viewer. The
 
 ## Device acceptance
 
-Check a new and an existing chat. The composer has a single leading Add button. Open it and check that the connector tools still offer Cloud browser. Manage devices only from Settings → Connections. Open Computers there.
+Check a new and an existing chat. The composer has a single leading Add button. Open it and check that the connector tools still offer Cloud browser. With `iosComposerComputers` off, open Computers from Settings → Connections and verify that Add to chat has no Computers row. Turn the switch on and check that Computers appears directly below Connectors, before Clear draft. Open it, confirm the same directory, and close it to return to the unchanged draft. Starting Picture in Picture from this entry should also return to chat.
 
 From Settings → Computers, use a disposable computer registered with verified V3 presence. Confirm that launching the app and displaying the directory do not request Local Network access. Repeat with Terminal. Test a direct connection and repeat with Local Network access denied and an authorized relay available. Confirm a routeless connection fails without opening a WebView. Verify both H.264 and HEVC, the first changing frames, and disconnecting with a static image.
 
@@ -23,6 +23,8 @@ For both a live desktop without Picture in Picture and a terminal, press Home an
 ## Terminal acceptance
 
 Launch a Debug or Staging build with `--computer-pip` and open Settings, then Terminal. The local echo peer cannot execute commands. Verify a legible primary grid, Take control, touch scrollback, text selection, keyboard toggling, marked text, session switching and a view-only reconnect. Tap Ctrl and type c twice. Check that the first keystroke interrupts the line and the second types a literal c. Check Left, Backspace and Return. Open and dismiss the desktop to check that the two input paths stay isolated.
+
+Record two keyboard open and close cycles after taking control, then repeat in a new terminal with a short prompt. Step through the recording. New terminal and Keyboard should stay level throughout, with no flash at the destination or extra jump after dismissal. Check that the prompt remains visible above the tools when the keyboard is open.
 
 Repeat with a disposable computer and two real viewers. While one is in vi or less, attach the other and quit the program. Check the restored shell and the absence of stale editor rows. Transfer control, resize the keyboard and check the remote grid. Ensure a watching phone can scroll and select text without affecting the shell. Verify that closing a viewer preserves the shell, and ending a terminal requires confirmation.
 

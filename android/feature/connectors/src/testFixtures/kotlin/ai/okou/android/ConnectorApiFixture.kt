@@ -215,11 +215,15 @@ class ConnectorApiFixture(
     @Volatile var icons: Map<String, FixtureConnectorIcon> = emptyMap()
     @Volatile var discoveryRequested = CountDownLatch(1)
     @Volatile var discoveryGate: CountDownLatch? = null
+    @Volatile var keywordDiscoveryRequested: CountDownLatch? = null
+    @Volatile var keywordDiscoveryGate: CountDownLatch? = null
     @Volatile var detailReplyGate: CountDownLatch? = null
     @Volatile var omittedFromDefaultBrowse: Set<String> = emptySet()
     @Volatile var unavailableCatalogSlugs: Set<String> = emptySet()
     @Volatile var failDiscovery = false
     @Volatile var customConnectorsReplyGate: CountDownLatch? = null
+    @Volatile var customConnectorsReplyStarted: CountDownLatch? = null
+    @Volatile var rejectCustomConnectorsStatus: Int? = null
     @Volatile var customCreateStatus: Int? = null
     @Volatile var customUpdateStatus: Int? = null
     @Volatile var customOAuthStartError: Pair<Int, String?>? = null
@@ -227,6 +231,8 @@ class ConnectorApiFixture(
     @Volatile var customDeleteStatus: Int? = null
     @Volatile var defaultCustomAccountDisplayName = true
     val customConnectorRequests = AtomicInteger()
+    val defaultDiscoveryRequests = AtomicInteger()
+    val keywordDiscoveryRequests = AtomicInteger()
     val customCreateWrites = CopyOnWriteArrayList<JsonObject>()
     val customUpdateWrites = CopyOnWriteArrayList<Pair<String, JsonObject>>()
     val customValuesWrites = CopyOnWriteArrayList<Pair<String, JsonObject>>()
@@ -237,6 +243,7 @@ class ConnectorApiFixture(
     private val nextCustomAccountSequence = AtomicInteger(100)
     @Volatile var discoveryRetryAfterSeconds: Long? = null
     @Volatile var failDiscoveryForKeyword: ((String?) -> Boolean)? = null
+    @Volatile var discoveryStatusForKeyword: ((String?) -> Int?)? = null
     @Volatile var denyDefaultDiscovery = false
     @Volatile var denyCatalogDetail = false
     @Volatile var expiredExactAccountId: String? = null
@@ -250,6 +257,7 @@ class ConnectorApiFixture(
     @Volatile var firewallCatalogNamesForSlug: ((String) -> List<String>?)? = null
     @Volatile var firewallCatalogGate: CountDownLatch? = null
     @Volatile var firewallCatalogStarted: CountDownLatch? = null
+    @Volatile var firewallGrantReadStatus: Int? = null
     @Volatile var firewallWriteStatus: Int? = null
     @Volatile var loseFirewallReply = false
     @Volatile var firewallWriteRetryAfterSeconds: Long? = null
@@ -472,7 +480,13 @@ class ConnectorApiFixture(
                         accountsReplyGate?.await()
                     }
                     if (url.encodedPath == "/api/custom-connectors" && request.method == "GET") {
-                        customConnectorsReplyGate?.await()
+                        customConnectorRequests.incrementAndGet()
+                        val gate = customConnectorsReplyGate
+                        customConnectorsReplyStarted?.countDown()
+                        gate?.await()
+                        rejectCustomConnectorsStatus?.let {
+                            return rejected(it)
+                        }
                     }
                     if (
                         request.method == "GET" &&
@@ -492,8 +506,21 @@ class ConnectorApiFixture(
                     }
                     if (url.encodedPath == "/api/connector-catalog/discovery") {
                         val keyword = url.queryParameter("keyword")
+                        val category = url.queryParameter("category")
+                        if (keyword == null && category == null) {
+                            defaultDiscoveryRequests.incrementAndGet()
+                        } else if (keyword != null) {
+                            keywordDiscoveryRequests.incrementAndGet()
+                        }
+                        val gate =
+                            if (keyword != null) keywordDiscoveryGate ?: discoveryGate
+                            else discoveryGate
+                        if (keyword != null) keywordDiscoveryRequested?.countDown()
                         discoveryRequested.countDown()
-                        discoveryGate?.await()
+                        gate?.await()
+                        discoveryStatusForKeyword?.invoke(keyword)?.let {
+                            return rejected(it)
+                        }
                         if (failDiscovery || failDiscoveryForKeyword?.invoke(keyword) == true) {
                             val response = rejected(503)
                             discoveryRetryAfterSeconds?.let {
@@ -501,7 +528,6 @@ class ConnectorApiFixture(
                             }
                             return response
                         }
-                        val category = url.queryParameter("category")
                         if (denyDefaultDiscovery && keyword == null && category == null)
                             return rejected(403)
                         val unavailable = unavailableCatalogSlugs
@@ -719,7 +745,12 @@ class ConnectorApiFixture(
             else payload["target"]?.jsonObject?.get("connectorSlug")?.jsonPrimitive?.contentOrNull
         if (targetSlug == null) return rejected(400)
         if (payload != null && payload["target"] != target(targetSlug)) return rejected(400)
-        if (!write) firewallReads += targetSlug
+        if (!write) {
+            firewallReads += targetSlug
+            firewallGrantReadStatus?.let {
+                return rejected(it)
+            }
+        }
         if (accounts.values.none { it.slug == targetSlug }) return rejected(404)
         if (payload != null) {
             firewallWrites += payload
@@ -862,7 +893,6 @@ class ConnectorApiFixture(
         return when {
             path == "/api/feature-switches/enabled" -> jsonResponse("""{"enabled":[]}""")
             path == "/api/custom-connectors" && request.method == "GET" -> {
-                customConnectorRequests.incrementAndGet()
                 val snapshot = customConnectors.values.toList()
                 json(
                     buildJsonObject {
@@ -1696,6 +1726,7 @@ class ConnectorApiFixture(
         firewallCatalogGate?.countDown()
         firewallWriteGate?.countDown()
         discoveryGate?.countDown()
+        keywordDiscoveryGate?.countDown()
         customConnectorsReplyGate?.countDown()
         detailReplyGate?.countDown()
         overviewReplyGate?.countDown()

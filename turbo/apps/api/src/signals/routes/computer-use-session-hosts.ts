@@ -16,7 +16,10 @@ import {
   type Getter,
   type Setter,
 } from "ccstate";
-import { computerUseSessionHostsContract as contract } from "@okouai/api-contracts/contracts/computer-use";
+import {
+  computerUseSessionHostsContract as contract,
+  deviceNodeContract,
+} from "@okouai/api-contracts/contracts/computer-use";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
 import { computerUseHostChannelName } from "@okouai/api-contracts/contracts/realtime";
 
@@ -27,7 +30,11 @@ import {
   requiredAuthContext$,
   setAuthContext$,
 } from "../auth/auth-context";
-import { bodyResultOf, pathParamsOf } from "../context/request";
+import {
+  type BodyResult,
+  bodyResultOf,
+  pathParamsOf,
+} from "../context/request";
 import { authorization$, setResHeader$ } from "../context/hono";
 import { clerkRateLimit, clerkReadUnavailable } from "../external/clerk";
 import {
@@ -305,6 +312,37 @@ function hostBodyHandler<
   });
 }
 
+// Installed clients put the host ID in the path. The shared v3 routes
+// carry it in the validated body, with exactly the same authority checks.
+function generationHandlers<TBody, TResult>(
+  params$: Computed<{ hostId: string }>,
+  body$: Computed<Promise<BodyResult<TBody>>>,
+  v3Body$: Computed<Promise<BodyResult<TBody & { hostId: string }>>>,
+  run: (
+    ctx: { readonly get: Getter; readonly set: Setter },
+    input: { auth: HostRouteAuth; params: { hostId: string }; body: TBody },
+    signal: AbortSignal,
+  ) => Promise<TResult>,
+) {
+  return {
+    installed: hostRoute(hostBodyHandler(params$, body$, run)),
+    v3: hostRoute(
+      command(async (ctx, auth: HostRouteAuth, signal: AbortSignal) => {
+        const body = await ctx.get(v3Body$);
+        signal.throwIfAborted();
+        if (!body.ok) {
+          return body.response;
+        }
+        const { hostId } = body.data;
+        if (nodeHostMismatch(auth, hostId)) {
+          return forbiddenHost;
+        }
+        return run(ctx, { auth, params: { hostId }, body: body.data }, signal);
+      }),
+    ),
+  };
+}
+
 const enrollBody$ = bodyResultOf(contract.enroll);
 const enroll$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
@@ -437,9 +475,10 @@ const register$ = command(
   },
 );
 
-const state$ = hostBodyHandler(
+const stateHandlers = generationHandlers(
   pathParamsOf(contract.state),
   bodyResultOf(contract.state),
+  bodyResultOf(deviceNodeContract.state),
   async ({ set }, { auth, params, body }, signal) => {
     const result = await set(
       syncComputerUseHostState$,
@@ -495,9 +534,10 @@ const v3Access$ = hostBodyHandler(
     };
   },
 );
-const realtimeToken$ = hostBodyHandler(
+const realtimeTokenHandlers = generationHandlers(
   pathParamsOf(contract.realtimeToken),
   bodyResultOf(contract.realtimeToken),
+  bodyResultOf(deviceNodeContract.realtimeToken),
   async ({ set }, { auth, params, body }, signal) => {
     const authority = { ...params, ...body, ...auth.identity };
     const host = await set(resolveComputerUseHost$, authority, signal);
@@ -517,9 +557,10 @@ const realtimeToken$ = hostBodyHandler(
   },
 );
 
-const stop$ = hostBodyHandler(
+const stopHandlers = generationHandlers(
   pathParamsOf(contract.stop),
   bodyResultOf(contract.stop),
+  bodyResultOf(deviceNodeContract.unregister),
   async ({ set }, { auth, params, body }, signal) => {
     const result = await set(
       stopComputerUseHost$,
@@ -650,13 +691,25 @@ function createSyncSkillsHandler(kind: "personal" | "workspace") {
 const syncPersonalSkills$ = createSyncSkillsHandler("personal");
 const syncWorkspaceSkillsRoute$ = createSyncSkillsHandler("workspace");
 
+export const deviceHostHandlers: Readonly<
+  Record<
+    keyof typeof deviceNodeContract,
+    Command<Promise<unknown>, [AbortSignal]>
+  >
+> = {
+  register: hostRoute(register$),
+  state: stateHandlers.v3,
+  realtimeToken: realtimeTokenHandlers.v3,
+  unregister: stopHandlers.v3,
+};
+
 export const computerUseSessionHostRoutes: readonly RouteEntry[] = [
   { route: contract.enroll, handler: enrollRoute(enroll$) },
-  { route: contract.register, handler: hostRoute(register$) },
-  { route: contract.state, handler: hostRoute(state$) },
+  { route: contract.register, handler: deviceHostHandlers.register },
+  { route: contract.state, handler: stateHandlers.installed },
   { route: contract.v3Access, handler: hostRoute(v3Access$) },
-  { route: contract.realtimeToken, handler: hostRoute(realtimeToken$) },
-  { route: contract.stop, handler: hostRoute(stop$) },
+  { route: contract.realtimeToken, handler: realtimeTokenHandlers.installed },
+  { route: contract.stop, handler: stopHandlers.installed },
   { route: contract.revoke, handler: hostRoute(revoke$) },
   { route: contract.workspaces, handler: hostRoute(hostWorkspaces$) },
   {

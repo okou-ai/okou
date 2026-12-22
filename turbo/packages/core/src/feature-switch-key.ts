@@ -10,6 +10,7 @@ export enum FeatureSwitchKey {
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
   ComposerImageCategories = "composerImageCategories",
   ComposerWebsiteCategories = "composerWebsiteCategories",
+  IosComposerComputers = "iosComposerComputers",
   OkouChromeExtension = "okouChromeExtension",
   OkouAnimatedAvatar = "okouAnimatedAvatar",
   Dummy = "_dummy",

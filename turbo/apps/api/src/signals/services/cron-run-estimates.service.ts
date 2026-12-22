@@ -5,6 +5,7 @@ import {
   RUN_ESTIMATE_BASELINE,
   RUN_ESTIMATE_HISTORY_DAYS,
   type RunEstimateSample,
+  summarizeRunEstimateComplexity,
 } from "@okouai/core/run-estimate";
 import { isStaffOrg } from "@okouai/core/staff-org";
 import { usageEvent } from "@okouai/db/runtime/usage-event";
@@ -178,6 +179,11 @@ export const calibrateRunEstimates$ = command(
       .select({
         orgId: runEstimates.orgId,
         kind: runEstimates.kind,
+        paramsVersion: runEstimates.paramsVersion,
+        researchComplexity: runEstimates.researchComplexity,
+        productionComplexity: runEstimates.productionComplexity,
+        estimatedSeconds: runEstimates.estimatedSeconds,
+        estimatedCredits: runEstimates.estimatedCredits,
         pages: runEstimates.pages,
         images: runEstimates.images,
         completedAt: runEstimateOutcomes.completedAt,
@@ -256,6 +262,7 @@ export const calibrateRunEstimates$ = command(
     signal.throwIfAborted();
     return {
       samples: samples.length,
+      dailyComplexity: summarizeRunEstimateComplexity(samples, end),
       deletedOutcomes: deleted.rowCount ?? 0,
       updatedKinds: activated.map((row) => {
         return row.kind;

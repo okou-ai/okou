@@ -1,22 +1,26 @@
 package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.CoalescedRead
 import ai.okou.android.api.retryUnexecutedWrite
 import ai.okou.android.isFreshMemorySnapshot
+import ai.okou.android.markContentReadStart
 import kotlin.time.Clock
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 
 internal class ConnectorPermissionsController(
     private val service: ConnectorService,
-    private val reads: ConnectorReadRunner,
+    private val scope: CoroutineScope,
     private val mutableState: MutableStateFlow<ConnectorUiState>,
     private val snapshotClock: TimeSource,
     private val wallClock: Clock,
@@ -27,13 +31,130 @@ internal class ConnectorPermissionsController(
     private val updateRecentService:
         (ConnectorTarget, (ServiceReadSnapshot) -> ServiceReadSnapshot) -> Unit,
     private val clearRecentPermissions: () -> Unit,
-    private val onMissingPermissionAccounts: (ConnectorTarget, Job?) -> Unit,
+    private val onMissingPermissionAccounts: (ConnectorTarget) -> Unit,
 ) {
-    private var permissionJob: Job? = null
-    private var permissionGrantJob: Job? = null
     private val permissionWriteJobs = mutableMapOf<String, Job>()
     private var permissionGrantsInvalidated = false
     private var permissionsRequested = false
+
+    private val catalogRead =
+        CoalescedRead<ConnectorPermissionCatalog>(
+            scope = scope,
+            canRead = ::canReadCatalog,
+            onStart = {
+                val startedAt = markContentReadStart(snapshotClock)
+                mutableState.update { current ->
+                    current.copy(
+                        permissions =
+                            current.permissions.starting(
+                                current.permissions.startedAt ?: startedAt,
+                            ),
+                    )
+                }
+            },
+            read = {
+                val slug = mutableState.value.slug ?: return@CoalescedRead null
+                service.firewall.catalog(slug)
+            },
+            onSuccess = { catalog ->
+                val confirmedAt = snapshotClock.markNow()
+                val read = ConnectorRead(catalog, confirmedAt = confirmedAt)
+                mutableState.update { current ->
+                    current.copy(
+                        permissions = read,
+                        permissionDraft =
+                            current.permissionDraft.prune(
+                                catalog,
+                                current.confirmedPermissionGrants,
+                                wallClock.now(),
+                            ),
+                    )
+                }
+            },
+            onFailure = { error, denied ->
+                val slug = mutableState.value.slug ?: return@CoalescedRead
+                val read = error.toConnectorRead<ConnectorPermissionCatalog>(snapshotClock)
+                if (denied) {
+                    forgetGrants(slug)
+                    updateRecentService(ConnectorTarget.Builtin(slug)) { cached ->
+                        cached.copy(permissions = read)
+                    }
+                }
+                mutableState.update { current ->
+                    current.copy(permissions = read.retaining(current.permissions))
+                }
+            },
+            onFinish = {
+                mutableState.update { current ->
+                    if (current.permissions.startedAt == null) current
+                    else current.copy(permissions = current.permissions.copy(startedAt = null))
+                }
+            },
+            onSessionFailure = { error -> reportSessionFailure(error, null) },
+            isAccessDenied = Exception::isConnectorUnavailable,
+        )
+
+    private val grantsRead =
+        CoalescedRead<Map<String, ConnectorPermissionGrant>>(
+            scope = scope,
+            canRead = ::canReadGrants,
+            onStart = {
+                permissionGrantsInvalidated = false
+                val startedAt = markContentReadStart(snapshotClock)
+                mutableState.update { current ->
+                    current.copy(
+                        permissionGrants =
+                            current.permissionGrants.starting(
+                                current.permissionGrants.startedAt ?: startedAt,
+                            ),
+                    )
+                }
+            },
+            read = {
+                val slug = mutableState.value.slug ?: return@CoalescedRead null
+                service.firewall.grants(slug)
+            },
+            onSuccess = { grants ->
+                val confirmedAt = snapshotClock.markNow()
+                val read = ConnectorRead(grants, confirmedAt = confirmedAt)
+                mutableState.update { current ->
+                    val latest = current.copy(permissionGrants = read)
+                    val catalog = latest.permissions.data
+                    if (catalog != null) {
+                        latest.copy(
+                            permissionDraft =
+                                latest.permissionDraft.prune(catalog, grants, wallClock.now()),
+                        )
+                    } else latest
+                }
+            },
+            onFailure = { error, denied ->
+                val slug = mutableState.value.slug ?: return@CoalescedRead
+                if (error is ApiFailure.Http && error.status == 404) {
+                    onMissingPermissionAccounts(ConnectorTarget.Builtin(slug))
+                    return@CoalescedRead
+                }
+                val read =
+                    error.toConnectorRead<Map<String, ConnectorPermissionGrant>>(snapshotClock)
+                if (denied) {
+                    forgetGrants(slug)
+                }
+                mutableState.update { current ->
+                    current.copy(permissionGrants = read.retaining(current.permissionGrants))
+                }
+            },
+            onFinish = {
+                mutableState.update { current ->
+                    if (current.permissionGrants.startedAt == null) current
+                    else
+                        current.copy(
+                            permissionGrants = current.permissionGrants.copy(startedAt = null),
+                        )
+                }
+            },
+            onSessionFailure = { error -> reportSessionFailure(error, null) },
+            isAccessDenied = Exception::isConnectorUnavailable,
+        )
 
     val requested: Boolean
         get() = permissionsRequested
@@ -41,12 +162,6 @@ internal class ConnectorPermissionsController(
     fun isWriting(target: ConnectorTarget): Boolean =
         (target as? ConnectorTarget.Builtin)?.slug?.let { permissionWriteJobs[it]?.isActive } ==
             true
-
-    fun isCallerCatalogJob(callerJob: Job?): Boolean =
-        callerJob != null && permissionJob === callerJob
-
-    fun isCallerGrantJob(callerJob: Job?): Boolean =
-        callerJob != null && permissionGrantJob === callerJob
 
     fun show() {
         if (mutableState.value.slug == null) return
@@ -66,10 +181,8 @@ internal class ConnectorPermissionsController(
     fun hide(target: ConnectorTarget?, discardDraft: Boolean) {
         if (mutableState.value.target != target) return
         permissionsRequested = false
-        permissionJob?.cancel()
-        permissionJob = null
-        permissionGrantJob?.cancel()
-        permissionGrantJob = null
+        catalogRead.cancel()
+        grantsRead.cancel()
         if (!discardDraft) {
             mutableState.update { if (it.permissionsOpen) it.copy(permissionsOpen = false) else it }
             return
@@ -84,125 +197,52 @@ internal class ConnectorPermissionsController(
         }
     }
 
-    fun refresh(forceCatalog: Boolean = false) {
+    fun refresh(forceCatalog: Boolean = false, replaceGrants: Boolean = false) {
         if (!permissionsRequested || !canLoad()) return
         val slug = mutableState.value.slug ?: return
         refreshCatalog(slug, force = forceCatalog)
-        refreshGrants(slug)
+        refreshGrants(slug, replace = replaceGrants)
+    }
+
+    private fun canReadCatalog(): Boolean {
+        val state = mutableState.value
+        return permissionsRequested &&
+            canLoad() &&
+            state.slug != null &&
+            state.detail.failure != ConnectorReadFailure.Unavailable &&
+            state.detail.data?.hasPermissions != false
+    }
+
+    private fun canReadGrants(): Boolean {
+        val state = mutableState.value
+        val slug = state.slug ?: return false
+        return permissionsRequested &&
+            canLoad() &&
+            !state.selectedAccountContent.isNullOrEmpty() &&
+            state.detail.data?.hasPermissions != false &&
+            state.detail.failure != ConnectorReadFailure.Unavailable &&
+            state.permissions.failure != ConnectorReadFailure.Unavailable &&
+            permissionWriteJobs[slug]?.isActive != true
     }
 
     private fun refreshCatalog(slug: String, force: Boolean = false) {
-        val state = mutableState.value
-        if (
-            !permissionsRequested ||
-                !canLoad() ||
-                state.slug != slug ||
-                state.detail.failure == ConnectorReadFailure.Unavailable ||
-                state.detail.data?.hasPermissions == false ||
-                (!force && permissionJob?.isActive == true)
-        )
-            return
-        if (force) {
-            permissionJob?.cancel()
-            permissionJob = null
-        }
-        reads.clearColdReadFailure(state.permissions) {
-            it.copy(permissions = it.permissions.confirmed())
-        }
-        reads.launchTimedRead(
-            { permissionJob = it },
-            { it.permissions },
-            { current, read -> current.copy(permissions = read) },
-        ) {
-            reads.load({ service.firewall.catalog(slug) }) { read ->
-                if (read.failure == ConnectorReadFailure.Unavailable) {
-                    forgetGrants(slug)
-                    updateRecentService(ConnectorTarget.Builtin(slug)) { cached ->
-                        cached.copy(permissions = read)
-                    }
-                }
-                mutableState.update { current ->
-                    val catalog = read.data
-                    current.copy(
-                        permissions = read.retaining(current.permissions),
-                        permissionDraft =
-                            if (catalog == null) current.permissionDraft
-                            else
-                                current.permissionDraft.prune(
-                                    catalog,
-                                    current.confirmedPermissionGrants,
-                                    wallClock.now(),
-                                ),
-                    )
-                }
-            }
-        }
+        if (mutableState.value.slug != slug || !canReadCatalog()) return
+        if (force) catalogRead.replace() else catalogRead.join()
     }
 
-    private fun refreshGrants(slug: String, onlyWhenStale: Boolean = false) {
+    private fun refreshGrants(
+        slug: String,
+        onlyWhenStale: Boolean = false,
+        replace: Boolean = false,
+    ) {
         val state = mutableState.value
         if (
-            !permissionsRequested ||
-                !canLoad() ||
-                state.slug != slug ||
-                state.selectedAccountContent.isNullOrEmpty() ||
-                state.detail.data?.hasPermissions == false ||
-                state.detail.failure == ConnectorReadFailure.Unavailable ||
-                state.permissions.failure == ConnectorReadFailure.Unavailable ||
-                permissionGrantJob?.isActive == true ||
-                permissionWriteJobs[slug]?.isActive == true ||
+            state.slug != slug ||
+                !canReadGrants() ||
                 (onlyWhenStale && state.permissionGrants.confirmedAt.isFreshMemorySnapshot())
         )
             return
-        reads.clearColdReadFailure(state.permissionGrants) {
-            it.copy(permissionGrants = it.permissionGrants.confirmed())
-        }
-        reads.launchTimedRead(
-            { permissionGrantJob = it },
-            { it.permissionGrants },
-            { current, read -> current.copy(permissionGrants = read) },
-        ) {
-            do {
-                permissionGrantsInvalidated = false
-                var missingAccount = false
-                val callerJob = currentCoroutineContext().job
-                reads.load({
-                    try {
-                        service.firewall.grants(slug)
-                    } catch (failure: ApiFailure.Http) {
-                        missingAccount = failure.status == 404
-                        throw failure
-                    }
-                }) { read ->
-                    if (missingAccount) {
-                        onMissingPermissionAccounts(ConnectorTarget.Builtin(slug), callerJob)
-                        return@load
-                    } else if (read.failure == ConnectorReadFailure.Unavailable) {
-                        forgetGrants(slug, callerJob)
-                    }
-                    if (!permissionGrantsInvalidated) {
-                        mutableState.update { current ->
-                            val latest =
-                                current.copy(
-                                    permissionGrants = read.retaining(current.permissionGrants),
-                                )
-                            val catalog = latest.permissions.data
-                            val confirmed = read.data
-                            if (confirmed != null && catalog != null) {
-                                latest.copy(
-                                    permissionDraft =
-                                        latest.permissionDraft.prune(
-                                            catalog,
-                                            confirmed,
-                                            wallClock.now(),
-                                        ),
-                                )
-                            } else latest
-                        }
-                    }
-                }
-            } while (permissionGrantsInvalidated && canLoad())
-        }
+        if (replace) grantsRead.replace() else grantsRead.join()
     }
 
     fun invalidate() {
@@ -215,23 +255,20 @@ internal class ConnectorPermissionsController(
             )
         }
         permissionGrantsInvalidated = true
-        refresh(forceCatalog = true)
+        refresh(forceCatalog = true, replaceGrants = true)
     }
 
-    fun forgetGrants(target: ConnectorTarget, callerJob: Job? = null) {
+    fun forgetGrants(target: ConnectorTarget) {
         val slug = (target as? ConnectorTarget.Builtin)?.slug ?: return
-        forgetGrants(slug, callerJob)
+        forgetGrants(slug)
     }
 
-    fun forgetGrants(slug: String, callerJob: Job? = null) {
+    fun forgetGrants(slug: String) {
         updateRecentService(ConnectorTarget.Builtin(slug)) {
             it.copy(permissionGrants = ConnectorRead())
         }
         if (mutableState.value.slug != slug) return
-        if (permissionGrantJob !== callerJob) {
-            permissionGrantJob?.cancel()
-            permissionGrantJob = null
-        }
+        grantsRead.cancel()
         permissionGrantsInvalidated = false
         mutableState.update {
             it.copy(
@@ -244,16 +281,16 @@ internal class ConnectorPermissionsController(
         }
     }
 
-    fun syncAccountAccess(callerJob: Job? = null) {
+    fun syncAccountAccess() {
         val state = mutableState.value
         val slug = state.slug ?: return
         when (state.permissionAccess) {
             ConnectorPermissionAccess.Editable -> refreshGrants(slug, onlyWhenStale = true)
             ConnectorPermissionAccess.Unconnected,
-            ConnectorPermissionAccess.Pending -> forgetGrants(slug, callerJob)
+            ConnectorPermissionAccess.Pending -> forgetGrants(slug)
             ConnectorPermissionAccess.Denied ->
                 if (state.selectedAccountContent.isNullOrEmpty()) {
-                    forgetGrants(slug, callerJob)
+                    forgetGrants(slug)
                 }
         }
     }
@@ -288,169 +325,170 @@ internal class ConnectorPermissionsController(
         if (!permissionsRequested || !canLoad() || permissionWriteJobs[slug]?.isActive == true)
             return
         val plan = state.permissionSavePlan(wallClock.now()) ?: return
-        permissionGrantJob?.cancel()
-        permissionGrantJob = null
+        grantsRead.cancel()
         permissionGrantsInvalidated = false
         mutableState.value = state.copy(permissionSave = ConnectorPermissionSave.Saving)
-        reads.launchTracked({ permissionWriteJobs[slug] = it }) {
-            var refreshCatalog = false
-            try {
-                val grants =
-                    retryUnexecutedWrite(
-                        canWrite = {
-                            authorized() &&
-                                mutableState.value.let {
-                                    it.slug == slug &&
-                                        it.canEditPermissions &&
-                                        it.permissionSave == ConnectorPermissionSave.Saving
+        val writeJob =
+            scope.launch(start = CoroutineStart.LAZY) {
+                var refreshCatalog = false
+                try {
+                    val grants =
+                        retryUnexecutedWrite(
+                            canWrite = {
+                                authorized() &&
+                                    mutableState.value.let {
+                                        it.slug == slug &&
+                                            it.canEditPermissions &&
+                                            it.permissionSave == ConnectorPermissionSave.Saving
+                                    }
+                            },
+                            awaitRetired = {
+                                mutableState.first {
+                                    !authorized() ||
+                                        it.slug != slug ||
+                                        !it.canEditPermissions ||
+                                        it.permissionSave != ConnectorPermissionSave.Saving
                                 }
-                        },
-                        awaitRetired = {
-                            mutableState.first {
-                                !authorized() ||
-                                    it.slug != slug ||
-                                    !it.canEditPermissions ||
-                                    it.permissionSave != ConnectorPermissionSave.Saving
+                            },
+                        ) {
+                            service.firewall.save(slug, plan)
+                        }
+                    coroutineContext.ensureActive()
+                    if (!authorized()) return@launch
+                    mutableState.update { current ->
+                        if (current.slug != slug) current
+                        else {
+                            val confirmed =
+                                if (current.canEditPermissions)
+                                    ConnectorRead(
+                                        grants,
+                                        confirmedAt =
+                                            snapshotClock.markNow().takeUnless {
+                                                permissionGrantsInvalidated
+                                            },
+                                    )
+                                else current.permissionGrants
+                            if (current.permissionSave == ConnectorPermissionSave.Saving) {
+                                current.copy(
+                                    permissionGrants = confirmed,
+                                    permissionDraft = ConnectorFirewallDraft(),
+                                    permissionSave = ConnectorPermissionSave.Idle,
+                                )
+                            } else {
+                                val catalog = current.permissions.data
+                                val draft =
+                                    if (current.canEditPermissions && catalog != null) {
+                                        current.permissionDraft.prune(
+                                            catalog,
+                                            grants,
+                                            wallClock.now(),
+                                        )
+                                    } else current.permissionDraft
+                                current.copy(permissionGrants = confirmed, permissionDraft = draft)
                             }
-                        },
-                    ) {
-                        service.firewall.save(slug, plan)
+                        }
                     }
-                coroutineContext.ensureActive()
-                if (!authorized()) return@launchTracked
-                mutableState.update { current ->
-                    if (current.slug != slug) current
-                    else {
-                        val confirmed =
-                            if (current.canEditPermissions)
-                                ConnectorRead(
-                                    grants,
-                                    confirmedAt =
-                                        snapshotClock.markNow().takeUnless {
-                                            permissionGrantsInvalidated
+                    if (mutableState.value.slug != slug) {
+                        updateRecentService(ConnectorTarget.Builtin(slug)) {
+                            it.copy(permissionGrants = ConnectorRead())
+                        }
+                    }
+                    refreshCatalog = plan.replace
+                    onPermissionsSaved()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: ApiFailure) {
+                    reportSessionFailure(error, coroutineContext.job)
+                    if (!authorized()) return@launch
+                    val status = (error as? ApiFailure.Http)?.status
+                    when (status) {
+                        400 -> {
+                            updateRecentService(ConnectorTarget.Builtin(slug)) {
+                                it.copy(permissions = it.permissions.copy(confirmedAt = null))
+                            }
+                            refreshCatalog = true
+                        }
+                        404 -> onMissingPermissionAccounts(ConnectorTarget.Builtin(slug))
+                        403 -> forgetGrants(slug)
+                        else ->
+                            if (error.hasUncertainResponse()) {
+                                updateRecentService(ConnectorTarget.Builtin(slug)) {
+                                    it.copy(permissionGrants = ConnectorRead())
+                                }
+                            }
+                    }
+                    if (mutableState.value.slug != slug) return@launch
+                    val confirmedAt = if (status == 403) snapshotClock.markNow() else null
+                    mutableState.update { current ->
+                        when {
+                            status == 403 ->
+                                current.copy(
+                                    permissionGrants =
+                                        ConnectorRead(
+                                            failure = ConnectorReadFailure.Unavailable,
+                                            confirmedAt = confirmedAt,
+                                        ),
+                                    permissionSave = ConnectorPermissionSave.Idle,
+                                )
+                            current.permissionSave != ConnectorPermissionSave.Saving -> current
+                            else ->
+                                current.copy(
+                                    permissions =
+                                        if (status == 400)
+                                            current.permissions.copy(confirmedAt = null)
+                                        else current.permissions,
+                                    permissionGrants =
+                                        if (error.hasUncertainResponse())
+                                            current.permissionGrants.copy(confirmedAt = null)
+                                        else current.permissionGrants,
+                                    permissionSave =
+                                        when (status) {
+                                            400 -> ConnectorPermissionSave.CatalogChanged
+                                            404 -> ConnectorPermissionSave.Idle
+                                            else -> ConnectorPermissionSave.Failed
                                         },
                                 )
-                            else current.permissionGrants
-                        if (current.permissionSave == ConnectorPermissionSave.Saving) {
-                            current.copy(
-                                permissionGrants = confirmed,
-                                permissionDraft = ConnectorFirewallDraft(),
-                                permissionSave = ConnectorPermissionSave.Idle,
-                            )
-                        } else {
-                            val catalog = current.permissions.data
-                            val draft =
-                                if (current.canEditPermissions && catalog != null) {
-                                    current.permissionDraft.prune(
-                                        catalog,
-                                        grants,
-                                        wallClock.now(),
-                                    )
-                                } else current.permissionDraft
-                            current.copy(permissionGrants = confirmed, permissionDraft = draft)
                         }
                     }
-                }
-                if (mutableState.value.slug != slug) {
-                    updateRecentService(ConnectorTarget.Builtin(slug)) {
-                        it.copy(permissionGrants = ConnectorRead())
+                } finally {
+                    if (permissionWriteJobs[slug] === coroutineContext.job) {
+                        permissionWriteJobs.remove(slug)
                     }
-                }
-                refreshCatalog = plan.replace
-                onPermissionsSaved()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: ApiFailure) {
-                reportSessionFailure(error, coroutineContext.job)
-                if (!authorized()) return@launchTracked
-                val status = (error as? ApiFailure.Http)?.status
-                when (status) {
-                    400 -> {
-                        updateRecentService(ConnectorTarget.Builtin(slug)) {
-                            it.copy(permissions = it.permissions.copy(confirmedAt = null))
-                        }
-                        refreshCatalog = true
+                    mutableState.update { current ->
+                        if (
+                            current.slug != slug ||
+                                current.permissionSave != ConnectorPermissionSave.Saving
+                        )
+                            current
+                        else current.copy(permissionSave = ConnectorPermissionSave.Idle)
                     }
-                    404 -> onMissingPermissionAccounts(ConnectorTarget.Builtin(slug), null)
-                    403 -> forgetGrants(slug)
-                    else ->
-                        if (error.hasUncertainResponse()) {
-                            updateRecentService(ConnectorTarget.Builtin(slug)) {
-                                it.copy(permissionGrants = ConnectorRead())
-                            }
-                        }
-                }
-                if (mutableState.value.slug != slug) return@launchTracked
-                mutableState.update { current ->
-                    when {
-                        status == 403 ->
-                            current.copy(
-                                permissionGrants =
-                                    ConnectorRead(
-                                        failure = ConnectorReadFailure.Unavailable,
-                                        confirmedAt = snapshotClock.markNow(),
-                                    ),
-                                permissionSave = ConnectorPermissionSave.Idle,
-                            )
-                        current.permissionSave != ConnectorPermissionSave.Saving -> current
-                        else ->
-                            current.copy(
-                                permissions =
-                                    if (status == 400) current.permissions.copy(confirmedAt = null)
-                                    else current.permissions,
-                                permissionGrants =
-                                    if (error.hasUncertainResponse())
-                                        current.permissionGrants.copy(confirmedAt = null)
-                                    else current.permissionGrants,
-                                permissionSave =
-                                    when (status) {
-                                        400 -> ConnectorPermissionSave.CatalogChanged
-                                        404 -> ConnectorPermissionSave.Idle
-                                        else -> ConnectorPermissionSave.Failed
-                                    },
-                            )
+                    if (refreshCatalog) refreshCatalog(slug, force = true)
+                    val current = mutableState.value
+                    val needsInitialGrants =
+                        current.slug == slug &&
+                            permissionsRequested &&
+                            current.permissionGrants.data == null &&
+                            current.permissionGrants.failure == null &&
+                            current.permissionSave == ConnectorPermissionSave.Idle
+                    if (permissionGrantsInvalidated || needsInitialGrants) {
+                        current.slug?.let(::refreshGrants)
                     }
-                }
-            } finally {
-                if (permissionWriteJobs[slug] === coroutineContext.job) {
-                    permissionWriteJobs.remove(slug)
-                }
-                mutableState.update { current ->
-                    if (
-                        current.slug != slug ||
-                            current.permissionSave != ConnectorPermissionSave.Saving
-                    )
-                        current
-                    else current.copy(permissionSave = ConnectorPermissionSave.Idle)
-                }
-                if (refreshCatalog) refreshCatalog(slug, force = true)
-                val current = mutableState.value
-                val needsInitialGrants =
-                    current.slug == slug &&
-                        permissionsRequested &&
-                        current.permissionGrants.data == null &&
-                        current.permissionGrants.failure == null &&
-                        current.permissionSave == ConnectorPermissionSave.Idle
-                if (permissionGrantsInvalidated || needsInitialGrants) {
-                    current.slug?.let(::refreshGrants)
                 }
             }
-        }
+        permissionWriteJobs[slug] = writeJob
+        writeJob.start()
     }
 
     fun cancelCatalog() {
-        permissionJob?.cancel()
-        permissionJob = null
+        catalogRead.cancel()
     }
 
     fun cancelReads() {
-        permissionJob?.cancel()
-        permissionGrantJob?.cancel()
+        catalogRead.cancel()
+        grantsRead.cancel()
     }
 
-    fun cancelJobsExcept(callerJob: Job?) {
-        permissionJob = cancelOtherJob(permissionJob, callerJob)
-        permissionGrantJob = cancelOtherJob(permissionGrantJob, callerJob)
+    fun cancelWritesExcept(callerJob: Job?) {
         val writeIterator = permissionWriteJobs.values.iterator()
         while (writeIterator.hasNext()) {
             val job = writeIterator.next()

@@ -5,7 +5,6 @@ import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.R
 import ai.okou.android.SettingsModal
 import ai.okou.android.artifacts.ArtifactDocumentActions
-import ai.okou.android.artifacts.ChatArtifactDocumentActions
 import ai.okou.android.artifacts.LocalFilePreviewItem
 import ai.okou.android.artifacts.LocalFilePreviewKind
 import ai.okou.android.artifacts.LocalFilePreviewScreen
@@ -219,7 +218,7 @@ private fun rememberReadOnlyMarkdownActions(
         latestFeedback(CopyFeedbackNotice(message, isError = true))
     }
     return remember(context) {
-        ChatArtifactDocumentActions(
+        ArtifactDocumentActions(
             media =
                 ChatArtifactActions(
                     open = { _, _ ->

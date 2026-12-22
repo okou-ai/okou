@@ -2,15 +2,11 @@ package ai.okou.android.connectors
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.definitivelyRejectedWrite
-import ai.okou.android.api.retryBoundedRead
 import ai.okou.android.api.writeDidNotExecute
 import ai.okou.android.isFreshMemorySnapshot
-import ai.okou.android.markContentReadStart
+import ai.okou.android.nextPaneFeedbackOrder
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 
 enum class ConnectorReadFailure {
     Network,
@@ -48,50 +44,26 @@ data class ConnectorRead<T>(
             )
 }
 
-internal inline fun <T> withConnectorReadClock(
-    clock: TimeSource,
-    update: ((ConnectorRead<T>) -> ConnectorRead<T>) -> Unit,
-    read: () -> Unit,
-) {
-    // Two consecutive reads can start at the same clock tick.
-    val mark = markContentReadStart(clock)
-    update { it.copy(startedAt = mark) }
-    try {
-        read()
-    } finally {
-        update { if (it.startedAt === mark) it.copy(startedAt = null) else it }
-    }
-}
+internal fun <T> ConnectorRead<T>.starting(startedAt: TimeMark): ConnectorRead<T> =
+    (if (data == null) confirmed() else this).copy(startedAt = startedAt)
 
-internal suspend fun <T : Any> retryConnectorRead(
-    read: suspend () -> T,
-    canRead: () -> Boolean,
-    onError: (Exception) -> Unit,
-    publish: (ConnectorRead<T>) -> Unit,
-) {
-    val error =
-        retryBoundedRead(canRead) {
-            val value =
-                try {
-                    read()
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    currentCoroutineContext().ensureActive()
-                    onError(error)
-                    return@retryBoundedRead error.takeIf { canRead() }
-                }
-            currentCoroutineContext().ensureActive()
-            if (canRead()) publish(ConnectorRead(value))
-            null
-        } ?: return
-    val failure =
-        when {
-            error is ApiFailure.Http && error.status in 403..404 -> ConnectorReadFailure.Unavailable
-            error.connectionFailed() -> ConnectorReadFailure.Network
-            else -> ConnectorReadFailure.Sustained
-        }
-    publish(ConnectorRead(failure = failure))
+internal fun Exception.isConnectorUnavailable(): Boolean =
+    this is ApiFailure.Http && status in 403..404
+
+internal fun Exception.toConnectorReadFailure(): ConnectorReadFailure =
+    when {
+        isConnectorUnavailable() -> ConnectorReadFailure.Unavailable
+        connectionFailed() -> ConnectorReadFailure.Network
+        else -> ConnectorReadFailure.Sustained
+    }
+
+internal fun <T> Exception.toConnectorRead(clock: TimeSource): ConnectorRead<T> {
+    val failure = toConnectorReadFailure()
+    return if (failure == ConnectorReadFailure.Unavailable) {
+        ConnectorRead(failure = failure, confirmedAt = clock.markNow())
+    } else {
+        ConnectorRead(failure = failure, failureRound = nextPaneFeedbackOrder())
+    }
 }
 
 fun Exception.connectionFailed(): Boolean = this is ApiFailure.Network && this.connectionFailed

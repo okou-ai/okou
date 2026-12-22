@@ -5,6 +5,7 @@ import type {
   computerUseAuthorizationRequestsContract as OriginalComputerUseAuthorizationRequestsContract,
   computerUseHostsContract as OriginalComputerUseHostsContract,
   computerUseSessionHostsContract as OriginalComputerUseSessionHostsContract,
+  deviceNodeContract as OriginalDeviceNodeContract,
 } from "../contracts/computer-use";
 import type { ClientDescriptor } from "./types";
 
@@ -190,6 +191,61 @@ export const computerUseSessionHostsContract: ClientDescriptor<
       401: true,
       403: true,
       404: true,
+      409: true,
+      429: true,
+      503: true,
+    },
+  },
+};
+
+export const deviceNodeContract: ClientDescriptor<
+  typeof OriginalDeviceNodeContract
+> = {
+  register: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/register",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+      409: true,
+      426: true,
+      429: true,
+      503: true,
+    },
+  },
+  state: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/state",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+      409: true,
+      426: true,
+      429: true,
+      503: true,
+    },
+  },
+  realtimeToken: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/realtime-token",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
+      409: true,
+      429: true,
+      503: true,
+    },
+  },
+  unregister: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/unregister",
+    statuses: {
+      200: true,
+      401: true,
+      403: true,
       409: true,
       429: true,
       503: true,

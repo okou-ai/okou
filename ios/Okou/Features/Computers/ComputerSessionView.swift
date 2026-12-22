@@ -61,17 +61,13 @@ struct ComputerSessionView: View {
           if mode == .terminal { terminalBanner }
         }
         screen
-        if sessionState.failure == nil {
-          if mode == .desktop && !wide {
-            desktopTools
-            ComputerTrackpad(input: input, controlling: sessionState.canType && stream.hasVideo)
-              .id(stream.displays?.epoch)
-              .disabled(!stream.hasVideo)
-              .frame(height: max(100, min(232, proxy.size.height * 0.28)))
-              .padding(.horizontal, OkouSpace.lg)
-          } else if mode == .terminal && sessionState.phase == "ready" {
-            terminalTools
-          }
+        if mode == .desktop && !wide && sessionState.failure == nil {
+          desktopTools
+          ComputerTrackpad(input: input, controlling: sessionState.canType && stream.hasVideo)
+            .id(stream.displays?.epoch)
+            .disabled(!stream.hasVideo)
+            .frame(height: max(100, min(232, proxy.size.height * 0.28)))
+            .padding(.horizontal, OkouSpace.lg)
         }
       }
       .overlay(alignment: .topTrailing) {
@@ -86,8 +82,8 @@ struct ComputerSessionView: View {
         }
       }
     }
-    // Let the keyboard cover the desktop controls. Only the video follows its top edge.
-    .ignoresSafeArea(mode == .desktop ? .keyboard : [], edges: .bottom)
+    // Each native surface follows its keyboard layout guide. Keep the outer stack still.
+    .ignoresSafeArea(.keyboard, edges: .bottom)
     .background {
       if mode == .desktop, keyboard, sessionState.canType {
         ComputerKeyboard(input: input, close: hideKeyboard)
@@ -289,19 +285,6 @@ struct ComputerSessionView: View {
       }
       .padding(.horizontal, OkouSpace.lg)
     }
-  }
-
-  private var terminalTools: some View {
-    HStack {
-      Button(computerText("New terminal")) { input.send("create") }
-      Spacer()
-      if sessionState.canType {
-        Button(computerText("Keyboard")) { input.send("keyboard") }
-      }
-    }
-    .font(.okou(.subheadline).weight(.medium))
-    .frame(minHeight: OkouControl.minimumTarget)
-    .padding(.horizontal, OkouSpace.lg)
   }
 
   private var terminalSessions: some View {

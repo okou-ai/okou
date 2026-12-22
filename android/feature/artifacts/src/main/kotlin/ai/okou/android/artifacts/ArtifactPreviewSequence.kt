@@ -5,6 +5,7 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouCircularProgressIndicator
+import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.LocalMarkdownHtmlPreview
 import ai.okou.android.feature.artifacts.R
 import ai.okou.android.rememberDestinationActivated
@@ -52,7 +53,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import okio.ByteString
 
 data class StandalonePreviewOptions(
     val fallbackMode: ArtifactPreviewMode,
@@ -61,11 +61,11 @@ data class StandalonePreviewOptions(
 )
 
 /**
- * Renders the settled visit and its neighbors. The host keeps [findStore] across document overlays
- * and supplies chat actions. Selection callbacks receive null when quoting is inactive.
+ * Renders the settled visit and its neighbors. Selection callbacks receive null when quoting is
+ * inactive.
  */
 @Composable
-fun ArtifactPreviewPages(
+internal fun ArtifactPreviewPages(
     model: ArtifactCatalogModel,
     visit: ArtifactPreviewVisit,
     wide: Boolean,
@@ -74,23 +74,14 @@ fun ArtifactPreviewPages(
     page: ArtifactPageState,
     saveLauncher: ActivityResultLauncher<Intent>,
     resolveSourceChat: (String) -> ArtifactSourceChat?,
-    onSource: ((String, ArtifactDocumentChatOrigin) -> Unit)?,
+    onSource: ((ArtifactChatSourceRequest) -> Unit)?,
     @StringRes unavailableChatLabel: Int,
     scopeTitle: String?,
-    initiallyExpanded: Boolean,
-    allowDocumentOverlay: Boolean,
+    overlay: ArtifactDocumentOverlay.Visit?,
     chatReturn: ArtifactChatReturnChannel?,
     standalone: StandalonePreviewOptions?,
     findStore: PreviewFindStore,
-    documentActions:
-        @Composable
-        (
-            id: String,
-            revision: ByteString,
-            expanded: Boolean,
-            export: ArtifactExportControls,
-            active: Boolean,
-        ) -> ArtifactDocumentActions,
+    allowQuote: Boolean,
     textSelectionModifier:
         @Composable
         (ArtifactPreviewState?, () -> Unit) -> (@Composable (SelectionState) -> Modifier)?,
@@ -101,7 +92,7 @@ fun ArtifactPreviewPages(
     val pager = remember(visit) { PagerState(visit.selectedIndex) { visit.entries.size } }
     val settlement = rememberPagerSettlement(pager)
     val currentSettlement by rememberUpdatedState(settlement)
-    val expanded = rememberImageViewerExpanded(initiallyExpanded)
+    val expanded = rememberImageViewerExpanded(overlay?.initiallyExpanded == true)
     val settledPage = settlement.settledPage
     val paging = !settlement.isSettled
     val selectedEntry = visit.entries[settledPage]
@@ -141,25 +132,21 @@ fun ArtifactPreviewPages(
     val currentUnavailableForReturn = current?.content == null && current?.problem != null
     LaunchedWhenInteractive(
         chatReturn,
-        allowDocumentOverlay,
         selected,
         currentMarkdown?.revision,
         currentHasContent,
         currentUnavailableForReturn,
     ) {
-        if (allowDocumentOverlay) {
-            chatReturn?.reconcile(
-                selected,
-                currentMarkdown?.revision,
-                currentHasContent,
-                currentUnavailableForReturn,
-            )
-        }
+        chatReturn?.reconcile(
+            selected,
+            currentMarkdown?.revision,
+            currentHasContent,
+            currentUnavailableForReturn,
+        )
     }
     val unavailableChat =
         chatReturn?.pending?.takeIf {
-            allowDocumentOverlay &&
-                it.chatUnavailable &&
+            it.chatUnavailable &&
                 it.artifactId == selected &&
                 !it.isStale(
                     currentMarkdown?.revision,
@@ -187,8 +174,8 @@ fun ArtifactPreviewPages(
         }
     }
     val currentStarted = current?.hasReadResult == true
-    LaunchedWhenInteractive(chatReturn, allowDocumentOverlay, selected) {
-        if (allowDocumentOverlay) chatReturn?.onArtifactSelected(selected)
+    LaunchedWhenInteractive(chatReturn, selected) {
+        chatReturn?.onArtifactSelected(selected)
     }
     if (!isStandalone) {
         LaunchedWhenInteractive(model, visit, selectedEntry, settledPage) {
@@ -199,7 +186,7 @@ fun ArtifactPreviewPages(
                 selected,
                 selectedEntry.item,
                 sourceChatId = visit.threadId ?: visit.query?.chatThreadId,
-                overlay = !allowDocumentOverlay,
+                overlay = overlay != null,
             )
         }
         LaunchedWhenInteractive(model, visit, settledPage, visit.entries.size, currentStarted) {
@@ -240,7 +227,12 @@ fun ArtifactPreviewPages(
         export.leavePreview()
         page.restoreSourceArtifactId = selected
         model.previewStore.clearDocumentReturn()
-        handler(source.id, ArtifactDocumentChatOrigin(selected))
+        handler(
+            ArtifactChatSourceRequest(
+                ConversationLink.Chat(source.id, null),
+                ArtifactDocumentChatOrigin(selected),
+            ),
+        )
     }
     val finishSourceReturn: () -> Unit = {
         if (page.restoreSourceArtifactId == selected) page.restoreSourceArtifactId = null
@@ -372,7 +364,7 @@ fun ArtifactPreviewPages(
                     )
                 renderPage(index) {
                     val quotePreview = preview.takeIf {
-                        active && LocalDestinationInteractive.current
+                        allowQuote && active && LocalDestinationInteractive.current
                     }
                     val leaveForQuote = {
                         export.leavePreview()
@@ -478,12 +470,18 @@ fun ArtifactPreviewPages(
                             val markdown = (preview?.content as? ArtifactContent.Text)?.markdown
                             val actions =
                                 if (markdown != null)
-                                    documentActions(
-                                        entry.source,
-                                        markdown.revision,
-                                        expanded.value,
-                                        export,
-                                        active,
+                                    rememberDocumentActions(
+                                        model = model,
+                                        id = entry.source,
+                                        revision = markdown.revision,
+                                        expanded = expanded.value,
+                                        export = export,
+                                        resolveSourceChat = resolveSourceChat,
+                                        unavailableChatLabel = unavailableChatLabel,
+                                        onSource = onSource,
+                                        active = active,
+                                        overlay = overlay,
+                                        chatReturn = chatReturn,
                                     )
                                 else null
                             val pagingModifier =
@@ -496,7 +494,7 @@ fun ArtifactPreviewPages(
                                             model.previewStore.overlays.returnFocusFor(
                                                 entry.source,
                                             ) != null ||
-                                            (allowDocumentOverlay &&
+                                            (overlay == null &&
                                                 (model.previewStore.hasPendingDocumentReturn(
                                                     entry.source,
                                                 ) ||
