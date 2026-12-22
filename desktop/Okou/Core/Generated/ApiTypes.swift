@@ -4,6 +4,106 @@
 
 import Foundation
 
+/// Live presence for one owned computer.
+public struct ComputerPresence: Codable, Equatable, Sendable {
+  /// Known wire values are constants; unknown values decode with their raw string.
+  public struct Status: RawRepresentable, Codable, Hashable, Sendable {
+    public let rawValue: String
+
+    public init(rawValue: String) {
+      self.rawValue = rawValue
+    }
+
+    public static let online = Self(rawValue: "online")
+    public static let offline = Self(rawValue: "offline")
+
+    /// Every value the contract declared when this file was generated.
+    public static let knownValues: [Status] = [
+      .online,
+      .offline,
+    ]
+  }
+
+  public let id: String
+  public let osVersion: String
+  public let status: Status
+  public let lastSeenAt: String
+
+  public init(id: String, osVersion: String, status: Status, lastSeenAt: String) {
+    self.id = id
+    self.osVersion = osVersion
+    self.status = status
+    self.lastSeenAt = lastSeenAt
+  }
+}
+
+/// Connection ticket and authenticated target for a viewer.
+public struct ComputerOffer: Codable, Equatable, Sendable {
+  /// Known wire values are constants; unknown values decode with their raw string.
+  public struct Service: RawRepresentable, Codable, Hashable, Sendable {
+    public let rawValue: String
+
+    public init(rawValue: String) {
+      self.rawValue = rawValue
+    }
+
+    public static let control = Self(rawValue: "control")
+    public static let network = Self(rawValue: "network")
+
+    /// Every value the contract declared when this file was generated.
+    public static let knownValues: [Service] = [
+      .control,
+      .network,
+    ]
+  }
+
+  public struct Target: Codable, Equatable, Sendable {
+    public let nodeId: String
+    public let endpointId: String
+    public let relayUrls: [String]
+    public let relayRegions: [String: String]?
+    public let relayToken: String?
+    public let directAddrs: [String]
+
+    public init(
+      nodeId: String,
+      endpointId: String,
+      relayUrls: [String],
+      relayRegions: [String: String]? = nil,
+      relayToken: String? = nil,
+      directAddrs: [String]
+    ) {
+      self.nodeId = nodeId
+      self.endpointId = endpointId
+      self.relayUrls = relayUrls
+      self.relayRegions = relayRegions
+      self.relayToken = relayToken
+      self.directAddrs = directAddrs
+    }
+  }
+
+  public let service: Service
+  public let ticket: String
+  public let target: Target
+
+  public init(service: Service, ticket: String, target: Target) {
+    self.service = service
+    self.ticket = ticket
+    self.target = target
+  }
+}
+
+/// Single-use authorization for an interactive stream.
+public struct ComputerStreamGrant: Codable, Equatable, Sendable {
+  public let id: String
+  public let ticket: String
+
+  public init(id: String, ticket: String) {
+    self.id = id
+    self.ticket = ticket
+  }
+}
+
 /// `POST /api/node-tunnel/v3/register` success body.
 public struct ComputerUseHostRegistration: Codable, Equatable, Sendable {
   public let connectionGeneration: Int

@@ -14,7 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   private var wordmarkView: NSImageView?
   private var modeSwitchControl: NSSegmentedControl?
   private static let compactSize = NSSize(width: 640, height: 700)
-  private var logsSize = NSSize(width: 1024, height: 700)
+  private var expandedSize = NSSize(width: 1024, height: 700)
   private var window: NSWindow!
   private var model: DesktopModel!
   private var statusItem: NSStatusItem!
@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     "Check for Updates...", action: #selector(checkForUpdates), enabled: false)
   private lazy var settingsItem = item("Settings...", action: #selector(showSettings), key: ",")
   private lazy var statusViewItem = item("Status", action: #selector(showStatus), key: "1")
+  private lazy var computersViewItem = item("Computers", action: #selector(showComputers), key: "4")
   private lazy var logsViewItem = item("Logs", action: #selector(showLogs), key: "2")
   private lazy var settingsViewItem = item("Settings", action: #selector(showSettings), key: "3")
   private lazy var mainMenu = makeMainMenu()
@@ -303,12 +304,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   ) -> NSToolbarItem? {
     if itemIdentifier == Self.modeSwitchItem {
       let control = NSSegmentedControl(
-        labels: ["Status", "Logs", "Settings"],
+        labels: ["Status", "Computers", "Logs", "Settings"],
         trackingMode: .selectOne,
         target: self,
         action: #selector(modeSwitchChanged(_:)))
       control.segmentStyle = .automatic
-      for segment in 0..<control.segmentCount { control.setWidth(72, forSegment: segment) }
+      for segment in 0..<control.segmentCount {
+        control.setWidth(segment == WindowMode.computers.rawValue ? 96 : 72, forSegment: segment)
+      }
       control.selectedSegment = model?.windowMode.rawValue ?? WindowMode.status.rawValue
       modeSwitchControl = control
       let item = NSToolbarItem(itemIdentifier: itemIdentifier)
@@ -341,20 +344,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     item.isBordered = false
     return item
   }
-  private func syncWindowSize(showingLogs: Bool) {
-    guard window.styleMask.contains(.resizable) != showingLogs else { return }
+  private func syncWindowSize(expanded: Bool) {
+    guard window.styleMask.contains(.resizable) != expanded else { return }
 
     let previous = window.frame
-    if showingLogs {
+    if expanded {
       window.styleMask.insert(.resizable)
       window.contentMinSize = NSSize(width: 840, height: 580)
     } else {
-      logsSize = previous.size
+      expandedSize = previous.size
       window.contentMinSize = .zero
       window.styleMask.remove(.resizable)
     }
 
-    fitWindow(showingLogs ? logsSize : Self.compactSize, relativeTo: previous)
+    fitWindow(expanded ? expandedSize : Self.compactSize, relativeTo: previous)
   }
   // Keep the centered tab control under the pointer unless the screen edge intervenes.
   private func fitWindow(_ requested: NSSize, relativeTo previous: NSRect) {
@@ -376,7 +379,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   private func syncToolbarModeSwitch() {
     guard let toolbar = window?.toolbar, model != nil else { return }
     let shouldShow = model.ready && !model.preparing && !model.compatibility.required
-    syncWindowSize(showingLogs: shouldShow && model.windowMode == .logs)
+    syncWindowSize(expanded: shouldShow && [.logs, .computers].contains(model.windowMode))
     let existingIndex = toolbar.items.firstIndex { $0.itemIdentifier == Self.modeSwitchItem }
     if shouldShow {
       if existingIndex == nil {
@@ -609,7 +612,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     }
     let modeSwitchEnabled = model.ready && !model.preparing && !model.compatibility.required
     let viewItems: [(NSMenuItem, WindowMode)] = [
-      (statusViewItem, .status), (logsViewItem, .logs), (settingsViewItem, .settings),
+      (statusViewItem, .status), (computersViewItem, .computers),
+      (logsViewItem, .logs), (settingsViewItem, .settings),
     ]
     for (menuItem, mode) in viewItems {
       if menuItem.isEnabled != modeSwitchEnabled { menuItem.isEnabled = modeSwitchEnabled }
@@ -650,6 +654,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     let viewMenu = NSMenu(title: "View")
     viewMenu.autoenablesItems = false
     viewMenu.addItem(statusViewItem)
+    viewMenu.addItem(computersViewItem)
     viewMenu.addItem(logsViewItem)
     viewMenu.addItem(settingsViewItem)
     let view = NSMenuItem(title: "View", action: nil, keyEquivalent: "")
@@ -682,6 +687,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   }
   @objc private func showStatus() {
     model.setWindowMode(.status)
+    showWindow()
+  }
+  @objc private func showComputers() {
+    model.setWindowMode(.computers)
     showWindow()
   }
   @objc private func showLogs() {

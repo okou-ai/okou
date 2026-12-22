@@ -1,6 +1,7 @@
 import { boolean, object, type ZodType } from "zod";
 import { authContract } from "../contracts/auth";
 import {
+  computerUseHostsContract,
   computerUseSessionHostsContract,
   deviceNodeContract,
 } from "../contracts/computer-use";
@@ -14,6 +15,7 @@ import {
   featureSwitchesResponseSchema,
 } from "../contracts/feature-switches";
 import { modelProviderResponseSchema } from "../contracts/model-providers";
+import { nodeTunnelContract } from "../contracts/node-tunnel";
 import { orgContract } from "../contracts/org-routes";
 import { orgResponseSchema } from "../contracts/orgs";
 import { remoteDevicesContract } from "../contracts/remote-devices";
@@ -28,6 +30,31 @@ export interface SwiftTypeBinding {
  * Bodies the Desktop app decodes or authors.
  */
 export const swiftTypeBindings = [
+  {
+    schema: computerUseHostsContract.get.responses[200].pick({
+      id: true,
+      osVersion: true,
+      status: true,
+      lastSeenAt: true,
+    }),
+    swiftTypeName: "ComputerPresence",
+    doc: ["Live presence for one owned computer."],
+  },
+  {
+    schema: nodeTunnelContract.connectV3.responses[200].pick({
+      service: true,
+      ticket: true,
+      target: true,
+    }),
+    swiftTypeName: "ComputerOffer",
+    doc: ["Connection ticket and authenticated target for a viewer."],
+  },
+  {
+    schema: nodeTunnelContract.authorizeStream.responses[200],
+    swiftTypeName: "ComputerStreamGrant",
+    doc: ["Single-use authorization for an interactive stream."],
+  },
+
   {
     schema: deviceNodeContract.register.responses[200].pick({
       connectionGeneration: true,

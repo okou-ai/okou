@@ -7,8 +7,9 @@ import OkouCore
 
 enum WindowMode: Int, CaseIterable {
   case status = 0
-  case logs = 1
-  case settings = 2
+  case computers = 1
+  case logs = 2
+  case settings = 3
 }
 
 struct DesktopConfiguration: Decodable {
@@ -86,6 +87,7 @@ final class DesktopModel: ObservableObject {
   @Published var subscriptionSyncError: String?
   @Published var canCheckForUpdates = false
   @Published var showDiagnostics = false
+  let computers = ComputersModel()
   @Published var windowMode: WindowMode = .status
   @Published var logsSidebarWidth: CGFloat = CGFloat(LogsLayout.defaultSidebarWidth)
   @Published var logsDetailHeight: CGFloat = CGFloat(LogsLayout.defaultDetailHeight)
@@ -209,6 +211,9 @@ final class DesktopModel: ObservableObject {
       onChange: { [weak self] state in
         guard let self else { return }
         let identityChanged = self.lastSessionIdentity != state.identity
+        if identityChanged || !state.signedIn || !state.canAuthenticateHost {
+          self.computers.reset()
+        }
         self.lastSessionIdentity = state.identity
         self.preparing = !self.startupComplete || state.preparing
         self.signedIn = state.signedIn
@@ -323,6 +328,7 @@ final class DesktopModel: ObservableObject {
   }
   private func beginRequiredUpgrade() {
     guard compatibility.required else { return }
+    computers.reset()
     if drainTask == nil { drainTask = Task { await host.stop() } }
     upgradePhase = .checking
     showWorkspaces = false
@@ -362,6 +368,21 @@ final class DesktopModel: ObservableObject {
   }
   private func sessionToken(forceRefresh: Bool) async throws -> String {
     try await sessionCoordinator.token(forceRefresh: forceRefresh)
+  }
+  var computerClient: ComputerClient? {
+    guard ready, let identity = lastSessionIdentity else { return nil }
+    return ComputerClient(
+      api: api, version: version, helper: Self.helpersDirectoryURL.appendingPathComponent("okou-node"),
+      token: { [weak self] refresh in
+        guard let self, self.lastSessionIdentity == identity, self.ready else {
+          throw CancellationError()
+        }
+        let token = try await self.sessionToken(forceRefresh: refresh)
+        try Task.checkCancellation()
+        guard self.lastSessionIdentity == identity, self.ready else { throw CancellationError() }
+        return token
+      },
+      reverify: { try await ClerkSessionSource.reverifyAccess(for: identity) })
   }
   func synchronizeSession() async {
     guard sessionStarted else { return }
@@ -419,6 +440,7 @@ final class DesktopModel: ObservableObject {
     }
   }
   func signOut() {
+    computers.reset()
     perform {
       self.showWorkspaces = false
       self.organizations = []
@@ -432,6 +454,7 @@ final class DesktopModel: ObservableObject {
     }
   }
   func switchWorkspace() {
+    computers.reset()
     perform {
       self.sessionCoordinator.setOnlineIntent(false)
       await self.host.stop()
@@ -489,6 +512,7 @@ final class DesktopModel: ObservableObject {
     await host.updatePermissions(value)
     didChange?()
     if wasReady && !permissionsReady {
+      computers.reset()
       await host.stop()
     } else if permissionsReady && !preparing && !busy {
       Task { await startHostIfSupported() }
@@ -697,6 +721,7 @@ final class DesktopModel: ObservableObject {
     }
   }
   func shutdown() async {
+    computers.reset()
     sessionCoordinator.setOnlineIntent(false)
     compatibilityTask?.cancel()
     authTask?.cancel()

@@ -13,6 +13,25 @@ control the main display through ScreenCaptureKit. Go offline or revoke either
 system permission to stop native access.
 The bundled `okou-screen` helper uses VideoToolbox HEVC or H.264 and CGEvent input.
 
+### Connect to another computer
+
+Open **Computers** (⌘4) and select an owned or shared computer. **View only**
+starts the live preview without sending input. **Take control** enables the
+mouse and keyboard after the first decoded frame. Press Escape to return to
+view-only mode. Disconnect or close the viewer to end the stream. Opening
+a different computer replaces the current session. Terminal opens in the
+browser with the selected connection.
+
+While the viewer has keyboard focus, **System shortcuts** routes ⌘Tab and
+⌘Space individually. Disable either shortcut to keep it local. The toolbar
+buttons can still send each combination once if macOS blocks interception.
+⌘W and ⌘Q stay local. Input is released on focus loss or display changes.
+These actions do not change agent grants or pause or resume a running task.
+
+The viewer uses the bundled node's private iroh mux and a separate single-use
+desktop grant. The session never stores screen images on disk. Display switching
+requires host support. The viewer requests up to 1080p H.264 or HEVC.
+
 ## Okou Chrome Extension
 
 1. Install Desktop in Applications, sign in, grant Screen Recording and

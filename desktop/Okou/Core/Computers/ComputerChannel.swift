@@ -1,0 +1,204 @@
+import Foundation
+
+public struct DesktopFormat: Sendable {
+  public let width: Int
+  public let height: Int
+  public let codec: Int
+  public let pixelScroll: Bool
+}
+
+public struct ComputerDisplays: Sendable, Equatable {
+  public struct Monitor: Identifiable, Sendable, Equatable {
+    public let id: Int
+    public let width: Int
+    public let height: Int
+    public let primary: Bool
+  }
+
+  public let epoch: Int
+  public let selection: Int
+  public let active: Int
+  public let width: Int
+  public let height: Int
+  public let displays: [Monitor]
+
+  public var current: Monitor? { displays.first { $0.id == active } }
+  public var showChoices: Bool { displays.count > 1 || (active == 0 && !displays.isEmpty) }
+
+  static func validLength(_ size: Int) -> Bool {
+    (16...(16 + 64 * 9)).contains(size) && (size - 16) % 9 == 0
+  }
+
+  init(_ data: Data) throws {
+    guard Self.validLength(data.count) else { throw ComputerFailure.invalidVideo }
+    var rest = data
+    func read(_ count: Int) -> Int {
+      defer { rest.removeFirst(count) }
+      return rest.prefix(count).reduce(0) { $0 << 8 | Int($1) }
+    }
+    epoch = read(4)
+    selection = read(4)
+    active = read(4)
+    width = read(2)
+    height = read(2)
+    var ids = Set<Int>()
+    var entries: [Monitor] = []
+    while !rest.isEmpty {
+      let id = read(4)
+      let w = read(2)
+      let h = read(2)
+      let primary = read(1)
+      guard id > 0, ids.insert(id).inserted, w > 0, h > 0, primary <= 1
+      else { throw ComputerFailure.invalidVideo }
+      entries.append(Monitor(id: id, width: w, height: h, primary: primary == 1))
+    }
+    let valid =
+      active == 0
+      ? width == 0 && height == 0
+      : ids.contains(active) && (1...1920).contains(width) && (1...1080).contains(height)
+    guard epoch > 0, valid else { throw ComputerFailure.invalidVideo }
+    displays = entries
+  }
+}
+
+/// A single ordered QUIC stream. The transport must return exactly the requested byte count.
+struct ComputerChannel: Sendable {
+  let read: @Sendable (Int) async throws -> Data
+  let write: @Sendable (Data) async throws -> Void
+
+  struct Welcome: Decodable, Sendable {
+    let version: Int
+    let nodeId: String
+    let endpointId: String
+    let kind: String
+    let services: [String]
+    let sessionId: UUID
+    let streamGrants: Bool?
+    let screenFeatures: [String]?
+  }
+
+  func hello(_ offer: ComputerOffer, version: String) async throws -> Welcome {
+    struct Hello: Encodable {
+      let type = "hello"
+      let versions = [3, 3]
+      let ticket: String
+      let client: [String: String]
+    }
+    // V3 uses "web" for interactive viewers on every platform.
+    let hello = Hello(ticket: offer.ticket, client: ["kind": "web", "version": version])
+    let data = try await exchange(hello, expecting: "welcome")
+    let welcome = try JSONDecoder().decode(Welcome.self, from: data)
+    guard welcome.nodeId == offer.target.nodeId, welcome.endpointId == offer.target.endpointId,
+      welcome.kind == "desktop" || welcome.kind == "standalone",
+      welcome.services == ["svc:control"]
+    else { throw ComputerFailure.denied }
+    guard welcome.version == 3, welcome.streamGrants == true else {
+      throw ComputerFailure.unsupported
+    }
+    return welcome
+  }
+
+  func open(_ grant: ComputerStreamGrant, displaySwitch: Bool) async throws {
+    struct Request: Encodable {
+      let target = "svc:control"
+      let operation: String
+      let authorization: [String: String]
+    }
+    guard UUID(uuidString: grant.id) != nil, !grant.ticket.isEmpty else {
+      throw ComputerFailure.denied
+    }
+    let request = Request(operation: "desktop", authorization: ["ticket": grant.ticket])
+    _ = try await exchange(request, expecting: "opened")
+    guard try await read(4) == Data("OKS2".utf8) else {
+      throw ComputerFailure.unsupported
+    }
+    // H.264 and HEVC, embedded cursor, 1080p capture ceiling.
+    try await write(Data([displaySwitch ? 0x2b : 0x0b]))
+  }
+
+  private struct Response: Decodable {
+    let type: String
+    let code: String?
+  }
+
+  static func packet(_ request: some Encodable) throws -> Data {
+    let json = try JSONEncoder().encode(request)
+    guard (1...65_536).contains(json.count) else { throw ComputerFailure.unsupported }
+    var packet = withUnsafeBytes(of: UInt32(json.count).bigEndian) { Data($0) }
+    packet.append(json)
+    return packet
+  }
+
+  func message() async throws -> Data {
+    let size = try await read(4).reduce(0) { $0 << 8 | Int($1) }
+    guard (1...65_536).contains(size) else { throw ComputerFailure.unsupported }
+    return try await read(size)
+  }
+
+  private func exchange(_ request: some Encodable, expecting type: String) async throws -> Data {
+    try Task.checkCancellation()
+    try await write(Self.packet(request))
+    let data = try await message()
+    let reply = try JSONDecoder().decode(Response.self, from: data)
+    guard reply.type == type else {
+      switch reply.code {
+      case "policy_denied", "unauthorized", "wrong_audience", "ticket_invalid":
+        throw ComputerFailure.denied
+      case "unsupported_version", "refused": throw ComputerFailure.unsupported
+      default: throw ComputerFailure.disconnected
+      }
+    }
+    return data
+  }
+
+  func negotiate(pixelScroll: Bool) async throws -> DesktopFormat {
+    let header = try await read(6)
+    guard header.count == 6 else { throw ComputerFailure.invalidVideo }
+    let width = Int(header[0]) << 8 | Int(header[1])
+    let height = Int(header[2]) << 8 | Int(header[3])
+    let codec = Int(header[4])
+    guard (1...3840).contains(width), (1...2160).contains(height), codec == 1 || codec == 2
+    else { throw ComputerFailure.invalidVideo }
+    // A zero-length offer selects the reliable in-stream video channel.
+    try await write(Data(repeating: 0, count: 4))
+    return DesktopFormat(width: width, height: height, codec: codec, pixelScroll: pixelScroll)
+  }
+
+  /// A configuration is an ordered boundary between pictures.
+  /// The host waits for the first acknowledgement before sending picture two.
+  @discardableResult
+  func receivePicture(
+    first: Bool,
+    displaySwitch: Bool,
+    display: @Sendable (Data, Bool) async throws -> Void,
+    acknowledge: @Sendable () async throws -> Void
+  ) async throws -> ComputerDisplays? {
+    while true {
+      try Task.checkCancellation()
+      let header = try await read(5)
+      guard header.count == 5 else { throw ComputerFailure.invalidVideo }
+      let length = header.dropFirst().reduce(0) { $0 << 8 | Int($1) }
+      switch header[0] {
+      case 0 where length == 0:
+        try await acknowledge()
+      case 3 where (1...65_536).contains(length):
+        _ = try await read(length)
+      case 4 where displaySwitch && ComputerDisplays.validLength(length):
+        return try await ComputerDisplays(read(length))
+      case 1, 2:
+        let key = header[0] == 1
+        guard !first || key, (1...16 * 1024 * 1024).contains(length) else {
+          throw ComputerFailure.invalidVideo
+        }
+        let data = try await read(length)
+        try Task.checkCancellation()
+        try await display(data, key)
+        try Task.checkCancellation()
+        try await acknowledge()
+        return nil
+      default:
+        throw ComputerFailure.invalidVideo
+      }
+    }
+  }
+}
