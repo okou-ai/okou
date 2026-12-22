@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.43.0](https://github.com/okou-ai/okou/compare/desktop-v1.42.0...desktop-v1.43.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** show okou activity while sharing chrome tabs ([#58543](https://github.com/okou-ai/okou/issues/58543)) ([cb9522d](https://github.com/okou-ai/okou/commit/cb9522d3498803b3f52f18dbbb4d9570116754bc))
+
+
+### Refactoring
+
+* **node:** share v3 host handlers and retire exact tcp grants ([#58516](https://github.com/okou-ai/okou/issues/58516)) ([ff793af](https://github.com/okou-ai/okou/commit/ff793af32b67b44b2054fcf2c6e203ce2fbd8f77))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.42.0](https://github.com/okou-ai/okou/compare/desktop-v1.41.1...desktop-v1.42.0) (2026-12-22)
 
 

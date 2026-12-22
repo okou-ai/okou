@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.39.1](https://github.com/okou-ai/okou/compare/okou-node-v1.39.0...okou-node-v1.39.1) (2026-12-22)
+
+
+### Refactoring
+
+* **node:** share v3 host handlers and retire exact tcp grants ([#58516](https://github.com/okou-ai/okou/issues/58516)) ([ff793af](https://github.com/okou-ai/okou/commit/ff793af32b67b44b2054fcf2c6e203ce2fbd8f77))
+
 ## [1.39.0](https://github.com/okou-ai/okou/compare/okou-node-v1.38.0...okou-node-v1.39.0) (2026-12-22)
 
 
