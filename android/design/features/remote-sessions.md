@@ -46,8 +46,9 @@ its aspect ratio. Support pinch-to-zoom, panning the enlarged display, and
   services as `Remote desktop`. Prioritize the display in short windows and
   keep zoomed bounds valid across window or keyboard resizes. Offer keyboard
   input and fullscreen; send committed text before subsequent keys such as
-  Enter without forwarding IME composition. Start in control: `View only` stops
-  remote input while preserving local zoom; `Take control` re-enables input.
+  Enter without forwarding IME composition. Start in control. `View only` stops
+  remote input while preserving local zoom. `Take control` resumes at the last
+  pointer position sent to that display.
 
 ### Desktop tools
 

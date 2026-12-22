@@ -128,8 +128,6 @@ private constructor(
     private class Outgoing {
         val packets = Channel<Packet>(128)
         var lastMotion: Packet? = null
-        // Only the stream writer knows which drag positions actually reached the host.
-        var lastDrag: Packet? = null
     }
 
     private enum class Drag {
@@ -171,6 +169,7 @@ private constructor(
     val control = mutableControl.asStateFlow()
     private var x = display.width / 2
     private var y = display.height / 2
+    private var lastPointer: Packet? = null
 
     // Keep a single ordered stream writer across decoder changes. Old gestures
     // and queued packets retain the retired input and can never target its successor.
@@ -197,7 +196,13 @@ private constructor(
     @Synchronized
     fun setControl(enabled: Boolean) {
         if (retired) return
-        if (!enabled) endDrag()
+        if (!enabled) {
+            endDrag()
+            // Unsent moves are discarded. Resume relative motion at the last written position.
+            val last = lastPointer?.let { ByteBuffer.wrap(it.bytes) }
+            x = last?.getShort(2)?.toInt() ?: display.width / 2
+            y = last?.getShort(4)?.toInt() ?: display.height / 2
+        }
         mutableControl.value = if (enabled) control.value ?: Any() else null
     }
 
@@ -235,18 +240,21 @@ private constructor(
         synchronized(outgoing) {
             if (outgoing.lastMotion === packet) outgoing.lastMotion = null
         }
+        val source = packet.source
+        if (source == null || source.accept(packet)) stream.write(packet.bytes)
+    }
+
+    // Serialize the writer's decision with revocation, without holding the lock during I/O.
+    @Synchronized
+    private fun accept(packet: Packet): Boolean {
         if (packet.drag == Drag.Release) {
-            // View only or a display change can discard pending moves, even after lift.
-            // Release at the last sent position. An unsent press needs no release.
-            val last = outgoing.lastDrag ?: return
-            if (last.control !== packet.control) return
-            outgoing.lastDrag = null
-            stream.write(last.bytes.copyOf().apply { this[1] = 0 })
-            return
-        }
-        if (packet.control != null && packet.control !== packet.source?.control?.value) return
-        if (packet.drag == Drag.Hold) outgoing.lastDrag = packet
-        stream.write(packet.bytes)
+            // A release can outlive control, but only for a press sent by that same owner.
+            val last = lastPointer ?: return false
+            if (last.drag != Drag.Hold || last.control !== packet.control) return false
+            last.bytes.copyInto(packet.bytes, destinationOffset = 2, startIndex = 2)
+        } else if (packet.control !== control.value) return false
+        if (packet.bytes[0].toInt() == 3) lastPointer = packet
+        return true
     }
 
     private fun position(px: Int, py: Int) {

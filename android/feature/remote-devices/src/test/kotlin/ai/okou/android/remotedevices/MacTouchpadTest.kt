@@ -136,14 +136,39 @@ internal class MacTouchpadTest {
         val drag = gesture()
         drag.hold()
         input.writeNext(wire)
+        drag.pan(2f, 0f, 1)
+        input.writeNext(wire)
         drag.pan(6f, 0f, 1)
         input.setControl(false)
         input.setControl(true)
         drag.pan(8f, 0f, 1)
         drag.finish()
+        gesture().finish()
+        input.acknowledge()
+        repeat(4) { input.writeNext(wire) }
+        assertArrayEquals(
+            pointer(1) +
+                pointer(1, 106) +
+                pointer(0, 106) +
+                pointer(1, 106) +
+                pointer(0, 106) +
+                byteArrayOf(0),
+            wire.sent,
+        )
+    }
+
+    @Test
+    fun resumingControlUsesTheTargetDisplaysLastWrittenPosition() = runTest {
+        val target = input.forDisplay(DisplaySpec(400, 300, Avc), controlling = true)
+        target.move(-80, -20)
+        input.writeNext(wire)
+        target.move(60, 70)
+        target.setControl(false)
+        target.setControl(true)
+        target.move(2, -3)
         input.acknowledge()
         repeat(3) { input.writeNext(wire) }
-        assertArrayEquals(pointer(1) + pointer(0) + byteArrayOf(0), wire.sent)
+        assertArrayEquals(pointer(0, 120, 130) + pointer(0, 122, 127) + byteArrayOf(0), wire.sent)
     }
 
     @Test
