@@ -495,8 +495,9 @@ export function createEnqueuedChannelChatScheduler<TWaitPayload>(
       args: ChannelChatThreadCommit & { readonly waitPayload: TWaitPayload },
       signal: AbortSignal,
     ): void => {
-      waitUntil(set(runFollowUp$, args, signal));
+      waitUntil("run_integration_follow_up", set(runFollowUp$, args, signal));
       waitUntil(
+        "notify_pending_input",
         set(notifyRunningChatRunOfPendingInput$, args.chatThreadId, signal),
       );
     },

@@ -52,6 +52,7 @@ const cancelInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (shouldDispatchCancelSideEffects(result)) {
     const backgroundSignal = new AbortController().signal;
     waitUntil(
+      "dispatch_cancel_side_effects",
       tapError(
         set(dispatchCancelSideEffects$, result, backgroundSignal),
         (error) => {

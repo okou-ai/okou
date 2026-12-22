@@ -79,6 +79,7 @@ const heartbeat$ = command(async ({ get, set }, signal: AbortSignal) => {
     // A healthy Run should receive its warning even when the fleet cron is late.
     // Eligibility and the deterministic event ID are rechecked by the append.
     waitUntil(
+      "steer_run_time_budget",
       tapError(
         set(
           steerRunNearTimeBudget$,

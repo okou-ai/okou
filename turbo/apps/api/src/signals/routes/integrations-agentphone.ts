@@ -697,6 +697,7 @@ const connectAgentPhone$ = command(
 
     if (result.getStartedTaskEventId) {
       waitUntil(
+        "refresh_get_started_task",
         set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
       );
     }
@@ -1401,6 +1402,7 @@ const handleAgentPhoneConnectionCode$ = command(
     if (result.kind === "linked") {
       if (result.getStartedTaskEventId) {
         waitUntil(
+          "refresh_get_started_task",
           set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
         );
       }
@@ -1606,6 +1608,7 @@ const webhook$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   waitUntil(
+    "handle_agentphone_message",
     tapError(
       set(handleAgentPhoneMessage$, { event, userLink, apiStartTime }, signal),
       (error) => {

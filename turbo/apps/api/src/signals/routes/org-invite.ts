@@ -375,7 +375,10 @@ const inviteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       signal,
     );
     if (getStartedTaskEventId) {
-      waitUntil(set(refreshGetStartedTask$, getStartedTaskEventId, signal));
+      waitUntil(
+        "refresh_get_started_task",
+        set(refreshGetStartedTask$, getStartedTaskEventId, signal),
+      );
     }
     signal.throwIfAborted();
   }
@@ -409,6 +412,7 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   signal.throwIfAborted();
   if (result.status !== "not_found" && result.getStartedTaskEventId) {
     waitUntil(
+      "refresh_get_started_task",
       set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
     );
   }
@@ -454,7 +458,10 @@ const revokeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   );
   signal.throwIfAborted();
   if (getStartedTaskEventId) {
-    waitUntil(set(refreshGetStartedTask$, getStartedTaskEventId, signal));
+    waitUntil(
+      "refresh_get_started_task",
+      set(refreshGetStartedTask$, getStartedTaskEventId, signal),
+    );
   }
   return {
     status: 200 as const,
@@ -631,6 +638,7 @@ const purchaseConfirmInner$ = command(
     signal.throwIfAborted();
     if (result.status === "confirmed" && result.getStartedTaskEventId) {
       waitUntil(
+        "refresh_get_started_task",
         set(refreshGetStartedTask$, result.getStartedTaskEventId, signal),
       );
     }

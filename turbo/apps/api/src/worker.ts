@@ -12,6 +12,7 @@ import cronSchedules from "../cron-schedules.json";
 import { instrumentPgPool } from "./lib/db-instrumentation";
 import type { ApiDb } from "./lib/db-types";
 import { env } from "./lib/env";
+import { writeWorkerTelemetry } from "./lib/log";
 import {
   currentRequestRuntime,
   withRequestRuntime,
@@ -19,7 +20,10 @@ import {
   type RequestRuntime,
   type StorageBindings,
 } from "./lib/request-runtime";
+import { nowDate } from "./lib/time";
 import { createProductionApp } from "./production-bootstrap";
+import { observeWaitUntilTask } from "./signals/context/wait-until";
+import { getDatasetName } from "./signals/external/axiom";
 import { settleIncludingAbort } from "./signals/utils";
 
 interface WorkerBindings extends StorageBindings {
@@ -162,8 +166,20 @@ function scheduled(
   if (jobs.length === 0) {
     throw new Error(`Unknown cron schedule: ${controller.cron}`);
   }
-  for (const [path] of jobs) {
-    context.waitUntil(dispatchCron(context, path));
+  for (const [index, [path]] of jobs.entries()) {
+    const work = dispatchCron(context, path);
+    observeWaitUntilTask("dispatch_cron", index + 1, work, (task) => {
+      writeWorkerTelemetry(getDatasetName("web-logs"), {
+        _time: nowDate().toISOString(),
+        type:
+          task.task_status === "pending"
+            ? "wait_until_slow"
+            : "wait_until_task",
+        path_template: path,
+        ...task,
+      });
+    });
+    context.waitUntil(work);
   }
 }
 

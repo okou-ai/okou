@@ -44,7 +44,7 @@ import {
   currentRequestRuntime,
   type RequestRoute,
 } from "./lib/request-runtime";
-import { monotonicNow, now } from "./lib/time";
+import { monotonicNow, now, nowDate } from "./lib/time";
 import { isSupportedWebClientVersion } from "./lib/web-client-compatibility";
 import {
   observeWaitUntilLifecycle,
@@ -565,7 +565,7 @@ function recordAxiomRequest(
       ]);
     }
     // Only the foreground event counts toward request RED.
-    const { taskCount, failureCount } = lifecycle;
+    const { tasks, failureCount } = lifecycle;
     const lifecycleTimeMs = Math.max(
       0,
       monotonicNow() - timing.startedMonotonicAt,
@@ -580,7 +580,8 @@ function recordAxiomRequest(
           0,
           lifecycleTimeMs - timing.foregroundTimeMs,
         ),
-        wait_until_task_count: taskCount,
+        wait_until_task_count: lifecycle.taskCount,
+        ...(tasks.length ? { wait_until_tasks: tasks } : {}),
         wait_until_failure_count: failureCount,
         lifecycle_error:
           context.res.status >= 500 || timing.handlerFailed || failureCount > 0,
@@ -710,8 +711,20 @@ export function createAppWithRoutes({
         }
         const flush = recordAxiomRequest(c, timing);
         if (flush) {
-          waitUntil(flush);
+          waitUntil("flush_request_log", flush);
         }
+      },
+      (task) => {
+        ingestToAxiom(getDatasetName("web-logs"), [
+          {
+            _time: nowDate().toISOString(),
+            type: "wait_until_slow",
+            method: c.req.method,
+            ...requestRoute(c),
+            ...clientHeaderLogFields(c),
+            ...task,
+          },
+        ]);
       },
       (result) => {
         return recordAxiomRequest(c, timing, result);
@@ -730,7 +743,7 @@ export function createAppWithRoutes({
   app.use("*", async (c, next) => {
     await next();
     if (!currentRequestRuntime()) {
-      waitUntil(flushLogs());
+      waitUntil("flush_logs", flushLogs());
     }
   });
 

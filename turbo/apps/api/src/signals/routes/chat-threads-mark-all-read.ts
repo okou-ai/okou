@@ -55,6 +55,7 @@ const markAllReadInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   if (updatedThreadIds.length > 0) {
     waitUntil(
+      "sync_push_badge",
       set(synchronizeUserPushBadge$, userId, new AbortController().signal),
     );
     await publishChatIndicatorsChangedSafely({ userId, orgId });

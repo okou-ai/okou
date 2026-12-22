@@ -2217,6 +2217,7 @@ const publishEnqueuedNormalSend$ = command(
       (picked.value.kind === "launched" || picked.value.kind === "org-full");
     if (!claimed) {
       waitUntil(
+        "notify_pending_input",
         set(notifyRunningChatRunOfPendingInput$, thread.threadId, signal),
       );
     }
@@ -2552,7 +2553,7 @@ const startNormalSendAttachmentPreparation$ = command(
       signal,
     );
     args.enqueueTiming?.observeContextDependency("authorization", authorize);
-    waitUntil(authorize);
+    waitUntil("authorize_chat_send", authorize);
     if (!attachmentRecords) {
       return {
         authorize,
@@ -2560,7 +2561,7 @@ const startNormalSendAttachmentPreparation$ = command(
         attachments: undefined,
       };
     }
-    waitUntil(attachmentRecords.rows);
+    waitUntil("read_attachment_records", attachmentRecords.rows);
     const stop = new AbortController();
     let finished = false;
     const result = set(
@@ -2583,7 +2584,7 @@ const startNormalSendAttachmentPreparation$ = command(
           if (!finished) {
             // An early exit cancels speculative I/O and retains its cleanup.
             stop.abort();
-            waitUntil(result);
+            waitUntil("cleanup_attachment_read", result);
           }
         },
       },
@@ -2624,13 +2625,13 @@ const startNormalSendReads$ = command(
     const { context } = graph;
     const existingThread =
       body.threadId === undefined ? undefined : get(graph.existingThread$);
-    waitUntil(settle(get(context.modelFacts$)));
+    waitUntil("read_model_facts", settle(get(context.modelFacts$)));
     // Existing sends normally fold the environment into input publication.
     if (existingThread === undefined) {
       set(preloadAgentRunContext$, context, signal);
     }
     const memberMetadata = get(context.memberMetadata$);
-    waitUntil(settle(memberMetadata));
+    waitUntil("read_member_metadata", settle(memberMetadata));
     args.enqueueTiming?.observeContextDependency(
       "chat_member_snapshot",
       existingThread ?? memberMetadata,
@@ -2656,7 +2657,7 @@ const startNormalSendReads$ = command(
         signal,
       ),
     );
-    waitUntil(chatRunSource);
+    waitUntil("read_chat_run_source", chatRunSource);
     const attachmentPreparation = set(
       startNormalSendAttachmentPreparation$,
       { ...args, context, existingThread, chatRunSource, templates },
@@ -2712,7 +2713,7 @@ const prepareNormalSendContext$ = command(
     const args = request;
     const models = settle(set(prepareNormalSendModels$, context, signal));
     args.enqueueTiming?.observeContextDependency("model_inputs", models);
-    waitUntil(models);
+    waitUntil("read_models", models);
     const existing = await existingThread;
     signal.throwIfAborted();
     const authorization = await authorize;
@@ -2808,6 +2809,7 @@ const publishPreparedNormalSend$ = command(
     // Schedule before observing abort; touch, realtime and the running-run
     // notice follow this pick's outcome.
     waitUntil(
+      "publish_enqueued_chat",
       set(
         publishEnqueuedNormalSend$,
         {
@@ -3054,6 +3056,7 @@ export const sendNormalEvent$ = command(
     }
     if (accepted?.getStartedTaskEventId) {
       waitUntil(
+        "refresh_get_started_task",
         set(refreshGetStartedTask$, accepted.getStartedTaskEventId, signal),
       );
     }
@@ -3439,6 +3442,7 @@ const handleInterruptSend$ = command(
     if (shouldDispatchCancelSideEffects(cancelResult)) {
       const backgroundSignal = new AbortController().signal;
       waitUntil(
+        "dispatch_cancel_side_effects",
         bestEffort(
           set(dispatchCancelSideEffects$, cancelResult, backgroundSignal),
         ),

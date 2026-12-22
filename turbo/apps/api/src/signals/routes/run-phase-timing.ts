@@ -41,6 +41,7 @@ const mark$ = command(async ({ get, set }, signal: AbortSignal) => {
   const telemetrySignal = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
   // Acceptance owns one bounded attempt, not delivery.
   waitUntil(
+    "record_run_phase",
     settleIncludingAbort(
       recordRunPhaseMark(auth, mark, receivedAt, telemetrySignal),
     ),

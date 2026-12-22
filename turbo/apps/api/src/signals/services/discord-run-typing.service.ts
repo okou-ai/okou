@@ -222,6 +222,7 @@ function scheduleTyping(
   const startedAt = now();
   // Status is cosmetic: it must never delay or fail admission or delivery.
   waitUntil(
+    "send_discord_typing",
     tapError(work, (error) => {
       recordTypingOutcome(context, "failed", {
         channelId,

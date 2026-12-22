@@ -69,6 +69,7 @@ const activateWechatConnection$ = command(
     await startWechatPoller(connectionId, generation, signal);
     // The binding succeeds independently of this one best-effort delivery.
     waitUntil(
+      "send_wechat_welcome",
       tapError(
         set(sendWechatWelcome$, connectionId, generation, signal),
         (error) => {

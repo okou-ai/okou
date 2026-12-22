@@ -52,6 +52,7 @@ export const chatThreadArchiveAndMuteRoutes: readonly RouteEntry[] =
       }
 
       waitUntil(
+        "sync_push_badge",
         set(synchronizeUserPushBadge$, userId, new AbortController().signal),
       );
       await publishThreadListChanged({ userId, orgId });
