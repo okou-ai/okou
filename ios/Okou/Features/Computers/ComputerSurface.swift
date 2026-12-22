@@ -156,9 +156,13 @@ private final class ComputerTerminalContainer: UIView {
       tools.heightAnchor.constraint(greaterThanOrEqualToConstant: OkouControl.minimumTarget),
       keyboardEdge, restingEdge
     ])
-    NotificationCenter.default.addObserver(
-      self, selector: #selector(keyboardWillChangeFrame(_:)),
-      name: UIResponder.keyboardWillChangeFrameNotification, object: nil)
+    let notifications = [
+      UIResponder.keyboardWillChangeFrameNotification, UIResponder.keyboardWillHideNotification
+    ]
+    for name in notifications {
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(keyboardWillChangeFrame(_:)), name: name, object: nil)
+    }
   }
 
   @available(*, unavailable)
