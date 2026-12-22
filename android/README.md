@@ -908,24 +908,31 @@ commits skip Android validation after release-context detection succeeds. The
 release workflow builds, signs and verifies its APK at the resolved release
 target. It consumes only native artifacts from its own run.
 
-Android CI, Release Please and manual APK builds call
+Android CI, Android Capture, Release Please and manual APK builds call
 [the Android Node workflow](../.github/workflows/android-node.yml) with the
 same commit used for APK assembly. Its read-only matrix prepares `arm64-v8a`,
 `armeabi-v7a`, `x86_64` and `x86` in parallel. Each job uploads its library as
-a three-day artifact for the current run. Device shards, Release smoke and
-signed builds wait for the matrix and pass the merged directory to Gradle
+a three-day artifact for the current run. Device shards, Release smoke,
+captures and signed builds wait for the matrix and pass the merged directory to Gradle
 via `okouNodeJniDir`. Gradle checks all four libraries during variant
 configuration. Only `arm64-v8a` libraries go into the Release APK.
 
-The three workflows cache each compressed library in the private R2 development
+The four workflows cache each compressed library in the private R2 development
 bucket at `android-gradle-dependencies/node-jni-v1/<sha256>.so.zst` under the
 existing 14-day lifecycle rule. GitHub Actions Cache keeps only the SHA-256
-of the compressed bytes, scoped by GitHub ref, ABI and build inputs. Each job
-verifies the download before decompression. A missing checksum, expired object,
-failed download or digest mismatch triggers a build with the pinned NDK and
-R2 sccache. Only a successful upload publishes a new checksum. An upload
-failure leaves the fresh library available to this run. Fork and Dependabot
-PRs build from source without R2 credentials.
+of the compressed bytes, scoped by GitHub ref, ABI and build inputs (including
+Cargo configuration files). Each job verifies the download before decompression.
+A missing checksum, expired object, failed download or digest mismatch triggers a
+build with the pinned NDK. Android Capture invokes `android-node.yml` with
+`read_only_cache: true` so captures never publish back into `node-jni-v1` or
+`refs/heads/main`'s Actions Cache; when `source_sha` differs from `github.sha`,
+the job enables R2 `sccache` only after verifying `source_sha` is an ancestor of
+`main` or the head of a non-Dependabot branch in this repository and refreshing
+`.github/actions/setup-r2-sccache/action.yml` from the trusted driver revision.
+For writable callers, only a successful upload publishes a new checksum, and an
+upload failure leaves the fresh library available to this run. Fork and Dependabot
+PRs, as well as reusable capture callers that omit R2 secrets, build from source
+without R2 credentials.
 
 Ordinary change selection includes
 Android sources/docs, CI inputs, Web semantic colors, and shared font/color-evaluator
@@ -1002,15 +1009,25 @@ from the repository root with GNU tar and zstd for offline transfer tests.
 
 ### Gradle Build Cache
 
-[Android](../.github/workflows/android.yml) shares per-entry Gradle Build Cache
-artifacts across `build`, `lint`, `build-test`, `instrumentation`, and
-`release-smoke` in the development R2 bucket at
+[Android](../.github/workflows/android.yml) and
+[Android Capture](../.github/workflows/android-capture.yml) share per-entry Gradle
+Build Cache artifacts across `build`, `lint`, `build-test`, `instrumentation`,
+`release-smoke`, and `capture` in the development R2 bucket at
 `android-gradle-dependencies/gradle-cache-v1/<gradle-key>` under the existing
 14-day lifecycle prefix.
 
-`android/scripts/r2-ci-cache.py` runs under the same trust boundary as
+`android/scripts/r2-ci-cache.py` runs under the same runner trust boundary as
 `setup-r2-sccache` (trusted same-repo non-Dependabot PRs, `merge_group`, and
-`main`) and writes entries immutably with `If-None-Match: *`.
+`main`) and writes entries immutably with `If-None-Match: *`. For Android Capture,
+`GH_TOKEN` is unset before spawning the detached proxy daemon, `r2-ci-cache.py` is
+fetched from the trusted driver revision, and Gradle disables client-side remote
+cache pushes (`OKOU_GRADLE_REMOTE_CACHE_PUSH=false`, appended after
+`start-gradle-proxy`; the proxy itself stays unchanged). Both the proxy and
+`gmd-avd-v1` snapshot authorization start only when `commit_sha` is verified as
+an ancestor of `main` or the head of a non-Dependabot repository branch
+(unverified/fork targets fall back to pre-target read-only `dependencies-v2` and
+`node-jni-v1` restores that exit before target code executes, plus a cold managed
+device).
 `start-gradle-proxy` runs a localhost-only (`127.0.0.1`) HTTP/1.1 SigV4 proxy
 in a dedicated step that holds the R2 credentials and exports
 `OKOU_GRADLE_REMOTE_CACHE_URL` and `OKOU_GRADLE_REMOTE_CACHE_PUSH=true` to
@@ -1021,9 +1038,9 @@ put, short-circuit, and error counters at job end.
 
 With `OKOU_ANDROID_CI_BUILD_CACHE`, Gradle caches Kotlin and Java compilation,
 KSP, per-module `lintAnalyze*` tasks, and cacheable artifact transforms.
-`lintReport*`, tests, formatting checks, and packaging still run on each runner.
-Capture, signing, and local builds do not set `OKOU_GRADLE_REMOTE_CACHE_URL`
-and never read or write the shared task cache.
+`lintReport*`, tests, capture scenarios, formatting checks, and packaging still
+run on each runner. Signing and local builds do not set
+`OKOU_GRADLE_REMOTE_CACHE_URL` and never read or write the shared task cache.
 
 Run `python3 -I android/scripts/r2-ci-cache.test.py` from the repository root
 for offline proxy and SigV4 tests.
