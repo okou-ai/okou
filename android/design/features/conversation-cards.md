@@ -251,10 +251,11 @@ the directory loads to keep card layout stable.
   policy refreshes, close to `Action unavailable` if a target connector
   disappears, and show `Request saved` for follow-up-free requests while all
   decisions still match (restoring `Review` if any timed grant expires).
-  If access changes during a save, recheck the permissions before the next
-  group or follow-up. Skip grants that now match. If a previous grant was
-  revoked, require a new review before continuing. A failed check cannot
-  send a message or repeat a write.
+  After each save, use the latest decisions for all requested permissions on
+  that connector. If access changed during the save, recheck the batch before
+  the next group or follow-up. Skip grants that now match. Require a new review
+  if a grant was revoked or expired and access is needed again. A failed check
+  cannot send a message or repeat a write.
   After a failed follow-up, keep `Continue` disabled while rechecking access
   or if the check fails. Restore `Review` if a permission is needed again.
   Otherwise, `Continue` retries only the message.
@@ -508,8 +509,8 @@ and a primary filled `Choose file` button:
 - Verify Cloud Browser preview statuses and aspect ratio, Remote device single
   and batch grants (including offline/reconnect transitions), builtin/custom
   connector auth modes and exclusive overlay locking, firewall batch review
-  during concurrent permission changes, retries after a grant is renewed or
-  revoked, and banking selection/revocation.
+  during permission changes on the same or another connector, retries after a
+  grant is renewed or revoked, and banking selection/revocation.
 - Clear an optional radio or dropdown choice while editing another answer.
   Verify the receipt after submitting that answer and after skipping all.
 - Verify Cloud Browser input forms, MCP inline/sheet forms and member

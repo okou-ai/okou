@@ -257,6 +257,32 @@ class ConnectorPolicyApprovalStoreTest {
     }
 
     @Test
+    fun saveResponseRevokingAnotherPermissionStopsTheBatchWithoutANotification() =
+        withPolicy { fixture, continuation, policy ->
+            fixture.authorizeGmail()
+            val sendMail = Permission(gmail.slug, "起草与发送邮件")
+            fixture.setFirewallGrant(gmail.slug, gmail.name, "allow")
+            val id = cardId(41)
+            val ready =
+                policy.activateReady(id, req(listOf(gmail, sendMail, calendar), "Check all"))
+            assertEquals(setOf(sendMail, calendar), ready.permissionsNeedingChange)
+
+            // The save response can show a concurrent revocation before the workspace event.
+            fixture.firewallWriteStatusForSlug = { slug ->
+                if (slug == gmail.slug) fixture.setFirewallGrant(slug, gmail.name, "deny")
+                null
+            }
+            policy.confirmPolicy(id, ready)
+            val updated = policy.awaitEntry(id) { it.phase == Phase.Ready || it.followup.isReceipt }
+            assertEquals(Phase.Ready, updated.phase)
+            assertEquals(setOf(gmail, calendar), updated.permissionsNeedingChange)
+            assertEquals(false, updated.permissions.single { it.permission == gmail }.allowed)
+            assertEquals(1, fixture.firewallWrites.size)
+            assertEquals(2, fixture.firewallReads.size)
+            assertTrue(continuation.accepted.isEmpty())
+        }
+
+    @Test
     fun grantRevokedDuringAnotherWriteRequiresReviewBeforeFollowup() =
         withPolicy { fixture, continuation, policy ->
             fixture.authorizeGmail()

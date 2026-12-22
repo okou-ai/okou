@@ -579,26 +579,23 @@ internal constructor(
                 throw ApiFailure.IncompatibleResponse()
             }
             val current = entries.value.getValue(id)
-            book.put(
-                id,
-                current.withPermissions(
-                    current.permissions.map { row ->
-                        if (row.permission.slug == slug && row.permission.name in permissions)
-                            row.copy(grant = rules[row.permission.name])
-                        else row
-                    },
-                ),
-            )
+            // The response covers every grant for this connector, including concurrent edits.
+            val rows =
+                current.permissions.map { row ->
+                    if (row.permission.slug == slug) row.copy(grant = rules[row.permission.name])
+                    else row
+                }
+            val saved = book.put(id, current.withPermissions(rows))
             val needsFollowup = review.request.prompt != null && watch?.outcome?.isReceipt != true
             if (remaining.isEmpty() && !needsFollowup) return
-            while (book.cards.takePending(id)) {
-                val checked = recheckPermissions(id)
+            do {
+                val checked = if (book.cards.takePending(id)) recheckPermissions(id) else saved
                 if (checked.phase != Phase.Applying) return
                 val needed = checked.permissionsNeedingChange
                 // Only the unsaved part of the original decision is still approved.
                 if (!remaining.containsAll(needed)) return
                 remaining.retainAll(needed)
-            }
+            } while (book.cards.hasPending(id))
         }
     }
 
