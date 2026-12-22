@@ -1,6 +1,8 @@
 package ai.okou.android.chat
 
 import ai.okou.android.workflows.ComposerWorkflow
+import ai.okou.android.workflows.ComposerWorkflowSnapshot
+import ai.okou.android.workflows.WorkflowRepository
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.ui.text.TextRange
 
@@ -62,6 +64,8 @@ internal fun insertWorkflow(
     val cursor = prefix.length + command.length + if (suffix.startsWith(' ')) 1 else 0
     return ComposerDraftText(prefix + command + suffix, TextRange(cursor))
 }
+
+internal fun WorkflowRepository.accepted(text: String) = recordUse(sentWorkflowNames(text))
 
 internal fun sentWorkflowNames(text: String): Set<String> {
     if ('/' !in text) return emptySet()

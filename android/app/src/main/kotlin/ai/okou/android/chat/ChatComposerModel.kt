@@ -7,6 +7,7 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.settings.DefaultModelOptions
+import ai.okou.android.workflows.WorkflowRepository
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,6 +33,7 @@ class ChatComposerModel(
     private val chatList: ChatListModel? = null,
     onMessageAccepted: () -> Unit = {},
     projectExpansion: ProjectExpansionModel? = null,
+    internal val workflowCatalog: WorkflowRepository? = null,
 ) : ViewModel() {
     internal val acceptsAttachments = service?.attachmentService != null
     internal val canStageAttachments = service == null || service.attachmentService != null
@@ -52,16 +54,6 @@ class ChatComposerModel(
         scopeHash(
             listOf(workspaceStorageKey, identity.sessionId, identity.authorizationScope),
         )
-    internal val workflowCatalog =
-        service?.composerWorkflowService?.let {
-            ComposerWorkflowCatalog(
-                it,
-                store.workflowCacheFile(identity),
-                viewModelScope,
-                authorized,
-                onFailure,
-            )
-        }
     private val connection =
         ChatComposerOwner.Connection(
             service,

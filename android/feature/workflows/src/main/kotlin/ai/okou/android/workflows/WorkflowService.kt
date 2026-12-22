@@ -35,14 +35,23 @@ data class WorkflowShadow(
 )
 
 data class WorkflowCatalogItem(
-    val id: String,
-    val name: String,
-    val displayName: String?,
-    val description: String?,
+    val command: ComposerWorkflow,
     val visibility: WorkflowVisibility,
     val canManage: Boolean,
     val shadowedBy: WorkflowShadow? = null,
 ) {
+    val id
+        get() = command.id
+
+    val name
+        get() = command.name
+
+    val displayName
+        get() = command.displayName
+
+    val description
+        get() = command.description
+
     val canUse: Boolean
         get() = shadowedBy == null
 }
@@ -70,10 +79,7 @@ interface ComposerWorkflowService {
 
 internal fun WorkflowSummary.toCatalogItem(): WorkflowCatalogItem =
     WorkflowCatalogItem(
-        id = id,
-        name = name,
-        displayName = displayName,
-        description = description,
+        command = ComposerWorkflow(id, name, displayName, description),
         visibility =
             when (visibility) {
                 WorkflowSummaryVisibility.PRIVATE -> WorkflowVisibility.Private

@@ -36,6 +36,7 @@ import ai.okou.android.api.generated.workflows.WorkflowDetail
 import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
 import ai.okou.android.api.generated.workflows.WorkflowRunResponse
 import ai.okou.android.api.generated.workflows.WorkflowSummary
+import ai.okou.android.api.generated.workflows.WorkflowSummaryShadowedBy
 import ai.okou.android.api.generated.workflows.WorkflowSummaryVisibility
 import ai.okou.android.api.generated.workflows.WorkspaceWorkflowAutomations
 import ai.okou.android.api.generated.workflows.WorkspaceWorkflowAutomationsItem
@@ -86,7 +87,6 @@ internal abstract class WorkflowModelTestFixture {
         onSessionFailure: (Exception) -> Unit = { throw it },
         immediate: Boolean = false,
         afterClear: (Service) -> Unit = {},
-        onCatalogChanged: () -> Unit = {},
         action: suspend WorkflowTestScope.() -> Unit,
     ) = runTest {
         Dispatchers.setMain(
@@ -104,7 +104,6 @@ internal abstract class WorkflowModelTestFixture {
                             WorkflowService(service),
                             authorized,
                             onSessionFailure,
-                            onCatalogChanged = onCatalogChanged,
                         ) {
                             testScheduler.currentTime
                         }
@@ -172,6 +171,9 @@ internal abstract class WorkflowModelTestFixture {
     ) {
         val ui
             get() = model.state.value
+
+        val commands
+            get() = model.repository.state.value.snapshot?.workflows
 
         val workflowId
             get() = service.summary.id
@@ -484,9 +486,11 @@ internal abstract class WorkflowModelTestFixture {
                 updateInstructions = { _, _ -> deferred.await() }
             }
 
-        override suspend fun composerWorkflows() = error("unused")
+        var commandRead: suspend () -> List<ComposerWorkflow> = { error("Unexpected command read") }
 
-        override suspend fun recentComposerWorkflows() = error("unused")
+        override suspend fun composerWorkflows() = commandRead()
+
+        override suspend fun recentComposerWorkflows() = listOf(summary.id)
 
         override suspend fun recordComposerWorkflowUse(ids: List<String>) = error("unused")
 
@@ -1832,38 +1836,39 @@ internal class WorkflowModelTest : WorkflowModelTestFixture() {
 
 internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
     @Test
-    fun commandSuggestionsRefreshOnlyWhenTheConfirmedLabelChanges() {
-        var refreshes = 0
-        workflowTest(onCatalogChanged = { refreshes++ }) {
-            openWorkflow()
-            editAndSave(editableInstructions().withInstruction("New steps"))
-            assertEquals(0, refreshes)
+    fun commandContentFollowsTheReceiptEvenAfterLeavingTheDetail() = workflowTest {
+        openWorkflow()
+        val initial = catalogList.single().command
+        editAndSave(editableInstructions().withInstruction("New steps"))
+        assertEquals(listOf(initial), commands)
 
-            val edit = editableInstructions()
-            editAndSave(edit.copy(value = edit.value.copy(purpose = "Check release notes")))
-            assertEquals(1, refreshes)
+        val edit = editableInstructions()
+        editAndSave(edit.copy(value = edit.value.copy(purpose = "Check release notes")))
+        val updated = initial.copy(description = "Check release notes")
+        assertEquals(listOf(updated), commands)
 
-            val save = service.holdSave()
-            val rename = editableInstructions()
-            editAndSave(rename.copy(value = rename.value.copy(title = "Renamed")))
-            selectAndRun(null)
-            assertEquals(1, refreshes)
-            completeAndRun(save, service.detail.copy(displayName = "Renamed"))
-            assertEquals(2, refreshes)
-        }
+        val save = service.holdSave()
+        val rename = editableInstructions()
+        editAndSave(rename.copy(value = rename.value.copy(title = "Renamed")))
+        val directory = service.holdCatalog()
+        selectAndRun(null)
+        assertEquals(listOf(updated), commands)
+        completeAndRun(save, service.detail.copy(displayName = "Renamed"))
+        assertEquals(listOf(updated.copy(displayName = "Renamed")), commands)
+        completeAndRun(directory, emptyList())
+        assertEquals(emptyList<ComposerWorkflow>(), commands)
     }
 
     @Test
-    fun aLostSaveResponseRefreshesSuggestionsOnceWhenTheNewTitleArrives() {
+    fun aLostSaveResponseAdoptsTheConfirmedTitleInEitherReadOrder() {
         for (catalogFirst in listOf(false, true)) {
-            var refreshes = 0
-            workflowTest(onCatalogChanged = { refreshes++ }) {
+            workflowTest {
                 openWorkflow()
                 service.updateInstructions = { _, _ -> throw networkError() }
                 val edit = editableInstructions()
                 editAndSave(edit.copy(value = edit.value.copy(title = "Renamed")))
                 assertNotNull(ui.issue)
-                assertEquals(0, refreshes)
+                assertEquals(service.summary.displayName, commands?.single()?.displayName)
 
                 val detail = service.holdDetail()
                 val catalog = service.holdCatalog()
@@ -1874,9 +1879,127 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
                 if (!catalogFirst) completeAndRun(catalog, renamed)
                 assertEquals("Renamed", ui.detail?.displayName)
                 assertNull(ui.issue)
-                assertEquals(1, refreshes)
+                assertEquals("Renamed", commands?.single()?.displayName)
             }
         }
+    }
+
+    @Test
+    fun returningToTheDirectoryAfterALostSaveUpdatesTheFirstCommandQuery() = workflowTest {
+        openWorkflow()
+        service.updateInstructions = { _, _ -> throw networkError() }
+        val edit = editableInstructions()
+        editAndSave(edit.copy(value = edit.value.copy(title = "Renamed")))
+        assertNotNull(ui.issue)
+        model.clearEdit()
+        service.catalogRead = { listOf(service.summary.copy(displayName = "Renamed")) }
+        selectAndRun(null)
+        assertNull(ui.detail)
+        assertEquals("Renamed", commands?.single()?.displayName)
+    }
+
+    @Test
+    fun searchConfirmsAClearedPurposeWithoutOpeningADetailOrRequestingCommands() = workflowTest {
+        val previous = catalogList.single().command.copy(description = "Old purpose")
+        service.commandRead = { listOf(previous) }
+        model.repository.refresh()
+        runCurrent()
+        assertEquals(listOf(previous), commands)
+        assertEquals(0, service.catalogReads)
+        val directory = service.holdCatalog()
+        openSearch()
+        service.commandRead = { error("The pending directory already covers commands") }
+        model.repository.refresh()
+        runCurrent()
+        completeAndRun(directory, summaryList)
+        assertEquals(listOf(previous.copy(description = null)), commands)
+        assertEquals(listOf(workflowId), model.repository.state.value.snapshot?.recent)
+        assertEquals(0, service.detailReads)
+        assertEquals(0, service.ruleReads)
+        assertEquals(0, service.connectionReads)
+    }
+
+    @Test
+    fun commandRefreshKeepsCachedManagementFieldsButDoesNotRenewThem() = workflowTest {
+        openWorkflow()
+        showDirectory(false)
+        val renamed = catalogList.single().command.copy(displayName = "New name")
+        service.commandRead = { listOf(renamed) }
+        model.repository.refresh()
+        runCurrent()
+        val directory = service.holdCatalog()
+        val detail = service.holdDetail()
+        showDirectory()
+        assertEquals(listOf(catalogList.single().copy(command = renamed)), ui.catalog)
+        assertEquals(renamed.displayName, ui.detail?.displayName)
+        completeAndRun(directory, summaryList)
+        completeAndRun(detail, service.detail)
+        showDirectory(false)
+        advance(10 * 60 * 1000L + 1)
+        model.repository.refresh()
+        runCurrent()
+        val _ = service.holdCatalog()
+        val _ = service.holdDetail()
+        showDirectory()
+        assertNull(ui.catalog)
+        assertNull(ui.detail)
+        assertEquals(listOf(renamed), commands)
+    }
+
+    @Test
+    fun leavingSearchDoesNotCancelAWaitingChatQuery() = workflowTest {
+        val _ = service.holdCatalog()
+        openSearch()
+        val command = catalogList.single().command
+        service.commandRead = { listOf(command) }
+        model.repository.refresh()
+        runCurrent()
+        assertNull(commands)
+        model.searchVisibilityChanged(false)
+        runCurrent()
+        assertEquals(listOf(command), commands)
+        assertEquals(1, service.catalogReads)
+        assertNull(ui.catalog)
+    }
+
+    @Test
+    fun aLateCommandResponseCannotRestoreAWorkflowAfterTheDetailReturns404() = workflowTest {
+        openWorkflow()
+        val original = checkNotNull(commands)
+        val response = CompletableDeferred<List<ComposerWorkflow>>()
+        service.commandRead = { withContext(NonCancellable) { response.await() } }
+        model.repository.refresh()
+        runCurrent()
+        service.detailRead = { throw httpError(404) }
+        model.select(workflowId, WorkflowTab.Automations)
+        runCurrent()
+        assertEquals(emptyList<ComposerWorkflow>(), commands)
+        completeAndRun(response, original)
+        assertEquals(emptyList<ComposerWorkflow>(), commands)
+        assertTrue(ui.catalog.orEmpty().isEmpty())
+    }
+
+    @Test
+    fun deletingAPrivateOverrideWaitsForConfirmationOfTheSharedCommand() = workflowTest {
+        val mine = service.summary
+        val shared =
+            mine.copy(
+                id = "shared",
+                displayName = "Team review",
+                visibility = WorkflowSummaryVisibility.PUBLIC,
+                canManage = false,
+                shadowedBy = WorkflowSummaryShadowedBy(mine.id, mine.name, mine.displayName),
+            )
+        service.catalogRead = { listOf(shared, mine) }
+        openWorkflow()
+        assertEquals(listOf(mine.toCatalogItem().command), commands)
+        val refresh = service.holdCatalog()
+        service.deleteFlow = {}
+        model.deleteWorkflow(mine.id)
+        runCurrent()
+        assertEquals(emptyList<ComposerWorkflow>(), commands)
+        completeAndRun(refresh, listOf(shared.copy(shadowedBy = null)))
+        assertEquals(listOf(shared.toCatalogItem().command), commands)
     }
 
     @Test

@@ -10,6 +10,19 @@ and [ten-minute catalog memory cache](../shared/state-and-feedback.md#catalog-me
 Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
 `filter_list` [secondary-filter menu](../shared/components.md#search-bars-and-filters).
 
+Share one directory within the authorized workspace. Search and management
+load the visible workflow summaries, including same-name overrides. Chat uses
+the available commands from that directory. When only chat needs a refresh,
+request just the ID, command, display name and purpose. Reuse an in-flight
+directory read. A command refresh cannot establish management permissions or
+extend the lifetime of cached details. Keep only command fields and confirmed
+recent IDs on disk.
+
+Apply confirmed labels to the next query even if the detail was closed before
+the response arrived. Retire a deleted or inaccessible workflow immediately.
+When a private override disappears, wait for confirmation of the shared
+command before offering it. Keep the recent order associated with workflow IDs.
+
 - **Grouping:** In `All` scope (blank or searching), split matching workflows
   into two segmented groups—`Only me` above `Workspace shared`—omitting empty
   groups. Show purpose, visibility, and trigger per row (single-trigger icons:

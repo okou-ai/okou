@@ -11,6 +11,8 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.workspaceStorageKey
 import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workflows.ComposerWorkflowService
+import ai.okou.android.workflows.ComposerWorkflowSnapshot
+import ai.okou.android.workflows.WorkflowRepository
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
@@ -564,12 +566,12 @@ class ComposerJournalRecoveryTest {
     private fun CoroutineScope.workflowCatalog(
         service: ComposerWorkflowService,
         file: File = temporary.newFile(),
-    ) = ComposerWorkflowCatalog(service, file, this, { true }, { throw it })
+    ) = WorkflowRepository(service, file, this, { true }, { throw it })
 
     private suspend fun withWorkflowCatalog(
         service: ComposerWorkflowService,
         file: File = temporary.newFile(),
-        block: suspend CoroutineScope.(ComposerWorkflowCatalog) -> Unit = {},
+        block: suspend CoroutineScope.(WorkflowRepository) -> Unit = {},
     ) = coroutineScope {
         val catalog = workflowCatalog(service, file)
         catalog.refresh()

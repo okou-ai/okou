@@ -27,6 +27,7 @@ import ai.okou.android.state.rememberDraftAttachmentsOpen
 import ai.okou.android.state.rememberJournalEditor
 import ai.okou.android.state.rememberUploadedAttachmentReturn
 import ai.okou.android.workflows.ComposerWorkflow
+import ai.okou.android.workflows.WorkflowDirectoryState
 import ai.okou.android.workspaceListPaneWidth
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -619,7 +620,7 @@ internal fun ChatComposerField(
     val workflowCatalog = model.workflowCatalog
     val workflowState =
         key(workflowCatalog) {
-            workflowCatalog?.state?.collectAsStateWithLifecycle()?.value ?: ComposerWorkflowState()
+            workflowCatalog?.state?.collectAsStateWithLifecycle()?.value ?: WorkflowDirectoryState()
         }
     val canSuggest = editingEnabled && anyEditorFocused && !dismissChatOptions
     val mentionToken =
@@ -1954,7 +1955,7 @@ private sealed interface ActiveComposerSuggestion {
 
     data class Workflow(
         override val heightLimit: Int,
-        val state: ComposerWorkflowState,
+        val state: WorkflowDirectoryState,
         val candidates: WorkflowCandidates,
         val position: LazyListState,
         val highlighted: String?,

@@ -1,11 +1,9 @@
-package ai.okou.android.chat
+package ai.okou.android.workflows
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
 import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.api.retryBoundedRead
-import ai.okou.android.workflows.ComposerWorkflow
-import ai.okou.android.workflows.ComposerWorkflowService
 import android.util.AtomicFile
 import java.io.File
 import java.io.IOException
@@ -14,6 +12,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -25,50 +25,135 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 
 @Serializable
-internal data class ComposerWorkflowSnapshot(
+data class ComposerWorkflowSnapshot(
     val workflows: List<ComposerWorkflow>,
     val recent: List<String>,
 )
 
-internal data class ComposerWorkflowState(
+data class WorkflowDirectoryState(
     val snapshot: ComposerWorkflowSnapshot? = null,
     val failed: Boolean = false,
     // A stopped collector can miss the denial and see only a subsequent successful read.
     val accessGeneration: Long = 0,
+    internal val catalog: List<WorkflowCatalogItem>? = null,
 )
 
-/** The attached workspace owns these reads and recent uses independently of chat delivery. */
-internal class ComposerWorkflowCatalog(
+/** One directory per authorized workspace. Only command fields and confirmed recents reach disk. */
+class WorkflowRepository(
     private val service: ComposerWorkflowService,
-    private val file: File,
+    private val file: File?,
     private val scope: CoroutineScope,
     private val authorized: () -> Boolean,
     private val report: (Exception) -> Unit,
 ) {
-    private val mutable = MutableStateFlow(ComposerWorkflowState())
+    private val mutable = MutableStateFlow(WorkflowDirectoryState())
     val state = mutable.asStateFlow()
     private val cacheUpdates = Mutex()
     private val recentUpdates = Mutex()
-    private var catalogRead: Job? = null
+    private var commandRead: Job? = null
+    internal val catalogRead = WorkflowRangeRead()
+    internal val catalog
+        get() = state.value.catalog
+
     private var recentRead: Job? = null
     private var hydrated = false
     private var confirmedRecent = emptyList<String>()
     private val recentGeneration = AtomicLong(0L)
 
-    fun invalidate() {
-        if (!authorized()) return
-        catalogRead?.cancel()
+    internal fun catalogOnEntry(): List<WorkflowCatalogItem>? {
+        if (!catalogRead.isFresh && catalog != null) {
+            // The management range expires independently of the persisted commands.
+            mutable.value = state.value.copy(catalog = null)
+        }
+        return catalog
+    }
+
+    // A management read covers the entire visible workspace, including shadowed rows.
+    // A command read cannot supply visibility, ownership or evidence of a deletion.
+    internal fun replaceCatalog(
+        directory: List<WorkflowCatalogItem>,
+        updates: Map<String, WorkflowDirectoryUpdate?>,
+    ): List<WorkflowCatalogItem> {
+        val rows =
+            if (updates.isEmpty()) directory
+            else
+                directory.mapNotNull { row ->
+                    if (row.id in updates) updates[row.id]?.applyTo(row) else row
+                }
+        val ids = rows.mapTo(mutableSetOf()) { it.id }
+        val removed = state.value.snapshot?.workflows?.any { it.id !in ids } == true
+        publish(rows, rows.commands(), removed)
+        commandRead?.cancel()
+        return rows
+    }
+
+    internal fun update(id: String, update: WorkflowDirectoryUpdate?) {
+        val rows = catalog?.mapNotNull { if (it.id == id) update?.applyTo(it) else it }
+        val commands =
+            rows?.commands()
+                ?: state.value.snapshot?.workflows?.mapNotNull {
+                    if (it.id == id) update?.applyTo(it) else it
+                }
+        if (commands == null) {
+            // A single detail cannot seed a complete list. Restart only an outstanding cold read.
+            if (commandRead?.isActive == true) {
+                commandRead?.cancel()
+                val _ = refreshCatalog()
+            }
+            return
+        }
+        val changed = update == null || commands != state.value.snapshot?.workflows
+        publish(rows, commands, removed = update == null)
+        if (changed) commandRead?.cancel()
+    }
+
+    internal fun clear() {
+        commandRead?.cancel()
         recentRead?.cancel()
+        val _ = recentGeneration.incrementAndGet()
         hydrated = true
-        mutable.value = ComposerWorkflowState(accessGeneration = mutable.value.accessGeneration + 1)
+        mutable.value =
+            WorkflowDirectoryState(
+                failed = true,
+                accessGeneration = state.value.accessGeneration + 1,
+            )
         confirmedRecent = emptyList()
-        scope.launch {
-            cacheUpdates.withLock {
-                if (authorized() && mutable.value.snapshot == null)
-                    withContext(cacheIo) { AtomicFile(file).delete() }
+        persist()
+    }
+
+    private fun publish(
+        rows: List<WorkflowCatalogItem>?,
+        commands: List<ComposerWorkflow>,
+        removed: Boolean,
+    ) {
+        val current = state.value
+        val snapshot = ComposerWorkflowSnapshot(commands, current.snapshot?.recent.orEmpty())
+        mutable.value =
+            WorkflowDirectoryState(
+                snapshot = snapshot,
+                catalog = rows,
+                accessGeneration = current.accessGeneration + if (removed) 1 else 0,
+            )
+        if (current.snapshot != snapshot) persist()
+    }
+
+    private fun receiveCommands(commands: List<ComposerWorkflow>) {
+        // Retain management metadata only when the server still offers the same commands.
+        // Never infer the new owner or visibility of a same-name replacement.
+        val rows = catalog?.let { current ->
+            val byId = commands.associateBy { it.id }
+            if (current.count { it.canUse } != byId.size) return@let null
+            current.map { row ->
+                if (row.canUse) {
+                    row.copy(command = byId[row.id] ?: return@let null)
+                } else {
+                    val shadow = checkNotNull(row.shadowedBy)
+                    val owner = byId[shadow.id] ?: return@let null
+                    row.copy(shadowedBy = WorkflowShadow(owner.id, owner.name, owner.displayName))
+                }
             }
         }
-        refresh()
+        publish(rows, commands, removed = false)
     }
 
     fun refresh() {
@@ -114,11 +199,17 @@ internal class ComposerWorkflowCatalog(
 
     private fun refreshCatalog(): Job? {
         if (!authorized()) return null
-        val pending = catalogRead
-        if (pending?.isActive == true) return pending
+        commandRead
+            ?.takeIf { it.isActive }
+            ?.let {
+                return it
+            }
         mutable.value = mutable.value.copy(failed = false)
         return scope
             .launch {
+                // A successful directory read publishes commands and cancels this job. If the
+                // directory closes or fails instead, the composer still needs its own answer.
+                catalogRead.job?.join()
                 hydrate()
                 val failure =
                     retryBoundedRead(authorized) {
@@ -131,47 +222,28 @@ internal class ComposerWorkflowCatalog(
                                 reportSessionFailure(error)
                                 return@retryBoundedRead error
                             }
-                        cacheUpdates.withLock {
-                            if (!authorized()) return@withLock
-                            val current = mutable.value
-                            val recent = current.snapshot?.recent.orEmpty()
-                            mutable.value =
-                                current.copy(
-                                    snapshot = ComposerWorkflowSnapshot(workflows, recent),
-                                    failed = false,
-                                )
-                            save(ComposerWorkflowSnapshot(workflows, confirmedRecent))
-                        }
+                        currentCoroutineContext().ensureActive()
+                        if (authorized()) receiveCommands(workflows)
                         null
                     }
-                if (failure == null) return@launch
-                cacheUpdates.withLock {
-                    if (!authorized()) return@withLock
-                    if (failure is ApiFailure.Http && failure.status in setOf(403, 404)) {
-                        mutable.value =
-                            ComposerWorkflowState(
-                                failed = true,
-                                accessGeneration = mutable.value.accessGeneration + 1,
-                            )
-                        confirmedRecent = emptyList()
-                        withContext(cacheIo) { AtomicFile(file).delete() }
-                    } else {
-                        mutable.value = mutable.value.copy(failed = true)
-                    }
+                if (failure == null || !authorized()) return@launch
+                currentCoroutineContext().ensureActive()
+                if (failure is ApiFailure.Http && failure.status in setOf(403, 404)) {
+                    clear()
+                } else {
+                    mutable.value = mutable.value.copy(failed = true)
                 }
             }
-            .also { catalogRead = it }
+            .also { commandRead = it }
     }
 
-    fun accepted(text: String) {
-        if (!authorized()) return
-        val commands = sentWorkflowNames(text)
-        if (commands.isEmpty()) return
+    fun recordUse(commands: Set<String>) {
+        if (!authorized() || commands.isEmpty()) return
         scope.launch {
             hydrate()
             recentUpdates.withLock {
-                val pending = catalogRead
-                if (pending?.isActive == true) pending.join()
+                val pending = commandRead?.takeIf { it.isActive } ?: catalogRead.job
+                if (pending != null) pending.join()
                 else if (
                     mutable.value.snapshot?.workflows.orEmpty().count { it.name in commands } <
                         commands.size
@@ -180,7 +252,7 @@ internal class ComposerWorkflowCatalog(
                 val snapshot = mutable.value.snapshot ?: return@withLock
                 val ids = snapshot.workflows.filter { it.name in commands }.map { it.id }
                 if (!authorized() || ids.isEmpty()) return@withLock
-                recentGeneration.incrementAndGet()
+                val generation = recentGeneration.incrementAndGet()
                 val recent =
                     try {
                         service.recordComposerWorkflowUse(ids)
@@ -188,10 +260,11 @@ internal class ComposerWorkflowCatalog(
                         throw cancelled
                     } catch (error: Exception) {
                         reportSessionFailure(error)
-                        updateRecent((ids + snapshot.recent).distinct(), confirmed = false)
+                        if (generation == recentGeneration.get())
+                            updateRecent((ids + snapshot.recent).distinct(), confirmed = false)
                         return@withLock
                     }
-                updateRecent(recent, confirmed = true)
+                if (generation == recentGeneration.get()) updateRecent(recent, confirmed = true)
             }
         }
     }
@@ -213,8 +286,8 @@ internal class ComposerWorkflowCatalog(
         if (error.isWorkspaceSessionFailure()) report(error)
     }
 
-    private suspend fun hydrate() = cacheUpdates.withLock {
-        if (hydrated || !authorized()) return@withLock
+    internal suspend fun hydrate() = cacheUpdates.withLock {
+        if (hydrated || !authorized() || file == null) return@withLock
         val saved =
             withContext(cacheIo) {
                 try {
@@ -229,14 +302,31 @@ internal class ComposerWorkflowCatalog(
             }
         if (!hydrated && authorized() && saved != null) {
             confirmedRecent = saved.recent
-            mutable.value = ComposerWorkflowState(saved)
+            val current = state.value
+            val restored = current.snapshot?.copy(recent = saved.recent) ?: saved
+            mutable.value = current.copy(snapshot = restored)
         }
         hydrated = true
     }
 
-    private suspend fun save(snapshot: ComposerWorkflowSnapshot) {
+    private fun persist() {
+        if (file == null) return
+        scope.launch {
+            hydrate()
+            cacheUpdates.withLock {
+                if (authorized()) save(state.value.snapshot?.copy(recent = confirmedRecent))
+            }
+        }
+    }
+
+    private suspend fun save(snapshot: ComposerWorkflowSnapshot?) {
+        if (file == null) return
         withContext(cacheIo) {
             val atomic = AtomicFile(file)
+            if (snapshot == null) {
+                atomic.delete()
+                return@withContext
+            }
             try {
                 val output = atomic.startWrite()
                 try {
@@ -256,4 +346,8 @@ internal class ComposerWorkflowCatalog(
         // Replacement sessions with the same scope can reopen the same atomic file.
         val cacheIo = Dispatchers.IO.limitedParallelism(1)
     }
+}
+
+private fun List<WorkflowCatalogItem>.commands() = mapNotNull {
+    if (it.canUse) it.command else null
 }

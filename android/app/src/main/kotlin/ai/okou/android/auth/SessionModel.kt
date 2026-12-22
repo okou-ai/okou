@@ -1108,21 +1108,6 @@ class SessionModel(
                         },
                     )
                 }
-                val composer = store.workspaceModel {
-                    ChatComposerModel(
-                        owner,
-                        composerJournal,
-                        identity,
-                        { current(ticket, snapshot) },
-                        { workspaceFailure(ticket, snapshot, it) },
-                        chats::refreshAfterSend,
-                        recovery,
-                        chats.history,
-                        chats,
-                        onMessageAccepted = { mutableMessageAccepted.tryEmit(Unit) },
-                        projectExpansion = projectExpansion,
-                    )
-                }
                 val forYou =
                     cached?.forYou ?: store.forYou(owner, chats, forYouComposer, ticket, snapshot)
                 val entries =
@@ -1137,6 +1122,22 @@ class SessionModel(
                             ticket,
                             snapshot,
                         )
+                val composer = store.workspaceModel {
+                    ChatComposerModel(
+                        owner,
+                        composerJournal,
+                        identity,
+                        { current(ticket, snapshot) },
+                        { workspaceFailure(ticket, snapshot, it) },
+                        chats::refreshAfterSend,
+                        recovery,
+                        chats.history,
+                        chats,
+                        onMessageAccepted = { mutableMessageAccepted.tryEmit(Unit) },
+                        projectExpansion = projectExpansion,
+                        workflowCatalog = entries.workflows?.repository,
+                    )
+                }
                 val featureSwitches = store.workspaceFeatureSwitches(owner, ticket, snapshot)
                 val connectorAuthorization =
                     owner.connectors?.let { service ->
@@ -1781,10 +1782,7 @@ class SessionModel(
                             chats.chatChanges.mapNotNull {
                                 if (it.skillImport || it.resync) Unit else null
                             },
-                        onCatalogChanged = {
-                            if (current(ticket, snapshot))
-                                mutable.value.ready?.composer?.workflowCatalog?.invalidate()
-                        },
+                        commandCache = composerJournal.workflowCacheFile(identity),
                     )
                 }
             }

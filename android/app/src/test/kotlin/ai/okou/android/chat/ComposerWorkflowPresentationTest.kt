@@ -9,6 +9,7 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.desc
+import ai.okou.android.jsonResponse
 import ai.okou.android.tag
 import ai.okou.android.text
 import ai.okou.android.waitExists
@@ -17,6 +18,9 @@ import ai.okou.android.withTestFontScale
 import ai.okou.android.withTouchModeDisabled
 import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workflows.ComposerWorkflowService
+import ai.okou.android.workflows.ComposerWorkflowSnapshot
+import ai.okou.android.workflows.WorkflowModel
+import ai.okou.android.workflows.WorkflowRepository
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -64,6 +68,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +77,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -231,6 +237,48 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
             assertEquals(listOf(alpha), picker.catalog.state.value.snapshot?.workflows)
             text("/deploy-alpha").assertIsDisplayed()
             text("/deploy-beta").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun firstSlashUsesTheDirectoryResultAndKeepsOnlyCommandFieldsOnDisk() {
+        val id = ComposerWorkflowApiFixture.ReviewId
+        withComposer(
+            prepare = { fixture, workflows, file ->
+                val _ = file.parentFile?.mkdirs()
+                file.writeText(
+                    """{"workflows":[{"id":"$id","name":"review-changes","displayName":"Before","description":null}],"recent":["$id"]}""",
+                )
+                fixture.chats.searchWorkflows = {
+                    jsonResponse(
+                        """[{"id":"$id","name":"review-changes","displayName":"After","description":null,"visibility":"private","ownerUserId":"user-a","createdAt":"2026-04-01T12:00:00.000Z","canManage":true,"canPublish":true,"official":null,"shadowedBy":null,"importSource":null}]""",
+                    )
+                }
+                compose.runOnUiThread {
+                    workflows.foregroundChanged(true)
+                    workflows.searchVisibilityChanged(true)
+                }
+                awaitMain { workflows.state.value.catalog?.singleOrNull()?.displayName == "After" }
+                compose.runOnUiThread { workflows.searchVisibilityChanged(false) }
+                val job = checkNotNull(workflows.viewModelScope.coroutineContext[Job])
+                awaitMain { job.children.none { it.isActive } }
+                val saved = Json.decodeFromString<ComposerWorkflowSnapshot>(file.readText())
+                assertEquals(listOf(id), saved.recent)
+                assertEquals("After", saved.workflows.single().displayName)
+            },
+        ) { model, _ ->
+            tag("message_input").performClick().performTextInput("/")
+            waitExists(hasText("After"), 5_000)
+            // The ordinary background refresh must not change the first visible query.
+            awaitMain {
+                model.workflowCatalog?.state?.value?.snapshot?.workflows?.any {
+                    it.displayName == "Review changes"
+                } == true
+            }
+            text("After").assertIsDisplayed()
+            text("Before").assertDoesNotExist()
+            tag("message_input").performTextInput("review")
+            waitExists(hasText("Review changes · Review the current changes"), 5_000)
         }
     }
 
@@ -495,13 +543,33 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
         }
     }
 
-    private fun withComposer(test: (ChatComposerModel, SnackbarHostState) -> Unit) {
+    private fun withComposer(
+        prepare: (ComposerApiFixture, WorkflowModel, File) -> Unit = { _, _, _ -> },
+        test: (ChatComposerModel, SnackbarHostState) -> Unit,
+    ) {
         ComposerApiFixture().use { fixture ->
             ComposerWorkflowApiFixture(fixture).apply { recent = emptyList() }
             val journal = ComposerJournalStore(compose.activity, temporary.root)
             val owners = ViewModelStore()
             var modelJob: Job? = null
             try {
+                val file = journal.workflowCacheFile(fixture.identity)
+                val workflows = compose.runOnUiThread {
+                    ViewModelProvider.create(
+                            owners,
+                            viewModelFactory {
+                                initializer {
+                                    WorkflowModel(
+                                        fixture.service.workflowService,
+                                        { true },
+                                        { throw it },
+                                        commandCache = file,
+                                    )
+                                }
+                            },
+                        )[WorkflowModel::class.java]
+                }
+                prepare(fixture, workflows, file)
                 val model = compose.runOnUiThread {
                     ViewModelProvider.create(
                             owners,
@@ -514,6 +582,7 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
                                         { true },
                                         {},
                                         {},
+                                        workflowCatalog = workflows.repository,
                                     )
                                 }
                             },
@@ -565,7 +634,7 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
         var selected: ComposerWorkflow? = null
 
         fun newCatalog() =
-            ComposerWorkflowCatalog(
+            WorkflowRepository(
                 object : ComposerWorkflowService {
                     override suspend fun composerWorkflows() = read()
 
