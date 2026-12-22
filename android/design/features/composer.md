@@ -146,8 +146,10 @@ highlight, selection and deletion behavior. A bound skill does not open workflow
 suggestions. When inserting a workflow command or follow-up, only matching
 plain text counts as already inserted. Keep any same-label reference intact.
 Typing the same label as ordinary text does not select a resource. If a
-refresh binds that text to a reference, snap the caret or selection to its
-boundaries even when the visible text stays the same.
+refresh binds that text to a reference without changing the visible text,
+keep focus in the current editor and snap the caret or selection to the
+reference boundaries. This also applies inside a quote note and between
+quotes when the quoted passages and their order stay the same.
 
 Keep each reference tied to its original item, including the skill's scope and
 the template's settings, through edits around it, reopening and failed sends.
@@ -365,6 +367,8 @@ hides inline Stop optimistically (`Couldn’t stop the task.` on failure).
   non-empty drafts, reply forks, `Send to` chip exit/re-entry motion, and
   `/` / `@` suggestion popups and full-screen fallbacks.
 - Resume a mixed draft from another device in New Chat and existing chats.
+  Bind text in the focused note to a same-label skill on the other device,
+  then continue typing without refocusing or breaking the reference.
   Edit around same-title references, remove one in a quote note, and verify
   the remaining selections after concurrent attachment removal, reopening,
   and sending a reference alone.

@@ -100,6 +100,13 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
 
     private val alpha = item("alpha")
     private val beta = item("beta")
+    private val skill =
+        ComposerMentionTarget.WorkspaceSkill(
+            CHAT_PROJECT,
+            "release-check",
+            "release-check/SKILL.md",
+            "workspace",
+        )
     private val queuePosition = LazyListState()
     private val queueWindowSize = mutableStateOf(IntSize(400, 800))
 
@@ -379,7 +386,7 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
         withComposer { model, _ ->
             val target = ComposerTarget()
             val path = "/api/chat-drafts/composer"
-            val text = "/release-check"
+            val text = skill.displayToken()
             drafts[path] = plainDraftDocument(text)
             compose.runOnIdle { model.open(target) }
             awaitMain { model.uiState.value.entry(target).text == text }
@@ -390,13 +397,6 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
                 input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
             assertEquals(TextRange(3), selection())
 
-            val skill =
-                ComposerMentionTarget.WorkspaceSkill(
-                    CHAT_PROJECT,
-                    "release-check",
-                    "release-check/SKILL.md",
-                    "workspace",
-                )
             val binding = ComposerInlineMention(0, text.length, skill)
             drafts[path] = plainDraftDocument(text, mentions = listOf(binding))
             compose.runOnIdle { model.open(target) }
@@ -409,6 +409,48 @@ internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
                 listOf(ComposerInlineMention(4, 4 + text.length, skill)),
                 model.uiState.value.mentions(target),
             )
+        }
+    }
+
+    @Test
+    fun bindingAnExistingSkillLabelInAQuoteKeepsTheFocusedNoteAndSurroundingEditors() {
+        withComposer { model, _ ->
+            val target = ComposerTarget()
+            val path = "/api/chat-drafts/composer"
+            val label = skill.displayToken()
+            val binding = ComposerInlineMention(0, label.length, skill)
+            fun document(mentions: List<ComposerInlineMention>) =
+                EditableComposerDraft(
+                        feedbackBlocks =
+                            listOf(ComposerFeedbackBlock("q", "Review", label, mentions)),
+                        textGaps =
+                            listOf(ComposerTextGap("a", label, mentions), ComposerTextGap("b")),
+                    )
+                    .draftDocument()
+            fun draft() = model.uiState.value.draft(target)
+            drafts[path] = document(emptyList())
+            compose.runOnIdle { model.open(target) }
+            awaitMain { draft()?.hasFeedback == true }
+            val initial = checkNotNull(draft())
+            val noteId = initial.feedbackBlocks.single().id
+            val gapId = initial.textGaps.first().id
+            val input = tag("composer_quote_note_$noteId")
+            input.performClick().performTextInputSelection(TextRange(3))
+            waitTag("composer-workflow-popup", 5_000)
+
+            drafts[path] = document(listOf(binding))
+            compose.runOnIdle { model.open(target) }
+            awaitMain { draft()?.feedbackBlocks?.single()?.noteMentions == listOf(binding) }
+            tag("composer-workflow-popup").assertDoesNotExist()
+            input.assertIsFocused()
+            assertEquals(
+                TextRange(0),
+                input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
+            )
+            input.performTextInput("Use ")
+            input.assertTextContains("Use $label")
+            assertEquals(listOf(binding.shiftedBy(4)), draft()?.blockContent(noteId)?.mentions)
+            assertEquals(listOf(binding), draft()?.blockContent(gapId)?.mentions)
         }
     }
 

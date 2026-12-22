@@ -128,44 +128,27 @@ internal class ServerDraftSynchronizer(
                                 ),
                             )
                         }
-                        if (
-                            !local.dirty &&
-                                local.revision == before.revision &&
-                                (!local.sameContentAs(remote) || local.sync != sync)
-                        ) {
-                            val attachments = remote.restoreAttachments(local.attachments)
-                            replace(
-                                journal.copy(
-                                    drafts =
-                                        journal.drafts +
-                                            (target.key to
-                                                local.copy(
-                                                    sync = sync,
-                                                    text = remote.text,
-                                                    mentions = remote.mentions,
-                                                    attachments = attachments,
-                                                    structuredParts = remote.structuredParts,
-                                                    feedbackBlocks = remote.feedbackBlocks,
-                                                    textGaps = remote.textGaps,
-                                                )),
-                                ),
-                            )
-                            (local.attachments - attachments.toSet()).forEach {
-                                discardAttachment(it.key)
+                        if (!local.dirty && local.revision == before.revision) {
+                            val updated = local.refreshed(remote, sync)
+                            if (updated != local) {
+                                replace(
+                                    journal.copy(drafts = journal.drafts + (target.key to updated)),
+                                )
+                                (local.attachments - updated.attachments.toSet()).forEach {
+                                    discardAttachment(it.key)
+                                }
                             }
+                            val opened = openedTarget
+                            if (
+                                opened != null &&
+                                    remote.text.isEmpty() &&
+                                    !remote.hasContent &&
+                                    state.value.draftKey(opened) == target.key &&
+                                    state.value.entry(opened).pending == null &&
+                                    target.key !in state.value.readingAttachmentKeys.values
+                            )
+                                restoreCompatibleDraft(opened)
                         }
-                        val opened = openedTarget
-                        if (
-                            opened != null &&
-                                !local.dirty &&
-                                local.revision == before.revision &&
-                                remote.text.isEmpty() &&
-                                !remote.hasContent &&
-                                state.value.draftKey(opened) == target.key &&
-                                state.value.entry(opened).pending == null &&
-                                target.key !in state.value.readingAttachmentKeys.values
-                        )
-                            restoreCompatibleDraft(opened)
                     }
                     while (current()) {
                         val composer = state.value

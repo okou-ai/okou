@@ -472,36 +472,40 @@ internal fun EditableComposerDraft.cleared(): EditableComposerDraft =
         revision = revision + 1,
     )
 
-internal fun EditableComposerDraft.sameContentAs(remote: EditableDraftContent): Boolean {
-    if (
-        inlineContent != remote.inlineContent ||
-            attachments.map { it.reference } != remote.attachments ||
-            structuredParts != remote.structuredParts
+internal fun EditableComposerDraft.refreshed(
+    remote: EditableDraftContent,
+    sync: JsonObject?,
+): EditableComposerDraft {
+    // Block IDs belong to the native editors. A refresh can change bindings or the sync
+    // snapshot without changing the quotes that separate the editors.
+    val keepEditors =
+        hasFeedback &&
+            feedbackBlocks.size == remote.feedbackBlocks.size &&
+            textGaps.size == remote.textGaps.size &&
+            feedbackBlocks.indices.all { index ->
+                val local = feedbackBlocks[index]
+                val incoming = remote.feedbackBlocks[index]
+                local.quote == incoming.quote &&
+                    local.eventId == incoming.eventId &&
+                    local.range == incoming.range &&
+                    local.source == incoming.source
+            }
+    return copy(
+        sync = sync,
+        text = remote.text,
+        mentions = remote.mentions,
+        attachments = remote.restoreAttachments(attachments),
+        structuredParts = remote.structuredParts,
+        feedbackBlocks =
+            if (!keepEditors) remote.feedbackBlocks
+            else
+                remote.feedbackBlocks.mapIndexed { index, block ->
+                    block.copy(id = feedbackBlocks[index].id)
+                },
+        textGaps =
+            if (!keepEditors) remote.textGaps
+            else remote.textGaps.mapIndexed { index, gap -> gap.copy(id = textGaps[index].id) },
     )
-        return false
-    if (feedbackBlocks.size != remote.feedbackBlocks.size) return false
-    for (index in feedbackBlocks.indices) {
-        val localBlock = feedbackBlocks[index]
-        val remoteBlock = remote.feedbackBlocks[index]
-        if (
-            localBlock.quote != remoteBlock.quote ||
-                localBlock.note != remoteBlock.note ||
-                localBlock.eventId != remoteBlock.eventId ||
-                localBlock.range != remoteBlock.range ||
-                localBlock.source != remoteBlock.source
-        )
-            return false
-    }
-    val localGaps = normalizedTextGaps()
-    val remoteGaps =
-        if (remote.feedbackBlocks.isEmpty()) emptyList()
-        else if (remote.textGaps.size == remote.feedbackBlocks.size + 1) remote.textGaps
-        else emptyList()
-    if (localGaps.size != remoteGaps.size) return false
-    for (index in localGaps.indices) {
-        if (localGaps[index].inlineContent != remoteGaps[index].inlineContent) return false
-    }
-    return true
 }
 
 internal fun EditableComposerDraft.sendPromptText(
