@@ -413,7 +413,9 @@ function shouldIgnoreRunObservation(
   parsed: ParsedUsageObservation,
   nowMs: number,
 ): boolean {
-  if (readInProgress(account, nowMs)) {
+  // A rate limit only extends the deadline. It leaves the active reader
+  // in charge of the quota and credentials.
+  if (parsed.kind !== "rate_limited" && readInProgress(account, nowMs)) {
     return true;
   }
   // Ignore observations captured before the latest account mutation
@@ -489,13 +491,6 @@ const persistUsageObservation$ = command(
     signal: AbortSignal,
   ): Promise<WebhookSubscriptionUsageResponse> => {
     const { scope, initialAccount, parsed, nowMs } = args;
-    const observed = parsed.kind === "published" ? parsed.observed : undefined;
-    const retryAfterMs =
-      parsed.kind === "auth_rejected"
-        ? usageAuthRetryAfterMs(nowMs)
-        : parsed.kind === "rate_limited"
-          ? parsed.retryAfterMs
-          : undefined;
     const clearTokenExpiresAt =
       parsed.kind === "auth_rejected" && parsed.clearTokenExpiresAt === true;
     const cache = modelProviderAccounts.subscriptionUsageCache;
@@ -510,16 +505,26 @@ const persistUsageObservation$ = command(
         return { status: "ignored" };
       }
 
-      const cacheUpdate = subscriptionCacheUpdate({
-        account,
-        readId: randomUUID(),
-        nowMs,
-        observed,
-        // Webhooks can arrive out of order. Publish quota without lifting
-        // an automatic read cooldown, even when a delayed 200 arrives last.
-        usageRetryAfterMs:
-          retryAfterMs ?? account.subscriptionUsageCache?.usageRetryAfterMs,
-      });
+      const cacheUpdate =
+        parsed.kind === "rate_limited"
+          ? {
+              subscriptionUsageCache: {
+                ...account.subscriptionUsageCache,
+                usageRetryAfterMs: parsed.retryAfterMs,
+              },
+            }
+          : subscriptionCacheUpdate({
+              account,
+              readId: randomUUID(),
+              nowMs,
+              observed:
+                parsed.kind === "published" ? parsed.observed : undefined,
+              // Delayed quota reports cannot lift a provider cooldown.
+              usageRetryAfterMs:
+                parsed.kind === "auth_rejected"
+                  ? usageAuthRetryAfterMs(nowMs)
+                  : account.subscriptionUsageCache?.usageRetryAfterMs,
+            });
 
       const [updated] = await set(writeDb$)
         .update(modelProviderAccounts)
@@ -605,10 +610,7 @@ export const publishSubscriptionUsageWebhook$ = command(
       },
       signal,
     );
-    if (
-      !eligible ||
-      shouldIgnoreRunObservation(eligible.account, parsed, nowMs)
-    ) {
+    if (!eligible) {
       return { status: "ignored" };
     }
 

@@ -653,6 +653,73 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     await expect(heartbeat(run)).resolves.toStrictEqual(grant);
   });
 
+  it.each([
+    { manual: true, status: 429 },
+    { manual: true, status: 503 },
+    { manual: true, status: 200 },
+    { manual: false, status: 200 },
+  ])(
+    "only a successful manual read clears an overlapping host limit (manual=$manual, status=$status)",
+    async ({ manual, status }) => {
+      const start = Date.UTC(2030, 6, 2);
+      mockNow(start);
+      const { actor, tokens } = await setupSubscriptionRunEnvironment();
+      server.use(
+        http.get(DIRECT_USAGE_URL, () => {
+          return new HttpResponse(null, { status: 503 });
+        }),
+      );
+      const account = await createCodexAccount(actor, "ws-overlap");
+      const run = await launchCodexRun(
+        actor,
+        tokens,
+        "Overlapping quota reads",
+      );
+      const entered = createDeferredPromise<void>(context.signal);
+      const release = createDeferredPromise<void>(context.signal);
+      server.use(
+        http.get(DIRECT_USAGE_URL, async () => {
+          entered.resolve();
+          await release.promise;
+          return new HttpResponse(
+            status === 200 ? makeChatgptUsageJson({ baseMs: start }) : null,
+            { status },
+          );
+        }),
+      );
+      const read = listSubscription(actor, account.providerId, manual);
+      await entered.promise;
+      mockNow(start + 1000);
+      const report = await publishUsage(
+        run.execution.firewallToken,
+        {
+          accountId: account.providerId,
+          endpoint: "codex_usage",
+          observedAtMs: now(),
+          httpStatus: 429,
+        },
+        "1800",
+      );
+      release.resolve();
+      const result = await read;
+      expect(report.status).toBe("published");
+      if (status === 200) {
+        expect(result?.subscriptionUsage?.fiveHour?.usedPercent).toBe(45);
+      }
+      const due =
+        manual && status === 200
+          ? start + FIVE_MINUTES_MS
+          : start + 1000 + 30 * 60_000;
+      mockNow(due - 1);
+      await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+      mockNow(due);
+      await expect(heartbeat(run)).resolves.toStrictEqual({
+        ok: true,
+        fetchSubscriptionUsage: true,
+      });
+    },
+  );
+
   it("shares a failed refresh cooldown across concurrent runs and automatic API reads", async () => {
     const start = Date.UTC(2030, 6, 2);
     mockNow(start);

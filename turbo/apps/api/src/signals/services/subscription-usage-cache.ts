@@ -614,11 +614,7 @@ export function subscriptionCacheUpdate(args: {
       subscriptionUsageCache: {
         ...prior,
         lastAttemptId: args.readId,
-        // A failed manual refresh can extend an existing cooldown, never shorten it.
-        usageRetryAfterMs:
-          args.usageRetryAfterMs === undefined
-            ? prior?.usageRetryAfterMs
-            : Math.max(args.usageRetryAfterMs, prior?.usageRetryAfterMs ?? 0),
+        usageRetryAfterMs: args.usageRetryAfterMs ?? prior?.usageRetryAfterMs,
       },
       subscriptionUsageCachedAt: account.subscriptionUsageCachedAt,
     };

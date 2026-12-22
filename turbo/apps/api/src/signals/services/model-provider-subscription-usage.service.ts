@@ -412,26 +412,39 @@ const refreshSubscription$ = command(
         : ineligible
           ? usageAuthRetryAfterMs(nowMs)
           : undefined;
-    const update = {
-      ...subscriptionCacheUpdate({
+    const observed =
+      metadata && !ineligible
+        ? {
+            snapshot: snapshotFields(metadata),
+            usage: metadata.subscriptionUsage,
+            startedAtMs: pendingRead.startedAtMs,
+          }
+        : undefined;
+    const { subscriptionUsageCache: snapshot, ...columns } =
+      subscriptionCacheUpdate({
         account,
         readId: pendingRead.id,
         nowMs,
-        observed:
-          metadata && !ineligible
-            ? {
-                snapshot: snapshotFields(metadata),
-                usage: metadata.subscriptionUsage,
-                startedAtMs: pendingRead.startedAtMs,
-              }
-            : undefined,
-        usageRetryAfterMs,
-      }),
+        observed,
+      });
+    const cache = modelProviderAccounts.subscriptionUsageCache;
+    const update = {
+      ...columns,
+      // The host can extend the deadline during provider I/O. Merge against
+      // the live row unless a successful manual refresh clears the cooldown.
+      subscriptionUsageCache:
+        request.forceRefresh && observed
+          ? snapshot
+          : sql`${sql.param(snapshot, cache)}::jsonb || jsonb_strip_nulls(jsonb_build_object(
+              'usageRetryAfterMs', greatest(
+                (${cache}->>'usageRetryAfterMs')::bigint,
+                ${usageRetryAfterMs ?? null}::bigint
+              )
+            ))`,
       // Clear tokenExpiresAt on Codex 401 so the hourly grouped refresh cron
       // reconciles this account's shared refresh_token group on its next run.
       ...(codexAuthRejected ? { tokenExpiresAt: null } : {}),
     };
-    const cache = modelProviderAccounts.subscriptionUsageCache;
     // Reset, rebinding, Codex cron rotation, and terminal refresh failures
     // revoke the attempt. Same-grant Antigravity token renewal leaves it intact.
     const publish = set(writeDb$)
