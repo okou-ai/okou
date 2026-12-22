@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import UIKit
 import XCTest
@@ -317,6 +318,28 @@ final class ComputerDesktopTests: XCTestCase {
         3, 0, 0, 0, 0, 0, 3, 1, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0,
         3, 0, 3, 192, 2, 28, 3, 1, 3, 192, 2, 28, 3, 0, 3, 192, 2, 28
       ]))
+  }
+
+  func testLandscapeCanvasResizesWithTheKeyboardWithoutNeedingAnotherFrameOrTouch() {
+    let viewport = UIView(frame: CGRect(x: 0, y: 0, width: 800, height: 400))
+    let canvas = DesktopCanvas(frame: viewport.bounds)
+    viewport.addSubview(canvas)
+    canvas.dimensions = CGSize(width: 1600, height: 800)
+    canvas.layoutIfNeeded()
+    XCTAssertEqual(canvas.video.frame, viewport.bounds)
+
+    canvas.frame.size.height = 200
+    canvas.layoutIfNeeded()
+    XCTAssertEqual(canvas.video.frame, CGRect(x: 200, y: 0, width: 400, height: 200))
+    XCTAssertEqual(canvas.geometry.point(CGPoint(x: 400, y: 100)), CGPoint(x: 0.5, y: 0.5))
+    XCTAssertNil(canvas.geometry.point(CGPoint(x: 400, y: 300)))
+
+    canvas.frame = viewport.bounds
+    canvas.layoutIfNeeded()
+    XCTAssertEqual(canvas.video.frame, viewport.bounds)
+    canvas.frame = .zero
+    canvas.layoutIfNeeded()
+    XCTAssertEqual(canvas.video.frame, viewport.bounds, "PiP keeps the last nonempty video size")
   }
 
   func testKeyboardPreservesTouchMappingUntilItWouldCoverTheDesktop() {

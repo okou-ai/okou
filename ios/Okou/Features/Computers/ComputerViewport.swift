@@ -61,17 +61,48 @@ private final class DesktopTap: UITapGestureRecognizer {
   }
 }
 
+/// Let the keyboard resize a real view. Changing a layout guide alone can
+/// leave the video at its previous size until the next touch or rotation.
+final class DesktopCanvas: UIView {
+  let video = AVSampleBufferDisplayLayer()
+  var dimensions = CGSize.zero { didSet { setNeedsLayout() } }
+  var scale: CGFloat = 1 { didSet { setNeedsLayout() } }
+  var anchor = CGPoint(x: 0.5, y: 0.5) { didSet { setNeedsLayout() } }
+
+  override init(frame: CGRect) {
+    super.init(frame: frame)
+    isUserInteractionEnabled = false
+    video.videoGravity = .resizeAspect
+    layer.addSublayer(video)
+  }
+
+  required init?(coder: NSCoder) { nil }
+
+  var geometry: DesktopGeometry {
+    let full = superview?.bounds ?? bounds
+    let rect = DesktopGeometry.fit(dimensions, in: full, visible: bounds)
+    return DesktopGeometry(fitted: rect, scale: scale, anchor: anchor)
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    // A disappearing mount can have zero bounds while PiP still needs the last video size.
+    guard !bounds.isEmpty else { return }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    video.frame = geometry.video
+    CATransaction.commit()
+  }
+}
+
 @MainActor
 final class ComputerViewport: UIView {
-  let layerForVideo = AVSampleBufferDisplayLayer()
+  private let canvas = DesktopCanvas(frame: .zero)
+  var layerForVideo: AVSampleBufferDisplayLayer { canvas.video }
   weak var input: ComputerDesktopInput?
   private weak var stream: ComputerStream?
-  private let unobscured = UILayoutGuide()
-  private var dimensions = CGSize.zero
   private var latest: ComputerVideoDecoder.Picture?
   private var waiting = false
-  private var scale: CGFloat = 1
-  private var anchor = CGPoint(x: 0.5, y: 0.5)
   private var dragging = false
   private weak var trackpad: UIView?
   private weak var scrolling: UIPanGestureRecognizer?
@@ -81,18 +112,15 @@ final class ComputerViewport: UIView {
     self.stream = stream
     super.init(frame: .zero)
     clipsToBounds = true
-    // Only constrain a guide. Constraining the PiP source itself can zero
-    // its size when the original presentation is dismissed.
-    addLayoutGuide(unobscured)
+    canvas.translatesAutoresizingMaskIntoConstraints = false
+    addSubview(canvas)
     keyboardLayoutGuide.usesBottomSafeArea = false
     NSLayoutConstraint.activate([
-      unobscured.topAnchor.constraint(equalTo: topAnchor),
-      unobscured.leadingAnchor.constraint(equalTo: leadingAnchor),
-      unobscured.trailingAnchor.constraint(equalTo: trailingAnchor),
-      unobscured.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor)
+      canvas.topAnchor.constraint(equalTo: topAnchor),
+      canvas.leadingAnchor.constraint(equalTo: leadingAnchor),
+      canvas.trailingAnchor.constraint(equalTo: trailingAnchor),
+      canvas.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor)
     ])
-    layerForVideo.videoGravity = .resizeAspect
-    layer.addSublayer(layerForVideo)
     installGestures(on: self)
     addGestureRecognizer(UIPinchGestureRecognizer(target: self, action: #selector(pinch)))
   }
@@ -128,29 +156,11 @@ final class ComputerViewport: UIView {
     if window != nil { stream?.start(self) }
   }
 
-  private var geometry: DesktopGeometry {
-    let rect = DesktopGeometry.fit(dimensions, in: bounds, visible: unobscured.layoutFrame)
-    return DesktopGeometry(fitted: rect, scale: scale, anchor: anchor)
-  }
-
-  override func layoutSubviews() {
-    super.layoutSubviews()
-    // A disappearing mount can have zero bounds while PiP still needs the last video size.
-    guard !bounds.isEmpty else { return }
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    layerForVideo.frame = geometry.video
-    CATransaction.commit()
-  }
-
   func display(_ picture: ComputerVideoDecoder.Picture, paused: Bool) throws {
     latest = picture
     let size = CGSize(
       width: CVPixelBufferGetWidth(picture.image), height: CVPixelBufferGetHeight(picture.image))
-    if dimensions != size {
-      dimensions = size
-      setNeedsLayout()
-    }
+    if canvas.dimensions != size { canvas.dimensions = size }
     if !paused { try presentLatest() }
   }
 
@@ -199,7 +209,7 @@ final class ComputerViewport: UIView {
     stopWaiting()
     latest = nil
     input = nil
-    dimensions = .zero
+    canvas.dimensions = .zero
     fit()
     layerForVideo.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
   }
@@ -217,34 +227,29 @@ final class ComputerViewport: UIView {
 
   func fit() {
     cancelGestures()
-    scale = 1
+    canvas.scale = 1
     stream?.zoomed = false
-    setNeedsLayout()
   }
 
   func toggleZoom() {
-    guard scale == 1 else {
+    guard canvas.scale == 1 else {
       fit()
       return
     }
     guard let input else { return }
-    anchor = input.position
-    scale = 2
+    canvas.anchor = input.position
+    canvas.scale = 2
     stream?.zoomed = true
-    setNeedsLayout()
   }
 
   private func move(_ delta: CGPoint) {
-    let rect = geometry.fitted
+    let rect = canvas.geometry.fitted
     guard let input = activeInput, !rect.isEmpty else { return }
     input.move(
       to: CGPoint(
         x: input.position.x + delta.x / rect.width,
         y: input.position.y + delta.y / rect.height))
-    if scale > 1 {
-      anchor = input.position
-      setNeedsLayout()
-    }
+    if canvas.scale > 1 { canvas.anchor = input.position }
   }
 
   @objc private func pinch(_ gesture: UIPinchGestureRecognizer) {
@@ -255,17 +260,16 @@ final class ComputerViewport: UIView {
       return
     }
     let location = gesture.location(in: self)
-    if gesture.state == .began { pinchFocus = geometry.point(location) }
+    if gesture.state == .began { pinchFocus = canvas.geometry.point(location) }
     guard let pinchFocus else { return }
-    apply(geometry.placing(pinchFocus, at: location, magnification: gesture.scale))
+    apply(canvas.geometry.placing(pinchFocus, at: location, magnification: gesture.scale))
     gesture.scale = 1
   }
 
   private func apply(_ next: DesktopGeometry) {
-    scale = next.scale
-    anchor = next.anchor
-    stream?.zoomed = scale > 1
-    setNeedsLayout()
+    canvas.scale = next.scale
+    canvas.anchor = next.anchor
+    stream?.zoomed = next.scale > 1
   }
 
   private var activeInput: ComputerDesktopInput? {
@@ -278,7 +282,7 @@ final class ComputerViewport: UIView {
     guard let input = activeInput else { return }
     let secondary = gesture.numberOfTouchesRequired == 2
     if gesture.view === self {
-      guard let point = geometry.point(gesture.location(in: self)) else { return }
+      guard let point = canvas.geometry.point(gesture.location(in: self)) else { return }
       input.tap(
         at: point, secondary: secondary, repeated: (gesture as? DesktopTap)?.repeated == true)
     } else if gesture.view === trackpad {
@@ -304,11 +308,11 @@ final class ComputerViewport: UIView {
       guard let input = activeInput else { return }
       let translation = (gesture as? UIPanGestureRecognizer)?.translation(in: self) ?? .zero
       let start = CGPoint(x: location.x - translation.x, y: location.y - translation.y)
-      guard let point = geometry.point(start) else { return }
+      guard let point = canvas.geometry.point(start) else { return }
       dragging = true
       input.beginDrag(at: point)
     case .changed, .ended:
-      if dragging, let point = geometry.point(location, clamp: true) {
+      if dragging, let point = canvas.geometry.point(location, clamp: true) {
         activeInput?.move(to: point)
       }
     default: break
@@ -333,7 +337,7 @@ final class ComputerViewport: UIView {
       if surface === self {
         let location = gesture.location(in: surface)
         let start = CGPoint(x: location.x - delta.x, y: location.y - delta.y)
-        guard let point = geometry.point(start) else { return }
+        guard let point = canvas.geometry.point(start) else { return }
         if input.controlling { input.move(to: point) }
       }
       scrolling = gesture
@@ -342,8 +346,8 @@ final class ComputerViewport: UIView {
     gesture.setTranslation(.zero, in: surface)
     if input.controlling {
       input.scroll(CGSize(width: -delta.x, height: -delta.y))
-    } else if scale > 1 {
-      let picture = geometry
+    } else if canvas.scale > 1 {
+      let picture = canvas.geometry
       let center = CGPoint(x: picture.fitted.midX, y: picture.fitted.midY)
       guard let point = picture.point(center) else { return }
       let moved = CGPoint(x: center.x + delta.x, y: center.y + delta.y)
