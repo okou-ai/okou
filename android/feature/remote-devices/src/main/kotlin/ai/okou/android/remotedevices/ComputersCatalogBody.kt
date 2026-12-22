@@ -7,7 +7,6 @@ import ai.okou.android.ContentReadFeedback
 import ai.okou.android.DirectoryReturnFocus
 import ai.okou.android.DirectoryReturnFocus.RowPosition
 import ai.okou.android.FeedbackReceipt
-import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalActivityDates
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
@@ -100,7 +99,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlin.time.Instant
 
 const val CloudComputersItemKey = "cloud-computers"
@@ -227,14 +225,8 @@ fun ComputersCatalogBody(
     val showCloudCard =
         scope == ComputersDirectoryScope.All && query.isEmpty() && startupRecovery == null
     val input = LocalInputModeManager.current
-    if (model != null) {
-        LaunchedWhenInteractive(model) { model.refreshSessionSwitches() }
-    }
     val showConnect =
-        query.isEmpty() &&
-            scope != ComputersDirectoryScope.SharedWithMe &&
-            model != null &&
-            model.sessionSwitches.collectAsStateWithLifecycle().value["computers"] == true
+        query.isEmpty() && scope != ComputersDirectoryScope.SharedWithMe && model != null
     val connect: () -> Unit = { model?.openComputerSetup() }
     val visibleDevices =
         remember(sections) {
