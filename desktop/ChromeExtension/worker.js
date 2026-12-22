@@ -1,7 +1,7 @@
 import { actionManager } from "./actions.js";
-import { check, safeName } from "./common.js";
+import { check, safeName, webOrigin } from "./common.js";
 import { observeBindings, releasePolicy, resetRules } from "./pages.js";
-import { controller, webOrigin } from "./driver.js";
+import { controller } from "./driver.js";
 
 const host =
   chrome.runtime.id === "hhgdkphkgelbkkpkmhipademihjdgfcd"
@@ -13,8 +13,7 @@ const captures = new Map();
 const handles = new Map();
 const groups = new Map();
 let grouping = Promise.resolve();
-async function groupTab(tab, thread, title, current) {
-  if (!current()) return;
+async function groupTab(tab, thread, title) {
   const key = thread && tab.windowId + "/" + thread;
   const groupId = key && groups.get(key);
   if (groupId != null) {
@@ -29,6 +28,19 @@ async function groupTab(tab, thread, title, current) {
     color: "blue",
     collapsed: false,
   });
+}
+async function groupBackground(tab, group, title, guard) {
+  const next = grouping.then(async () => {
+    const live = await chrome.tabs.get(tab.id);
+    check(
+      live && !live.active && live.windowId === tab.windowId,
+      "New tab changed. Inspect it before continuing.",
+    );
+    guard();
+    await groupTab(live, group, title);
+  });
+  grouping = next.catch(() => {});
+  await next;
 }
 chrome.tabGroups.onRemoved.addListener(({ id }) => {
   for (const [key, saved] of groups) if (saved === id) groups.delete(key);
@@ -81,6 +93,63 @@ function describe(tab) {
 function held(run) {
   return [...bindings.values()].filter((b) => b.run === run && b.attached);
 }
+async function createTab(windowId, url, guard, owner) {
+  guard();
+  let tab = await chrome.tabs.create({ active: false, windowId, url });
+  if (owner) {
+    await groupBackground(tab, owner.group, owner.title, guard);
+    tab = await chrome.tabs.get(tab.id);
+  }
+  const deadline = Date.now() + 15000;
+  while (
+    (!allowed(tab) || tab.status !== "complete") &&
+    Date.now() < deadline
+  ) {
+    guard();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    tab = await chrome.tabs.get(tab.id);
+    check(tab && !tab.active, "Tab taken over. Check it manually.");
+  }
+  const frame = await chrome.webNavigation.getFrame({
+    tabId: tab.id,
+    frameId: 0,
+  });
+  const live = await chrome.tabs.get(tab.id);
+  guard();
+  const ready =
+    allowed(live) &&
+    !live.active &&
+    live.windowId === windowId &&
+    live.status === "complete" &&
+    frame?.url === live.url &&
+    !frame.errorOccurred;
+  const result = {
+    opened: true,
+    ready: !!ready,
+    origin: webOrigin(live.url),
+    tab: ready ? handle(live) : null,
+  };
+  if (!ready)
+    result.reason =
+      "The new tab did not load or changed. Inspect it before continuing.";
+  if (owner && ready) owner.opened = { id: live.id, tab: result.tab };
+  return result;
+}
+
+async function openBackground(b, url, guard, reference) {
+  b.opened = undefined;
+  check(typeof url === "string" && webOrigin(url), "Unsupported link.");
+  const source = await chrome.tabs.get(b.tabId);
+  guard();
+  check(allowed(source), "Check the source tab again.");
+  const sourceId = handle(source);
+  check(
+    !reference || sourceId === reference,
+    "Tab changed. Check the source again.",
+  );
+  return createTab(source.windowId, url, guard, b);
+}
+
 function context(run, current, pin) {
   const belongs = (b) =>
     b && b.run === run && b.attached && bindings.get(owned.get(b.tabId)) === b;
@@ -178,6 +247,17 @@ function context(run, current, pin) {
     bound,
     current: belongs,
     capture,
+    createTab: (windowId, url) => createTab(windowId, url, current),
+    openBackground: (owner, url, ref) =>
+      openBackground(owner, url, current, ref),
+    opened: () =>
+      held(run).flatMap((b) => {
+        const source = handles.get(b.tabId)?.id;
+        const child = b.opened;
+        return source && child && handles.get(child.id)?.id === child.tab
+          ? [{ source, tab: child.tab }]
+          : [];
+      }),
     busy: (id) => owned.has(id),
     eligible: allowed,
     held: () =>
@@ -256,7 +336,7 @@ async function bind({ binding: id, tab: reference, group, run, title }) {
   if (bindings.has(id) || !actions.permitted(run))
     throw new Error("Already bound");
   if (run) actions.register(run, group);
-  const b = { run };
+  const b = { run, group, title };
   bindings.set(id, b);
   const current = () => bindings.get(id) === b;
   try {
@@ -278,11 +358,9 @@ async function bind({ binding: id, tab: reference, group, run, title }) {
         url: "about:blank",
       });
       tab = await blankTab(tab.id);
-      if (current() && !tab.active) {
-        const next = grouping.then(() => groupTab(tab, group, title, current));
-        grouping = next.catch(() => {});
-        await next;
-      }
+      await groupBackground(tab, group, title, () =>
+        check(current(), "Tab released."),
+      );
     }
     if (!current() || tab.id == null || owned.has(tab.id))
       throw new Error("Tab busy");
@@ -301,7 +379,10 @@ async function bind({ binding: id, tab: reference, group, run, title }) {
         : actual.active || actual.url !== "about:blank"
     )
       throw new Error("Tab changed");
-    b.driver = controller(tab.id, current);
+    b.driver = controller(tab.id, current, async (url, guard) => {
+      const result = await openBackground(b, url, guard);
+      check(result.ready, result.reason);
+    });
     await chrome.debugger.sendCommand({ tabId: tab.id }, "Page.enable");
     if (!current()) throw new Error("Tab released");
     await chrome.debugger.sendCommand({ tabId: tab.id }, "Log.enable");
@@ -434,7 +515,9 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 chrome.tabs.onUpdated.addListener((id, changes) => {
   if (changes.status === "loading" || changes.url) {
     handles.delete(id);
-    bindings.get(owned.get(id))?.driver?.invalidate();
+    const b = bindings.get(owned.get(id));
+    if (b) b.opened = undefined;
+    b?.driver?.invalidate();
   }
 });
 chrome.runtime.onMessage.addListener((m, sender, reply) => {

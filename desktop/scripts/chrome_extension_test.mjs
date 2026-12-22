@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { createHash, createPublicKey, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
-import { controller, webOrigin } from "../ChromeExtension/driver.js";
+import { webOrigin } from "../ChromeExtension/common.js";
+import { controller } from "../ChromeExtension/driver.js";
 
 function event() {
   const listeners = new Set();
@@ -153,12 +154,12 @@ async function chromeId(variant) {
     .replace(/./g, (digit) => "abcdefghijklmnop"[parseInt(digit, 16)]);
 }
 
-async function verifyTabGroups(send) {
+async function verifyTabGroups(send, t) {
   const tabs = new Map();
   const groups = new Map();
   chrome.windows.getAll = async () => [{ id: 2 }];
   chrome.tabs.create = async (options) => {
-    const tab = { id: 10 + tabs.size, ...options };
+    const tab = { id: 10 + tabs.size, status: "complete", ...options };
     tabs.set(tab.id, tab);
     return tab;
   };
@@ -192,6 +193,99 @@ async function verifyTabGroups(send) {
   assert.equal(groups.get(other).title, "Okou · 机票比价");
   assert.equal(groups.get(await open(randomUUID())).title, "Okou");
   assert.equal(groups.get(await open(randomUUID(), "   ")).title, "Okou");
+
+  await t.test(
+    "link results follow the held window and expire on navigation",
+    async () => {
+      const run = randomUUID();
+      const source = {
+        id: 90,
+        url: "https://example.org/start",
+        windowId: 7,
+        active: false,
+      };
+      tabs.set(source.id, source);
+      chrome.tabs.query = async () => [...tabs.values()];
+      const tab = (await send("tabs")).tabs[0].id;
+      await send("bind", "source", { tab, run, group: chat });
+      const args = { tab, selector: "a" };
+      const op = "element.openBackground";
+      const request = () =>
+        send("action", randomUUID(), { run, group: chat, op, args });
+      const status = async () =>
+        (
+          await send("action", randomUUID(), {
+            run,
+            group: chat,
+            op: "task.status",
+            args: {},
+          })
+        ).result;
+      const url = "https://example.org/result?private=1";
+      let failed = false;
+      chrome.webNavigation.getFrame = async ({ tabId }) => ({
+        documentId: "page-" + tabId,
+        url: tabs.get(tabId).url,
+        errorOccurred: tabId !== source.id && failed,
+      });
+      chrome.scripting.executeScript = async ({ target }) => [
+        {
+          documentId: target.documentIds[0],
+          result: { backgroundUrl: url },
+        },
+      ];
+      const before = tabs.size;
+      assert.ok(
+        (await send("action", randomUUID(), { run: randomUUID(), op, args }))
+          .error,
+      );
+      assert.ok(
+        (
+          await send("action", randomUUID(), {
+            run,
+            op,
+            args: { ...args, url },
+          })
+        ).error,
+      );
+      assert.equal(tabs.size, before);
+      const { result } = await request();
+      assert.deepEqual(result, {
+        opened: true,
+        ready: true,
+        tab: result.tab,
+        origin: "https://example.org",
+      });
+      const child = [...tabs.values()].at(-1);
+      assert.equal(child.url, url);
+      assert.equal(child.windowId, 7);
+      assert.equal(child.active, false);
+      assert.notEqual(child.groupId, id);
+      assert.equal(groups.get(child.groupId).title, "Okou");
+      assert.deepEqual((await status()).opened, [
+        { source: tab, tab: result.tab },
+      ]);
+      assert.equal(
+        (await send("bind", "child", { run, tab: result.tab })).background,
+        true,
+      );
+      await send("release", "child");
+      chrome.tabs.onUpdated.emit(child.id, { status: "loading" });
+      assert.deepEqual((await status()).opened, []);
+      failed = true;
+      const unconfirmed = await request();
+      assert.equal(unconfirmed.result.ready, false);
+      assert.equal(unconfirmed.result.tab, null);
+      assert.equal(tabs.size, before + 2);
+      chrome.scripting.executeScript = async () => {
+        chrome.tabs.onUpdated.emit(source.id, { status: "loading" });
+        return [{ documentId: "page-90", result: { backgroundUrl: url } }];
+      };
+      assert.ok((await request()).error);
+      assert.equal(tabs.size, before + 2);
+      await send("release", "source");
+    },
+  );
 }
 
 async function verifySnapshotTransfer(send, tree) {
@@ -670,7 +764,7 @@ for (const [variant, host] of [
     assert.equal(historyCalls, 1);
     await t.test(
       "new background groups use task names and preserve existing titles",
-      () => verifyTabGroups(send),
+      (t) => verifyTabGroups(send, t),
     );
   });
 }

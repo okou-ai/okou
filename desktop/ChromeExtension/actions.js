@@ -129,6 +129,7 @@ async function perform(job) {
           "Read access requires Chrome site access. Open extension settings to allow a site.",
           "Use tab IDs from tabs.search. Use ref for tabs.create and bookmarks.create. Use tabs arrays for tab edits.",
           "Use selector (tag, .class or #id), role, text and zero-based index for elements. For subframes use frame from page.frames.",
+          "Use element.openBackground on a held tab to open a plain HTTP(S) link without firing click handlers. Plain new-tab links also open in the background on click. After agent-browser click, task.status opened lists the last verified result per held source. Use browser use --tab on its tab ID. Inspect uncertain outcomes without replaying.",
           "Use --out for screenshots, content.export (text or pdf), downloads.deliver and assets.bundle (JSON). Pick a field with uploads.choose, then attach with --file.",
           "Use network.policy block with image, media or font. An empty array restores loading. Clipboard and logs are task-local.",
         ],
@@ -150,6 +151,7 @@ async function perform(job) {
         name: scope.name,
         paused: !!scope.paused,
         held: ctx.held(),
+        opened: ctx.opened(),
         changes: scope.audit.length,
       };
     case "task.name":

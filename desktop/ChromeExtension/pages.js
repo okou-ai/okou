@@ -1,5 +1,4 @@
-import { webOrigin } from "./driver.js";
-import { check, decode, integer, list, text } from "./common.js";
+import { check, decode, integer, list, text, webOrigin } from "./common.js";
 
 const target = "tab frame?";
 const locator = target + " selector? role? text? index?";
@@ -15,6 +14,7 @@ export const pages = {
   "page.logs": "tab",
   "page.screenshot": "tab full?",
   "element.screenshot": "tab selector? text? role? index?",
+  "element.openBackground": locator,
   "element.click": locator,
   "element.dblclick": locator,
   "element.check": locator + " checked",
@@ -34,9 +34,105 @@ export const pages = {
   "network.policy": "tab block",
 };
 
-// This function is serialized by Chrome into the target document's isolated world.
-// It takes data only. Never return input values, HTML or arbitrary attributes.
-function documentAction(op, a) {
+// Chrome serializes this function for isolated actions and the driver's fixed
+// click on a snapshot node. A resolved URL stays inside the extension.
+export function documentAction(op, a) {
+  function navigation(el) {
+    const explicit = op === "element.openBackground";
+    const link = el.closest("a[href],area[href]");
+    const unsafe = { dispatched: false, skipped: "unsafe-navigation" };
+    const base = document.querySelector("base[target]")?.getAttribute("target");
+    function opensWindow(target) {
+      return (
+        !!target && !["_self", "_top", "_parent"].includes(target.toLowerCase())
+      );
+    }
+    const handler = el.closest("[onclick],[onmousedown],[onmouseup]");
+    if (
+      handler &&
+      ["onclick", "onmousedown", "onmouseup"].some((name) =>
+        /\bopen\s*\(/.test(handler.getAttribute(name)),
+      )
+    )
+      return unsafe;
+    if (!link) {
+      if (explicit) return unsafe;
+      const control = el.closest("button,input,label,textarea");
+      const field = control?.control ?? control;
+      const form = field?.form;
+      if (!form) return;
+      const submit = ["submit", "image"].includes(field.type)
+        ? field
+        : a.key === "Enter" && field.localName === "input"
+          ? Array.from(form.elements).find((button) =>
+              ["submit", "image"].includes(button.type),
+            )
+          : null;
+      if (
+        (submit || a.key === "Enter") &&
+        opensWindow(
+          submit?.getAttribute("formtarget") ||
+            form.getAttribute("target") ||
+            base,
+        )
+      )
+        return unsafe;
+      return;
+    }
+    // As in Blink, an empty anchor target inherits the document's base target.
+    const target = link.getAttribute("target") || base || "";
+    if (
+      !(link instanceof HTMLAnchorElement || link instanceof HTMLAreaElement) ||
+      !["https:", "http:"].includes(link.protocol) ||
+      link.username ||
+      link.password ||
+      link.hasAttribute("download") ||
+      link.getAttribute("aria-disabled") === "true"
+    )
+      return unsafe;
+    if (!explicit && !opensWindow(target)) return;
+    if (
+      handler ||
+      (opensWindow(target) && target.toLowerCase() !== "_blank") ||
+      op === "element.dblclick" ||
+      op === "input.key" ||
+      op === "element.check" ||
+      window !== window.top ||
+      link.matches(
+        '[ping],[referrerpolicy],[attributionsrc],[rel~="opener" i],[windowfeatures]',
+      ) ||
+      !link.getAttribute("href")?.trim()
+    )
+      return unsafe;
+    return { backgroundUrl: link.href };
+  }
+
+  if (op === "driver.click") {
+    const hit = this.ownerDocument.elementFromPoint(a.x, a.y);
+    if (
+      !this.isConnected ||
+      !hit ||
+      !(hit === this || this.contains(hit) || hit.control === this) ||
+      this.matches(":disabled,[aria-disabled=true]")
+    )
+      return null;
+    const route = navigation(hit);
+    if (route) return route;
+    if (!a.background) return { native: true };
+    // Hidden renderers can acknowledge Input without delivering it. Pick one
+    // strategy and never replay a potentially delivered click.
+    let delivered = false;
+    const receive = () => {
+      delivered = true;
+    };
+    this.addEventListener("click", receive, { capture: true, once: true });
+    try {
+      this.click();
+      return { dispatched: delivered };
+    } finally {
+      this.removeEventListener("click", receive, true);
+    }
+  }
   const result = (el) => {
     const rect = el.getBoundingClientRect();
     return {
@@ -98,7 +194,11 @@ function documentAction(op, a) {
           clientY: a.y,
         }),
       );
-    else el.click();
+    else {
+      const route = navigation(el);
+      if (route) return route;
+      el.click();
+    }
     return { dispatched: true };
   }
   const roles = {
@@ -152,6 +252,18 @@ function documentAction(op, a) {
       viewportHeight: innerHeight,
     };
   if (result(el).disabled) return null;
+  if (
+    [
+      "element.openBackground",
+      "element.click",
+      "element.dblclick",
+      "element.check",
+    ].includes(op) ||
+    (op === "input.key" && ["Enter", " "].includes(a.key))
+  ) {
+    const route = navigation(el);
+    if (route) return route;
+  }
   switch (op) {
     case "element.click":
       el.click();
@@ -535,7 +647,12 @@ export async function performPage(ctx, op, a) {
     } while (Date.now() < until);
     check(false, "Element wait timed out.");
   }
-  if (op.startsWith("input.") || op.startsWith("element."))
-    await ctx.bound(a.tab);
+  if (op.startsWith("input.") || op.startsWith("element.")) {
+    const owner = await ctx.bound(a.tab);
+    const result = await inject(ctx, a, documentAction, [op, a]);
+    if (Object.hasOwn(result, "backgroundUrl"))
+      return ctx.openBackground(owner, result.backgroundUrl, a.tab);
+    return result;
+  }
   return inject(ctx, a, documentAction, [op, a]);
 }
