@@ -380,13 +380,13 @@ export PATH="$ANDROID_HOME/platform-tools:$PATH"
 ```
 
 APK assembly requires rustup, Python 3 and the NDK version pinned in
-`app/build.gradle.kts`. `scripts/build-node.py` adds the Android targets to
+`android/ndk-version.txt`. `scripts/build-node.py` adds the Android targets to
 the repository's pinned Rust toolchain. Run once online to fetch the toolchain,
 targets and locked dependencies. Kotlin compilation and JVM tests do not need
 the native build.
 
 ```bash
-"$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" 'ndk;29.0.14206865'
+"$ANDROID_HOME/cmdline-tools/13114758/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;$(tr -d '[:space:]' < android/ndk-version.txt)"
 ```
 
 The computer viewer and the restricted Node host use one

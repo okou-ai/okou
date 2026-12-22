@@ -7,6 +7,7 @@ import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contr
 import type { modelProviderAccounts } from "@okouai/db/schema/model-provider-account";
 import { number, object, string } from "zod";
 
+import type { activeUsageBackoff } from "./subscription-usage-backoff";
 import { accountResponse } from "./model-provider-account.service";
 import type {
   SubscriptionModelUsageWindowMetadata,
@@ -29,10 +30,11 @@ type ModelUsageWindow = NonNullable<
 
 const PLAN_TYPE_MAX_LENGTH = 32;
 const SUBSCRIPTION_RESET_PERIOD_MAX_LENGTH = 64;
-const SUBSCRIPTION_USAGE_CACHE_TTL_MS = 5 * 60 * 1000;
+export const SUBSCRIPTION_USAGE_CACHE_TTL_MS = 5 * 60 * 1000;
 
 const storedSubscriptionUsageCacheSchema = object({
   metadataObservedAtMs: number().optional(),
+  lastUsageRequestAtMs: number().optional(),
   usageRetryAfterMs: number().optional(),
   accountEmail: string().nullable().optional(),
   workspaceName: string().nullable().optional(),
@@ -165,6 +167,12 @@ function freshQuota(
   );
 }
 
+export function readInProgress(account: AccountRow, nowMs: number) {
+  return (
+    (account.subscriptionUsageCache?.pendingRead?.expiresAtMs ?? 0) > nowMs
+  );
+}
+
 export function subscriptionUsageDue(
   stored: StoredSubscription,
   nowMs: number,
@@ -180,7 +188,13 @@ export function subscriptionUsageDue(
   if ((stored.snapshot?.usageRetryAfterMs ?? 0) > nowMs) {
     return false;
   }
-  return !freshQuota(stored, nowMs);
+  // A concurrent API caller can still join an ongoing read. A Guest claim
+  // has no pendingRead because it publishes through the passive webhook.
+  return (
+    !freshQuota(stored, nowMs) &&
+    (readInProgress(account, nowMs) ||
+      !fresh(stored.snapshot?.lastUsageRequestAtMs, nowMs))
+  );
 }
 
 function selectWindowReset(
@@ -340,7 +354,6 @@ export interface ObservedSubscription {
   readonly snapshot: ModelProviderSubscriptionUsageCache;
   readonly usage: SubscriptionUsageMetadata | null | undefined;
   readonly startedAtMs: number;
-  readonly preserveUsageRetryAfter?: boolean;
 }
 
 type StoredSnapshot = ReturnType<typeof storedSubscription>["snapshot"];
@@ -512,7 +525,7 @@ interface CacheUpdateContext {
   readonly obsModelWindows: readonly ModelUsageWindow[];
   readonly planType: string | undefined;
   readonly nowMs: number;
-  readonly usageRetryAfterMs: number | undefined;
+  readonly backoff: ReturnType<typeof activeUsageBackoff>;
 }
 
 function measuredQuotaUpdate(ctx: CacheUpdateContext) {
@@ -553,6 +566,8 @@ function measuredQuotaUpdate(ctx: CacheUpdateContext) {
       : undefined;
   const subscriptionUsageCache: ModelProviderSubscriptionUsageCache = {
     ...identityFields(observed.snapshot, prior, planType),
+    lastUsageRequestAtMs: ctx.prior?.lastUsageRequestAtMs,
+    ...ctx.backoff,
     ...reset,
     ...(antigravityMetadataObservedAtMs !== undefined
       ? { metadataObservedAtMs: antigravityMetadataObservedAtMs }
@@ -608,12 +623,7 @@ function metadataOnlyUpdate(ctx: CacheUpdateContext) {
       prior,
       credits.subscriptionResetCreditsNextExpiresAt,
     ),
-    // A 200 response clears any prior usage retry-after cooldown unless this
-    // partial metadata observation recorded a new backoff or did not verify
-    // quota availability.
-    usageRetryAfterMs:
-      ctx.usageRetryAfterMs ??
-      (observed.preserveUsageRetryAfter ? prior?.usageRetryAfterMs : undefined),
+    ...ctx.backoff,
     lastAttemptId: ctx.readId,
   };
   return {
@@ -629,7 +639,7 @@ export function subscriptionCacheUpdate(args: {
   readonly readId: string;
   readonly observed?: ObservedSubscription;
   readonly nowMs: number;
-  readonly usageRetryAfterMs?: number;
+  readonly backoff: ReturnType<typeof activeUsageBackoff>;
 }) {
   const { account, observed, nowMs } = args;
   const { snapshot: prior } = storedSubscription(account);
@@ -641,7 +651,7 @@ export function subscriptionCacheUpdate(args: {
       subscriptionUsageCache: {
         ...prior,
         lastAttemptId: args.readId,
-        usageRetryAfterMs: args.usageRetryAfterMs ?? prior?.usageRetryAfterMs,
+        ...args.backoff,
       },
       subscriptionUsageCachedAt: account.subscriptionUsageCachedAt,
     };
@@ -673,7 +683,7 @@ export function subscriptionCacheUpdate(args: {
     obsModelWindows,
     planType,
     nowMs,
-    usageRetryAfterMs: args.usageRetryAfterMs,
+    backoff: args.backoff,
   };
   if (
     hasPercentage(obsFiveHour) ||

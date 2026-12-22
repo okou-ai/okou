@@ -11,6 +11,9 @@ export interface ModelProviderSubscriptionUsageCache {
   // Last completed refresh attempt ID, so waiting callers stop polling when
   // an attempt finishes without advancing subscriptionUsageCachedAt.
   readonly lastAttemptId?: string;
+  // Shared by automatic API and Guest reads, including failed attempts.
+  // Unlike pendingRead this does not block the host's quota reports.
+  readonly lastUsageRequestAtMs?: number;
   // Timestamp of the last non-quota metadata observation (such as a
   // credits-only Codex response) when subscriptionUsageCachedAt did not move.
   readonly metadataObservedAtMs?: number;
@@ -18,6 +21,9 @@ export interface ModelProviderSubscriptionUsageCache {
   // across providers and backoff states instead of adding provider-specific
   // retry fields.
   readonly usageRetryAfterMs?: number;
+  // Suppress repeat 401/403 reports only after an authorization rejection
+  // during this cooldown. A 429 alone does not establish that.
+  readonly usageAuthRejected?: boolean;
   readonly accountEmail?: string | null;
   readonly workspaceName?: string | null;
   readonly planType?: string | null;

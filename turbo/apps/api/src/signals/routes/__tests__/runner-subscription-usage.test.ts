@@ -25,7 +25,7 @@ import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { flushWaitUntilForTest } from "../../context/wait-until";
-import { settleIncludingAbort } from "../../utils";
+import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { featureSwitchesRoutes } from "../feature-switches";
 import { antigravityDeviceAuthRoutes } from "../model-provider-device-auth";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
@@ -84,13 +84,35 @@ function app() {
   return setupApp({ context, routes });
 }
 
+async function heartbeat(
+  run: {
+    runId: string;
+    execution: { sandboxToken: string };
+  },
+  checkSubscriptionUsage = true,
+) {
+  const response = await webhooks.requestAgentHeartbeat(
+    {
+      runId: run.runId,
+      ...(checkSubscriptionUsage && { checkSubscriptionUsage }),
+    },
+    { authorization: `Bearer ${run.execution.sandboxToken}` },
+    [200],
+  );
+  return response.body;
+}
+
 async function publishUsage(
   token: string,
   body: WebhookSubscriptionUsageRequest,
+  retryAfter?: string,
 ) {
   const res = await accept(
     app()(webhookSubscriptionUsageContract).publish({
-      headers: { authorization: `Bearer ${token}` },
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(retryAfter && { "x-upstream-retry-after": retryAfter }),
+      },
       body,
     }),
     [200],
@@ -309,8 +331,29 @@ describe("Passive MITM subscription usage webhook (Claude Code)", () => {
         responseBody: JSON.stringify(usage),
       });
     };
-    return { actor, accountId: providerId, execution, publish };
+    return { actor, accountId: providerId, runId, execution, publish };
   }
+
+  it("only reserves Claude usage on request, then accepts the MITM report", async () => {
+    const start = Date.UTC(2030, 6, 1);
+    mockNow(start);
+    const run = await startClaudeRun();
+    await expect(heartbeat(run, false)).resolves.toStrictEqual({ ok: true });
+    const instruction = {
+      ok: true,
+      fetchSubscriptionUsage: true,
+    };
+    await expect(heartbeat(run)).resolves.toStrictEqual(instruction);
+    mockNow(start + 60_000);
+    await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+    await expect(
+      run.publish({ five_hour: { utilization: 12 } }),
+    ).resolves.toStrictEqual({ status: "published" });
+    mockNow(start + FIVE_MINUTES_MS);
+    await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+    mockNow(start + FIVE_MINUTES_MS + 60_000);
+    await expect(heartbeat(run)).resolves.toStrictEqual(instruction);
+  });
 
   it("reports only the running account's measured quotas and never queries Claude on refresh", async () => {
     const start = Date.UTC(2030, 6, 1, 10);
@@ -538,6 +581,201 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     clearMockNow();
   });
 
+  it("honors a host-observed Retry-After across heartbeats and automatic API reads", async () => {
+    const start = Date.UTC(2030, 6, 2);
+    mockNow(start);
+    const { actor, tokens } = await setupSubscriptionRunEnvironment();
+    let calls = 0;
+    server.use(
+      http.get(DIRECT_USAGE_URL, () => {
+        calls += 1;
+        return new HttpResponse(null, { status: 503 });
+      }),
+    );
+    const account = await createCodexAccount(actor, "ws-throttled");
+    const run = await launchCodexRun(actor, tokens, "Throttled account");
+    const other = await launchCodexRun(actor, tokens, "Overlapping CLI read");
+    const grant = { ok: true, fetchSubscriptionUsage: true };
+    await expect(heartbeat(run)).resolves.toStrictEqual(grant);
+    calls = 0;
+
+    const report = async (retryAfter: string) => {
+      const res = await publishUsage(
+        run.execution.firewallToken,
+        {
+          accountId: account.providerId,
+          endpoint: "codex_usage",
+          observedAtMs: now(),
+          httpStatus: 429,
+        },
+        retryAfter,
+      );
+      return res.status;
+    };
+    const throttledAt = start + 1000;
+    mockNow(throttledAt);
+    await expect(report("1800")).resolves.toBe("published");
+    // A CLI read completed before the 429, but its webhook arrived later.
+    await expect(
+      publishUsage(other.execution.firewallToken, {
+        accountId: account.providerId,
+        endpoint: "codex_usage",
+        observedAtMs: start,
+        httpStatus: 200,
+        responseBody: makeChatgptUsageJson({ baseMs: start }),
+      }),
+    ).resolves.toStrictEqual({ status: "published" });
+    await expect(
+      listSubscription(actor, account.providerId),
+    ).resolves.toMatchObject({
+      subscriptionUsage: { fiveHour: { usedPercent: 45 } },
+    });
+    mockNow(start + FIVE_MINUTES_MS);
+    await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+    await expect(report("60")).resolves.toBe("ignored");
+    await listSubscription(actor, account.providerId);
+    expect(calls).toBe(0);
+    // A forced read may bypass the deadline. A 429 without a retry hint
+    // must not replace the remaining 25 minutes with the one-minute floor.
+    server.use(
+      http.get(DIRECT_USAGE_URL, () => {
+        calls += 1;
+        return new HttpResponse(null, { status: 429 });
+      }),
+    );
+    await listSubscription(actor, account.providerId, true);
+    expect(calls).toBe(1);
+    mockNow(throttledAt + 30 * 60_000 - 1);
+    await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+    await listSubscription(actor, account.providerId);
+    expect(calls).toBe(1);
+    mockNow(throttledAt + 30 * 60_000);
+    await expect(heartbeat(run)).resolves.toStrictEqual(grant);
+  });
+
+  it.each([
+    { manual: true, status: 429 },
+    { manual: true, status: 503 },
+    { manual: true, status: 200 },
+    { manual: false, status: 200 },
+  ])(
+    "only a successful manual read clears an overlapping host limit (manual=$manual, status=$status)",
+    async ({ manual, status }) => {
+      const start = Date.UTC(2030, 6, 2);
+      mockNow(start);
+      const { actor, tokens } = await setupSubscriptionRunEnvironment();
+      server.use(
+        http.get(DIRECT_USAGE_URL, () => {
+          return new HttpResponse(null, { status: 503 });
+        }),
+      );
+      const account = await createCodexAccount(actor, "ws-overlap");
+      const run = await launchCodexRun(
+        actor,
+        tokens,
+        "Overlapping quota reads",
+      );
+      const entered = createDeferredPromise<void>(context.signal);
+      const release = createDeferredPromise<void>(context.signal);
+      server.use(
+        http.get(DIRECT_USAGE_URL, async () => {
+          entered.resolve();
+          await release.promise;
+          return new HttpResponse(
+            status === 200 ? makeChatgptUsageJson({ baseMs: start }) : null,
+            { status },
+          );
+        }),
+      );
+      const read = listSubscription(actor, account.providerId, manual);
+      await entered.promise;
+      mockNow(start + 1000);
+      const report = await publishUsage(
+        run.execution.firewallToken,
+        {
+          accountId: account.providerId,
+          endpoint: "codex_usage",
+          observedAtMs: now(),
+          httpStatus: 429,
+        },
+        "1800",
+      );
+      release.resolve();
+      const result = await read;
+      expect(report.status).toBe("published");
+      if (status === 200) {
+        expect(result?.subscriptionUsage?.fiveHour?.usedPercent).toBe(45);
+      }
+      const due =
+        manual && status === 200
+          ? start + FIVE_MINUTES_MS
+          : start + 1000 + 30 * 60_000;
+      mockNow(due - 1);
+      await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+      mockNow(due);
+      await expect(heartbeat(run)).resolves.toStrictEqual({
+        ok: true,
+        fetchSubscriptionUsage: true,
+      });
+    },
+  );
+
+  it("shares a failed refresh cooldown across concurrent runs and automatic API reads", async () => {
+    const start = Date.UTC(2030, 6, 2);
+    mockNow(start);
+    const { actor, tokens } = await setupSubscriptionRunEnvironment();
+    let calls = 0;
+    server.use(
+      http.get(DIRECT_USAGE_URL, () => {
+        calls += 1;
+        return new HttpResponse(null, { status: 503 });
+      }),
+    );
+    const account = await createCodexAccount(actor, "ws-shared");
+    const first = await launchCodexRun(actor, tokens, "Shared account first");
+    const second = await launchCodexRun(actor, tokens, "Shared account second");
+    calls = 0;
+    const results = await Promise.all([heartbeat(first), heartbeat(second)]);
+    expect(results).toStrictEqual(
+      expect.arrayContaining([
+        { ok: true, fetchSubscriptionUsage: true },
+        { ok: true },
+      ]),
+    );
+    mockNow(start + FIVE_MINUTES_MS - 1);
+    await expect(heartbeat(first)).resolves.toStrictEqual({ ok: true });
+    await listSubscription(actor, account.providerId);
+    expect(calls).toBe(0);
+    await listSubscription(actor, account.providerId, true);
+    expect(calls).toBe(1);
+    mockNow(start + FIVE_MINUTES_MS);
+    await listSubscription(actor, account.providerId);
+    expect(calls).toBe(2);
+    await expect(heartbeat(second)).resolves.toStrictEqual({ ok: true });
+    // The automatic cooldown has expired, but a manual read can still own
+    // this account. A failed manual read does not take a new automatic slot.
+    mockNow(start + 2 * FIVE_MINUTES_MS);
+    const entered = createDeferredPromise<void>(context.signal);
+    const release = createDeferredPromise<void>(context.signal);
+    server.use(
+      http.get(DIRECT_USAGE_URL, async () => {
+        entered.resolve();
+        await release.promise;
+        return new HttpResponse(null, { status: 503 });
+      }),
+    );
+    const manual = listSubscription(actor, account.providerId, true);
+    await entered.promise;
+    const duringRead = await heartbeat(first);
+    release.resolve();
+    await manual;
+    expect(duringRead).toStrictEqual({ ok: true });
+    await expect(heartbeat(second)).resolves.toStrictEqual({
+      ok: true,
+      fetchSubscriptionUsage: true,
+    });
+  });
+
   it(
     "enforces host firewall-token auth, active Run status, and A->B switch isolation",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -591,8 +829,18 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
         [200],
       );
 
-      // Run bound to A cannot publish to B even though B is now default.
+      // A change of default does not move either Run's automatic slot.
       mockNow(start + 1000);
+      const onB = await launchCodexRun(actor, tokens, "Run on Codex Account B");
+      const instruction = {
+        ok: true,
+        fetchSubscriptionUsage: true,
+      };
+      await expect(heartbeat({ runId, execution })).resolves.toStrictEqual(
+        instruction,
+      );
+      await expect(heartbeat(onB)).resolves.toStrictEqual(instruction);
+      // Run bound to A cannot publish to B even though B is now default.
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: accountB.id,
@@ -722,7 +970,20 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       expect(directCalls).toBe(1);
       expect(directAfterTtl?.subscriptionUsage?.fiveHour?.usedPercent).toBe(22);
 
-      // Host-observed 401 arms 60m cooldown, suppressing stale direct list reads.
+      // A short rate limit must not mask a subsequent credential rejection.
+      mockNow(start + FIVE_MINUTES_MS + 1500);
+      await expect(
+        publishUsage(
+          run1.execution.firewallToken,
+          {
+            accountId: account.providerId,
+            endpoint: "codex_usage",
+            observedAtMs: now(),
+            httpStatus: 429,
+          },
+          "60",
+        ),
+      ).resolves.toStrictEqual({ status: "published" });
       mockNow(start + FIVE_MINUTES_MS + 2000);
       await expect(
         publishUsage(run2.execution.firewallToken, {
@@ -732,9 +993,27 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
           httpStatus: 401,
         }),
       ).resolves.toStrictEqual({ status: "auth_rejected" });
+      // A later credits-only response can update the display during backoff.
+      mockNow(start + FIVE_MINUTES_MS + 3000);
+      await expect(
+        publishUsage(run1.execution.firewallToken, {
+          accountId: account.providerId,
+          endpoint: "codex_usage",
+          observedAtMs: now(),
+          httpStatus: 200,
+          responseBody: JSON.stringify({
+            rate_limit_reset_credits: { available_count: 4 },
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "published" });
+      expect(
+        (await listSubscription(actor, account.providerId))
+          ?.subscriptionResetCredits,
+      ).toBe(4);
       mockNow(start + 2 * FIVE_MINUTES_MS + 3000);
       directCalls = 0;
       const duringCooldown = await listSubscription(actor, account.providerId);
+      await expect(heartbeat(run2)).resolves.toStrictEqual({ ok: true });
       expect(directCalls).toBe(0);
       expect(duringCooldown?.subscriptionUsage).toBeNull();
 
@@ -1262,6 +1541,40 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
     clearMockNow();
   });
 
+  it("skips the second heartbeat probe when AGY reported quota at startup", async () => {
+    const start = Date.UTC(2030, 7, 1);
+    mockNow(start);
+    const { actor, tokens } = await setupAntigravityRunEnvironment();
+    const accountId = await connectAntigravityAccount(actor, {
+      googleId: "agy-startup",
+      email: "startup@gmail.com",
+      failInitialCloudCode: true,
+    });
+    const run = await launchAntigravityRun(actor, tokens, "AGY startup");
+    await expect(heartbeat(run, false)).resolves.toStrictEqual({ ok: true });
+    mockNow(start + 1000);
+    await expect(
+      publishUsage(run.execution.firewallToken, {
+        accountId,
+        endpoint: "antigravity_quota_summary",
+        observedAtMs: now(),
+        httpStatus: 200,
+        responseBody: makeAntigravityQuotaSummaryJson({
+          remainingFraction: 0.65,
+          resetTime: new Date(start + 3_600_000).toISOString(),
+        }),
+      }),
+    ).resolves.toStrictEqual({ status: "published" });
+
+    mockNow(start + 60_000);
+    await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+    mockNow(start + 6 * 60_000);
+    await expect(heartbeat(run)).resolves.toStrictEqual({
+      ok: true,
+      fetchSubscriptionUsage: true,
+    });
+  });
+
   it(
     "handles both arrival orders, concurrent startup webhooks, and 403 cooldown preservation",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -1319,14 +1632,29 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
         tokens,
         "Antigravity run 1",
       );
+      const run2 = await launchAntigravityRun(
+        actor,
+        tokens,
+        "Antigravity run 2",
+      );
       expect(
         run1.execution.networkPolicies?.["model-provider:antigravity"],
       ).toMatchObject({
         allow: expect.arrayContaining(["antigravity:cloud-code"]),
       });
 
+      // The first AGY heartbeat leaves the slot available. With no startup
+      // report, the next heartbeat can request quota a minute later.
+      await expect(heartbeat(run1, false)).resolves.toStrictEqual({ ok: true });
+      let t = start + 60_000;
+      mockNow(t);
+      await expect(heartbeat(run1)).resolves.toStrictEqual({
+        ok: true,
+        fetchSubscriptionUsage: true,
+      });
+
       // Order A: load_code_assist arrives first (updates plan without marking quota fresh), then quota_summary.
-      let t = start + 1000;
+      t += 1000;
       mockNow(t);
       await expect(
         publishUsage(run1.execution.firewallToken, {
@@ -1343,6 +1671,9 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
 
       // A delayed load_code_assist 403 older than the published load_code_assist 200 is ignored
       // even when quota_summary has not landed yet.
+      await expect(heartbeat(run1)).resolves.toStrictEqual({ ok: true });
+      await listSubscription(actor, accountId);
+      expect(directCalls).toBe(0);
       await expect(
         publishUsage(run1.execution.firewallToken, {
           accountId,
@@ -1375,12 +1706,6 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
         },
         subscriptionUsageCachedAt: new Date(t + 200).toISOString(),
       });
-
-      const run2 = await launchAntigravityRun(
-        actor,
-        tokens,
-        "Antigravity run 2",
-      );
 
       // Order B: quota_summary arrives with a newer timestamp first, then load_code_assist with an earlier
       // timestamp (but newer than prior metadataObservedAtMs) still updates planType independently.
@@ -1498,9 +1823,26 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
         planType: "pro",
       });
 
-      // 403 on quota_summary arms 60m cooldown without clearing cached quota; duplicate 403 is ignored.
+      // A rate limit from another Run is not a prior authorization failure.
       t += 1000;
       mockNow(t);
+      await expect(
+        publishUsage(
+          run1.execution.firewallToken,
+          {
+            accountId,
+            endpoint: "antigravity_load_code_assist",
+            observedAtMs: t,
+            httpStatus: 429,
+          },
+          "60",
+        ),
+      ).resolves.toStrictEqual({ status: "published" });
+
+      // The first 403 starts a full hour. Repeated 403s do not extend it.
+      t += 1000;
+      mockNow(t);
+      const authRetryAt = t + 60 * 60_000;
       await expect(
         publishUsage(run2.execution.firewallToken, {
           accountId,
@@ -1559,15 +1901,26 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
       t += FIVE_MINUTES_MS + 10_000;
       mockNow(t);
       const staleDuringCooldown = await listSubscription(actor, accountId);
+      await expect(heartbeat(run2)).resolves.toStrictEqual({ ok: true });
       expect(directCalls).toBe(0);
       expect(staleDuringCooldown).toMatchObject({
         planType: "ultra",
         subscriptionUsage: null,
       });
 
-      // After 60m cooldown expires, direct list reads resume.
+      // A plan update must retain the fact that a 403 was already recorded.
+      await expect(
+        publishUsage(run1.execution.firewallToken, {
+          accountId,
+          endpoint: "antigravity_load_code_assist",
+          observedAtMs: now(),
+          httpStatus: 403,
+        }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+      mockNow(authRetryAt - 1);
+      await expect(heartbeat(run1)).resolves.toStrictEqual({ ok: true });
       directSucceeds = true;
-      mockNow(t + 65 * 60_000);
+      mockNow(authRetryAt);
       const directAfterCooldown = await listSubscription(actor, accountId);
       expect(directCalls).toBe(2);
       expect(directAfterCooldown).toMatchObject({

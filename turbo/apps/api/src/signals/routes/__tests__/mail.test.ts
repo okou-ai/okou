@@ -1706,6 +1706,7 @@ describe("thread email list", () => {
       mails: [
         {
           mailDraftId,
+          provider: "gmail",
           status: "draft",
           subject: "Attachment review",
           from: "sender@example.com",
@@ -3193,6 +3194,11 @@ describe("Active chat Run Gmail drafts", () => {
       }),
       [200],
     );
+    expect(
+      threadList.body.mails.map((mail) => {
+        return mail.provider;
+      }),
+    ).toContain("gmail");
     expect(
       threadList.body.mails.filter((entry) => {
         return entry.status === "queued";

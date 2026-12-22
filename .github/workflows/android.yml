@@ -290,17 +290,46 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/node-jni
-          key: node-jni-v1-${{ matrix.abi }}-${{ hashFiles('rust-toolchain.toml', 'crates/Cargo.toml', 'crates/Cargo.lock', 'crates/okou-node-android/**', 'crates/okou-node/src/**', 'crates/okou-node/build.rs', 'crates/okou-node/Cargo.toml', 'crates/ably-subscriber/src/**', 'crates/ably-subscriber/Cargo.toml', 'crates/ably-subscriber/build.rs', 'android/scripts/build-node.py', 'android/app/build.gradle.kts') }}
+          key: node-jni-v2-${{ matrix.abi }}-${{ hashFiles('rust-toolchain.toml', 'crates/Cargo.toml', 'crates/Cargo.lock', 'crates/okou-node-android/**', 'crates/okou-node/src/**', 'crates/okou-node/build.rs', 'crates/okou-node/Cargo.toml', 'crates/ably-subscriber/src/**', 'crates/ably-subscriber/Cargo.toml', 'crates/ably-subscriber/build.rs', 'android/ndk-version.txt', 'android/scripts/build-node.py') }}
+      - name: Install sccache
+        if: >-
+          steps.node-cache.outputs.cache-hit != 'true' &&
+          github.actor != 'dependabot[bot]' &&
+          (github.event_name != 'pull_request' ||
+          (github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository))
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3
+        with:
+          tool: sccache@0.18.0
+      - name: Setup R2 sccache
+        id: sccache
+        if: >-
+          steps.node-cache.outputs.cache-hit != 'true' &&
+          github.actor != 'dependabot[bot]' &&
+          (github.event_name != 'pull_request' ||
+          (github.event.pull_request.user.login != 'dependabot[bot]' &&
+          github.event.pull_request.head.repo.full_name == github.repository))
+        uses: ./.github/actions/setup-r2-sccache
+        with:
+          architecture: x86_64
+          r2-access-key-id: ${{ secrets.R2_ACCESS_KEY_ID }}
+          r2-secret-access-key: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          r2-account-id: ${{ vars.R2_ACCOUNT_ID }}
+          r2-bucket-name: ${{ vars.R2_USER_STORAGES_BUCKET_NAME }}
       - name: Build viewer and host together
         if: steps.node-cache.outputs.cache-hit != 'true'
         env:
           ABI: ${{ matrix.abi }}
         run: |
-          ndk=29.0.14206865
+          ndk=$(tr -d '[:space:]' < android/ndk-version.txt)
+          [[ "$ndk" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           if [[ ! -d "$ANDROID_HOME/ndk/$ndk" ]]; then
             "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;$ndk"
           fi
           python3 android/scripts/build-node.py "$ANDROID_HOME/ndk/$ndk" "$RUNNER_TEMP/node-jni" "$ABI"
+      - name: Report sccache statistics
+        if: always() && steps.sccache.outputs.started == 'true'
+        run: .github/scripts/report-sccache-stats.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: node-jni-${{ matrix.abi }}
