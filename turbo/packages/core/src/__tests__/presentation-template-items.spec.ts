@@ -472,7 +472,10 @@ describe("presentation template items", () => {
       expectStaticPreviewImages(item);
       const pkg = findPresentationRunbookPackage(item.templateId);
       expect(pkg?.fixedColorSystem).toBe(true);
-      expect(pkg?.supportedFormats).toEqual(["html"]);
+      expect(
+        findPresentationRunbookPackage(item.templateId, "pptx")
+          ?.authoringFormat,
+      ).toBe("pptx");
     }
   });
 
