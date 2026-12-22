@@ -2,8 +2,6 @@ import UIKit
 
 final class ComposerInputContainer: UIView {
   let textView = ComposerTextView()
-  /// Sits above the compact activation control, so a tap on the suggestion accepts it
-  /// instead of only opening the editor.
   let followupHint = ComposerFollowupHint()
   private let expansionButton = UIButton(type: .custom)
   var expandsOnTap: Bool {
@@ -23,7 +21,7 @@ final class ComposerInputContainer: UIView {
       UIAction { [weak self] _ in self?.expand() }, for: .touchUpInside)
     addSubview(expansionButton)
     followupHint.isHidden = true
-    followupHint.addAction(
+    followupHint.useButton.addAction(
       UIAction { [weak self] _ in _ = self?.textView.acceptFollowup() }, for: .touchUpInside)
     addSubview(followupHint)
     textView.followupHint = followupHint
@@ -50,11 +48,9 @@ final class ComposerInputContainer: UIView {
   }
 }
 
-/// A recommended follow-up in the empty editor: the suggestion in placeholder grey, then
-/// a small "Use" label on its last line. The suggestion and the label are one button, so
-/// tapping either inserts the suggestion as editable text, as Space and Tab do. The blank
-/// editor beyond it still only focuses, and typing ignores the suggestion.
-final class ComposerFollowupHint: UIButton {
+/// The suggestion behaves like a placeholder. Only the trailing "Use" button accepts it.
+final class ComposerFollowupHint: UIView {
+  let useButton = UIButton(type: .custom)
   private let suggestion = UILabel()
   private let useLabel = UILabel()
   private let useFill = UIView()
@@ -64,8 +60,12 @@ final class ComposerFollowupHint: UIButton {
     super.init(frame: .zero)
     suggestion.textColor = UIColor(OkouColor.placeholder)
     suggestion.lineBreakMode = .byTruncatingTail
+    suggestion.isAccessibilityElement = false
+    addSubview(suggestion)
     useLabel.text = String(localized: "Use")
     useLabel.textColor = UIColor(OkouColor.foreground)
+    useLabel.textAlignment = .center
+    useFill.isUserInteractionEnabled = false
     useFill.layer.cornerRadius = OkouRadius.small
     useFill.layer.cornerCurve = .continuous
     useFill.layer.borderWidth = OkouSpace.hairline
@@ -76,14 +76,14 @@ final class ComposerFollowupHint: UIButton {
     usePressed.layer.cornerCurve = .continuous
     usePressed.isHidden = true
     useFill.addSubview(usePressed)
-    for view in [suggestion, useFill, useLabel] {
-      view.isUserInteractionEnabled = false
-      addSubview(view)
+    useFill.addSubview(useLabel)
+    useButton.addSubview(useFill)
+    useButton.configurationUpdateHandler = { [weak usePressed] button in
+      usePressed?.isHidden = !button.isHighlighted
     }
-    isAccessibilityElement = true
-    accessibilityTraits = .button
-    accessibilityLabel = String(localized: "Use this suggestion")
-    accessibilityIdentifier = "accept-followup"
+    useButton.accessibilityLabel = String(localized: "Use this suggestion")
+    useButton.accessibilityIdentifier = "accept-followup"
+    addSubview(useButton)
     refreshAppearance()
     registerForTraitChanges([
       UITraitPreferredContentSizeCategory.self, UITraitUserInterfaceStyle.self
@@ -94,17 +94,13 @@ final class ComposerFollowupHint: UIButton {
 
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-  override var isHighlighted: Bool {
-    didSet { usePressed.isHidden = !isHighlighted }
-  }
-
   func configure(_ followup: String?, lineLimit: Int) {
     if suggestion.text != followup || suggestion.numberOfLines != lineLimit {
       suggestion.text = followup
       suggestion.numberOfLines = lineLimit
       setNeedsLayout()
     }
-    accessibilityValue = followup
+    useButton.accessibilityValue = followup
   }
 
   override func didMoveToWindow() {
@@ -112,11 +108,9 @@ final class ComposerFollowupHint: UIButton {
     if window != nil { refreshAppearance() }
   }
 
-  /// A one-line hint is shorter than the minimum target, so its touch area grows vertically
-  /// only. It stays as wide as the suggestion: the editor beside it still focuses for typing.
+  // Let the compact activation control or the expanded text view handle taps on the text.
   override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-    let slack = max(0, (OkouControl.minimumTarget - bounds.height) / 2)
-    return bounds.insetBy(dx: 0, dy: -slack).contains(point)
+    useButton.frame.contains(point)
   }
 
   override func sizeThatFits(_ size: CGSize) -> CGSize { layout(width: size.width).size }
@@ -125,16 +119,19 @@ final class ComposerFollowupHint: UIButton {
     super.layoutSubviews()
     let frames = layout(width: bounds.width)
     suggestion.frame = frames.suggestion
-    useFill.frame = frames.use
+    // Grow the touch target around the chip without extending into the suggestion.
+    let dx = min(OkouSpace.sm, max(0, (OkouControl.minimumTarget - frames.use.width) / 2))
+    let dy = max(0, (OkouControl.minimumTarget - frames.use.height) / 2)
+    useButton.frame = frames.use.insetBy(dx: -dx, dy: -dy)
+    useFill.frame = useButton.bounds.insetBy(dx: dx, dy: dy)
     usePressed.frame = useFill.bounds
-    useLabel.frame = frames.useLabel
+    useLabel.frame = useFill.bounds
   }
 
   private struct Layout {
     let size: CGSize
     let suggestion: CGRect
     let use: CGRect
-    let useLabel: CGRect
   }
 
   private func layout(width: CGFloat) -> Layout {
@@ -152,10 +149,7 @@ final class ComposerFollowupHint: UIButton {
     // Centred on the suggestion's last line, wherever the text wraps or truncates.
     let useY = (text.maxY - line / 2 - useHeight / 2).rounded()
     let use = CGRect(x: text.maxX + OkouSpace.sm, y: useY, width: useWidth, height: useHeight)
-    let labelOrigin = CGPoint(x: use.minX + OkouSpace.sm, y: use.midY - label.height / 2)
-    return Layout(
-      size: CGSize(width: use.maxX, height: text.height), suggestion: text, use: use,
-      useLabel: CGRect(origin: labelOrigin, size: label))
+    return Layout(size: CGSize(width: use.maxX, height: text.height), suggestion: text, use: use)
   }
 
   private func refreshAppearance() {

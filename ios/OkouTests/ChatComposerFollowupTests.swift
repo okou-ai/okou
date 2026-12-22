@@ -6,31 +6,59 @@ import XCTest
 
 @MainActor
 final class ChatComposerFollowupTests: XCTestCase {
-  func testTappingTheRecommendedFollowupMakesItAnEditableUnsentDraft() async throws {
+  func testTappingLongSuggestionTextFocusesAnEmptyDraftForTyping() async throws {
+    let prompt = "Turn this into a slide deck with speaker notes and a summary for the board"
+    try await withFollowup(prompt) { input, composer in
+      let hint = try XCTUnwrap(input.followupHint)
+      let target = hint.superview?.hitTest(hint.center, with: nil)
+      try XCTUnwrap(target as? UIControl).sendActions(for: .touchUpInside)
+      XCTAssertTrue(input.isFirstResponder, mentionInputStatus(input))
+      XCTAssertEqual(input.text, "")
+      XCTAssertEqual(composer.text, "")
+
+      input.insertText("My own question")
+      try await waitForBusinessResult(watching: composer) {
+        composer.text == "My own question"
+      }
+    }
+  }
+
+  func testTappingUseMakesTheRecommendedFollowupAnEditableUnsentDraft() async throws {
+    let prompt = "Turn this into slides"
+    try await withFollowup(prompt) { input, composer in
+      let hint = try XCTUnwrap(input.followupHint)
+      let target = hint.hitTest(hint.useButton.center, with: nil)
+      try XCTUnwrap(target as? UIControl).sendActions(for: .touchUpInside)
+      try await waitForBusinessResult(watching: composer) {
+        composer.text == prompt
+      }
+      XCTAssertTrue(input.isFirstResponder, mentionInputStatus(input))
+      XCTAssertEqual(input.selectedRange, NSRange(location: prompt.utf16.count, length: 0))
+
+      input.insertText(" for the board")
+      try await waitForBusinessResult(watching: composer) {
+        composer.text == prompt + " for the board"
+      }
+    }
+  }
+
+  private func withFollowup(
+    _ prompt: String,
+    check: @MainActor (ComposerTextView, ComposerDraftStore) async throws -> Void
+  ) async throws {
     let fixture = AttachmentFlowFixture()
     let conversation = fixture.conversation()
     defer { conversation.close() }
-    let prompt = "Turn this into slides"
     let host = UIHostingController(
       rootView: FollowupComposerHarness(conversation: conversation, followup: prompt))
     let window = try await mountMentionHost(host)
     defer { unmount(window) }
     let input = try XCTUnwrap(mentionInputs(in: host.view).first)
-    let hint = try XCTUnwrap(input.followupHint)
-    try await eventually(message: mentionInputStatus(input)) { !hint.isHidden }
-
-    hint.sendActions(for: .touchUpInside)
-    try await waitForBusinessResult(watching: conversation.composer) {
-      conversation.composer.text == prompt
+    try await eventually(message: mentionInputStatus(input)) {
+      input.followupHint?.isHidden == false
     }
-    XCTAssertTrue(input.isFirstResponder, mentionInputStatus(input))
-    XCTAssertEqual(input.selectedRange, NSRange(location: prompt.utf16.count, length: 0))
-
-    // Accepting only fills the editor: the reader keeps editing the same draft and sends it.
-    input.insertText(" for the board")
-    try await waitForBusinessResult(watching: conversation.composer) {
-      conversation.composer.text == prompt + " for the board"
-    }
+    host.view.layoutIfNeeded()
+    try await check(input, conversation.composer)
     XCTAssertTrue(fixture.state.value.withLock { $0.messages.isEmpty })
   }
 }

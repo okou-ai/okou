@@ -853,8 +853,9 @@ feature; the catalog shows each one.
   and send or stop in that order. Send uses a solid `.borderedProminent` circle (`primary`),
   with the system's disabled fill for an empty draft. The controls keep their slots and fade
   as the composer expands or folds. A recommended follow-up never takes the send slot: the
-  empty editor shows it in placeholder grey with a small "Use" label after it, and a tap on
-  either, Space or Tab inserts it as editable text. Typing ignores it.
+  empty editor shows it in placeholder grey with a small "Use" button after it. Tapping the
+  grey text focuses the editor without changing the draft. Tapping "Use" or pressing Space
+  or Tab inserts the suggestion as editable text. Typing ignores it.
 - **The composer never truncates a draft.** With text in it the editor keeps its
   open height (up to six lines, then it scrolls), focused or not.
 - **Composer geometry** belongs to `OkouComposerSurface`, shared by the chat and
@@ -1154,6 +1155,8 @@ Quick Look covers of a generated deck and document.
 `ChatCardsGallery`, which renders all native chat approval, action, and ZIP artifact
 cards with their Scheme A detail sheets against an isolated `.chat-cards.invalid` fixture;
 in Debug and Staging builds, `--chat-cards` opens this gallery directly without signing in.
+Combine `--chat-cards` with `--composer-preview` to try the production composer with a long
+follow-up on a device. This preview keeps the draft in memory and never sends messages.
 **Components ▸ Content** also includes standalone `ChatCardSummary` and `OkouApprovalSheet`
 specimens.
 

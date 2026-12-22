@@ -108,7 +108,7 @@ struct ChatComposerTextInput: UIViewRepresentable {
     view.followup = followup
     view.placeholder.text = placeholder
     container.followupHint.configure(followup, lineLimit: expanded ? 2 : 1)
-    container.followupHint.isEnabled = isEnabled
+    container.followupHint.useButton.isEnabled = isEnabled
     view.accessibilityLabel = placeholder.isEmpty ? String(localized: "Message Okou") : placeholder
     view.accessibilityIdentifier = identifier
     view.isEditable = isEnabled
