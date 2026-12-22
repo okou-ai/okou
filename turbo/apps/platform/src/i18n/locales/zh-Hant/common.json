@@ -5145,7 +5145,6 @@
     "resourceUnavailable": "此設定無法使用，或你已失去存取權限。"
   },
   "remoteDesktop": {
-    "automatic": "自動",
     "browserRelay": "瀏覽器主中繼",
     "clipCopy": "從遠端複製",
     "clipDisconnected": "剪貼簿連線已中斷",
@@ -5185,7 +5184,7 @@
     "resolutionFailed": "無法以所選解析度連線至桌面。",
     "resolutionHint": "切換解析度上限會重新連線至桌面。",
     "retry": "重新連線",
-    "retryAutomatic": "使用自動解析度重新連線",
+    "retry1080p": "以 1080p 重新連線",
     "sent": "已傳送",
     "stats": "連線統計",
     "title": "桌面",

@@ -5225,7 +5225,6 @@
     "resourceUnavailable": "Cette configuration n’est pas disponible ou vous n’y avez plus accès."
   },
   "remoteDesktop": {
-    "automatic": "Automatique",
     "browserRelay": "Relais principal du navigateur",
     "clipCopy": "Copier depuis le poste distant",
     "clipDisconnected": "Presse-papiers déconnecté",
@@ -5265,7 +5264,7 @@
     "resolutionFailed": "Connexion impossible avec la résolution choisie.",
     "resolutionHint": "Modifier la limite entraîne une reconnexion au bureau.",
     "retry": "Se reconnecter",
-    "retryAutomatic": "Se reconnecter en résolution automatique",
+    "retry1080p": "Se reconnecter en 1080p",
     "sent": "Envoyé",
     "stats": "Statistiques de connexion",
     "title": "Bureau",

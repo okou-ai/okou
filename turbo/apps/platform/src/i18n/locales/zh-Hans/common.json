@@ -5145,7 +5145,6 @@
     "resourceUnavailable": "此配置已不可用，或你没有访问权限。"
   },
   "remoteDesktop": {
-    "automatic": "自动",
     "browserRelay": "浏览器主中继",
     "clipCopy": "从远端复制",
     "clipDisconnected": "剪贴板连接已断开",
@@ -5185,7 +5184,7 @@
     "resolutionFailed": "无法以所选分辨率连接桌面。",
     "resolutionHint": "切换分辨率上限会重新连接桌面。",
     "retry": "重新连接",
-    "retryAutomatic": "使用自动分辨率重新连接",
+    "retry1080p": "以 1080p 重新连接",
     "sent": "已发送",
     "stats": "连接统计",
     "title": "桌面",

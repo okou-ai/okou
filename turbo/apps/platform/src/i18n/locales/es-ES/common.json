@@ -5225,7 +5225,6 @@
     "resourceUnavailable": "Esta configuración no está disponible o ya no tienes acceso a ella."
   },
   "remoteDesktop": {
-    "automatic": "Automática",
     "browserRelay": "Relé principal del navegador",
     "clipCopy": "Copiar del equipo remoto",
     "clipDisconnected": "Portapapeles desconectado",
@@ -5265,7 +5264,7 @@
     "resolutionFailed": "No se pudo conectar con la resolución elegida.",
     "resolutionHint": "Al cambiar el límite se volverá a conectar el escritorio.",
     "retry": "Reconectar",
-    "retryAutomatic": "Reconectar con resolución automática",
+    "retry1080p": "Reconectar a 1080p",
     "sent": "Enviado",
     "stats": "Estadísticas de conexión",
     "title": "Escritorio",

@@ -5171,7 +5171,6 @@
     "resourceUnavailable": "This configuration is unavailable or you no longer have access."
   },
   "remoteDesktop": {
-    "automatic": "Automatic",
     "browserRelay": "Browser home relay",
     "clipCopy": "Copy from remote",
     "clipDisconnected": "Clipboard disconnected",
@@ -5211,7 +5210,7 @@
     "resolutionFailed": "Couldn’t connect at the selected resolution.",
     "resolutionHint": "Changing this limit reconnects the desktop.",
     "retry": "Reconnect",
-    "retryAutomatic": "Reconnect with automatic resolution",
+    "retry1080p": "Reconnect at 1080p",
     "sent": "Sent",
     "stats": "Connection stats",
     "title": "Desktop",

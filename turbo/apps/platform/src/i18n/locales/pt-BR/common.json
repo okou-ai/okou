@@ -5225,7 +5225,6 @@
     "resourceUnavailable": "Esta configuração não está disponível ou você não tem mais acesso."
   },
   "remoteDesktop": {
-    "automatic": "Automática",
     "browserRelay": "Relay principal do navegador",
     "clipCopy": "Copiar do computador remoto",
     "clipDisconnected": "Área de transferência desconectada",
@@ -5265,7 +5264,7 @@
     "resolutionFailed": "Falha ao conectar com a resolução escolhida.",
     "resolutionHint": "Alterar o limite reconecta a área de trabalho.",
     "retry": "Reconectar",
-    "retryAutomatic": "Reconectar com resolução automática",
+    "retry1080p": "Reconectar em 1080p",
     "sent": "Enviado",
     "stats": "Estatísticas de conexão",
     "title": "Área de trabalho",
