@@ -62,6 +62,17 @@ async function useImage(card: HTMLElement) {
   });
 }
 
+test("Use on an image card applies the style without opening its preview", async () => {
+  await setupImagePage();
+  click(await findAction("button", "Image"));
+  const shelf = await screen.findByRole("group", { name: "Image styles" });
+  const all = await within(shelf).findByRole("tabpanel", { name: "All" });
+  await userEvent.hover(getAction("button", "Preview template In Motion", all));
+  click(getAction("button", "Use template In Motion", all));
+  await expectInlineTemplate("In Motion");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
 test("brand guides preview six pages and send the chosen identity with the draft", async () => {
   const chat = await setupImagePage();
   const editor = await findComposerEditor();
