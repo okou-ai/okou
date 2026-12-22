@@ -79,7 +79,6 @@ const EXCLUDED_BUILTIN_SKILLS: &[&str] = &[
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ModelSpec {
     pub(super) family: String,
-    pub(super) effort: String,
     pub(super) slug: String,
 }
 
@@ -105,11 +104,7 @@ impl Drop for Launch {
 impl Launch {
     pub(super) fn prepare(runtime: &CliRuntimeConfig<'_>) -> Result<Self, AgentError> {
         let family = runtime.user_env.get(MODEL_ENV).map(String::as_str);
-        let effort = runtime
-            .user_env
-            .get("OKOU_REASONING_EFFORT")
-            .map(String::as_str);
-        let model = model_spec(family, effort)?;
+        let model = model_spec(family, runtime.reasoning_effort)?;
         let runtime_dir = runtime_dir(runtime.home_dir.as_ref());
         let agents_dir = prepare_runtime_agents_dir(&runtime_dir)?;
         let binary = "/usr/local/bin/agy";
@@ -229,26 +224,15 @@ fn settings() -> serde_json::Value {
 }
 
 fn model_spec(model: Option<&str>, effort: Option<&str>) -> Result<ModelSpec, AgentError> {
-    let family = match model {
-        Some(model @ ("gemini-4-carbon" | "gemini-4-neon" | "gemini-4-hydrogen")) => model,
-        _ => {
-            return Err(AgentError::Execution(
-                "Missing or unsupported Antigravity model".into(),
-            ));
-        }
-    };
-    let effort = effort.unwrap_or("medium");
-    if !matches!(effort, "low" | "medium" | "high")
-        && !(effort == "xhigh" && family != "gemini-4-carbon")
-    {
-        return Err(AgentError::Execution(
-            "Unsupported reasoning effort for the selected Antigravity model".into(),
-        ));
-    }
+    let family = model
+        .filter(|value| !value.trim().is_empty())
+        .ok_or_else(|| AgentError::Execution("Missing Antigravity model".into()))?;
     Ok(ModelSpec {
         family: family.to_owned(),
-        effort: effort.to_owned(),
-        slug: format!("{family}-{effort}"),
+        slug: match effort {
+            Some(effort) => format!("{family}-{effort}"),
+            None => family.to_owned(),
+        },
     })
 }
 
