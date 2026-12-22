@@ -137,6 +137,31 @@ internal class ComposerResourceDraftTest {
     }
 
     @Test
+    fun deletingHandoffTextKeepsBoundWhitespaceTitlesAndHiddenContext() {
+        val context = """{"type":"additional_info","text":"Suggestion context"}"""
+        for (ref in listOf(artifact.replace("Report🚀", " "), deck.replace("Style", " "))) {
+            val content =
+                checkNotNull(
+                    document("""$context,{"type":"text","text":"Try"},$ref""").structuredContent(),
+                )
+            val draft =
+                EditableComposerDraft(
+                    text = content.text,
+                    mentions = content.mentions,
+                    structuredParts = content.structuredParts,
+                )
+            val edited = draft.editedText(draft.text.drop(3), draft.mentions.afterTextEdit(0, 3, 0))
+            val expected = document("$context,$ref")
+            assertEquals(expected, edited.draftDocument())
+            assertEquals(
+                expected["draftUserMessage"],
+                Json.encodeToJsonElement(wireMessage(edited.sendMessageParts())),
+            )
+            assertEquals(document(context), edited.editedText(" ").draftDocument())
+        }
+    }
+
+    @Test
     fun deletingOneOfTwoIdenticalTitlesKeepsOnlyTheOtherCatalogId() {
         val other = artifact.replace(id, workspace)
         val draft = document("$artifact,$other").restore()

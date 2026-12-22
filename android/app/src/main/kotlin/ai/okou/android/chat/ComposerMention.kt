@@ -189,10 +189,11 @@ internal fun composerMessageParts(
             attachments.forEach { add(it.draftPart()) }
         }
     val spans = normalizeMentions(text, mentions)
+    // Only the binding tells a whitespace-only title apart from an empty edit.
+    val body = if (spans.isEmpty() && text.isBlankWebDraft()) "" else text
     val layout =
-        structuredParts?.replaceDraftText(text)
-            ?: if (spans.isEmpty() && text.isBlankWebDraft()) emptyList()
-            else listOf(textDraftPart(text))
+        structuredParts?.replaceDraftText(body)
+            ?: if (body.isEmpty()) emptyList() else listOf(textDraftPart(body))
     if (spans.isEmpty()) return layout.withDraftFiles(attachments)
     // A handoff may keep opaque parts between editable runs. Use offsets in the visible
     // text stream so binding a new reference preserves the existing parts in their order.

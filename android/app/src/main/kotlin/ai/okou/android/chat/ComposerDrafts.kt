@@ -311,10 +311,9 @@ internal fun List<JsonObject>.draftText(): String = buildString {
         append(checkNotNull(part.stringField("text")))
 }
 
-internal fun List<JsonObject>.replaceDraftText(text: String): List<JsonObject> {
+internal fun List<JsonObject>.replaceDraftText(edited: String): List<JsonObject> {
     val original = draftText()
-    if (original == text) return this
-    val edited = text.takeUnless(String::isBlankWebDraft).orEmpty()
+    if (original == edited) return this
     val prefix = original.commonPrefixWith(edited).length
     val suffix = original.drop(prefix).commonSuffixWith(edited.drop(prefix)).length
     val end = original.length - suffix
