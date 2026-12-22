@@ -19,6 +19,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
@@ -235,14 +236,16 @@ class AndroidNodeHostControllerTest {
         dir: File = File(tempDir.root, "host-store"),
         userId: String = "user-1",
         workspaceId: String = "org-1",
+        identityStore: AndroidHostIdentityStore? = null,
     ): Triple<AndroidNodeHostController, FakeHostApi, FakeHostEngine> {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val store =
-            FileAndroidHostIdentityStore(
-                directoryProvider = { dir },
-                workspaceStorageKey =
-                    scopeHash(listOf("https://api.example/", userId, workspaceId)),
-            )
+            identityStore
+                ?: FileAndroidHostIdentityStore(
+                    directoryProvider = { dir },
+                    workspaceStorageKey =
+                        scopeHash(listOf("https://api.example/", userId, workspaceId)),
+                )
         val controller =
             AndroidNodeHostController(
                 api = api,
@@ -508,6 +511,124 @@ class AndroidNodeHostControllerTest {
             assertEquals(AndroidNodeHostError.Network, controller.state.value.error)
             assertEquals(1, engine.closedHandles.size)
             assertEquals(listOf("host-1" to 1L), api.unregisterCalls)
+            controller.close()
+        }
+
+        // 6. Mid-session HTTP 426 on ticketKeys refresh tears down the active host.
+        run {
+            val api = FakeHostApi()
+            var fetchCount = 0
+            api.fetchKeysHandler = {
+                fetchCount += 1
+                if (fetchCount > 1) {
+                    throw ApiFailure.UpdateRequired(RequiredUpdate("0.201.0"))
+                }
+                listOf(AndroidHostTicketKey(kid = "k1", publicKey = "A".repeat(43)))
+            }
+            val (controller, _, engine) = newController(api = api)
+            controller.start()
+            advanceUntilIdle()
+            engine.sendEvent(EmbeddedHostEvent.TicketKeys(replyId = 99L))
+            advanceUntilIdle()
+            assertEquals(AndroidNodeHostStatus.Error, controller.state.value.status)
+            assertEquals(
+                AndroidNodeHostError.UpgradeRequired("0.201.0"),
+                controller.state.value.error,
+            )
+            assertEquals(1, engine.closedHandles.size)
+            assertEquals(null, engine.replies.single().third)
+            controller.close()
+        }
+    }
+
+    @Test
+    fun cancellingUnlinkAfterDeleteStillClearsLocalIdentityAndHostId() = runTest {
+        val backing =
+            FileAndroidHostIdentityStore(
+                directoryProvider = { File(tempDir.root, "unlink-cancel-store") },
+                workspaceStorageKey = scopeHash(listOf("https://api.example/", "user-1", "org-1")),
+            )
+        var onClear: () -> Unit = {}
+        val store =
+            object : AndroidHostIdentityStore by backing {
+                override fun clear() {
+                    backing.clear()
+                    onClear()
+                }
+            }
+        val (controller, api, _) = newController(identityStore = store)
+        controller.start()
+        advanceUntilIdle()
+        assertEquals("host-1", controller.state.value.hostId)
+
+        var unlinkJob: Job? = null
+        onClear = { unlinkJob?.cancel() }
+        unlinkJob = launch { controller.unlink() }
+        advanceUntilIdle()
+
+        assertEquals(listOf("host-1"), api.deleteCalls)
+        assertNull(backing.read())
+        assertEquals(AndroidNodeHostStatus.Idle, controller.state.value.status)
+        assertNull(controller.state.value.hostId)
+        controller.close()
+    }
+
+    @Test
+    fun startupFailureInUpdateHostIdAndUnlinkDuringRegisterCleanUpServerHost() = runTest {
+        // 1. Disk write failure after register still unregisters server generation and closes
+        // identity.
+        run {
+            val backing =
+                FileAndroidHostIdentityStore(
+                    directoryProvider = { File(tempDir.root, "update-fail-store") },
+                    workspaceStorageKey =
+                        scopeHash(listOf("https://api.example/", "user-1", "org-1")),
+                )
+            val failingStore =
+                object : AndroidHostIdentityStore by backing {
+                    override fun updateHostId(installationId: String, hostId: String) {
+                        throw IOException("disk full")
+                    }
+                }
+            val (controller, api, engine) = newController(identityStore = failingStore)
+            controller.start()
+            advanceUntilIdle()
+            assertEquals(AndroidNodeHostStatus.Error, controller.state.value.status)
+            assertEquals(AndroidNodeHostError.Network, controller.state.value.error)
+            assertEquals(listOf("host-1" to 1L), api.unregisterCalls)
+            assertEquals(1, engine.closedHandles.size)
+            controller.close()
+        }
+
+        // 2. Unlink racing an in-flight first register still unregisters and deletes the new host.
+        run {
+            val registerGate = CompletableDeferred<AndroidHostRegistered>()
+            val api = FakeHostApi()
+            api.registerHandler = { _, _ -> withContext(NonCancellable) { registerGate.await() } }
+            val (controller, _, engine) =
+                newController(api = api, dir = File(tempDir.root, "unlink-race-store"))
+
+            controller.start()
+            advanceUntilIdle()
+            val unlinkJob = launch { controller.unlink() }
+            advanceUntilIdle()
+            registerGate.complete(
+                AndroidHostRegistered(
+                    hostId = "fresh-host",
+                    connectionGeneration = 5L,
+                    v3Channel = "ch-fresh",
+                    relayUrls = emptyList(),
+                    relayToken = null,
+                ),
+            )
+            advanceUntilIdle()
+            unlinkJob.join()
+
+            assertTrue(engine.startedParams.isEmpty())
+            assertEquals(listOf("fresh-host" to 5L), api.unregisterCalls)
+            assertEquals(listOf("fresh-host"), api.deleteCalls)
+            assertEquals(AndroidNodeHostStatus.Idle, controller.state.value.status)
+            assertNull(controller.state.value.hostId)
             controller.close()
         }
     }

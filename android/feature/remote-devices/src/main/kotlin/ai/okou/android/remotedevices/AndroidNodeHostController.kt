@@ -401,13 +401,15 @@ class AndroidNodeHostController(
                         return
                     }
                 }
-                withContext(NonCancellable + dispatcher) { identityStore.clear() }
-                lastKnownHostId = null
-                publishStateIfCurrent(
-                    retired,
-                    AndroidNodeHostState(status = AndroidNodeHostStatus.Idle),
-                )
-                finalized = true
+                withContext(NonCancellable + dispatcher) {
+                    identityStore.clear()
+                    lastKnownHostId = null
+                    publishStateIfCurrent(
+                        retired,
+                        AndroidNodeHostState(status = AndroidNodeHostStatus.Idle),
+                    )
+                    finalized = true
+                }
             } finally {
                 if (!finalized) {
                     publishStateIfCurrent(
@@ -495,6 +497,7 @@ class AndroidNodeHostController(
 
     private suspend fun runSession(currentGeneration: Long, relayOnly: Boolean) {
         var ownedIdentityHandle = 0L
+        var pendingUnregister: Pair<String, Long>? = null
         try {
             val stored = withContext(dispatcher) { identityStore.getOrCreateInstallationId() }
             if (stored.hostId != null && lastKnownHostId == null) {
@@ -519,32 +522,24 @@ class AndroidNodeHostController(
                     osVersion = info.osVersion,
                     transport = identity.registration,
                 )
-            if (!isCurrent(currentGeneration)) {
-                withContext(NonCancellable) {
-                    bestEffortUnregister(registered.hostId, registered.connectionGeneration)
-                }
-                return
+            pendingUnregister = registered.hostId to registered.connectionGeneration
+            synchronized(stateLock) {
+                if (!closed) lastKnownHostId = registered.hostId
             }
+            if (!isCurrent(currentGeneration)) return
 
-            lastKnownHostId = registered.hostId
             withContext(dispatcher) {
                 identityStore.updateHostId(stored.installationId, registered.hostId)
             }
-            if (!isCurrent(currentGeneration)) {
-                withContext(NonCancellable) {
-                    bestEffortUnregister(registered.hostId, registered.connectionGeneration)
-                }
-                return
-            }
+            if (!isCurrent(currentGeneration)) return
 
             // Atomically claim only this generation's identity handle before moving it into Rust.
             val claimed = pendingIdentityHandle.compareAndSet(ownedIdentityHandle, 0L)
             val identityToConsume = if (claimed) ownedIdentityHandle else 0L
             ownedIdentityHandle = 0L
             if (identityToConsume == 0L || !isCurrent(currentGeneration)) {
-                withContext(NonCancellable) {
-                    if (identityToConsume != 0L) engine.close(identityToConsume)
-                    bestEffortUnregister(registered.hostId, registered.connectionGeneration)
+                if (identityToConsume != 0L) {
+                    withContext(NonCancellable) { engine.close(identityToConsume) }
                 }
                 return
             }
@@ -568,16 +563,12 @@ class AndroidNodeHostController(
                         // Safe no-op in Rust if take_host_identity already consumed the handle;
                         // frees it if startHost was cancelled before Rust ran.
                         engine.close(identityToConsume)
-                        bestEffortUnregister(registered.hostId, registered.connectionGeneration)
                     }
                     throw error
                 }
 
             if (!isCurrent(currentGeneration)) {
-                withContext(NonCancellable) {
-                    engine.close(started.handle)
-                    bestEffortUnregister(registered.hostId, registered.connectionGeneration)
-                }
+                withContext(NonCancellable) { engine.close(started.handle) }
                 return
             }
 
@@ -585,10 +576,7 @@ class AndroidNodeHostController(
                 try {
                     engine.watchNetworkChanges(started.handle)
                 } catch (error: Throwable) {
-                    withContext(NonCancellable) {
-                        engine.close(started.handle)
-                        bestEffortUnregister(registered.hostId, registered.connectionGeneration)
-                    }
+                    withContext(NonCancellable) { engine.close(started.handle) }
                     throw error
                 }
             val host =
@@ -613,12 +601,14 @@ class AndroidNodeHostController(
                 )
             if (!published) {
                 val retiredHost = detachActiveHost()
-                withContext(NonCancellable) {
-                    if (retiredHost != null) engine.close(retiredHost.hostHandle)
-                    bestEffortUnregister(registered.hostId, registered.connectionGeneration)
+                if (retiredHost != null) {
+                    withContext(NonCancellable) { engine.close(retiredHost.hostHandle) }
+                } else {
+                    pendingUnregister = null
                 }
                 return
             }
+            pendingUnregister = null
 
             // Enter the event loop immediately so Rust's Ably realtime-token request is answered
             // concurrently with the initial bound-route state sync.
@@ -633,11 +623,23 @@ class AndroidNodeHostController(
             if (!isCurrent(currentGeneration)) return
             requestSessionTermination(currentGeneration, mapError(error))
         } finally {
-            if (
-                ownedIdentityHandle != 0L &&
-                    pendingIdentityHandle.compareAndSet(ownedIdentityHandle, 0L)
-            ) {
-                withContext(NonCancellable) { engine.close(ownedIdentityHandle) }
+            val identityToClose =
+                if (
+                    ownedIdentityHandle != 0L &&
+                        pendingIdentityHandle.compareAndSet(ownedIdentityHandle, 0L)
+                ) {
+                    ownedIdentityHandle
+                } else {
+                    0L
+                }
+            val unregisterTarget = pendingUnregister
+            if (identityToClose != 0L || unregisterTarget != null) {
+                withContext(NonCancellable) {
+                    if (identityToClose != 0L) engine.close(identityToClose)
+                    if (unregisterTarget != null) {
+                        bestEffortUnregister(unregisterTarget.first, unregisterTarget.second)
+                    }
+                }
             }
         }
     }
@@ -826,10 +828,13 @@ class AndroidNodeHostController(
             }
         } catch (error: CancellationException) {
             throw error
-        } catch (_: Throwable) {
+        } catch (error: Throwable) {
             if (isCurrent(currentGeneration)) {
                 engine.reply(host.hostHandle, replyId, null)
                 replied = true
+                if (isTerminalAuthorityFailure(error)) {
+                    requestSessionTermination(currentGeneration, mapError(error))
+                }
             }
         } finally {
             if (!replied && isCurrent(currentGeneration)) {
