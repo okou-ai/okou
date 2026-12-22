@@ -22,6 +22,10 @@ const documents = {
     <a href="/result" class="opener" rel="opener">Opener</a>
     <button onclick="window.open('/unexpected')">Popup</button>
     <form method="post" target="_self"><button formtarget="_blank">Submit</button></form>
+    <div id="uploads">
+      <label>Supplier A<input type="file" name="attachment"></label>
+      <label>Supplier B<input type="file" name="attachment"></label>
+    </div>
     <script>document.onclick = () => document.title = "clicked";</script>`,
   "/result?private=1":
     "<button onclick=\"document.body.textContent='Continued'\">Continue</button>",
@@ -111,6 +115,53 @@ function connectHost(base) {
         );
       });
     if (!(await verify())) throw Error("Editor did not acquire focus");
+    // Keep the panel closed throughout. A moved or relabeled field must
+    // reject the in-flight upload even when name, id and accept still match.
+    async function attach(change) {
+      const { items } = await action("uploads.choose", { tab });
+      const id = crypto.randomUUID();
+      const start = await request("action", id, {
+        op: "uploads.attach",
+        args: { field: items[0].field, file: { name: "note.txt", size: 4 } },
+      });
+      if (start.next !== "write" || start.offset !== 0)
+        throw Error("Expected an immediate upload");
+      if (change)
+        await chrome.scripting.executeScript({
+          target: { tabId: source.id },
+          func: change,
+        });
+      try {
+        let reply = await request("continue", id, {
+          offset: 0,
+          chunk: btoa("note"),
+        });
+        while (reply.next === "wait") reply = await request("continue", id);
+        if (!reply.result.attached || change)
+          throw Error("Unexpected attachment");
+      } catch (error) {
+        if (!change || !error.message.includes("Target unavailable"))
+          throw error;
+      }
+    }
+    await attach(() => {
+      const list = document.querySelector("#uploads");
+      list.append(list.firstElementChild);
+    });
+    await attach(() => {
+      document.querySelector("#uploads label").firstChild.data = "Supplier C";
+    });
+    await attach();
+    const [files] = await chrome.scripting.executeScript({
+      target: { tabId: source.id },
+      func: () =>
+        Array.from(
+          document.querySelectorAll("input"),
+          (input) => input.files[0]?.name ?? "",
+        ),
+    });
+    if (files.result.join(",") !== "note.txt,")
+      throw Error("Wrong upload field");
     const activations = [];
     chrome.tabs.onActivated.addListener((e) => activations.push(e.tabId));
     const created = [];

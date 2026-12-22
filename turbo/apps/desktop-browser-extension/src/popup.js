@@ -11,11 +11,8 @@ async function render(action) {
     ? "Open Chrome settings in Okou Desktop to connect."
     : state.picked
       ? "This tab is marked for your next request in Okou."
-      : "Computer Control covers signed-in pages. Requested page content may reach your agent.";
+      : "Desktop Computer Control includes signed-in pages, history, bookmarks and file transfers.";
   pick.hidden = !state.online || !state.available || state.picked;
-  document.getElementById("panel").textContent = state.pending.length
-    ? "Review requests (" + state.pending.length + ")"
-    : "Open side panel";
   stopProfile.hidden = !state.active;
 }
 pick.onclick = () => render("pick");

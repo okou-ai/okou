@@ -214,18 +214,27 @@ a binding and pins it to this profile connection. The extension validates
 the operation and fields before dispatch. A reply ends with `result` or
 `error`, or includes one continuation in `next`.
 
-| next      | Caller frame      | Meaning                                        |
-| --------- | ----------------- | ---------------------------------------------- |
-| `approve` | `{}`              | Wait for a decision from the extension panel   |
-| `wait`    | `{}`              | Poll the outstanding operation                 |
-| `write`   | `{offset, chunk}` | Send base64 bytes at the requested byte offset |
-| `read`    | `{offset}`        | Acknowledge bytes received and request more    |
+| next       | Caller frame      | Meaning                                        |
+| ---------- | ----------------- | ---------------------------------------------- |
+| `wait`     | `{}`              | Poll the outstanding operation                 |
+| `write`    | `{offset, chunk}` | Send base64 bytes at the requested byte offset |
+| `read`     | `{offset}`        | Acknowledge bytes received and request more    |
+| `download` | `{offset}`        | Acknowledge a completed Desktop file read      |
 
-Only the offset and chunk pass through on continuations. The final read
-includes a byte count. Closing a stream cancels pending consent and frees
+Actions use the existing Computer Control grant. Older protocol 2 extensions
+can still return `approve` and poll with `{}` while their panel waits for a
+decision. Only the offset and chunk pass through on continuations. The final
+read includes a byte count. Closing a stream cancels the operation and frees
 transfer state. The action channel cannot invoke arbitrary debugger methods,
 supply executable code, or read a Mac path. Use `capabilities.get` to list
 the available actions and their fields.
+
+For a completed download owned by the run, `download` carries
+`{download: {ref, path, size}}` from Chrome. The CLI verifies the requested
+reference and opens a separate `svc:fs` ticket under Control for the same
+device and endpoint. The extension rechecks the download on acknowledgement.
+The CLI writes the output only after receiving a matching final size. It
+does not print the Mac path.
 
 ## Session
 

@@ -4,6 +4,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Command } from "commander";
 import {
   enum as enumSchema,
+  type infer as Infer,
   number,
   object,
   record,
@@ -12,14 +13,22 @@ import {
   uuid,
 } from "zod";
 import { chromeChannel } from "@okouai/core/node-tunnel/chrome";
+import { nodeTunnelFetch } from "@okouai/core/node-tunnel/http";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { openCliTunnel } from "../../lib/remote/tunnel";
 
 const MAX_FILE = 32 * 1024 * 1024;
 const UPLOAD_CHUNK = 36 * 1024;
+const savedDownload = object({
+  ref: uuid(),
+  path: string().startsWith("/").max(4096),
+  size: number().int().min(0).max(MAX_FILE),
+});
+type SavedDownload = Infer<typeof savedDownload>;
 const reply = object({
   error: string().optional(),
-  next: enumSchema(["approve", "write", "read", "wait"]).optional(),
+  next: enumSchema(["approve", "write", "read", "download", "wait"]).optional(),
+  download: savedDownload.optional(),
   offset: number().int().min(0).max(MAX_FILE).optional(),
   chunk: string()
     .max(768 * 1024)
@@ -60,20 +69,96 @@ async function receive(
   }
 }
 
+// The Chrome channel can only identify a download. Read the saved bytes
+// through the same computer's independently checked Control file service.
+async function readDownload(
+  connectionId: string,
+  endpointId: string,
+  download: SavedDownload,
+  signal: AbortSignal,
+) {
+  const tunnel = await openCliTunnel({
+    connectionId,
+    service: "control",
+    services: ["svc:fs"],
+  });
+  try {
+    signal.throwIfAborted();
+    if (tunnel.session.welcome.endpointId !== endpointId)
+      throw new Error("Computer changed during download.");
+    const response = await nodeTunnelFetch(tunnel.session, "svc:fs", {
+      ...tunnel.thread,
+      method: "GET",
+      path: "/v1/fs/read?path=" + encodeURIComponent(download.path),
+      reason: "Deliver the selected Chrome download",
+      signal,
+    });
+    if (response.status !== 200)
+      throw new Error("Chrome download unavailable on this computer.");
+    const bytes = Buffer.alloc(download.size);
+    let offset = 0;
+    await response.body.pipeTo(
+      new WritableStream<Uint8Array>({
+        write(value) {
+          if (offset + value.length > bytes.length)
+            throw new Error("Chrome download changed during transfer.");
+          bytes.set(value, offset);
+          offset += value.length;
+        },
+      }),
+      { signal },
+    );
+    if (offset !== bytes.length) throw new Error("Incomplete Chrome download.");
+    return bytes;
+  } finally {
+    tunnel.close("Chrome download finished");
+  }
+}
+
+async function finish(
+  response: Infer<typeof reply>,
+  out: string | undefined,
+  buffers: Buffer[],
+) {
+  if (response.error) throw new Error(response.error);
+  if (!response.result || response.next)
+    throw new Error("Incomplete Chrome response.");
+  if (out) {
+    const bytes = Buffer.concat(buffers);
+    if (!buffers.length || response.result.size !== bytes.length)
+      throw new Error("Incomplete Chrome file.");
+    await writeFile(out, bytes, { flag: "wx", mode: 0o600 });
+  }
+  return { ...response.result, ...(out ? { path: out } : {}) };
+}
+
 async function transfer(
   exchange: (message: unknown) => Promise<unknown>,
   request: unknown,
   file: Awaited<ReturnType<typeof open>> | undefined,
   out: string | undefined,
+  readSaved: ((download: SavedDownload) => Promise<Buffer>) | undefined,
 ) {
   const buffers: Buffer[] = [];
   let received = 0;
   let sent = 0;
-  let prompted = false;
+  let legacyNotice = false;
   let message = request;
   for (;;) {
     const response = await receive(exchange, message);
     if (response.error) throw new Error(response.error);
+    if (response.next === "download") {
+      if (
+        !readSaved ||
+        !response.download ||
+        buffers.length ||
+        response.chunk !== undefined
+      )
+        throw new Error("Unexpected Chrome download.");
+      const bytes = await readSaved(response.download);
+      const final = await receive(exchange, { offset: bytes.length });
+      return finish(final, out, [bytes]);
+    }
     if (response.chunk !== undefined) {
       if (!out || received !== response.offset)
         throw new Error("Unexpected file block. Check --out.");
@@ -83,18 +168,7 @@ async function transfer(
         throw new Error("Invalid or oversized Chrome file.");
       buffers.push(block);
     }
-    if (!response.next) {
-      if (!response.result) throw new Error("Incomplete Chrome response.");
-      if (out) {
-        if (!buffers.length || response.result.size !== received)
-          throw new Error("Incomplete Chrome file.");
-        await writeFile(out, Buffer.concat(buffers), {
-          flag: "wx",
-          mode: 0o600,
-        });
-      }
-      return { ...response.result, ...(out ? { path: out } : {}) };
-    }
+    if (!response.next) return finish(response, out, buffers);
     if (response.next === "write") {
       const block = await uploadBlock(file, sent, response.offset);
       message = { offset: sent, chunk: block.toString("base64") };
@@ -102,10 +176,11 @@ async function transfer(
     } else if (response.next === "read") {
       message = { offset: received };
     } else {
-      if (response.next === "approve" && !prompted) {
-        prompted = true;
+      // Already-installed protocol 2 extensions can still request a decision.
+      if (response.next === "approve" && !legacyNotice) {
+        legacyNotice = true;
         console.error(
-          "Review this request in the Okou extension on the selected Mac.",
+          "An older Okou extension is waiting in Chrome. Update Desktop and reload the extension to use Computer Control directly.",
         );
       }
       await delay(response.next === "approve" ? 800 : 350);
@@ -152,8 +227,14 @@ async function performAction(op: string, options: Options) {
         reason: "Use a selected Chrome profile",
       });
       const channel = chromeChannel(stream);
+      const abort = new AbortController();
+      const cancelDownload = () => {
+        abort.abort();
+      };
+      channel.closed.then(cancelDownload, cancelDownload);
       const deadline = setTimeout(() => {
-        return channel.close();
+        abort.abort();
+        channel.close();
       }, 180_000);
       try {
         const result = await transfer(
@@ -161,6 +242,20 @@ async function performAction(op: string, options: Options) {
           { kind: "action", profileId, op, args },
           file,
           options.out,
+          op === "downloads.deliver" &&
+            typeof args.download === "string" &&
+            args.asset === undefined
+            ? (download) => {
+                if (download.ref !== args.download)
+                  throw new Error("Chrome download reference changed.");
+                return readDownload(
+                  connectionId,
+                  tunnel.session.welcome.endpointId,
+                  download,
+                  abort.signal,
+                );
+              }
+            : undefined,
         );
         console.log(JSON.stringify({ connectionId, profileId, op, result }));
       } finally {
@@ -198,8 +293,8 @@ Examples (include --connection-id and --profile-id on every call):
   okou browser action tabs.readMany --args '{"tabs":["<handle>","<handle>"]}'
   okou browser action page.screenshot --args '{"tab":"<handle>"}' --out page.png
 
-Use current handles only. Confirm the selected account and any changes. For
-approval, ask the user to open the extension on their Mac. If disconnected,
-check the outcome before proceeding. Never repeat uncertain writes.`,
+Chrome actions use the selected Mac's Desktop Computer Control grant.
+Use current handles only. Check the account, preview changes and verify the
+outcome. Never repeat uncertain writes after a disconnect.`,
   )
   .action(withErrorHandler(performAction));

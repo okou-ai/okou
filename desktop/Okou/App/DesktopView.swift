@@ -6,7 +6,6 @@ struct DesktopView: View {
   static let titlebarExtension: CGFloat = 4
   @Environment(\.displayScale) private var displayScale
   @ObservedObject var model: DesktopModel
-  @State private var showingChromeConsent = false
   @State private var selectedLogId: String?
   @State private var selectedThreadFilter: LogsThreadFilter = .all
   @State private var logSearchQuery = ""
@@ -1168,18 +1167,12 @@ struct DesktopView: View {
       if model.chromeAvailable {
         Section {
           Button(model.chromeProfiles.isEmpty ? "Install Chrome Extension" : "Connect Another Profile") {
-            showingChromeConsent = true
+            model.openChromeInstallation()
           }
-          .alert("Connect this Chrome profile to Okou?", isPresented: $showingChromeConsent) {
-            Button("Continue") { model.openChromeInstallation() }
-            Button("Cancel", role: .cancel) {}
-          } message: {
-            Text(
-              "With Computer Control, Okou can read and interact with signed-in pages. "
-                + "Requested page content, selections, history, bookmarks and files may be sent to your AI agent. "
-                + "Review sensitive requests in the extension side panel. Stop access here at any time."
-            )
-          }
+          settingsFootnote(
+            "Computer Control covers connected Chrome profiles without a separate approval in Chrome. "
+              + "Your AI agent can interact with signed-in pages, access history and bookmarks, and transfer files."
+          )
           settingsFootnote(
             "In your Chrome profile, open chrome://extensions and turn on Developer mode. "
               + "Click Load unpacked, then drag the ChromeExtension folder selected in Finder "
@@ -1201,7 +1194,7 @@ struct DesktopView: View {
         } header: {
           Text("Chrome")
         } footer: {
-          settingsFootnote("Open the extension side panel to review requests, resume a task, or stop it.")
+          settingsFootnote("Open the extension side panel to view recent tasks, continue a chat, or stop a task.")
         }
       }
       if model.antigravityAvailable {

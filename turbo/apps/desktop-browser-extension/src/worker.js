@@ -622,10 +622,10 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     if (m === "stop") await stop();
     if (m === "pick" && allowed(tab)) picked = handle(tab);
     if (
-      typeof m === "object" &&
+      m?.kind === "stopTask" &&
       sender.url === chrome.runtime.getURL("panel.html")
     )
-      await actions.panel(m);
+      await actions.stopTask(m.run);
     reply({
       name,
       code: profileId?.slice(0, 6),

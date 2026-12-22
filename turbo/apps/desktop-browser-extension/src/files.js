@@ -79,28 +79,42 @@ async function readResource(url, max) {
       .slice(0, 100),
   };
 }
-function fileFields() {
-  return Array.from(document.querySelectorAll("input[type=file]"))
-    .slice(0, 30)
-    .map((field, index) => ({
-      index,
-      label: (
-        field.labels?.[0]?.innerText ||
-        field.getAttribute("aria-label") ||
-        field.name ||
-        "File input"
-      ).slice(0, 120),
-      name: field.name,
-      id: field.id,
-      accept: field.accept,
-      disabled: field.disabled,
-      occupied: !!field.files.length,
-    }));
-}
-function attachFile(field, name, data) {
-  const input = document.querySelectorAll("input[type=file]")[field.index];
+// Both calls run in the same isolated document. A list can reorder or
+// reuse an input for a different row while the file is in transit.
+function fileInputs(field, name, data) {
+  const nodes = document.querySelectorAll("input[type=file]");
+  const fields = (globalThis.okouFileInputs ??= {
+    ids: new WeakMap(),
+    next: 0,
+  });
+  const label = (node) =>
+    (
+      node.labels?.[0]?.innerText ||
+      node.getAttribute("aria-label") ||
+      node.name ||
+      "File input"
+    ).slice(0, 120);
+  if (!field)
+    return Array.from(nodes)
+      .slice(0, 30)
+      .map((node, index) => {
+        if (!fields.ids.has(node)) fields.ids.set(node, ++fields.next);
+        return {
+          index,
+          key: fields.ids.get(node),
+          label: label(node),
+          name: node.name,
+          id: node.id,
+          accept: node.accept,
+          disabled: node.disabled,
+          occupied: !!node.files.length,
+        };
+      });
+  const input = nodes[field.index];
   if (
     !input ||
+    fields.ids.get(input) !== field.key ||
+    label(input) !== field.label ||
     input.disabled ||
     input.files.length ||
     input.name !== field.name ||
@@ -151,7 +165,7 @@ async function download(ctx, id) {
   const saved = ctx.scope.get("download", id);
   const [item] = await chrome.downloads.search({ id: saved.id });
   check(
-    item && !item.incognito && item.url === saved.url,
+    item && item.id === saved.id && !item.incognito && item.url === saved.url,
     "Download unavailable.",
   );
   return item;
@@ -159,51 +173,33 @@ async function download(ctx, id) {
 function filename(item) {
   return safeName(item.filename.split(/[\\/]/).pop());
 }
-export async function reviewFile(ctx, op, a) {
-  if (op === "uploads.attach") {
-    const field = ctx.scope.get("field", a.field);
-    const { size, name } = a.file;
-    integer(size, maxFile, 1);
-    check(text(name, 180) === safeName(name) && !/[\\/]/.test(name));
-    await ctx.bound(field.a.tab);
-    const target = await documentTarget(ctx, field.a);
-    check(target.doc === field.doc, "Document changed.");
-    return {
-      detail:
-        name +
-        " (" +
-        size +
-        " bytes) → " +
-        target.origin +
-        " · " +
-        field.label +
-        " (#" +
-        (field.index + 1) +
-        ")\nThis website may upload the file immediately.",
-    };
-  }
-  if (a.download) {
-    check(!a.asset && op === "downloads.deliver");
-    const item = await download(ctx, a.download);
-    check(item.state === "complete" && item.exists && item.fileSize <= maxFile);
-    return {
-      detail: "Select the downloaded file to share with your agent.",
-      choose: { name: filename(item), size: item.fileSize },
-    };
-  }
-  const ids = op === "assets.bundle" ? list(a.assets, 8) : [a.asset];
-  const detail = [];
-  for (const id of ids) {
-    const asset = await liveAsset(ctx, id);
-    const origin = webOrigin(asset.url);
-    if (op === "assets.bundle" || op === "downloads.deliver")
-      check(
-        origin === asset.origin,
-        "Use downloads.save for cross-site resources.",
-      );
-    detail.push(safeName(asset.name) + " · " + origin);
-  }
-  return { detail: detail.join("\n") };
+export async function validateUpload(ctx, a) {
+  const field = ctx.scope.get("field", a.field);
+  const { size, name } = a.file;
+  integer(size, maxFile, 1);
+  check(text(name, 180) === safeName(name) && !/[\\/]/.test(name));
+  await ctx.bound(field.a.tab);
+  const target = await documentTarget(ctx, field.a);
+  check(target.doc === field.doc, "Document changed.");
+}
+
+// Chrome exposes metadata, not file bytes. Only resolve a completed download
+// created by this extension in the current run, never a caller-supplied path.
+export async function savedDownload(ctx, a) {
+  check(a.asset === undefined);
+  const item = await download(ctx, a.download);
+  check(
+    item.byExtensionId === chrome.runtime.id &&
+      item.state === "complete" &&
+      item.exists &&
+      item.filename.startsWith("/"),
+    "Download unavailable.",
+  );
+  return {
+    ref: a.download,
+    path: item.filename,
+    size: integer(item.fileSize, maxFile),
+  };
 }
 
 async function deliver(ctx, op, a) {
@@ -212,6 +208,10 @@ async function deliver(ctx, op, a) {
   let remaining = maxFile;
   for (const id of ids) {
     const asset = await liveAsset(ctx, id);
+    check(
+      webOrigin(asset.url) === asset.origin,
+      "Use downloads.save for cross-site resources.",
+    );
     const result = await inject(
       ctx,
       asset.a,
@@ -265,7 +265,7 @@ export async function performFile(ctx, op, a, bytes) {
   switch (op) {
     case "uploads.choose": {
       const target = await documentTarget(ctx, a);
-      const fields = await inject(ctx, a, fileFields, [], target.doc);
+      const fields = await inject(ctx, a, fileInputs, [], target.doc);
       return {
         items: fields
           .filter((f) => !f.disabled && !f.occupied)
@@ -284,7 +284,7 @@ export async function performFile(ctx, op, a, bytes) {
       return inject(
         ctx,
         field.a,
-        attachFile,
+        fileInputs,
         [field, a.file.name, bytesToBase64(bytes)],
         field.doc,
       );
@@ -325,8 +325,6 @@ export async function performFile(ctx, op, a, bytes) {
     case "downloads.cancel":
       return progress(ctx, op, a);
     case "downloads.deliver":
-      if (a.download) return { bytes, mime: "application/octet-stream" };
-      return deliver(ctx, op, a);
     case "assets.bundle":
       return deliver(ctx, op, a);
   }
