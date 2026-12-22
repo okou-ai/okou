@@ -18,6 +18,8 @@ import ai.okou.android.api.generated.remotedevices.SetRemoteDeviceServiceAccessR
 import ai.okou.android.api.generated.remotedevices.SetRemoteDeviceServiceAccessRequestVariant4ExpiresIn
 import ai.okou.android.api.generated.remotedevices.SetRemoteDeviceServiceAccessRequestVariant4Service
 import ai.okou.android.remotedevices.RemoteDeviceDuration
+import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
+import ai.okou.android.remotedevices.readHostPresence
 
 enum class RemoteDeviceService {
     CONTROL,
@@ -84,6 +86,7 @@ data class RemoteDeviceDirectoryEntry(
     val services: List<RemoteDeviceServicePolicy>? = null,
     val resourcePolicy: RemoteDeviceResourcePolicy? = null,
     val accessDurations: List<String>? = null,
+    val ownedDesktopHostIds: List<String> = emptyList(),
 )
 
 data class RemoteDeviceDirectorySnapshot(
@@ -99,6 +102,8 @@ data class ApprovedRemoteDevice(
 
 interface RemoteDeviceActionService {
     suspend fun remoteDeviceDirectory(): RemoteDeviceDirectorySnapshot
+
+    suspend fun hostPresence(hostId: String): RemoteDeviceHostLiveState
 
     suspend fun approveRemoteConnection(threadId: String, deviceId: String): ApprovedRemoteDevice
 
@@ -123,6 +128,9 @@ class CanonicalRemoteDeviceActionService(
 
     override suspend fun remoteDeviceDirectory(): RemoteDeviceDirectorySnapshot =
         transport.read(service) { remoteDeviceDirectory(it) }.toDomain()
+
+    override suspend fun hostPresence(hostId: String): RemoteDeviceHostLiveState =
+        transport.readHostPresence(service, hostId).state
 
     override suspend fun approveRemoteConnection(
         threadId: String,
@@ -188,6 +196,7 @@ private fun RemoteDeviceDirectoryDevicesItem.toDomain(): RemoteDeviceDirectoryEn
         services = services?.map(RemoteDeviceDirectoryDevicesItemServicesItem::toDomain),
         resourcePolicy = resourcePolicy?.toDomain(),
         accessDurations = accessDurations,
+        ownedDesktopHostIds = if (sharedWithMe == true) emptyList() else connections.map { it.id },
     )
 
 private fun RemoteDeviceDirectoryDevicesItemServicesItem.toDomain(): RemoteDeviceServicePolicy =

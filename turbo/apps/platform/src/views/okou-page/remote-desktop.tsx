@@ -137,6 +137,82 @@ function DesktopControl({
   );
 }
 
+function DisplayChoices({
+  signals,
+  compact,
+}: Pick<DesktopProps, "signals"> & { readonly compact?: boolean }) {
+  const { t } = useTranslation();
+  const catalog = useGet(signals.displays$);
+  const select = useSet(signals.selectDisplay$);
+  if (!catalog || catalog.displays.length < (catalog.selected ? 2 : 1)) {
+    return null;
+  }
+  const label = t(($) => {
+    return $.remoteDesktop.displays;
+  });
+  const choices = (
+    <DropdownMenuRadioGroup
+      value={String(catalog.selected)}
+      onValueChange={(id: string) => {
+        select(Number(id));
+      }}
+    >
+      {catalog.displays.map((display) => {
+        return (
+          <DropdownMenuRadioItem
+            key={display.id}
+            value={String(display.id)}
+            closeOnClick
+          >
+            <span>
+              {t(
+                ($) => {
+                  return $.remoteDesktop.displayNumber;
+                },
+                { number: display.id },
+              )}
+              {display.primary && (
+                <span className="ms-1 text-xs text-muted-foreground">
+                  {t(($) => {
+                    return $.remoteDesktop.primaryDisplay;
+                  })}
+                </span>
+              )}
+            </span>
+            <span className="ms-auto text-xs tabular-nums text-muted-foreground">
+              {display.width} × {display.height}
+            </span>
+            <DropdownMenuRadioItemIndicator />
+          </DropdownMenuRadioItem>
+        );
+      })}
+    </DropdownMenuRadioGroup>
+  );
+  if (compact) {
+    return (
+      <DropdownMenuSub>
+        <DropdownMenuSubTrigger>
+          <Monitor />
+          {label}
+        </DropdownMenuSubTrigger>
+        <DropdownMenuSubContent>{choices}</DropdownMenuSubContent>
+      </DropdownMenuSub>
+    );
+  }
+  return (
+    <>
+      <div className="px-2 py-1.5 text-xs text-muted-foreground">{label}</div>
+      {choices}
+      <DropdownMenuSeparator />
+      <div className="px-2 pt-1.5 text-xs font-medium">
+        {t(($) => {
+          return $.remoteDesktop.resolution;
+        })}
+      </div>
+    </>
+  );
+}
+
 function CaptureResolution({
   signals,
   connectionId,
@@ -215,6 +291,7 @@ function CaptureResolution({
         <ChevronDown aria-hidden />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" localPortal>
+        <DisplayChoices signals={signals} />
         {choices}
       </DropdownMenuContent>
     </DropdownMenu>
@@ -244,6 +321,7 @@ function DesktopMenu({
         })}
         <DropdownMenuCheckboxItemIndicator className="text-primary" />
       </DropdownMenuCheckboxItem>
+      <DisplayChoices signals={signals} compact />
       <CaptureResolution
         signals={signals}
         connectionId={connectionId}
@@ -416,6 +494,7 @@ export function RemoteDesktop({
   const mount = useSet(signals.mount$);
   const phase = useGet(signals.phase$);
   const generation = useGet(signals.generation$);
+  const catalog = useGet(signals.displays$);
   const connected = phase === "watching" || phase === "controlling";
   return (
     <section
@@ -483,6 +562,21 @@ export function RemoteDesktop({
             !connected && "invisible",
           )}
         />
+        {connected && catalog && !catalog.ready && (
+          <div
+            role="status"
+            className="absolute inset-0 grid place-items-center p-6 text-center text-sm text-white"
+          >
+            {t(($) => {
+              if (catalog.selected) {
+                return $.remoteDesktop.connecting;
+              }
+              return catalog.displays.length
+                ? $.remoteDesktop.displayRemoved
+                : $.remoteDesktop.waitingForDisplay;
+            })}
+          </div>
+        )}
         {phase === "controlling" && <ClipboardBar signals={signals} />}
         {!connected && (
           <div className="absolute inset-0 grid place-items-center overflow-auto p-6">

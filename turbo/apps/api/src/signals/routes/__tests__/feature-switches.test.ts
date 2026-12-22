@@ -69,7 +69,6 @@ const lark = FeatureSwitchKey.LarkIntegration;
 const realAgent = FeatureSwitchKey.RealAgentInPreview;
 const dummy = FeatureSwitchKey.Dummy;
 const threePointTiming = FeatureSwitchKey.ArtifactThreePointTiming;
-const mailBatchSend = FeatureSwitchKey.MailBatchSend;
 
 describe("/api/feature-switches", () => {
   it("feature-switches-001 stores the Antigravity opt-out only for the individual staff member", async () => {
@@ -115,7 +114,8 @@ describe("/api/feature-switches", () => {
       [200],
     );
     expect(enabled.body.enabled).toContain(realAgent);
-    expect(enabled.body.enabled).toContain("threadNodes");
+    expect(enabled.body.enabled).toContain("mailBatchSend");
+    expect(enabled.body.enabled).toContain("mailBounceStatus");
     expect(enabled.body.enabled).not.toContain("remoteDevices");
     const iosEnabled = await accept(
       api().enabled({
@@ -159,9 +159,16 @@ describe("/api/feature-switches", () => {
       [realAgent]: false,
       [dummy]: false,
       remoteDevices: true,
+      mailBatchSend: true,
+      mailBounceStatus: true,
     });
     expect(Object.keys(updated.effectiveSwitches).sort()).toStrictEqual(
-      [...Object.values(FeatureSwitchKey), "remoteDevices"].sort(),
+      [
+        ...Object.values(FeatureSwitchKey),
+        "remoteDevices",
+        "mailBatchSend",
+        "mailBounceStatus",
+      ].sort(),
     );
     await expect(read(app)).resolves.toStrictEqual(updated);
   });
@@ -221,33 +228,6 @@ describe("/api/feature-switches", () => {
     const afterReset = await read();
     expect(afterReset.switches).not.toHaveProperty(threePointTiming);
     expect(afterReset.effectiveSwitches[threePointTiming]).toBeTruthy();
-  });
-
-  it("pf-357 enables mailBatchSend for all workspaces and honors lab overrides", async () => {
-    const staffOrgId = createUniqueStaffOrgIdFixture();
-    signIn(newUser(), staffOrgId, "org:member");
-
-    await expect(effective(mailBatchSend)).resolves.toBeTruthy();
-    const optedOut = await update({ [mailBatchSend]: false });
-    expect(optedOut.switches[mailBatchSend]).toBeFalsy();
-    expect(optedOut.effectiveSwitches[mailBatchSend]).toBeFalsy();
-    expect(
-      (await update({ [mailBatchSend]: true })).effectiveSwitches[
-        mailBatchSend
-      ],
-    ).toBeTruthy();
-    await reset();
-    await expect(effective(mailBatchSend)).resolves.toBeTruthy();
-
-    signIn(newUser(), newOrg(), "org:admin");
-    await expect(effective(mailBatchSend)).resolves.toBeTruthy();
-    expect(
-      (await update({ [mailBatchSend]: false })).effectiveSwitches[
-        mailBatchSend
-      ],
-    ).toBeFalsy();
-    const optedIn = await update({ [mailBatchSend]: true });
-    expect(optedIn.effectiveSwitches[mailBatchSend]).toBeTruthy();
   });
 
   it("pf-381 serves lightweight enabled switch keys and Lab metadata", async () => {

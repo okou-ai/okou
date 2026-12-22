@@ -118,6 +118,17 @@ and status.
   write failures/rejections and actionable account errors. Browser launch
   failures show `Couldn’t open a browser.` in the conversation Snackbar without
   altering card height or status.
+- **Input status for Options and non-member questions.** Check unanswered
+  requests on activation and realtime resync. Duplicate cards share one
+  [bounded read](../shared/state-and-feedback.md#automatic-retries). Stop
+  retrying when the last card or panel leaves, submission starts, or a
+  receipt settles the request. If temporary failures exhaust the retries,
+  keep choices and drafts and politely announce
+  `Couldn’t check this request. You can still submit.`
+  If access is denied or the request is gone, cancel queued checks, dismiss
+  its panel, discard the selection or draft and show `Action unavailable`.
+  Keep it unavailable through failed checks until access is confirmed or
+  a receipt settles the request.
 - **Deterministic follow-up contract:** Every action-card follow-up belongs to
   one request in one chat (a later message with identical text starts a
   separate request) and submits under a deterministic event identity so
@@ -169,7 +180,7 @@ the directory loads to keep card layout stable.
   state (`Allowing access…`) active across post-approval refresh until
   confirmed, then show `Access allowed` or send the optional follow-up. If an
   active grant already exists with no recorded follow-up, offer `Continue`.
-- **Batch requests:** When `remoteBatchApproval` is enabled, show the device and
+- **Batch requests:** Show the device and
   permission counts with the `250ms` skeleton while loading, then a filled
   `Review` button opening the
   [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
@@ -177,7 +188,18 @@ the directory loads to keep card layout stable.
   device headings, `titleSmall` operation scopes, reasons, granted badges,
   in-body `Access duration`, and a pinned `Cancel` / `Allow` or `Continue`
   footer with reserved status height and focus restoration on close).
-- Show `Action unavailable` for missing devices, disabled batch capability,
+- **Offline computers:** Treat an owned computer as offline only if it has
+  at least one desktop connection and all its connections are confirmed
+  offline. Keep the device, scope, reason and duration visible. Show a disabled
+  `Offline` action for a single request. Keep `Review` available for a batch,
+  mark each affected permission `Offline` and disable the entire grant, even
+  in an already open panel. Keep the selected duration and restore eligible
+  actions in place when the computer reconnects.
+- Shared computers, computers without a desktop connection and unknown or
+  failed presence checks keep their existing permission and duration rules.
+  Recheck visible requests on refresh, return to the app and host changes.
+  Preserve submitted and cancelled outcomes.
+- Show `Action unavailable` for missing devices,
   denied/unsupported scopes, mismatched connection vs. per-service vs. unified
   Mac policies, invalid parameters, or retired legacy Desktop Shell / Computer
   Use links (explaining that retired links are no longer valid and keeping them
@@ -292,13 +314,9 @@ Ordinary and provider forms use these controls.
   dismisses it without answering. Neither sends field values. Show
   `Response submitted`, `Follow-up rejected`, or `Follow-up revoked` on
   settlement. Preserve drafts for retry when a write fails.
-- **Non-member input-status reconciliation & structured Q&A receipts:**
-  Unanswered non-member cards query
-  `GET /api/chat-threads/{threadId}/inputs/{eventId}/status` on activation and
-  realtime resync (showing the `250ms` skeleton while loading, resolving `404`
-  to `Action unavailable`, settling recorded dispositions, and surfacing a
-  non-error supporting note while keeping controls usable on transient read
-  failures). Member cards skip this input-status request. Accepting or
+- **Non-member questions and structured receipts.** Apply the
+  [input status rules](#conversation-action-cards) to ordinary questions.
+  Member approvals use their own verified form. Accepting or
   declining an eligible chat question (non-member with fields, excluding Google
   Workspace `decision` / `approval_choice` approvals) sends the compatible
   two-part `Okou question answer v1:` (`additional_info` + plain-text fallback)
@@ -329,17 +347,24 @@ table links inline):
   any optional `note` in `bodySmall` `OnSurfaceVariant`.
 - **Actions, prefill, and reconciliation:** While checking uncached input
   status for the request, keep the preview visible with the `250ms` footer
-  skeleton; missing/unavailable requests resolve to `Action unavailable` and
-  transient read failures show an `OnSurfaceVariant` note while keeping
-  controls usable (re-checking on realtime resync). Pending cards show the
+  skeleton. Apply the [shared input status rules](#conversation-action-cards)
+  to retries, failures and access changes. Pending cards show the
   primary filled `confirm` button first and any optional secondary outlined
   `prefill` button second (`8dp` wrapping gaps); `prefill` replaces
   `{{option}}` with the active option label and inserts/focuses the composer
   without auto-sending. Confirming submits the deterministic
-  `requestId`-keyed selection message; settled cards lock controls and display
-  the confirmed option label (or `Selection submitted` / `Follow-up rejected` /
-  `Follow-up revoked`), while failed writes show an `Error` live-region note
-  and keep the chosen option ready for retry.
+  `requestId`-keyed selection message. Settled cards lock controls. Pair the
+  submitted label (or `Selection submitted`) with a
+  [decorative check](../shared/foundations.md#color-exceptions) in a single
+  polite live region. Rejected and revoked receipts use shared follow-up
+  notes. Failed writes show an `Error` live-region note and keep the chosen
+  option ready for retry.
+- **Confirmation message:** Show the original title above the selected label
+  using the question-and-answer bubble. Keep the callback in hidden context.
+  Copy, Find and Share use the visible title and answer. When a chat reopens,
+  restore the confirmed preview from Web or Android receipts, including older
+  text-only receipts. Preserve the original text of older messages and any
+  visible text that does not match its adjacent receipt.
 
 ## Gmail attachment picker
 
@@ -405,6 +430,13 @@ in chat before sending.`), and a primary filled `Choose file` button:
 - Verify streaming bare URL boundaries, table inline link preservation,
   `Action unavailable` cards (including retired Desktop Shell / Computer Use
   links), and cold-start skeleton placeholders on cached history.
+- With an Options picker or question form open, check that temporary failures
+  preserve input and announce the failure. Losing access closes the panel.
+  Confirm that a later failed refresh leaves the card locked and restoring
+  access starts with fresh input.
+- Verify a single grant and a mixed batch when the last online connection
+  drops and reconnects during review. Check that an unknown connection does
+  not count as offline and completed receipts stay settled.
 - Verify Cloud Browser preview statuses/aspect ratio, Remote device unified Mac
   vs. per-service grants, builtin and custom connector auth modes & exclusive
   overlay locking, firewall batch review, banking selection/revocation, Cloud

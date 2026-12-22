@@ -13,6 +13,9 @@ export type ViewerStatus =
   | "disconnected"
   | "error";
 
+export type EvaluationPhase =
+  "capture-clock" | "display-metrics" | "favicon" | "caret" | "selection";
+
 export interface ViewerError {
   readonly kind:
     | "configuration"
@@ -35,6 +38,7 @@ export interface ViewerError {
   readonly request?: {
     readonly method: string;
     readonly code?: number;
+    readonly phase?: EvaluationPhase;
   };
   /** Safe bridge observations, retained independently of reporting policy. */
   readonly bridge?: BridgeDiagnostics;

@@ -127,9 +127,7 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
       $0.drafts[Fixture.ids[1]]?.status = "queued"
     }
     let graph = makeTestWorkspaceGraph()
-    let registry = batchRegistry(
-      fixture: fixture, graph: graph, enabled: ["mailBatchSend", "mailBounceStatus"])
-    XCTAssertTrue(try graph.get(registry.mailBounceEnabled))
+    let registry = batchRegistry(fixture: fixture, graph: graph)
     let fetched = try await fixture.http.client.mailDraftBatch(id: Fixture.batchID)
     let stored = try XCTUnwrap(fetched)
     XCTAssertEqual(stored.drafts[0].bounced, true)
@@ -203,20 +201,15 @@ final class MailDraftBatchAdmissionTests: XCTestCase {
   }
 
   private func batchRegistry(
-    fixture: MailDraftBatchHTTPFixture, graph: CCState.Store,
-    enabled: Set<String> = ["mailBatchSend"]
+    fixture: MailDraftBatchHTTPFixture, graph: CCState.Store
   ) -> ApprovalCardRegistry {
-    let switches = CCState.State(
-      WorkspaceFeatureSwitches.Confirmed(
-        switches: SidebarFeatureSwitches(enabled: enabled), revision: 1))
-    let featureSwitches = Computed { try $0(switches) }
     let sync = ChatSync(client: fixture.http.client)
     let commands = ChatCommands(client: fixture.http.client, sync: sync)
     let registry = ApprovalCardRegistry(
       thread: ChatThread(
         id: MailDraftBatchHTTPFixture.threadID, title: "Batch mail review",
         createdAt: .now, updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil),
-      commands: commands, sync: sync, graph: graph, featureSwitches: featureSwitches,
+      commands: commands, sync: sync, graph: graph,
       didFail: { _ in }, didContinue: {})
     addTeardownBlock { @MainActor in
       registry.close()

@@ -38,12 +38,39 @@
       }
     },
     {
+      "identity" : "displaylink",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Lakr233/DisplayLink.git",
+      "state" : {
+        "revision" : "dbe72cc026bed8996c3a0c01f1ad12720770afbd",
+        "version" : "3.0.2"
+      }
+    },
+    {
       "identity" : "elk-swift",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/lukilabs/elk-swift",
       "state" : {
         "revision" : "32f8042e3509a4819f00ff9cd46e829ec2b26da0",
         "version" : "1.0.2"
+      }
+    },
+    {
+      "identity" : "iroh-ffi",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/n0-computer/iroh-ffi.git",
+      "state" : {
+        "revision" : "66a8d619a4d791d458d582f312df6e0ab42bc541",
+        "version" : "1.2.0"
+      }
+    },
+    {
+      "identity" : "libghostty-spm",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Lakr233/libghostty-spm.git",
+      "state" : {
+        "revision" : "acf74c66c945c029ccd3bc3901742a9a32329828",
+        "version" : "2.2.2026121401"
       }
     },
     {

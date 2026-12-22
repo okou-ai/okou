@@ -19,7 +19,10 @@ import {
   type CustomConnectorFirewallConfig,
 } from "./connector-runtime-preparation.service";
 import { connectorSlugSchema } from "@okouai/api-contracts/contracts/connector-identity";
-import { getModelProviderFirewall } from "../../lib/model-provider-firewalls";
+import {
+  CLAUDE_CODE_USAGE_FIREWALL,
+  getModelProviderFirewall,
+} from "../../lib/model-provider-firewalls";
 import {
   canonicalizeFirewallBaseUrlVarsForExecution,
   type ExecutionFirewallEntry,
@@ -140,25 +143,36 @@ export function modelProviderPermissionManifest(
     return undefined;
   }
 
-  const permissionNames = collectPermissionNames(firewall.apis);
-  const denySet = new Set(firewall.defaultPolicies?.deny ?? []);
-  const askSet = new Set(firewall.defaultPolicies?.ask ?? []);
+  const firewalls = [firewall];
+  if (
+    providerType === "claude-code-oauth-token" &&
+    modelProvider.credentialOwner === "member" &&
+    modelProvider.subscriptionAccountId
+  ) {
+    firewalls.push(CLAUDE_CODE_USAGE_FIREWALL);
+  }
+  const networkPolicies: NetworkPolicies = {};
+  for (const entry of firewalls) {
+    const permissionNames = collectPermissionNames(entry.apis);
+    const denySet = new Set(entry.defaultPolicies?.deny ?? []);
+    const askSet = new Set(entry.defaultPolicies?.ask ?? []);
+    networkPolicies[entry.name] = {
+      allow: permissionNames.filter((name) => {
+        return !denySet.has(name) && !askSet.has(name);
+      }),
+      deny: [...denySet],
+      ask: [...askSet],
+      unknownPolicy: entry.defaultPolicies?.unknownPolicy ?? "allow",
+    };
+  }
   return {
-    firewalls: [builtinFirewallEntry(firewall, vars)],
-    environmentSecretPlaceholders: firewallSecretPlaceholdersFromFirewalls([
-      firewall,
-    ]),
+    firewalls: firewalls.map((entry) => {
+      return builtinFirewallEntry(entry, vars);
+    }),
+    environmentSecretPlaceholders:
+      firewallSecretPlaceholdersFromFirewalls(firewalls),
     billableFirewalls: [],
-    networkPolicies: {
-      [firewall.name]: {
-        allow: permissionNames.filter((name) => {
-          return !denySet.has(name) && !askSet.has(name);
-        }),
-        deny: [...denySet],
-        ask: [...askSet],
-        unknownPolicy: firewall.defaultPolicies?.unknownPolicy ?? "allow",
-      },
-    },
+    networkPolicies,
   };
 }
 

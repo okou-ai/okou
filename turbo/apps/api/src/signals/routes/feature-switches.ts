@@ -1,5 +1,6 @@
 import {
   CLIENT_TYPE_APP,
+  CLIENT_TYPE_CLI,
   CLIENT_TYPE_HEADER,
   CLIENT_TYPE_IOS,
 } from "@okouai/api-contracts/contracts/client-headers";
@@ -33,6 +34,7 @@ const featureSwitchesAuthOptions = {
 } as const;
 
 function featureSwitchResponseBody(params: {
+  readonly clientType: string | undefined;
   readonly orgId: string;
   readonly userId: string;
   readonly switches: Record<string, boolean>;
@@ -49,6 +51,15 @@ function featureSwitchResponseBody(params: {
       // remoteDevices to choose Remote Devices controls. Remove once iOS
       // client-version floors exclude pre-cutover builds (#55971).
       remoteDevices: true,
+      // Older mobile clients merge these responses after changing Lab settings.
+      // Retire with the enabled-list entries once those builds are excluded.
+      mailBatchSend: true,
+      mailBounceStatus: true,
+      // Installed iOS apps also refresh their effective settings from this response.
+      // Remove once supported builds show batch approvals and Computers directly.
+      ...(params.clientType === CLIENT_TYPE_IOS
+        ? { remoteBatchApproval: true, computers: true }
+        : {}),
     },
   };
 }
@@ -88,11 +99,27 @@ const enabledFeatureSwitchesResponse$ = command(
     const enabled: string[] = Object.values(FeatureSwitchKey).filter((key) => {
       return effective[key];
     });
+    // Pre-cleanup Web, native and Runner CLI builds interpret missing mail
+    // keys as disabled. Remove after client floors and Runner drain exclude them.
+    enabled.push("mailBatchSend", "mailBounceStatus");
     const clientType = get(request$).header(CLIENT_TYPE_HEADER);
-    // Supported Web builds choose Context by this key. Retire with the
-    // stale-tab refresh once the Web floor requires Thread-only builds.
+    // Old Web builds treat missing entries as disabled. Remove after the
+    // replacement App is live and the Web floor refreshes all older tabs.
     if (clientType === CLIENT_TYPE_APP) {
-      enabled.push("threadNodes");
+      enabled.push("accountSettingsDialog");
+    }
+    // Older Web tabs and iOS builds still gate the Computers destination.
+    // Remove both markers when their version floors exclude gated clients.
+    if (clientType === CLIENT_TYPE_APP || clientType === CLIENT_TYPE_IOS) {
+      enabled.push("computers");
+    }
+    // Keep the shared enabled list stable until the Web and mobile floors
+    // exclude builds that still gate batch reviews on this entry.
+    enabled.push("remoteBatchApproval");
+    // Remove once the last Runner with the local-search CLI has drained and
+    // those builds are outside the rollback window.
+    if (clientType === CLIENT_TYPE_CLI) {
+      enabled.push("onDemandConnectorSkills");
     }
     return {
       status: 200 as const,
@@ -143,7 +170,7 @@ const labFeatureSwitchesResponse$ = command(
 
 const featureSwitchesResponse$ = command(
   async (
-    { set },
+    { get, set },
     signal: AbortSignal,
   ): Promise<{
     readonly status: 200;
@@ -156,6 +183,7 @@ const featureSwitchesResponse$ = command(
     return {
       status: 200 as const,
       body: featureSwitchResponseBody({
+        clientType: get(request$).header(CLIENT_TYPE_HEADER),
         orgId: auth.orgId,
         userId: auth.userId,
         switches,
@@ -187,6 +215,7 @@ const updateFeatureSwitchesInner$ = command(
     return {
       status: 200 as const,
       body: featureSwitchResponseBody({
+        clientType: get(request$).header(CLIENT_TYPE_HEADER),
         orgId: auth.orgId,
         userId: auth.userId,
         switches,

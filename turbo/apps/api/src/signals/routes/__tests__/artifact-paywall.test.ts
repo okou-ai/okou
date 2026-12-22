@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import { testContext, accept } from "../../../__tests__/test-context";
 import { hostRoutes } from "../host";
 import { createHostBddApi } from "./helpers/api-bdd-host";
+import { uploadHostedTextFiles } from "./helpers/api-bdd-host-files";
 
 const context = testContext();
 const bdd = createBddApi(context);
@@ -82,6 +83,10 @@ describe("artifact paywall", () => {
         htmlFile("/index.html", "<h1>Home</h1>"),
         htmlFile("/about.html", "<h1>About</h1>"),
       ],
+    });
+    await uploadHostedTextFiles(prepared, {
+      "/index.html": "<h1>Home</h1>",
+      "/about.html": "<h1>About</h1>",
     });
     await host.completeHostedSite(owner, prepared.deploymentId);
     const siteId = prepared.siteId;

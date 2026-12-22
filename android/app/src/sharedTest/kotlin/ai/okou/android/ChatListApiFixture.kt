@@ -302,6 +302,10 @@ class ChatListApiFixture : Closeable {
                             "activity-summary" -> runActivity(request)
                             "followup" -> followup(request)
                             "usage" -> jsonResponse("""{"runs":[]}""")
+                            "response-feedback" ->
+                                if (request.method == "GET" && segments.size == 4)
+                                    jsonResponse("""{"feedback":[]}""")
+                                else MockResponse().setResponseCode(404)
                             "relations" ->
                                 if (segments.getOrNull(4) in setOf("children", "communications")) {
                                     jsonResponse("""{"items":[]}""")

@@ -1,114 +1,26 @@
-import { randomUUID } from "node:crypto";
-import type {
-  ExecutionContext,
-  Hyperdrive,
-  Socket,
-  Span,
-  Tracing,
-} from "@cloudflare/workers-types";
+import { randomBytes, randomUUID } from "node:crypto";
+import { jwtVerify } from "jose";
 import { http, HttpResponse } from "msw";
-import { expect, onTestFinished, test } from "vitest";
+import { expect, test } from "vitest";
 
-import { env, mockOptionalEnv } from "../lib/env";
-import type { RequestRuntime } from "../lib/request-runtime";
 import { now } from "../lib/time";
 import { server } from "../mocks/server";
+import { flushWaitUntilForTest } from "../signals/context/wait-until";
+import { captureAblyPublications } from "../signals/routes/__tests__/helpers/ably-publications";
 import { createBddApi } from "../signals/routes/__tests__/helpers/api-bdd";
 import { createChatFilesBddApi } from "../signals/routes/__tests__/helpers/api-bdd-chat-files";
-import { createRunsApi } from "../signals/routes/__tests__/helpers/api-bdd-runs";
 import {
-  GOOGLE_IMPERSONATION_URL,
-  GOOGLE_FCM_PROVIDER,
-} from "../signals/routes/__tests__/helpers/google-fcm";
-import { publicRunOwner } from "../signals/routes/__tests__/helpers/public-run-owner";
+  createApnsProvider,
+  registerIosPush,
+} from "../signals/routes/__tests__/helpers/ios-push";
 import { createRouteMocks } from "../signals/routes/__tests__/helpers/route-test";
+import { createRunCompletionFixture } from "../signals/routes/__tests__/helpers/run-completion-fixture";
+import { createDeferredPromise } from "../signals/utils";
 import worker from "../worker";
-import { stubTestVercelRuntimeToken } from "./env-stub";
+import { localHyperdrive, workerHost } from "./worker-host";
 import { testContext } from "./test-context";
-import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "./test-timeouts";
 
 const context = testContext();
-
-/** A span of the Workers tracing SDK that records nothing. */
-class UntracedSpan implements Span {
-  get isTraced(): boolean {
-    return false;
-  }
-  setAttribute(): this {
-    return this;
-  }
-  setAttributes(): this {
-    return this;
-  }
-  recordException(): void {}
-  end(): void {}
-}
-
-/** The Workers tracing SDK of a host that traces nothing. */
-const untraced: Readonly<Tracing> = {
-  enterSpan(_name, callback, ...args) {
-    return callback(new UntracedSpan(), ...args);
-  },
-  startActiveSpan(_name, callback, ...args) {
-    return callback(new UntracedSpan(), ...args);
-  },
-  startSpan() {
-    return new UntracedSpan();
-  },
-  getActiveSpan() {
-    return undefined;
-  },
-  Span: UntracedSpan,
-};
-
-/** The Hyperdrive binding for the local database; the pg pool connects over TCP itself. */
-function localHyperdrive(): Hyperdrive {
-  const connectionString = env("DATABASE_URL");
-  const url = new URL(connectionString);
-  return {
-    connectionString,
-    host: url.hostname,
-    ip: url.hostname,
-    port: Number(url.port || 5432),
-    user: decodeURIComponent(url.username),
-    password: decodeURIComponent(url.password),
-    database: url.pathname.slice(1),
-    connect(): Socket {
-      throw new Error("Hyperdrive sockets are not used by the pg pool");
-    },
-  };
-}
-
-/** A Cloudflare Worker host whose registered background work is observed. */
-function workerHost(options?: {
-  readonly gcpMtls?: RequestRuntime["gcpMtls"];
-}) {
-  const background: Promise<unknown>[] = [];
-  const executionContext: ExecutionContext = {
-    waitUntil(work: Promise<unknown>) {
-      background.push(work);
-    },
-    passThroughOnException() {},
-    exports: {},
-    props: {},
-    tracing: untraced,
-    abort() {},
-  };
-  const bindings = {
-    HYPERDRIVE: localHyperdrive(),
-    ...(options?.gcpMtls ? { GCP_MTLS: options.gcpMtls } : {}),
-  };
-  return {
-    background,
-    async request(path: string, init: RequestInit): Promise<Response> {
-      return await worker.fetch(
-        new Request(`http://api.test${path}`, init),
-        bindings,
-        executionContext,
-      );
-    },
-  };
-}
 
 test("worker-lifecycle-001 serves DB-backed foreground writes through response EOF and a subsequent Worker request", async () => {
   const member = {
@@ -136,15 +48,22 @@ test("worker-lifecycle-001 serves DB-backed foreground writes through response E
   ) {
     throw new Error("Expected the created thread");
   }
-  const metadata = await host.request(
-    `/api/chat-threads/${createdBody.id}/metadata`,
-    { headers },
-  );
+  const path = `/api/chat-threads/${createdBody.id}/metadata`;
+  const anonymous = workerHost();
+  const [metadata, denied] = await Promise.all([
+    host.request(path, { headers }),
+    anonymous.request(path, {}),
+  ]);
   const metadataBody: unknown = await metadata.json();
-  const settled = await Promise.allSettled(host.background);
+  await denied.arrayBuffer();
+  const settled = await Promise.allSettled([
+    ...host.background,
+    ...anonymous.background,
+  ]);
 
   expect(created.status).toBe(201);
   expect(createdBody).toMatchObject({ title: "Worker foreground" });
+  expect(denied.status).toBe(401);
   expect(metadata.status).toBe(200);
   expect(metadataBody).toMatchObject({
     id: createdBody.id,
@@ -157,220 +76,119 @@ test("worker-lifecycle-001 serves DB-backed foreground writes through response E
   ).toStrictEqual([]);
 });
 
-test(
-  "worker-lifecycle-007 uses Worker mTLS credentials to deliver an FCM notification before the caller reads the webhook response",
-  { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
-  async () => {
-    const bdd = createBddApi(context);
-    const chat = createChatFilesBddApi(context);
-    const runs = createRunsApi(context);
-    bdd.acceptStorageWrites();
-    runs.acceptStorageDownloads();
-    runs.acceptTelemetryIngest();
-    context.mocks.ably.publish.mockResolvedValue(undefined);
-    await runs.configureRunnerGroup();
+test("the API Worker signs badge pushes through its private APNs binding and retains the device after unverified failures", async () => {
+  const apns = createApnsProvider(context);
+  const directRequests: string[] = [];
+  server.use(
+    http.all("https://api.push.apple.com/*", ({ request }) => {
+      directRequests.push(request.method);
+      return HttpResponse.error();
+    }),
+  );
+  captureAblyPublications(context);
+  const orgId = `org_${randomUUID()}`;
+  const actor = createBddApi(context).user({ orgId });
+  const thread = await createChatFilesBddApi(context).createThread(actor, {
+    title: "Worker badge delivery",
+    model: null,
+  });
+  const deviceToken = randomBytes(32).toString("hex");
+  await registerIosPush(
+    context,
+    { userId: actor.userId, orgId },
+    { deviceToken },
+  );
 
-    const user = bdd.user();
-    if (!user.orgId) {
-      throw new Error("Expected a Chat member with an organization");
-    }
-    const actor = { ...user, orgId: user.orgId };
-    const owner = publicRunOwner(context, actor, {
-      continueAcceptedOperations: true,
-    });
-    await owner.run(async () => {
-      await runs.grantProEntitlement(actor);
-      await runs.ensurePersonalSubscriptionModel(actor);
-    });
-
-    const project = "worker-fcm-mtls";
-    const fcmAccount = `fcm-worker@${project}.iam.gserviceaccount.com`;
-    const certificateChain = ["Y2VydC1sZWFm", "Y2VydC1yb290"];
-    mockOptionalEnv("GCP_LLM_PROJECT_ID", project);
-    mockOptionalEnv("GCP_LLM_WORKLOAD_IDENTITY_PROVIDER", GOOGLE_FCM_PROVIDER);
-    mockOptionalEnv("GCP_FCM_SERVICE_ACCOUNT_EMAIL", fcmAccount);
-    mockOptionalEnv(
-      "GCP_MTLS_CERTIFICATE_CHAIN",
-      JSON.stringify(certificateChain),
-    );
-    mockOptionalEnv("VAPID_PUBLIC_KEY", undefined);
-    mockOptionalEnv("VAPID_PRIVATE_KEY", undefined);
-    stubTestVercelRuntimeToken(undefined);
-    onTestFinished(() => {
-      stubTestVercelRuntimeToken(undefined);
-    });
-
-    const stsRequests: { readonly url: string; readonly body: unknown }[] = [];
-    const impersonations: { readonly url: string; readonly body: unknown }[] =
-      [];
-    const fcmDeliveries: {
-      readonly authorization: string | null;
-      readonly body: unknown;
-    }[] = [];
-
-    const gcpMtls: RequestRuntime["gcpMtls"] = {
-      fetch(url, init) {
-        const bodyText = typeof init?.body === "string" ? init.body : "";
-        stsRequests.push({
-          url,
-          body: bodyText ? (JSON.parse(bodyText) as unknown) : null,
-        });
-        return Promise.resolve(
-          HttpResponse.json({
-            access_token: "synthetic-mtls-fcm-sts",
-            token_type: "Bearer",
-            issued_token_type: "urn:ietf:params:oauth:token-type:access_token",
-            expires_in: 3600,
-          }),
-        );
-      },
-    };
-
-    server.use(
-      http.post(GOOGLE_IMPERSONATION_URL, async ({ request }) => {
-        impersonations.push({
-          url: request.url,
-          body: await request.json(),
-        });
-        return HttpResponse.json({
-          accessToken: "synthetic-worker-fcm-token",
-          expireTime: new Date(now() + 3_599_000).toISOString(),
-        });
-      }),
-      http.post(
-        `https://fcm.googleapis.com/v1/projects/${project}/messages:send`,
-        async ({ request }) => {
-          fcmDeliveries.push({
-            authorization: request.headers.get("authorization"),
-            body: await request.json(),
-          });
-          return HttpResponse.json({
-            name: "projects/worker-fcm-mtls/messages/1",
-          });
-        },
-      ),
-    );
-
-    const sessionId = `sess_${actor.userId}`;
-    const setSession = () => {
-      context.mocks.clerk.authenticateRequest.mockResolvedValue({
-        isAuthenticated: true,
-        toAuth: () => {
-          return {
-            userId: actor.userId,
-            orgId: actor.orgId,
-            orgRole: "org:admin",
-            sessionId,
-          };
-        },
-      });
-      context.mocks.clerk.sessions.getSession.mockResolvedValue({
-        id: sessionId,
-        userId: actor.userId,
-        status: "active",
-        expireAt: now() + 86_400_000,
-      });
-      context.mocks.clerk.organizations.getOrganizationMembershipList.mockResolvedValue(
-        { data: [{ publicUserData: { userId: actor.userId } }] },
-      );
-    };
-
-    const boundHost = workerHost({ gcpMtls });
-    setSession();
-    const registration = await boundHost.request(
-      "/api/android-push-registrations",
+  const bound = workerHost({ apnsProvider: apns.handler });
+  async function changeArchive(action: "archive" | "unarchive", host = bound) {
+    const response = await host.request(
+      `/api/chat-threads/${thread.id}/${action}`,
       {
         method: "POST",
-        headers: {
-          authorization: "Bearer clerk-session",
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({
-          installationId: randomUUID(),
-          revision: 1,
-          fcmToken: "worker-mtls-fcm-token",
-          applicationId: "ai.okou.android",
-        }),
+        headers: { authorization: "Bearer clerk-session" },
       },
     );
-    expect(registration.status).toBe(204);
-    await registration.text();
+    expect(response.status).toBe(204);
+    await flushWaitUntilForTest();
+  }
 
-    const sent = await owner.run(() => {
-      return chat.sendAndLaunch(actor, { prompt: "Worker mTLS FCM check" });
-    });
-    const execution = await owner.run(async () => {
-      const input = await runs.executionInput(sent.runId);
-      owner.rememberExecution(sent.runId, input.sandboxToken);
-      return input;
-    });
+  // A missing binding must never fall back to a device URL in the API Worker.
+  await changeArchive("archive", workerHost());
+  expect(directRequests).toStrictEqual([]);
+  expect(apns.requests).toHaveLength(0);
 
-    setSession();
-    const completeRes = await boundHost.request("/api/webhooks/run/complete", {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${execution.sandboxToken}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        runId: sent.runId,
-        exitCode: 0,
-        completion: {},
-      }),
+  // The same rejection is authoritative only inside Apple's response budget.
+  apns.responses.push(
+    {
+      status: 410,
+      body: JSON.stringify({ reason: "Unregistered" }).padEnd(4097),
+    },
+    {
+      status: 307,
+      location: `https://api.push.apple.com/3/device/${"00".repeat(32)}`,
+    },
+    { status: 200 },
+    { status: 410, reason: "Unregistered" },
+  );
+  await changeArchive("unarchive");
+  expect(apns.requests).toHaveLength(1);
+  await changeArchive("archive");
+  expect(apns.requests).toHaveLength(2);
+  await changeArchive("unarchive");
+  expect(apns.requests).toHaveLength(3);
+  await changeArchive("archive");
+  expect(apns.requests).toHaveLength(4);
+  for (const { path, headers, payload } of apns.requests) {
+    expect(path).toBe(`/3/device/${deviceToken}`);
+    expect(JSON.stringify(headers)).not.toContain(deviceToken);
+    expect(headers["apns-topic"]).toBe("ai.okou.ios");
+    expect(payload).toStrictEqual({ aps: { badge: 0 } });
+    expect(headers.authorization).toMatch(/^bearer /u);
+    const token = headers.authorization?.replace(/^bearer /u, "") ?? "";
+    const { protectedHeader } = await jwtVerify(token, apns.publicKey, {
+      algorithms: ["ES256"],
+      issuer: "TESTTEAM01",
     });
-    expect(completeRes.status).toBe(200);
+    expect(protectedHeader.kid).toBe("TESTKEY001");
+  }
+  await changeArchive("unarchive");
+  expect(apns.requests).toHaveLength(4);
+  expect(directRequests).toStrictEqual([]);
+});
 
-    // The caller may leave the response unread while waitUntil work finishes.
-    const rejected: PromiseRejectedResult[] = [];
-    while (boundHost.background.length > 0) {
-      const batch = boundHost.background.splice(0);
-      const settled = await Promise.allSettled(batch);
-      for (const result of settled) {
-        if (result.status === "rejected") {
-          rejected.push(result);
-        }
-      }
-    }
-    expect(rejected).toStrictEqual([]);
-    await expect(completeRes.json()).resolves.toMatchObject({
-      success: true,
-      status: "completed",
-    });
+test("worker-lifecycle-009 persists the terminal chat event when the Guest disconnects during completion", async () => {
+  const { setupNativeRunMember } = createRunCompletionFixture(context);
+  const member = await setupNativeRunMember();
+  const run = await member.launchChatRun({ prompt: "Finish this turn" });
+  const client = new AbortController();
+  const started = createDeferredPromise<void>(context.signal);
+  const host = workerHost({ onFirstTask: started.resolve });
+  const response = host.request("/api/webhooks/run/complete", {
+    method: "POST",
+    signal: client.signal,
+    headers: {
+      authorization: `Bearer ${run.execution.sandboxToken}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ runId: run.runId, exitCode: 0, completion: {} }),
+  });
 
-    expect(stsRequests).toStrictEqual([
-      {
-        url: "https://sts.mtls.googleapis.com/v1/token",
-        body: {
-          grant_type: "urn:ietf:params:oauth:grant-type:token-exchange",
-          audience: `//iam.googleapis.com/${GOOGLE_FCM_PROVIDER}`,
-          scope: "https://www.googleapis.com/auth/cloud-platform",
-          requested_token_type: "urn:ietf:params:oauth:token-type:access_token",
-          subject_token_type: "urn:ietf:params:oauth:token-type:mtls",
-          subject_token: JSON.stringify(certificateChain),
-        },
-      },
-    ]);
-    expect(impersonations).toStrictEqual([
-      {
-        url: `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${fcmAccount}:generateAccessToken`,
-        body: {
-          scope: ["https://www.googleapis.com/auth/firebase.messaging"],
-          lifetime: "3600s",
-        },
-      },
-    ]);
-    expect(fcmDeliveries).toHaveLength(1);
-    expect(fcmDeliveries[0]?.authorization).toBe(
-      "Bearer synthetic-worker-fcm-token",
-    );
-    expect(fcmDeliveries[0]?.body).toMatchObject({
-      message: {
-        token: "worker-mtls-fcm-token",
-        android: { priority: "HIGH", ttl: "3600s" },
-      },
-    });
-  },
-);
+  // A disconnected caller leaves only the work retained by the Worker host.
+  await started.promise;
+  client.abort();
+  await Promise.all(host.background);
+  const rows = await createChatFilesBddApi(context).listThreadEventRows(
+    member.actor,
+    run.threadId,
+  );
+  await response;
+  run.trackedEntry.done = true;
+  expect(
+    rows.filter((row) => {
+      return row.runId === run.runId && row.eventType === "run.completed";
+    }),
+  ).toHaveLength(1);
+});
 
 test("worker-lifecycle-008 dispatches only due jobs and reports a failure without retrying its sibling", async () => {
   const host = workerHost();

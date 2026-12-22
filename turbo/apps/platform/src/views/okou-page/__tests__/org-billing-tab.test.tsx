@@ -69,13 +69,13 @@ test("org-billing-tab-003 Pro and Team show their starting prices before member 
   const pro = await within(chooser).findByRole("article", { name: "Pro plan" });
   await action("Start with Pro", chooser);
   const team = within(chooser).getByRole("article", { name: "Team plan" });
-  expect(pro).toHaveTextContent("2 cloud computers for you");
+  expect(pro).toHaveTextContent("Up to 2 active Okou Computers");
   expect(pro).toHaveTextContent(
     "Slides, docs, images, sites & charts · Download & export",
   );
   expect(pro).toHaveTextContent("≈ 200 everyday tasks or ≈ 80 research tasks");
   expect(pro).toHaveTextContent("Up to 5 connected computers per member");
-  expect(team).toHaveTextContent("10 cloud computers");
+  expect(team).toHaveTextContent("Up to 10 active Okou Computers");
   expect(team).toHaveTextContent("Full audit logs");
   expect(team).toHaveTextContent("Up to 100 connected computers per member");
   expect(team).toHaveTextContent("Require verification for sensitive actions");
@@ -104,7 +104,7 @@ test("Plan chooser hides fallback prices and Pro slot counts until billing and c
   const chooser = await screen.findByRole("dialog", { name: "Choose a plan" });
   const pro = await within(chooser).findByRole("article", { name: "Pro plan" });
   const team = within(chooser).getByRole("article", { name: "Team plan" });
-  expect(pro).not.toHaveTextContent(/cloud computers/);
+  expect(pro).not.toHaveTextContent(/active Okou Computers/);
   expect(team).not.toHaveTextContent(/\$160|\$180/);
   expect(findAction("Start with Pro", chooser)).toBeUndefined();
   expect(findAction("Start with Team", chooser)).toBeUndefined();
@@ -112,7 +112,7 @@ test("Plan chooser hides fallback prices and Pro slot counts until billing and c
   billingReady.resolve();
   catalogReady.resolve();
   await action("Start with Pro", chooser);
-  expect(pro).toHaveTextContent("2 cloud computers for you");
+  expect(pro).toHaveTextContent("Up to 2 active Okou Computers");
   expect(team).toHaveTextContent("from $420/month · 21,234 credits");
 });
 test("Enterprise links to sales in a new tab alongside the self-service plans", async () => {
@@ -295,9 +295,9 @@ async function reviewSlots(mode: "existing" | "manual") {
     },
   );
   await openWorkspace(context);
-  click(await action("Add cloud computers"));
+  click(await action("Increase active limit"));
   const buy = await screen.findByRole("dialog", {
-    name: "Add cloud computers",
+    name: "Increase active limit",
   });
   click(await action("Review purchase", buy));
   const review = await screen.findByRole("dialog", {
@@ -344,7 +344,6 @@ test("org-billing-tab-054 The billing overview omits invoice details", async () 
       tier: "team",
       allocations: [allocation("alex", 200)],
       currentPeriodEnd: april,
-      supportsMemberAdditions: true,
       currentPricing: {
         currency: "usd",
         monthlyAmountCents: 0,
@@ -386,7 +385,6 @@ test("org-billing-tab-052 Keep catalog totals until the discounted confirmation"
     return respond(200, {
       tier: "pro",
       currentPeriodEnd: april,
-      supportsMemberAdditions: true,
       allocations: [allocation("alex", 20)],
       currentPricing: {
         monthlyAmountCents: 0,
@@ -475,9 +473,9 @@ test("org-billing-tab-031 Five slots have distinct quoted and payable amounts", 
     },
   );
   await openWorkspace(context);
-  click(await action("Add cloud computers"));
+  click(await action("Increase active limit"));
   const buy = await screen.findByRole("dialog", {
-    name: "Add cloud computers",
+    name: "Increase active limit",
   });
   const slots = within(buy).getByRole("textbox", { name: "Cloud computers" });
   await fill(slots, "");
@@ -628,7 +626,6 @@ function managedPackages(
     return respond(200, {
       tier,
       currentPeriodEnd,
-      supportsMemberAdditions: true,
       allocations: read(),
     });
   });
@@ -1091,7 +1088,7 @@ test("org-billing-tab-011 / org-billing-tab-012 Reviewing and confirming the new
   for (const [label, from, to] of [
     ["Plan", "TeamLegacy", "Team"],
     ["Member packages", "$0", "$70"],
-    ["Cloud computers", "10", "10"],
+    ["Active Okou Computer limit", "10", "10"],
     ["Purchased credits", "120,000", "70,000"],
     ["Bonus credits", "0", "5,555"],
     ["Monthly total", "$200/month", "$230/month"],
@@ -1108,7 +1105,7 @@ test("org-billing-tab-011 / org-billing-tab-012 Reviewing and confirming the new
     "$70",
     "75,555",
     "5,555 bonus included",
-    "10 cloud computers",
+    "10 Okou Computers",
     "$229.50",
     "Sep 1, 2026",
   ]) {
@@ -1276,7 +1273,7 @@ test("org-billing-tab-028 Restoring a scheduled slot reduction leaves the ending
   await openWorkspace(context);
   click(await action("Change"));
   const edit = await screen.findByRole("dialog", {
-    name: "Manage cloud computers",
+    name: "Manage active limit",
   });
   await expect(
     action("Decrease cloud computer count", edit),
@@ -1297,14 +1294,14 @@ test("org-billing-tab-028 Restoring a scheduled slot reduction leaves the ending
     name: "Restore Team plan?",
   });
   expect(plan).toHaveTextContent(
-    "Your cloud computer subscription (5 cloud computers) will remain active and continue renewing with your plan.",
+    "Your cloud computer subscription (5 Okou Computers) will remain active and continue renewing with your plan.",
   );
   click(await action("Cancel", plan));
   await expect(action("Change")).resolves.toBeEnabled();
   scheduled = 3;
   context.mocks.ably.trigger("billing:changed", {});
   await expect(
-    screen.findByText("Changes to 3 cloud computers on Jun 1, 2026"),
+    screen.findByText("Changes to 3 Okou Computers on Jun 1, 2026"),
   ).resolves.toBeInTheDocument();
   click(await action("Restore cloud computers"));
   const confirm = await screen.findByRole("dialog", {

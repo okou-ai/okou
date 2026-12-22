@@ -1,6 +1,17 @@
 package ai.okou.android.remotedevices
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -20,6 +31,44 @@ internal class TerminalSessionTest {
             writeNext(it)
             if (it.sent.isEmpty()) null else WireFixture(it.sent).readFrame()
         }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun idlePickerAcceptsPushedShellAfterHandshakeDeadline() = runTest {
+        val incoming = Channel<ByteArray>()
+        val outgoing = Channel<ByteArray>(Channel.UNLIMITED)
+        val stream =
+            object : ComputerStream {
+                override suspend fun read(size: Int) =
+                    incoming.receive().also { require(it.size == size) }
+
+                override suspend fun write(bytes: ByteArray) = outgoing.send(bytes)
+            }
+        suspend fun push(list: JsonObject) {
+            val frame = WireFixture().apply { writeFrame(list) }.sent
+            incoming.send(frame.copyOfRange(0, 4))
+            incoming.send(frame.copyOfRange(4, frame.size))
+        }
+        val session = TerminalSession()
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val job = launch { session.run(stream, ComputerWelcome("test", false)) }
+        try {
+            assertEquals("list", WireFixture(outgoing.receive()).readFrame().string("type"))
+            push(shells)
+            session.state.first { it.choosing }
+            advanceTimeBy(30_000)
+            push(json("""{"type":"list","ids":["second","new"]}"""))
+            session.state.first { it.shells?.lastOrNull()?.id == "new" }
+            session.attach("new")
+            assertEquals(
+                json("""{"type":"attach","id":"new"}"""),
+                WireFixture(outgoing.receive()).readFrame(),
+            )
+        } finally {
+            job.cancelAndJoin()
+            Dispatchers.resetMain()
+        }
+    }
 
     @Test
     fun onlyFirstEntryCreatesWhenEmptyAndNeverReplaysUncertainCreate() = runTest {

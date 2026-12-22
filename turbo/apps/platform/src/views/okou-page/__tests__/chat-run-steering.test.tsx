@@ -1,5 +1,5 @@
 import { runsQueueContract } from "@okouai/api-contracts/contracts/run-routes";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
+
 import { publicArtifactUrl } from "./chat-attachment-test-helpers.ts";
 import { screen, within, waitFor } from "@testing-library/react";
 import { expect, test } from "vitest";
@@ -38,7 +38,7 @@ test("chat-run-steer-003 retains the selected prompt and its changing status whe
   const events = [queued];
   installRunChat({ chatEvents: events });
   await setupPage({ context, path: RUN_PATH });
-  const waiting = await screen.findByText("queue...");
+  const waiting = await screen.findByText("Waiting for an Okou Computer");
   const prompt = screen.getByText(text);
   const range = document.createRange();
   range.setStartBefore(prompt);
@@ -46,7 +46,9 @@ test("chat-run-steer-003 retains the selected prompt and its changing status whe
   const selection = window.getSelection()!;
   selection.removeAllRanges();
   selection.addRange(range);
-  expect(selection.toString()).toMatch(/^Review the API.*queue\.\.\.$/s);
+  expect(selection.toString()).toMatch(
+    /^Review the API.*Waiting for an Okou Computer.*View usage$/s,
+  );
   events.push({
     ...queued,
     id: "claimed",
@@ -57,7 +59,7 @@ test("chat-run-steer-003 retains the selected prompt and its changing status whe
   publishRunUpdate();
   await screen.findByText("Thinking...");
   expect(screen.getAllByText(text)).toHaveLength(1);
-  expect(screen.queryByText("queue...")).toBeNull();
+  expect(screen.queryByText("Waiting for an Okou Computer")).toBeNull();
   expect(selection.toString()).toMatch(/^Review the API.*Thinking\.\.\.$/s);
 });
 
@@ -102,7 +104,7 @@ test("chat-run-steer-005 interrupts the active run while its queued follow-up re
   await screen.findByText("Thinking...");
   click(await findEnabledButton("Stop"));
   await screen.findByText(stoppedAt);
-  await screen.findByText("queue...");
+  await screen.findByText("Waiting for an Okou Computer");
   expect(screen.getByText(followup)).toBeVisible();
   expect(screen.queryByRole("listitem", { name: "Queued message" })).toBeNull();
 });
@@ -203,7 +205,7 @@ test("An unclaimed steer shows Thinking before delivery and keeps both timed res
   await screen.findByText("Check error handling.");
   await screen.findByText("Thinking...");
   expect(screen.queryByRole("listitem", { name: "Queued message" })).toBeNull();
-  expect(screen.queryByText("queue...")).toBeNull();
+  expect(screen.queryByText("Waiting for an Okou Computer")).toBeNull();
   expect(screen.getByText("Worked for 12 sec")).toBeInTheDocument();
   events.push({
     ...queueItem,
@@ -325,7 +327,6 @@ test.each([
     await setupPage({
       context,
       path: RUN_PATH,
-      featureSwitches: { [FeatureSwitchKey.Computers]: true },
     });
     await screen.findByText(status);
     await click(await findFastControl("button", "View usage"));

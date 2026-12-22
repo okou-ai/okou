@@ -218,6 +218,10 @@
     },
     "crates/okou-node": {
       "release-type": "rust"
+    },
+    "crates/okou-node-android": {
+      "release-type": "rust",
+      "skip-changelog": true
     }
   },
   "plugins": [
@@ -240,6 +244,11 @@
         {
           "source": "crates/okou-node",
           "dependent": "desktop",
+          "minimumBump": "patch"
+        },
+        {
+          "source": "crates/okou-node-android",
+          "dependent": "android",
           "minimumBump": "patch"
         }
       ]

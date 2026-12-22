@@ -1,3 +1,4 @@
+import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
 import { chatConnectorAccessContract } from "@okouai/api-contracts/contracts/chat-connector-access";
 import {
   connectorCheckContract,
@@ -18,6 +19,7 @@ import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
+import { connectorAccountRoutes } from "../connector-accounts";
 import { connectorCheckRoutes } from "../connector-check";
 import { connectorPermissionsRoutes } from "../connector-permissions";
 import { mcpConnectorsRoutes } from "../mcp-connectors";
@@ -77,11 +79,18 @@ async function launch(
   const run = await owner.sendChatRun(owner.actor, { prompt });
   const input = await owner.executionInput(run.runId);
   const auth = { authorization: `Bearer ${okouTokenFromExecution(input)}` };
-  function check(body: ConnectorCheckRequestBody) {
+  function check(body: ConnectorCheckRequestBody, includeRunAccount = false) {
     context.mocks.clerk.authenticateRequest.mockResolvedValue({
       isAuthenticated: false,
     });
-    return accept(diagnostic.check({ headers: auth, body }), [200]);
+    return accept(
+      diagnostic.check({
+        headers: auth,
+        body,
+        query: includeRunAccount ? { includeRunAccount: "true" } : {},
+      }),
+      [200],
+    );
   }
   async function finish() {
     await callbacks.requestAgentComplete(
@@ -134,12 +143,71 @@ test(
         connectorSlug,
       });
     }
-    expect((await check(first)).body).toMatchObject({
+    const original = (await check(first)).body;
+    expect(original).toMatchObject({
       outcome: "resolved",
       base: first,
       connector: { target: reap, visibility: "available" },
       environmentNames: ["REAP_API_KEY"],
       permission: matchPermission("read", "deny"),
+    });
+    const accounts = setupApp({ context, routes: connectorAccountRoutes })(
+      connectorAccountsContract,
+    );
+    const inspection = await accept(
+      accounts.inspect({
+        headers: scene.auth,
+        body: { selections: [{ target: reap, connectionId: initial.id }] },
+        query: {},
+      }),
+      [200],
+    );
+    const [allowedChatAccount] = inspection.body.results;
+    expect(allowedChatAccount).toMatchObject({
+      kind: "available",
+      connectionId: initial.id,
+      connectionStatus: "connected",
+    });
+    expect(original).not.toHaveProperty("allowedChatAccount");
+    const request: ConnectorCheckRequestBody = {
+      mode: "url",
+      url: `${first}/users`,
+      method: "GET",
+      includeCustomConnectors: true,
+    };
+    const enriched = await scene.check(request, true);
+    expect(enriched.body).toStrictEqual({ ...original, allowedChatAccount });
+    const stored = await accept(
+      diagnostic.check({
+        headers: session(actor),
+        body: request,
+        query: { includeRunAccount: "true" },
+      }),
+      [200],
+    );
+    expect(stored.body).toMatchObject({
+      outcome: "resolved",
+      run: { status: "not-scoped" },
+    });
+    expect(stored.body).not.toHaveProperty("allowedChatAccount");
+    function checkEnvironment(environmentName: string) {
+      return scene.check({
+        mode: "environment",
+        environmentName,
+        permission: "read",
+      });
+    }
+    expect((await checkEnvironment("GH_TOKEN")).body).toMatchObject({
+      outcome: "resolved",
+      connector: { target: { kind: "builtin", connectorSlug: "github" } },
+      run: { status: "not-configured" },
+      permission: { outcome: "unavailable", basis: "connector-not-configured" },
+    });
+    expect((await checkEnvironment("REAP_API_KEY")).body).toMatchObject({
+      outcome: "resolved",
+      connector: { target: reap },
+      run: { status: "configured", bases: [first] },
+      permission: { outcome: "deny", basis: "deny-list" },
     });
     expect((await check(first, "not-a-real-connector")).body).toStrictEqual({
       outcome: "unknown-connector",
@@ -171,6 +239,23 @@ test(
       { apiKey: "synthetic-other", apiBaseUrl: after },
     );
     await connectors.setDefaultBuiltinConnectorAccount(actor, "reap", other.id);
+    const switched = await scene.check(
+      {
+        mode: "environment",
+        environmentName: "REAP_API_KEY",
+        permission: "read",
+      },
+      true,
+    );
+    expect(switched.body).toMatchObject({
+      allowedChatAccount: {
+        kind: "available",
+        target: reap,
+        connectionId: other.id,
+      },
+      run: { status: "configured", bases: [after] },
+      permission: { outcome: "deny", basis: "deny-list" },
+    });
     expect((await check(first)).body).toMatchObject({
       outcome: "no-match",
       scope: "run",
@@ -180,6 +265,12 @@ test(
       base: after,
       run: { status: "configured", bases: [after] },
       permission: matchPermission("read", "deny"),
+    });
+    expect((await checkEnvironment("REAP_API_KEY")).body).toMatchObject({
+      outcome: "resolved",
+      connector: { target: reap },
+      run: { status: "configured", bases: [after] },
+      permission: { outcome: "deny", basis: "deny-list" },
     });
     await scene.finish();
   },

@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.50.2](https://github.com/okou-ai/okou/compare/guest-contracts-v0.50.1...guest-contracts-v0.50.2) (2026-12-21)
+
+## [0.50.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.50.0...guest-contracts-v0.50.1) (2026-12-21)
+
+
+### Bug Fixes
+
+* **runner:** report control heartbeat failures on run completion ([#58129](https://github.com/okou-ai/okou/issues/58129)) ([8bc00e1](https://github.com/okou-ai/okou/commit/8bc00e119d8bd7bf851d60492b507cd08f9e33e3))
+
 ## [0.50.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.49.0...guest-contracts-v0.50.0) (2026-12-20)
 
 

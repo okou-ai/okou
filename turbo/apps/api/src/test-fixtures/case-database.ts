@@ -13,6 +13,7 @@ interface CaseDatabase {
 
 interface DatabaseState {
   snapshotPath: string;
+  prepared?: IsolatedTestDatabase;
   current?: CaseDatabase;
 }
 
@@ -23,6 +24,17 @@ const state = singleton((): DatabaseState => {
 
 export function configureCaseDatabase(snapshotPath: string): void {
   state().snapshotPath = snapshotPath;
+}
+
+/** Prepare one unbound copy of the baseline for the first isolated case. */
+export async function prepareIsolatedBaseline() {
+  const scope = state();
+  scope.prepared = await createIsolatedDatabase(scope.snapshotPath);
+  return async () => {
+    const unused = scope.prepared;
+    scope.prepared = undefined;
+    await unused?.close();
+  };
 }
 
 /** testContext owns disposal after request cleanup and tracked background work. */
@@ -57,7 +69,10 @@ export async function initializeCaseDatabase(): Promise<void> {
     throw new Error("The API test database snapshot was not provided");
   }
   if (!current.isolated) {
-    current.isolated = createIsolatedDatabase(snapshotPath);
+    current.isolated = scope.prepared
+      ? Promise.resolve(scope.prepared)
+      : createIsolatedDatabase(snapshotPath);
+    scope.prepared = undefined;
   }
   current.ready = await current.isolated;
 }

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Okou Chrome Extension</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      font: 13px/1.5 system-ui;
+    }
+    body {
+      margin: 18px;
+      width: 255px;
+    }
+    h1 {
+      font-size: 15px;
+      margin: 0;
+    }
+    p {
+      margin: 8px 0 12px;
+      color: light-dark(#50545a, #c2c4ca);
+    }
+    button {
+      color: inherit;
+      font: inherit;
+      border: 1px solid light-dark(#dadce0, #555);
+      background: transparent;
+      border-radius: 8px;
+      padding: 7px 12px;
+      width: 100%;
+      margin-top: 6px;
+      cursor: pointer;
+    }
+    button:hover {
+      background: light-dark(#f5f5f6, #383838);
+    }
+  </style>
+  <h1>Okou Chrome Extension</h1>
+  <p id="info">Connecting to Desktop…</p>
+  <p id="detail"></p>
+  <button hidden id="pick">Use this tab</button>
+  <button hidden id="stop">Stop this profile</button>
+  <script src="popup.js"></script>
+</html>

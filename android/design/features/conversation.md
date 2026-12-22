@@ -15,7 +15,7 @@ end actions (Queue when non-empty, then More listing `Find messages`,
 workspace access is ready—opening `${WEB_ORIGIN}/browsers/<threadId>` via the
 [authenticated in-app WebView](../shared/layout-and-navigation.md#authenticated-first-party-in-app-webview)
 or Custom Tabs fallback—eligible `Share conversation`, divider, and management
-actions).
+actions including the shared [chat status](inbox.md#chat-status) action).
 
 - **Title typography exception:** Use `18/24sp` Medium (`500`, `0sp` tracking)
   for the single-line chat title and default `labelMedium` for the subtitle
@@ -322,10 +322,17 @@ Share selection and on non-ended bare user-only steers; shown under a standard
 Okou header on ended textless completed turns when actions exist). Order:
 **View run logs** (only when Developer options debug access is enabled for the
 workspace and the turn has a run ID), **Copy reply**, **Share reply**,
-**Fork from here**, and **Credit usage**.
+**Fork from here**, **Good response**, **Bad response**, and **Credit usage**.
+
+Keep all eligible actions in place while the Share reply, Fork, Bad response
+or Credit usage panel opens and closes. Once a panel is requested, ignore
+further reply actions across the chat until dismissal, including while the
+share preview prepares.
+Restore keyboard focus to the initiating action when returning to the chat.
+Only conversation-wide Share selection hides the whole row for sharing.
 
 - **Compact pitch exception:** Extra-small `IconButton` controls (`monitoring`,
-  `content_copy`, `share`, `fork_right`—`32 × 32dp` visual circles, `20dp`
+  `content_copy`, `share`, `fork_right`, `thumb_up`, `thumb_down`—`32 × 32dp` visual circles, `20dp`
   glyphs, `OnSurfaceVariant`) and Extra-small pill `TextButton` (`paid` +
   tabular count for Credit usage) sit at a **`32dp` horizontal pitch** (`0dp`
   horizontal gap, `4dp` vertical wrap gap, `6dp` start outset aligning the
@@ -369,6 +376,44 @@ untouched when no normalized selection exists. Pair message/range metadata only
 when the selection matches uniquely. `Quote` appends a
 [quoted passage](composer.md#quoted-passages) and focuses its note; `Fork` opens
 the fork composer prefilled with that quote.
+
+### Response feedback
+
+Keep the two rating toggles together. Show them once per run, under the latest
+turn with reply content, as soon as the run has a saved nonempty response.
+An additional instruction can move the controls to a new reply without
+changing the rating or closing an open form. A status alone does not move
+them. Keep feedback private and outside shared conversations.
+
+Read ratings together once per visit when the conversation has a saved reply.
+Keep the controls in place and preserve the [toolbar colors](../shared/foundations.md#color-exceptions)
+and any confirmed selections while waiting. Disable both toggles on every reply,
+including new arrivals, and disable form submission until this visit's read
+succeeds. Reading ratings never blocks the conversation. If the read fails,
+dim the icons and show `Couldn’t load feedback.` in a Snackbar.
+
+Leaving ends the read and dismisses feedback Snackbars. Reopening the chat
+starts a fresh read after any pending save or removal for that chat settles.
+Pending writes do not block other chats. Keep an open form's input across
+a refresh and allow editing and cancellation while waiting for ratings.
+Only a pending submission freezes the form.
+
+- `Good response` saves immediately. Selecting the checked rating again
+  removes it. Switching to good clears the previous reasons and comment.
+  For changes made directly from the toolbar, show progress in the action slot
+  and announce `Saving…` on that toggle. Keep the checked circle visible on
+  every confirmed rating while the controls are disabled, including on other
+  replies. If the action fails, keep the last confirmed selection and show
+  `Couldn’t save feedback.` in a Snackbar.
+- `Bad response` opens the [shared mixed form](../shared/components.md#mixed-form-sheets)
+  titled `What could be better?`. Wrap multi-select chips under `Reasons (optional)`
+  in this order: `Inaccurate result`, `Didn’t follow instructions`, `Incomplete content`,
+  `Poor formatting`, `Too slow or stuck`, `Other`. Follow with the multiline
+  `Additional feedback (optional)` field and a character count up to 2,000.
+- `Cancel` or dismissal leaves the existing rating unchanged. `Submit feedback`
+  accepts even an empty form. Follow [editing and saving](../shared/state-and-feedback.md#editing-and-saving)
+  while submitting. Close on confirmation. On failure show `Couldn’t save feedback.`
+  above the actions and keep the form editable with all input intact.
 
 ### Credit usage
 
@@ -463,6 +508,13 @@ state when no rules deliver here.
 - System-managed rules are read-only.
 
 ## Verification
+
+- Verify rating placement through live replies and additional instructions,
+  cancellation, replacement, removal, failed saves, and share selection.
+  Reopen the same chat during a read and during a write. Check that unchanged
+  ratings keep their colors as the chat opens and only the new visit's read
+  enables feedback, including on newly arrived replies.
+  Check that reasons and actions remain reachable with the keyboard and large text.
 
 - Check that a paused, never-run rule appears in Automations without any
   trigger in Chat resources. Verify rule targeting, Back, single submission

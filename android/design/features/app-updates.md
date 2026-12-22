@@ -14,8 +14,12 @@ dismissal; verified packages are reused when eligible.
 - Suspend new scheduled rounds while no app window is visible (retaining the
   due time and letting an in-flight round finish); run one overdue round on
   next visibility. Rotation, recreation, and detail navigation share the same
-  active round and deadline. A confirmed compatibility floor opens Required
-  update immediately.
+  active round and deadline.
+- A confirmed compatibility floor or HTTP 426 opens Required update immediately,
+  even while restoring the saved decision or verifying a cached APK. Save the
+  strongest known minimum for this installed version as soon as the record is
+  loaded. Only offer a recovered APK if it still meets that minimum and passes
+  verification.
 
 ## Entry and presentation
 
@@ -63,13 +67,16 @@ for Android incompatibility and install errors.
 | Compatible update available                      | `Download update` toolbar button; Settings dot + `New version`                   | Installed + target version & size, `Download update`                                                              |
 | Higher Android required                          | Update opens detail; rest of app stays usable while supported                    | Versions + `This update requires a newer version of Android.` (`Error`); `Check versions` / `Retry check`         |
 | Preparing & downloading                          | Toolbar shows immediate `0%` then live percent; Settings keeps `New version`     | `Preparing…` then `Downloading · <percent>` + `2dp` bottom bar                                                    |
-| Download failed or interrupted                   | Download icon opens detail; Settings keeps `New version`                         | `Download failed` or `The download was interrupted.`, `Retry download`                                            |
+| Download failed or interrupted                   | Download icon opens detail; Settings keeps `New version`                         | `The download didn’t finish.` or `The download was interrupted.`, `Retry download`                                |
+| Could not save the update                        | Download icon opens detail; Settings keeps `New version`                         | `Couldn’t save the update.` (`Error`), `Retry download`                                                            |
 | Verified package, waiting for install            | Update icon (`Waiting to install`)                                               | `Waiting to install` until foreground handoff proceeds                                                            |
 | Deferred, install permission denied, or canceled | Update icon continues install                                                    | `Continue installation` (retaining verified package)                                                              |
 | Install failed                                   | Update icon opens continuation                                                   | `Android couldn’t install the update.` (`Error`); `Continue installation` if valid, else clear corrupt package    |
 
 `Retry check` and `Retry download` run immediately (superseding scheduled
 backoff while preventing concurrent attempts) and preserve focus in place.
+If the device cannot save the update, show the error immediately and wait
+for a manual retry. Keep the eligible version and any required update in place.
 
 ## Required update and installation
 
@@ -80,13 +87,20 @@ versions, and errors; short title below `13em` height). If compatibility
 requires a newer Android release or no suitable target exists, explain clearly
 (`A suitable update is not available yet.`) with `Check versions`.
 
-Once a download verifies while foregrounded (or on next foreground return),
-hand off automatically to Android's installer. Explain missing install-source
-permission in the shared confirmation dialog (`Later` / `Open Settings`),
-continuing installation automatically once granted. Cancellation, denial, or
-failure returns cleanly to the user's prior task with `Continue installation`
-retained; on first start after upgrade, clean up old APKs, show the new
-installed version, and start fresh check state.
+Once a download verifies, continue installation automatically in the foreground
+or on the next foreground return, even after the user closes the panel. Explain
+missing install-source permission in the shared confirmation dialog
+(`Later` / `Open Settings`) and continue automatically once granted. On Android 12
+and later, eligible updates can install without a second prompt. If Android
+requires confirmation, show its prompt once when the app is in the foreground.
+If the prompt disappears before Android reports a result, keep
+`Continue installation` available to reopen that same request. Returning to
+the app or rotating the device must not open the prompt again automatically.
+
+Cancellation, denial, or failure returns to the user's prior task with
+`Continue installation` available. If Android evicted the package, offer a
+download when revalidation finds it missing. On first start after upgrade,
+clean up old APKs, show the new installed version, and start fresh check state.
 
 ## Verification
 
@@ -94,6 +108,9 @@ installed version, and start fresh check state.
   handling, and manual `Retry check` / `Retry download` takeover.
 - Verify Home toolbar slot stability across no-update, immediate `0%`, live
   percent, failed download, and ready-to-install states.
+- Verify automatic installation after returning to the app, both with and
+  without system confirmation. Dismiss the prompt without a result, rotate,
+  and explicitly continue. Only one installation session should be submitted.
 - Verify optional vs. required incompatible flows, install-source permission
   confirmation, continuation from a verified APK, and compact `< 480dp` +
   `200%` font layout in light and dark themes.

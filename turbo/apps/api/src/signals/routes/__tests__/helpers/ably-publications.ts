@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 import { array, object, string, unknown as zUnknown } from "zod";
 import type { TestContext } from "../../../../__tests__/test-context";
 import { mockEnv } from "../../../../lib/env";
+import { now } from "../../../../lib/time";
 import { server } from "../../../../mocks/server";
 
 export const ABLY_TEST_PUBLISH_KEY = "publish.key:test-provider-secret";
@@ -130,6 +131,37 @@ export function captureAblyPublications(
     ),
   );
   return publications;
+}
+
+export function serveAblyPresence(
+  context: TestContext,
+  channel: string,
+  clientId: string,
+) {
+  // The same REST client also publishes access changes on this connection.
+  captureAblyPublications(context);
+  const lookups: string[] = [];
+  const member = {
+    action: 1,
+    clientId,
+    connectionId: randomUUID(),
+    timestamp: now(),
+  };
+  server.use(
+    http.get(
+      `https://main.realtime.ably.net/channels/${encodeURIComponent(channel)}/presence`,
+      ({ request }) => {
+        const query = new URL(request.url).searchParams;
+        const requested = query.get("clientId") ?? "";
+        lookups.push(requested);
+        const members = requested === clientId ? [member] : [];
+        return HttpResponse.arrayBuffer(encodeAblyMsgPack(members), {
+          headers: { "content-type": "application/x-msgpack" },
+        });
+      },
+    ),
+  );
+  return lookups;
 }
 
 export function captureAblyBatchPublications(context: TestContext) {

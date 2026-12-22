@@ -295,8 +295,10 @@ function createCreationPreparation(
         "Target.attachToTarget",
         { targetId: attempt.targetId!, flatten: true },
         undefined,
-        (value) => {
-          set(detach$, value);
+        {
+          late: (value) => {
+            set(detach$, value);
+          },
         },
         signal,
       );

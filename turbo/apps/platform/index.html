@@ -243,7 +243,8 @@
     </script>
     <style id="app-bootstrap-critical-styles">
       :root {
-        --app-skeleton-wordmark: url("./scripts/app-skeleton-assets/wordmark-sprite.webp?inline");
+        --app-skeleton-mark: url("./scripts/app-skeleton-assets/mark.svg?inline");
+        --app-skeleton-mark-texture: url("./scripts/app-skeleton-assets/mark-texture.webp?inline");
         --okou-viewport-height: 100dvh;
       }
 
@@ -282,12 +283,18 @@
         inset: 0;
         z-index: 60;
         box-sizing: border-box;
+        /* Product gray ramp: the mark rests on gray-200 with gray-400 texture. */
+        --app-skeleton-mark-ground: 240 236 234;
+        --app-skeleton-mark-ink: 207 204 203;
         background: #fdfdfe;
         opacity: 1;
         transition: opacity 300ms ease;
       }
 
       [data-theme="dark"] #app-bootstrap-skeleton {
+        /* gray-300 ground, gray-500 texture. */
+        --app-skeleton-mark-ground: 73 72 71;
+        --app-skeleton-mark-ink: 122 121 120;
         background: #19191b;
       }
 
@@ -304,106 +311,68 @@
         transform: translate(-50%, -50%);
       }
 
-      /* The skeleton is often hidden within 200ms of first paint, so the hop
-         launches on frame 1: rises decelerate, falls accelerate. */
-      @keyframes okou-app-skeleton-bounce {
-        0% {
-          transform: none;
-          animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1);
-        }
-        11% {
-          transform: translateY(-14px) scale(0.93, 1.07);
-          animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0);
-        }
-        22% {
-          transform: translateY(0) scale(1.08, 0.9);
-          animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1);
-        }
-        30% {
-          transform: translateY(-4px) scale(0.98, 1.02);
-          animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0);
-        }
-        38%,
-        100% {
-          transform: none;
+      /* The grey mark's texture shows only under a soft sweep. The sweep is a
+         ground-coloured cover with a clear 153deg wedge (90deg at half
+         strength, smoothstep edges); only its transform animates, so it keeps
+         turning while the main thread parses the app. Frame 1 already shows
+         the wedge at 12 o'clock because the skeleton can hide within 200ms. */
+      @keyframes okou-app-skeleton-sweep {
+        to {
+          transform: rotate(1turn);
         }
       }
 
-      .app-bootstrap-skeleton__wordmark {
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        gap: 12px;
-        height: 74px;
-      }
-
-      .app-bootstrap-skeleton__letter {
-        display: flex;
-        flex: none;
-        align-items: center;
-        justify-content: center;
-        width: 56px;
-        height: 66px;
-        transform-origin: 50% 55%;
-        animation: okou-app-skeleton-bounce 1.2s infinite;
-      }
-
-      .app-bootstrap-skeleton__letter:nth-child(2) {
-        width: 51px;
-        animation-delay: 80ms;
-      }
-
-      .app-bootstrap-skeleton__letter:nth-child(3) {
-        width: 49px;
-        animation-delay: 160ms;
-      }
-
-      .app-bootstrap-skeleton__letter:nth-child(4) {
-        animation-delay: 240ms;
-      }
-
-      .app-bootstrap-skeleton__glyph {
+      .app-bootstrap-skeleton__mark {
+        position: relative;
         display: block;
-        flex: none;
-        height: 54px;
-        background-image: var(--app-skeleton-wordmark);
-        background-repeat: no-repeat;
-        background-size: 211px 54px;
+        width: 56px;
+        aspect-ratio: 800 / 803;
+        overflow: hidden;
+        background: rgb(var(--app-skeleton-mark-ground));
+        -webkit-mask: var(--app-skeleton-mark) center / 100% 100% no-repeat;
+        mask: var(--app-skeleton-mark) center / 100% 100% no-repeat;
       }
 
-      .app-bootstrap-skeleton__letter:nth-child(1)
-        .app-bootstrap-skeleton__glyph {
-        width: 54px;
-        background-position: 0 0;
+      .app-bootstrap-skeleton__texture,
+      .app-bootstrap-skeleton__sweep {
+        position: absolute;
+        display: block;
       }
 
-      .app-bootstrap-skeleton__letter:nth-child(2)
-        .app-bootstrap-skeleton__glyph {
-        width: 49px;
-        background-position: -56px 0;
+      .app-bootstrap-skeleton__texture {
+        inset: 0;
+        background: rgb(var(--app-skeleton-mark-ink));
+        -webkit-mask: var(--app-skeleton-mark-texture) center / 100% 100%
+          no-repeat;
+        mask: var(--app-skeleton-mark-texture) center / 100% 100% no-repeat;
       }
 
-      .app-bootstrap-skeleton__letter:nth-child(3)
-        .app-bootstrap-skeleton__glyph {
-        width: 47px;
-        background-position: -107px 0;
-      }
-
-      .app-bootstrap-skeleton__letter:nth-child(4)
-        .app-bootstrap-skeleton__glyph {
-        width: 55px;
-        background-position: -156px 0;
-      }
-
-      @media (width < 40rem) {
-        .app-bootstrap-skeleton__wordmark {
-          transform: scale(0.8);
-        }
+      .app-bootstrap-skeleton__sweep {
+        /* Wide enough to cover the mark at every angle. */
+        inset: -22%;
+        background: conic-gradient(
+          from -76.5deg,
+          rgb(var(--app-skeleton-mark-ground) / 1) 0deg,
+          rgb(var(--app-skeleton-mark-ground) / 0.926) 10.5deg,
+          rgb(var(--app-skeleton-mark-ground) / 0.741) 21deg,
+          rgb(var(--app-skeleton-mark-ground) / 0.5) 31.5deg,
+          rgb(var(--app-skeleton-mark-ground) / 0.259) 42deg,
+          rgb(var(--app-skeleton-mark-ground) / 0.074) 52.5deg,
+          rgb(var(--app-skeleton-mark-ground) / 0) 63deg,
+          rgb(var(--app-skeleton-mark-ground) / 0) 90deg,
+          rgb(var(--app-skeleton-mark-ground) / 0.074) 100.5deg,
+          rgb(var(--app-skeleton-mark-ground) / 0.259) 111deg,
+          rgb(var(--app-skeleton-mark-ground) / 0.5) 121.5deg,
+          rgb(var(--app-skeleton-mark-ground) / 0.741) 132deg,
+          rgb(var(--app-skeleton-mark-ground) / 0.926) 142.5deg,
+          rgb(var(--app-skeleton-mark-ground) / 1) 153deg
+        );
+        animation: okou-app-skeleton-sweep 2.4s linear infinite;
       }
 
       @media (prefers-reduced-motion: reduce) {
-        .app-bootstrap-skeleton__letter {
-          animation: none;
+        .app-bootstrap-skeleton__sweep {
+          display: none;
         }
       }
 
@@ -779,20 +748,10 @@
     >
       <div class="app-bootstrap-skeleton__content">
         <!-- Build-time inline assets keep first paint request-free. -->
-        <div class="app-bootstrap-skeleton__wordmark" aria-hidden="true">
-          <span class="app-bootstrap-skeleton__letter">
-            <span class="app-bootstrap-skeleton__glyph"></span>
-          </span>
-          <span class="app-bootstrap-skeleton__letter">
-            <span class="app-bootstrap-skeleton__glyph"></span>
-          </span>
-          <span class="app-bootstrap-skeleton__letter">
-            <span class="app-bootstrap-skeleton__glyph"></span>
-          </span>
-          <span class="app-bootstrap-skeleton__letter">
-            <span class="app-bootstrap-skeleton__glyph"></span>
-          </span>
-        </div>
+        <span class="app-bootstrap-skeleton__mark" aria-hidden="true">
+          <span class="app-bootstrap-skeleton__texture"></span>
+          <span class="app-bootstrap-skeleton__sweep"></span>
+        </span>
       </div>
     </div>
     <div

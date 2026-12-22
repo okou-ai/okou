@@ -25,7 +25,6 @@ describe("mail bounce checks", () => {
   const context = testContext();
   const {
     bdd,
-    connectors,
     chats,
     mail,
     GMAIL,
@@ -317,39 +316,18 @@ describe("mail bounce checks", () => {
     },
   );
 
-  it("mail-085 leaves emails unchecked while bounce status is off and stops when the sent thread is gone", async () => {
+  it("mail-085 stops when the sent thread is gone", async () => {
     const start = Date.parse("2026-12-09T09:00:00.000Z");
     mockNow(start);
     const { actor, gmail, thread } = await gmailMember();
-    await connectors.updateFeatureSwitches(actor, {
-      mailBounceStatus: false,
-    });
-    const disabled = mockSentDraft(gmail.token);
-    server.use(
-      disabled.get(disabled.threadPath, () => {
-        return HttpResponse.json({ id: disabled.threadId, messages: [] });
-      }),
-    );
-    const plain = await linked(actor, thread.id, disabled.draftId);
-    expect((await send(actor, plain.mailDraftId)).status).toBe(200);
-    // With the bounce switch opted out, the first check ends the schedule without reading Gmail.
-    mockNow(start + 2 * MINUTE);
-    await expect(checkBounces()).resolves.toStrictEqual(
-      checked({ due: 1, skipped: 1 }),
-    );
-
-    expect(disabled.takeReads()).toStrictEqual([]);
-    const staff = bdd.user({ orgId: createUniqueStaffOrgIdFixture() });
-    const staffGmail = await connectGmail(staff);
-    const staffThread = await chats.createThread(staff, { model: null });
-    const missing = mockSentDraft(staffGmail.token);
+    const missing = mockSentDraft(gmail.token);
     server.use(
       missing.get(missing.threadPath, () => {
         return HttpResponse.json({ error: { code: 404 } }, { status: 404 });
       }),
     );
-    const gone = await linked(staff, staffThread.id, missing.draftId);
-    expect((await send(staff, gone.mailDraftId)).status).toBe(200);
+    const gone = await linked(actor, thread.id, missing.draftId);
+    expect((await send(actor, gone.mailDraftId)).status).toBe(200);
     mockNow(start + 3 * MINUTE + 1000);
     await expect(checkBounces()).resolves.toStrictEqual(
       checked({ due: 1, skipped: 1 }),
@@ -357,12 +335,8 @@ describe("mail bounce checks", () => {
     expect(missing.takeReads()).toStrictEqual([missing.threadPath]);
     mockNow(start + 2 * HOUR);
     await expect(checkBounces()).resolves.toStrictEqual(checked({}));
-    expect(disabled.takeReads()).toStrictEqual([]);
     expect(missing.takeReads()).toStrictEqual([]);
-    await expect(draftOf(staff, gone.mailDraftId)).resolves.not.toHaveProperty(
-      "bounces",
-    );
-    await expect(draftOf(actor, plain.mailDraftId)).resolves.not.toHaveProperty(
+    await expect(draftOf(actor, gone.mailDraftId)).resolves.not.toHaveProperty(
       "bounces",
     );
   });

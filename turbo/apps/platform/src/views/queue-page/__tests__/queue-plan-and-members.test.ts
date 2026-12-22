@@ -1,4 +1,3 @@
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import type { ConcurrencyInfo } from "@okouai/api-contracts/contracts/runs";
 import {
   billingConcurrencyCheckoutContract,
@@ -103,7 +102,6 @@ test.each([50, 100, 200] as const)(
     context.mocks.api(billingUsagePackManagementContract.get, ({ respond }) => {
       return respond(200, {
         tier: "pro",
-        supportsMemberAdditions: true,
         currentPeriodEnd: null,
         allocations: current.map((item) => {
           return {
@@ -201,24 +199,17 @@ async function open(
   });
   const drawer = await screen.findByRole("dialog", {
     name:
-      queue.available <= 0
-        ? "All cloud computers are busy"
-        : "Cloud computer usage",
+      queue.available <= 0 ? "All Okou Computers are busy" : "Okou Computers",
   });
-  await within(drawer).findByText((text) => {
-    return [
-      queue.active + " of " + queue.limit + " cloud computer in use",
-      queue.active + " of " + queue.limit + " cloud computers in use",
-    ].some((label) => {
-      return text.includes(label);
-    });
-  });
+  await within(drawer).findByText(
+    `${queue.active} / ${queue.limit} active in workspace`,
+  );
   return { drawer, api };
 }
 test("queue-001 Closing the full Team queue dismisses its deep-linked drawer", async () => {
   const { drawer } = await open(plan("team", 10));
   expect(drawer).toHaveAccessibleDescription(
-    "Your task is queued and will start automatically when a cloud computer becomes available.",
+    "Your task is queued and will start automatically when one is available.",
   );
   click(await findFastControl("button", "Close", drawer));
   await waitFor(() => {
@@ -230,8 +221,8 @@ test("queue-003 A Team member sees exhausted capacity without purchase actions",
   const { drawer } = await open(q);
   const view = within(drawer);
   expect(view.getByText("Team")).toBeInTheDocument();
-  expect(view.getByText("0 cloud computers")).toBeInTheDocument();
-  expect(view.queryByText("Add cloud computers")).toBeNull();
+  expect(view.getByText("0 Okou Computers")).toBeInTheDocument();
+  expect(view.queryByText("Increase active limit")).toBeNull();
   expect(view.queryByText(/^Upgrade to /)).toBeNull();
   expect(view.queryByText(/^Buy\b/)).toBeNull();
 });
@@ -260,10 +251,10 @@ test("queue-007 Named members account for the active slots in the Team drawer", 
   for (const member of usage) {
     const row = view.getByText(member.displayName).closest("li")!;
     expect(
-      within(row).getByText(member.active + " cloud computers"),
+      within(row).getByText(member.active + " Okou Computers"),
     ).toBeInTheDocument();
   }
-  expect(view.getByText("63 cloud computers")).toBeInTheDocument();
+  expect(view.getByText("63 Okou Computers")).toBeInTheDocument();
 });
 test("queue-009 A full workspace offers Pro then Team as the billing tier changes", async () => {
   packages(context);
@@ -278,7 +269,7 @@ test("queue-009 A full workspace offers Pro then Team as the billing tier change
   triggerAblyEvent("billing:changed");
   triggerAblyEvent("runQueueChanged");
   const view = within(drawer);
-  await view.findByText("3 of 3 cloud computers in use");
+  await view.findByText("3 / 3 active in workspace");
   expect(view.getByText("Pro")).toBeInTheDocument();
   await expect(
     findFastControl("button", "Upgrade to Team", drawer),
@@ -300,20 +291,20 @@ test("The queue drawer receives the active organization's capacity update on its
   api.setQueueResponse(queueResponse(plan("team", 7, 4)));
   context.mocks.ably.triggerOnChannel("user:test-user-123", topic);
   const view = within(drawer);
-  expect(view.getByText("6 of 7 cloud computers in use")).toBeVisible();
+  expect(view.getByText("6 / 7 active in workspace")).toBeVisible();
   context.mocks.ably.triggerOnChannel(organization, topic);
   await expect(
-    view.findByText("4 of 7 cloud computers in use"),
+    view.findByText("4 / 7 active in workspace"),
   ).resolves.toBeVisible();
-  expect(view.getByText("3 cloud computers")).toBeVisible();
+  expect(view.getByText("3 Okou Computers")).toBeVisible();
   api.setQueueResponse(queueResponse(plan("team", 7, 7)));
   context.mocks.ably.triggerOnChannel(organization, topic);
-  await view.findByText("All cloud computers are busy");
+  await view.findByText("All Okou Computers are busy");
   api.setQueueResponse(queueResponse(plan("team", 7, 6)));
   context.mocks.ably.triggerOnChannel(organization, topic);
-  await view.findByText("Cloud computer usage");
+  await view.findByText("Okou Computers");
   expect(drawer).toHaveAccessibleDescription(
-    "Each cloud computer can work on one task at a time.",
+    "Each active task requires an Okou Computer. Completed tasks don’t count toward the limit.",
   );
 });
 
@@ -340,7 +331,6 @@ test("Computers opens the add-on form directly and reviews the selected quantity
   await setupPage({
     context,
     path: "/computers",
-    featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
   const add = await findFastControl("button", "Add cloud computers");
   click(add);
@@ -391,7 +381,6 @@ test("Computers offers a plan upgrade for a full Pro workspace", async () => {
   await setupPage({
     context,
     path: "/computers",
-    featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
   await screen.findByText(
     /New tasks start automatically when a computer is free/,
@@ -423,7 +412,6 @@ test("A workspace member sees available capacity on Computers without billing co
   await setupPage({
     context,
     path: "/computers",
-    featureSwitches: { [FeatureSwitchKey.Computers]: true },
   });
   const usageSummary = (await screen.findByText("Available now")).closest(
     '[role="status"]',

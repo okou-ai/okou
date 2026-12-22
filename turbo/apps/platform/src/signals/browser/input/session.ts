@@ -243,7 +243,7 @@ function createCaretObservation(
       job: InputJob,
       signal: AbortSignal,
     ): Promise<{ caret: Point; editing: EditingContext } | null> => {
-      const result = await set(queue.evaluate$, job, {
+      const result = await set(queue.caret$, job, {
         expression: caretPosition,
         returnByValue: true,
       });

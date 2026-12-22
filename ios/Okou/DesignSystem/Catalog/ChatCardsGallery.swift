@@ -90,16 +90,12 @@
         createdAt: .now, updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil)
       let graph = CCState.Store()
       self.graph = graph
-      let featureSwitches = SidebarFeatureSwitches(enabled: ["mailBatchSend"])
-      let confirmedSwitches = CCState.State(
-        WorkspaceFeatureSwitches.Confirmed(switches: featureSwitches, revision: 1))
-      let switchesComputed = Computed { try $0(confirmedSwitches) }
       remoteDevices = RemoteDeviceResources(
         client: client, graph: graph, lifetime: remoteLifetime,
         lifecycleTasks: lifecycleTasks, sleep: { _ in })
       approvals = ApprovalCardRegistry(
         thread: thread, commands: commands, sync: sync, graph: graph,
-        featureSwitches: switchesComputed, remoteDevices: remoteDevices, didFail: { _ in },
+        remoteDevices: remoteDevices, didFail: { _ in },
         didContinue: {})
       connectors = ConnectorActionStore(
         service: commands.connectorActions, graph: graph, commands: commands, thread: thread,

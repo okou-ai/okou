@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalDensity
@@ -56,6 +57,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -524,22 +526,83 @@ class MemberConfirmationElicitationCardTest {
 
     @Test
     fun readFailureShowsNoteWhileKeepingControlsUsable() {
-        composer.observe = { _, _ -> throw ApiFailure.Network(IOException("timeout")) }
+        composer.observe = { _, _ -> throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0) }
         val options = optionsFixtureRequest()
         render(onFollowup = {}) { OptionsActionCard(options) }
 
         await("Couldn’t check this request. You can still submit.")
+        compose
+            .onNodeWithText("Couldn’t check this request. You can still submit.")
+            .assert(politeLiveRegion)
         compose.onNodeWithTag("options-action-confirm").assertIsEnabled()
         compose.onNodeWithTag("options-action-prefill").assertIsEnabled()
     }
 
     @Test
-    fun notFoundStatusRendersUnavailableCard() {
+    fun unavailableOptionsRecoverAndDismissThePickerOnRenewedAccessLoss() {
         composer.observe = { _, _ -> throw ApiFailure.Http(404, null, "Not found", null) }
         val options = optionsFixtureRequest()
-        render(onFollowup = {}) { OptionsActionCard(options) }
+        val cards = render(onFollowup = {}) { OptionsActionCard(options) }
 
         compose.waitUntilAtLeastOneExists(hasTestTag("conversation_unavailable_action_card"), 5_000)
+        compose.onNodeWithTag("options-action-card").assertDoesNotExist()
+        compose.runOnIdle {
+            composer.observe = { thread, event -> InputObservation(thread, event, null) }
+            cards.onChatChanges(ChatChanges(resync = true))
+        }
+        await("Choose outreach angle")
+        compose.onNodeWithTag("options-action-selector").performClick()
+        await("Opens with mutual context")
+        compose.runOnIdle {
+            composer.observe = { _, _ -> throw ApiFailure.Http(410, null, null, null) }
+            cards.onChatChanges(ChatChanges(resync = true))
+        }
+        await("Action unavailable")
+        compose.onNodeWithText("Opens with mutual context").assertDoesNotExist()
+        compose.onNodeWithTag("options-action-card").assertDoesNotExist()
+        compose.runOnIdle {
+            assertNull(cards.activeOverlay)
+            assertTrue(composer.writes.isEmpty())
+        }
+    }
+
+    @Test
+    fun optionsFenceWaitsForClosureAndHonorsTheChatFormsSwitch() {
+        val json = optionsFixturePayload().replaceFirst("\"v\":1,", "")
+        val source = mutableStateOf("Choose a plan\n\n```okou-options\n$json")
+        val enabled = mutableStateOf(true)
+        render(onFollowup = {}) {
+            HistoryMarkdown(
+                source = source.value,
+                style = MaterialTheme.typography.bodyLarge,
+                artifacts = null,
+                messageId = "msg-options",
+                artifactTurnKey = "",
+                actionContext =
+                    ConversationActionContext(CHAT_PERSONAL, chatFormsEnabled = enabled.value),
+                requireUrlTerminator = true,
+                code =
+                    ConversationCodeBody(
+                        ConversationCodeActions(
+                            open = { _, _ -> },
+                            returning = null,
+                            restored = {},
+                            feedback = {},
+                        ),
+                        "msg-options",
+                        0,
+                        {},
+                    ),
+            )
+        }
+        await("Choose a plan")
+        compose.onNodeWithTag("options-action-card").assertDoesNotExist()
+        compose.onNodeWithTag("conversation_code_card").assertDoesNotExist()
+        compose.runOnIdle { source.value += "\n```" }
+        await("Choose outreach angle")
+        compose.onNodeWithTag("options-action-card").assertIsDisplayed()
+        compose.runOnIdle { enabled.value = false }
+        compose.waitUntilAtLeastOneExists(hasTestTag("conversation_code_card"), 5_000)
         compose.onNodeWithTag("options-action-card").assertDoesNotExist()
     }
 
@@ -611,7 +674,7 @@ class MemberConfirmationElicitationCardTest {
         fontScale: Float = 1f,
         onFollowup: ((String) -> Unit)? = null,
         content: @Composable () -> Unit,
-    ) {
+    ): ConversationActionCards {
         val cards = ConversationActionCards.forTesting { scope ->
             ConversationActionCardStores(
                 elicitationActions =
@@ -647,6 +710,7 @@ class MemberConfirmationElicitationCardTest {
                 }
             }
         }
+        return cards
     }
 
     private fun await(label: String) {

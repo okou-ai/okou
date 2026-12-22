@@ -83,4 +83,19 @@
         <item quantity="one">%1$d उद्धरण</item>
         <item quantity="other">%1$d उद्धरण</item>
     </plurals>
+    <string name="response_feedback_good">अच्छा उत्तर</string>
+    <string name="response_feedback_bad">खराब उत्तर</string>
+    <string name="response_feedback_title">क्या बेहतर हो सकता था?</string>
+    <string name="response_feedback_reasons">कारण (वैकल्पिक)</string>
+    <string name="response_feedback_formatting">खराब फ़ॉर्मैटिंग</string>
+    <string name="response_feedback_inaccurate">गलत नतीजा</string>
+    <string name="response_feedback_incomplete">अधूरी सामग्री</string>
+    <string name="response_feedback_instructions">निर्देशों का पालन नहीं किया</string>
+    <string name="response_feedback_other">अन्य</string>
+    <string name="response_feedback_slow">बहुत धीमा या अटक गया</string>
+    <string name="response_feedback_comment">अतिरिक्त फ़ीडबैक (वैकल्पिक)</string>
+    <string name="response_feedback_count">%1$d / %2$d</string>
+    <string name="response_feedback_submit">फ़ीडबैक भेजें</string>
+    <string name="response_feedback_load_failed">फ़ीडबैक लोड नहीं हो सका।</string>
+    <string name="response_feedback_save_failed">फ़ीडबैक सेव नहीं हो सका।</string>
 </resources>

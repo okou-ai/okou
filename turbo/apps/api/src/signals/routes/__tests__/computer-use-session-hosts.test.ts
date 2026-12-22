@@ -1,3 +1,4 @@
+import { updateFeatureSwitchesForUser } from "./helpers/feature-switches";
 import { makeIrohTransport, setupOkouRelayEnv } from "./helpers/iroh-host";
 import type { ComputerAccessDuration } from "@okouai/api-contracts/validators/computer-access";
 import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
@@ -19,10 +20,8 @@ import { computerUseSessionHostsContract } from "@okouai/api-contracts/contracts
 import { authContract } from "@okouai/api-contracts/contracts/auth";
 import { chatThreadsContract } from "@okouai/api-contracts/contracts/chat-threads";
 import { computerUseAccessChangedEvent } from "@okouai/api-contracts/contracts/realtime";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
-import { featureSwitchesRoutes } from "../feature-switches";
 import { nodeTunnelContract } from "@okouai/api-contracts/contracts/node-tunnel";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -1430,23 +1429,6 @@ describe("Native Computer Use session authentication", () => {
           }),
         ]),
       };
-      const flags = setupApp({ context, routes: featureSwitchesRoutes })(
-        featureSwitchesContract,
-      );
-      const switchBatch = (enabled: boolean) => {
-        return accept(
-          flags.update({
-            headers: sessionHeaders,
-            body: {
-              switches: { [FeatureSwitchKey.RemoteBatchApproval]: enabled },
-            },
-          }),
-          [200],
-        );
-      };
-      await switchBatch(false);
-      await accept(client.requestBatch({ headers, body: request }), [404]);
-      await switchBatch(true);
       await accept(client.requestBatch({ headers, body: request }), [204]);
       const approve = () => {
         return client.approveBatch({
@@ -1465,10 +1447,7 @@ describe("Native Computer Use session authentication", () => {
         return (await accept(client.list({ headers: sessionHeaders }), [200]))
           .body.devices;
       };
-      await switchBatch(false);
-      await accept(approve(), [404]);
       await accept(change("deny"), [204]);
-      await switchBatch(true);
       await accept(approve(), [409]);
       expect(
         (await read()).find((d) => {
@@ -1850,6 +1829,7 @@ describe("Native Computer Use session authentication", () => {
         "node.service.v1",
         "node.resources.v1",
         "node.screen.v2",
+        "node.chrome.v1",
       ],
     });
     const connectionId = connection.hostId;
@@ -1883,6 +1863,13 @@ describe("Native Computer Use session authentication", () => {
         },
       });
     };
+    const chrome = () => {
+      return node.connectV3({
+        headers: agentHeaders,
+        query: { service: "control" },
+        body: { connectionId, services: ["svc:chrome"] },
+      });
+    };
     const network = () => {
       return node.connectV3({
         headers: agentHeaders,
@@ -1890,10 +1877,25 @@ describe("Native Computer Use session authentication", () => {
         body: { connectionId, services: ["tcp"] },
       });
     };
+    await accept(chrome(), [409]);
+    await updateFeatureSwitchesForUser(context, owner, {
+      [FeatureSwitchKey.OkouChromeExtension]: true,
+    });
+    signInDesktop(owner);
     await accept(grant("exec", "1h"), [204]);
+    await accept(chrome(), [403]);
     await accept(control(), [403]);
     await accept(grant("control", "24h"), [204]);
     await accept(grant("fs", "1h"), [204]);
+    const browser = await accept(chrome(), [200]);
+    const browserPayload = browser.body.ticket.split(".")[1] ?? "";
+    expect(
+      JSON.parse(Buffer.from(browserPayload, "base64url").toString()),
+    ).toMatchObject({
+      scope: ["svc:control"],
+      operations: ["chrome"],
+      access_exp: expect.any(Number),
+    });
     const ticket = await accept(control(), [200]);
     const claims: unknown = JSON.parse(
       Buffer.from(
@@ -1923,7 +1925,7 @@ describe("Native Computer Use session authentication", () => {
     );
     await accept(grant("control", "24h"), [403]);
     await accept(grant("forward", "always"), [403]);
-    for (const issue of [control, network]) {
+    for (const issue of [control, network, chrome]) {
       const limited = await accept(issue(), [200]);
       const payload = limited.body.ticket.split(".")[1] ?? "";
       expect(
@@ -1941,6 +1943,7 @@ describe("Native Computer Use session authentication", () => {
       [204],
     );
     await accept(control(), [403]);
+    await accept(chrome(), [403]);
     const forwarded = await accept(network(), [200]);
     expect(
       JSON.parse(

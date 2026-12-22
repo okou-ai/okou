@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.remotedevices.RemoteDeviceDuration
+import ai.okou.android.remotedevices.RemoteDeviceHostLiveState
 import ai.okou.android.requireRequest
 import ai.okou.android.withMockApiTransport
 import kotlinx.coroutines.test.runTest
@@ -48,6 +49,7 @@ class RemoteDeviceApprovalApiTest {
     @Test
     fun remoteDeviceDirectoryDecodesDevicesWithAndWithoutServices() {
         val expiry = "2026-12-13T12:00:00.000Z"
+        val hostId = "33333333-3333-4333-8333-333333333333"
         withApprovalService(
             MockResponse()
                 .setResponseCode(200)
@@ -62,7 +64,7 @@ class RemoteDeviceApprovalApiTest {
                           "accessExpiresAt": null,
                           "connections": [
                             {
-                              "id": "$deviceId",
+                              "id": "$hostId",
                               "kind": "desktop",
                               "displayName": "Build Mac",
                               "lastSeenAt": "$expiry",
@@ -84,6 +86,7 @@ class RemoteDeviceApprovalApiTest {
                         {
                           "id": "$legacyDeviceId",
                           "displayName": "Office Mac",
+                          "sharedWithMe": true,
                           "accessAllowed": false,
                           "accessExpiresAt": null,
                           "connections": [
@@ -142,6 +145,19 @@ class RemoteDeviceApprovalApiTest {
             assertNull(legacyDevice.services)
             assertNull(legacyDevice.resourcePolicy)
             server.assertAuthorizedRequest("GET", "/api/remote-devices/directory")
+            assertEquals(emptyList<String>(), legacyDevice.ownedDesktopHostIds)
+            assertEquals(listOf(hostId), desktop.ownedDesktopHostIds)
+            server.enqueue(
+                MockResponse()
+                    .setBody(
+                        """{"id":"$hostId","displayName":"Build Mac","appVersion":"1.4.0","osVersion":"15.2","status":"offline","lastSeenAt":"$expiry"}""",
+                    ),
+            )
+            assertEquals(
+                RemoteDeviceHostLiveState.Offline,
+                api.hostPresence(desktop.ownedDesktopHostIds.single()),
+            )
+            server.assertAuthorizedRequest("GET", "/api/computer-use/hosts/$hostId")
         }
     }
 

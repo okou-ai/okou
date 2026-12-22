@@ -13,8 +13,11 @@ import pytest
 from mitmproxy.test import tflow
 
 import flow_metadata_keys as metadata_keys
+import mitm_addon
 import platform_http_transport
 import subscription_usage_webhook
+from tests.flow_helpers import response_stream
+from tests.jsonl_log_helpers import read_jsonl_entries_after_flush
 
 RUN_ID = "11111111-1111-4111-8111-111111111111"
 ACCOUNT_ID = "22222222-2222-4222-8222-222222222222"
@@ -144,13 +147,17 @@ async def _run_and_capture(
         if confirm_auth:
             subscription_usage_webhook.confirm_auth_injected(flow)
         if stream_chunks is not None:
-            observer = subscription_usage_webhook.response_stream_observer(flow)
-            if observer is not None:
-                for chunk in stream_chunks:
-                    observer(chunk)
+            mitm_addon.responseheaders(flow)
+            assert "model_json_usage_finish" not in flow.metadata
+            assert "model_sse_usage_finish" not in flow.metadata
+            stream = response_stream(flow)
+            for chunk in stream_chunks:
+                assert stream(chunk) == chunk
         if release_before_finalize:
             subscription_usage_webhook.release_flow(flow)
-        subscription_usage_webhook.finalize_response(flow)
+        pending = mitm_addon.response(flow)
+        if pending is not None:
+            await pending
         if subscription_usage_webhook._forward_tasks:
             await asyncio.gather(*tuple(subscription_usage_webhook._forward_tasks))
 
@@ -185,6 +192,59 @@ async def test_forwards_compact_json_response_body_with_firewall_token() -> None
     assert body["responseBody"] == json.dumps(payload, separators=(",", ":"))
 
 
+async def test_claude_usage_only_forwards_bound_successful_oauth_reads() -> None:
+    firewall = "model-provider:claude-code-oauth-usage"
+    provider = "claude-code-oauth-token"
+    secret = "CLAUDE_CODE_OAUTH_TOKEN"
+    url = "https://api.anthropic.com/api/oauth/usage"
+    payload = b'{"five_hour": {"utilization": 25}}'
+    sandbox = _sandbox(
+        provider_type=provider,
+        metadata_map={
+            secret: {
+                "sourceType": "model-provider",
+                "sourceUserId": USER_ID,
+                "sourceId": ACCOUNT_ID,
+                "metadataKey": provider,
+            }
+        },
+    )
+
+    async def observe(
+        target: str = url,
+        *,
+        method: str = "GET",
+        status: int = 200,
+        injected: bool = True,
+    ) -> list[tuple[str, str, dict[str, object]]]:
+        flow = _make_flow(
+            url=target,
+            trusted_host="api.anthropic.com",
+            method=method,
+            status_code=status,
+            content=payload,
+        )
+        flow.metadata[metadata_keys.FIREWALL_NAME] = firewall
+        flow.metadata[metadata_keys.AUTH_RESOLVED_SECRETS] = [secret] if injected else []
+        return await _run_and_capture(flow, firewall_name=firewall, sandbox=sandbox)
+
+    [(webhook, auth, body)] = await observe()
+    assert webhook == "https://api.okou.ai/api/webhooks/subscription-usage"
+    assert auth == f"Bearer {FIREWALL_TOKEN}"
+    assert body["endpoint"] == "claude_code_usage"
+    assert body["accountId"] == ACCOUNT_ID
+    assert body["responseBody"] == '{"five_hour":{"utilization":25}}'
+    assert not await observe(url + "?other=1")
+    assert not await observe("https://api.anthropic.com/api/oauth/profile")
+    assert not await observe("https://api.anthropic.com/v1/messages", method="POST")
+    assert not await observe(method="POST")
+    assert not await observe(injected=False)
+    for status in (401, 403, 429):
+        assert not await observe(status=status)
+    sandbox["secretConnectorMetadataMap"][secret]["sourceId"] = OTHER_ACCOUNT_ID
+    assert not await observe()
+
+
 async def test_skips_observation_when_missing_token_or_personal_identity() -> None:
     for sandbox in (
         _sandbox(provider_type=None, account_id=None),
@@ -195,7 +255,10 @@ async def test_skips_observation_when_missing_token_or_personal_identity() -> No
         subscription_usage_webhook.prepare_flow(flow, FIREWALL, sandbox)
         subscription_usage_webhook.confirm_auth_injected(flow)
         assert subscription_usage_webhook.response_stream_observer(flow) is None
-        assert await _run_and_capture(_make_flow(), sandbox=sandbox) == []
+        sent = await _run_and_capture(
+            _make_flow(content=b""), sandbox=sandbox, stream_chunks=[DEFAULT_VALID_BODY, b""]
+        )
+        assert sent == []
 
 
 async def test_accepts_transparent_proxy_ipv4_and_ipv6_requests() -> None:
@@ -214,8 +277,10 @@ async def test_accepts_transparent_proxy_ipv4_and_ipv6_requests() -> None:
 async def test_streams_gzip_zstd_and_rejects_overflow_bombs_and_oversized_compact_json() -> None:
     compressed = gzip.compress(json.dumps({"plan_type": "plus"}).encode("utf-8"))
     flow = _make_flow(content=b"", headers={"content-encoding": "gzip"})
+    flow.metadata[metadata_keys.CLI_AGENT_TYPE] = "codex"
     sent = await _run_and_capture(flow, stream_chunks=[compressed[:10], compressed[10:], b""])
     assert len(sent) == 1
+    assert sent[0][2]["accountId"] == ACCOUNT_ID
     assert sent[0][2]["responseBody"] == '{"plan_type":"plus"}'
 
     zstd_compressed = zstd.compress(json.dumps({"plan_type": "team"}).encode("utf-8"))
@@ -268,6 +333,25 @@ async def test_streams_gzip_zstd_and_rejects_overflow_bombs_and_oversized_compac
         headers={"content-encoding": "unsupported-codec"},
     )
     assert await _run_and_capture(flow_bad_enc, stream_chunks=[DEFAULT_VALID_BODY, b""]) == []
+
+
+@pytest.mark.parametrize("status", [401, 429])
+async def test_codex_quota_text_error_logs_only_the_http_error(tmp_path, status) -> None:
+    log_path = tmp_path / "proxy.jsonl"
+    flow = _make_flow(status_code=status, content=b"", headers={"content-type": "text/plain"})
+    flow.metadata[metadata_keys.CLI_AGENT_TYPE] = "codex"
+    flow.metadata[metadata_keys.SANDBOX_PROXY_LOG_PATH] = str(log_path)
+
+    sent = await _run_and_capture(flow, stream_chunks=[b"quota unavailable", b""])
+
+    [entry] = read_jsonl_entries_after_flush(log_path)
+    assert (entry["type"], entry["status"]) == ("http_error", status)
+    if status == 401:
+        [(_, _, body)] = sent
+        assert body["httpStatus"] == 401
+        assert "responseBody" not in body
+    else:
+        assert sent == []
 
 
 async def test_forwards_401_without_body_and_rejects_non_object_or_invalid_json() -> None:

@@ -83,7 +83,8 @@ import { settle } from "../utils";
 import {
   deleteHostedSitesS3Objects,
   generateHostedSitesPresignedPutUrl,
-  hostedSitesS3ObjectExists,
+  headHostedSiteFileSize$,
+  listHostedDeploymentSizes$,
   putHostedSitesS3Object,
 } from "../external/s3";
 import { nowDate } from "../../lib/time";
@@ -1455,9 +1456,44 @@ const publishAndPromoteHostedDeployment$ = command(
   },
 );
 
+const validateHostedUploads$ = command(
+  async (
+    { set },
+    bucket: string,
+    deployment: HostedDeploymentRow,
+    signal: AbortSignal,
+  ): Promise<string | undefined> => {
+    const files = Object.values(deployment.manifest.files);
+    // Keep a single-file deployment on one HEAD. Larger sites pay per LIST page.
+    const sizes =
+      files.length > 1
+        ? await set(
+            listHostedDeploymentSizes$,
+            bucket,
+            deployment.r2Prefix,
+            signal,
+          )
+        : undefined;
+    for (const file of files) {
+      const key = fileKey(deployment.r2Prefix, file.path);
+      const size = sizes
+        ? sizes.get(key)
+        : await set(headHostedSiteFileSize$, bucket, key, signal);
+      signal.throwIfAborted();
+      if (size === undefined) {
+        return `Hosted deployment file was not uploaded: ${file.path}`;
+      }
+      if (size !== file.size) {
+        return `Hosted deployment file size does not match: ${file.path}`;
+      }
+    }
+    return undefined;
+  },
+);
+
 export const completeHostedSiteDeployment$ = command(
   async (
-    { get, set },
+    { set },
     args: CompleteDeploymentArgs,
     signal: AbortSignal,
   ): Promise<CompleteDeploymentResult> => {
@@ -1485,20 +1521,15 @@ export const completeHostedSiteDeployment$ = command(
     }
 
     const bucket = hostedR2.config.bucket;
-    for (const file of Object.values(deployment.manifest.files)) {
-      const exists = await get(
-        hostedSitesS3ObjectExists(
-          bucket,
-          fileKey(deployment.r2Prefix, file.path),
-        ),
-      );
-      signal.throwIfAborted();
-      if (!exists) {
-        return {
-          status: "bad_request",
-          message: `Hosted deployment file was not uploaded: ${file.path}`,
-        };
-      }
+    const fileError = await set(
+      validateHostedUploads$,
+      bucket,
+      deployment,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (fileError) {
+      return { status: "bad_request", message: fileError };
     }
 
     const preview = deployment.manifest.preview

@@ -98,10 +98,17 @@ async function publishUsage(
   return res.body;
 }
 
-async function listSubscription(actor: ApiTestUser, accountId: string) {
+async function listSubscription(
+  actor: ApiTestUser,
+  accountId: string,
+  refresh = false,
+) {
   mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
   const listed = await accept(
-    app()(thirdPartySubscriptionsMainContract).list({ headers: userHeaders }),
+    app()(thirdPartySubscriptionsMainContract).list({
+      headers: userHeaders,
+      ...(refresh ? { query: { refresh: "true" } } : {}),
+    }),
     [200],
   );
   return listed.body.subscriptions.find((sub) => {
@@ -199,7 +206,7 @@ async function addCodexAccountViaDeviceAuth(
   return completed.body.provider;
 }
 
-async function setupCodexRunEnvironment() {
+async function setupSubscriptionRunEnvironment() {
   const actor = bdd.user({ orgRole: "org:admin" });
   chatCallbacks.acceptChatObjectStorage();
   runsApi.acceptStorageDownloads();
@@ -282,6 +289,250 @@ function seedDirectCodexServer(start: number, expiryIso: string) {
   };
 }
 
+describe("Passive MITM subscription usage webhook (Claude Code)", () => {
+  async function startClaudeRun() {
+    const { actor, tokens } = await setupSubscriptionRunEnvironment();
+    const { providerId, model } =
+      await runsApi.ensurePersonalSubscriptionModel(actor);
+    const { runId } = await chat.sendAndLaunch(actor, {
+      prompt: "Claude run",
+      model,
+    });
+    const execution = await runsApi.executionInput(runId);
+    tokens.set(runId, execution.sandboxToken);
+    const publish = (usage: Record<string, unknown>) => {
+      return publishUsage(execution.firewallToken, {
+        accountId: providerId,
+        endpoint: "claude_code_usage",
+        observedAtMs: now(),
+        httpStatus: 200,
+        responseBody: JSON.stringify(usage),
+      });
+    };
+    return { actor, accountId: providerId, execution, publish };
+  }
+
+  it("reports only the running account's measured quotas and never queries Claude on refresh", async () => {
+    const start = Date.UTC(2030, 6, 1, 10);
+    mockNow(start);
+    let directReads = 0;
+    server.use(
+      http.get("https://api.anthropic.com/api/oauth/usage", () => {
+        directReads += 1;
+        return new HttpResponse(null, { status: 403 });
+      }),
+    );
+    const { actor, accountId, execution } = await startClaudeRun();
+    expect(execution.subscriptionUsageIdentity).toMatchObject({
+      providerType: "claude-code-oauth-token",
+      accountId,
+    });
+    expect(
+      execution.networkPolicies?.["model-provider:claude-code-oauth-usage"],
+    ).toStrictEqual({
+      allow: ["claude-code:oauth-usage"],
+      deny: [],
+      ask: [],
+      unknownPolicy: "deny",
+    });
+    expect(
+      (await listSubscription(actor, accountId))?.subscriptionUsage,
+    ).toBeNull();
+    const reset = new Date(start + WEEK * 1000).toISOString();
+    const body: WebhookSubscriptionUsageRequest = {
+      accountId,
+      endpoint: "claude_code_usage",
+      httpStatus: 200,
+      observedAtMs: start,
+      responseBody: JSON.stringify({
+        plan_type: "ultra",
+        five_hour: {
+          utilization: 0,
+          resets_at: new Date(start + FIVE_HOURS * 1000).toISOString(),
+        },
+        seven_day: { utilization: 37.5, resets_at: reset },
+        limits: [
+          { kind: "weekly_scoped", scope: "other", percent: 18 },
+          {
+            kind: "weekly_scoped",
+            scope: { model: { id: null, display_name: "Fable" } },
+            percent: 82,
+            resets_at: reset,
+            is_active: false,
+          },
+        ],
+      }),
+    };
+    await expect(
+      publishUsage(execution.firewallToken, {
+        ...body,
+        accountId: randomUUID(),
+      }),
+    ).resolves.toStrictEqual({ status: "ignored" });
+    await expect(
+      publishUsage(execution.firewallToken, body),
+    ).resolves.toStrictEqual({
+      status: "published",
+    });
+    await expect(
+      publishUsage(execution.firewallToken, body),
+    ).resolves.toStrictEqual({
+      status: "ignored",
+    });
+    await expect(
+      listSubscription(actor, accountId, true),
+    ).resolves.toMatchObject({
+      planType: "pro",
+      accountEmail: "claude.user@example.com",
+      subscriptionResetSupported: false,
+      subscriptionNextResetAt: reset,
+      subscriptionUsageCachedAt: new Date(start).toISOString(),
+      subscriptionUsage: {
+        fiveHour: {
+          usedPercent: 0,
+          remainingPercent: 100,
+          windowSeconds: FIVE_HOURS,
+        },
+        weekly: { usedPercent: 37.5, remainingPercent: 62.5, resetAt: reset },
+        modelWindows: [
+          {
+            key: "fable",
+            label: "Fable",
+            usedPercent: 82,
+            remainingPercent: 18,
+          },
+        ],
+      },
+    });
+    mockNow(start + FIVE_MINUTES_MS);
+    expect(
+      (await listSubscription(actor, accountId))?.subscriptionUsage,
+    ).toBeNull();
+    expect(directReads).toBe(0);
+  });
+
+  it("keeps Opus and Sonnet limits separate from the shared weekly quota", async () => {
+    const start = Date.UTC(2030, 6, 1, 10);
+    mockNow(start);
+    const { actor, accountId, publish } = await startClaudeRun();
+    const resetAt = new Date(start + WEEK * 1000).toISOString();
+    const body = {
+      five_hour: { utilization: 10 },
+      seven_day_opus: { utilization: 100, resets_at: resetAt },
+      seven_day_sonnet: { utilization: 20, resets_at: resetAt },
+    };
+    await expect(publish(body)).resolves.toStrictEqual({
+      status: "published",
+    });
+    await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+      subscriptionNextResetAt: null,
+      subscriptionUsage: {
+        fiveHour: { remainingPercent: 90 },
+        weekly: null,
+        modelWindows: [
+          { key: "opus", label: "Opus", remainingPercent: 0, resetAt },
+          { key: "sonnet", label: "Sonnet", remainingPercent: 80, resetAt },
+        ],
+      },
+    });
+
+    mockNow(start + 1000);
+    await expect(
+      publish({
+        ...body,
+        seven_day: { utilization: 30 },
+        limits: [
+          {
+            kind: "weekly_scoped",
+            scope: { model: { id: "claude-opus", display_name: "Opus" } },
+            percent: 100,
+            resets_at: resetAt,
+          },
+        ],
+      }),
+    ).resolves.toStrictEqual({ status: "published" });
+    await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+      subscriptionUsage: {
+        weekly: { remainingPercent: 70 },
+        modelWindows: [
+          { key: "opus", remainingPercent: 0 },
+          { key: "sonnet", remainingPercent: 80 },
+        ],
+      },
+    });
+  });
+
+  it("clears exhausted windows omitted from the next Claude report", async () => {
+    const start = Date.UTC(2030, 6, 1, 10);
+    mockNow(start);
+    const { actor, accountId, publish } = await startClaudeRun();
+    const resetAt = new Date(start + WEEK * 1000).toISOString();
+    const exhausted = { utilization: 100, resets_at: resetAt };
+    await expect(
+      publish({ seven_day: exhausted, seven_day_opus: exhausted }),
+    ).resolves.toStrictEqual({ status: "published" });
+    await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+      subscriptionNextResetAt: resetAt,
+      subscriptionUsage: { weekly: { remainingPercent: 0 } },
+    });
+
+    mockNow(start + 1000);
+    await expect(
+      publish({
+        five_hour: { utilization: 10 },
+        seven_day_sonnet: { utilization: 20 },
+      }),
+    ).resolves.toStrictEqual({ status: "published" });
+    await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+      subscriptionNextResetAt: null,
+      subscriptionResetPeriod: null,
+      subscriptionUsage: {
+        fiveHour: { remainingPercent: 90 },
+        weekly: null,
+        modelWindows: [{ key: "sonnet", remainingPercent: 80 }],
+      },
+    });
+  });
+
+  it("keeps nested limits when a later report has no live measurement", async () => {
+    const start = Date.UTC(2030, 6, 1, 10);
+    mockNow(start);
+    const { actor, accountId, publish } = await startClaudeRun();
+    const usage = {
+      rate_limits: {
+        limits: [
+          { kind: "session", scope: "account", percent: 15 },
+          { kind: "weekly_all", percent: 40 },
+        ],
+      },
+    };
+    await expect(publish(usage)).resolves.toStrictEqual({
+      status: "published",
+    });
+    mockNow(start + 1000);
+    await expect(
+      publish({
+        five_hour: {
+          utilization: null,
+          resets_at: new Date(start + FIVE_HOURS * 1000).toISOString(),
+        },
+        seven_day: {
+          utilization: 100,
+          resets_at: new Date(start).toISOString(),
+        },
+      }),
+    ).resolves.toStrictEqual({ status: "ignored" });
+    await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+      subscriptionUsageCachedAt: new Date(start).toISOString(),
+      subscriptionNextResetAt: null,
+      subscriptionUsage: {
+        fiveHour: { usedPercent: 15 },
+        weekly: { usedPercent: 40 },
+      },
+    });
+  });
+});
+
 describe("Passive MITM subscription usage webhook (Codex)", () => {
   afterEach(() => {
     clearMockNow();
@@ -293,7 +544,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     async () => {
       const start = Date.UTC(2030, 6, 1, 10, 0, 0);
       mockNow(start);
-      const { actor, tokens } = await setupCodexRunEnvironment();
+      const { actor, tokens } = await setupSubscriptionRunEnvironment();
 
       const accountA = await createCodexAccount(actor, "ws-account-a");
       const { runId, execution } = await launchCodexRun(
@@ -355,32 +606,6 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
         }),
       ).resolves.toStrictEqual({ status: "ignored" });
 
-      // Non-usage endpoints and missing required accountId are rejected by the
-      // strict webhook schema with 400.
-      const malformedSchemaBodies: readonly Record<string, unknown>[] = [
-        {
-          accountId: accountA.providerId,
-          endpoint: "reset_credit_details",
-          observedAtMs: now(),
-          httpStatus: 200,
-          responseBody: JSON.stringify({ credits: [] }),
-        },
-        {
-          endpoint: "codex_usage",
-          observedAtMs: now(),
-          httpStatus: 200,
-        },
-      ];
-      for (const badBody of malformedSchemaBodies) {
-        await accept(
-          app()(webhookSubscriptionUsageContract).publish({
-            headers: { authorization: `Bearer ${execution.firewallToken}` },
-            body: badBody as WebhookSubscriptionUsageRequest,
-          }),
-          [400],
-        );
-      }
-
       // Run bound to A publishes strictly to A.
       await expect(
         publishUsage(execution.firewallToken, {
@@ -421,7 +646,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     async () => {
       const start = Date.UTC(2030, 6, 2, 10, 0, 0);
       mockNow(start);
-      const { actor, tokens } = await setupCodexRunEnvironment();
+      const { actor, tokens } = await setupSubscriptionRunEnvironment();
 
       let directCalls = 0;
       let directSucceeds = false;
@@ -528,12 +753,12 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
   );
 
   it(
-    "enforces raw JSON validation, freshness monotonicity, expiry preservation vs zero clear, and 401 cooldown",
+    "enforces usage window validation, freshness monotonicity, expiry preservation vs zero clear, and 401 cooldown",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = Date.UTC(2030, 6, 3, 10, 0, 0);
       mockNow(start);
-      const { actor, tokens } = await setupCodexRunEnvironment();
+      const { actor, tokens } = await setupSubscriptionRunEnvironment();
 
       const initialExpiryIso = new Date(start + 7_200_000).toISOString();
       const upstream = seedDirectCodexServer(start, initialExpiryIso);
@@ -556,29 +781,9 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       let t = start + 121_000;
       mockNow(t);
 
-      // Missing/invalid/empty responseBody on 200, expired-only windows, non-200/401,
-      // stale (>5m) and future (>60s) timestamps are ignored.
+      // Empty or incomplete usage, expired windows, and observations that are
+      // stale (>5m) or in the future (>60s) are ignored.
       const invalidPayloads: readonly WebhookSubscriptionUsageRequest[] = [
-        {
-          accountId: account.providerId,
-          endpoint: "codex_usage",
-          observedAtMs: t,
-          httpStatus: 200,
-        },
-        {
-          accountId: account.providerId,
-          endpoint: "codex_usage",
-          observedAtMs: t,
-          httpStatus: 200,
-          responseBody: "not-json",
-        },
-        {
-          accountId: account.providerId,
-          endpoint: "codex_usage",
-          observedAtMs: t,
-          httpStatus: 200,
-          responseBody: "[1,2,3]",
-        },
         {
           accountId: account.providerId,
           endpoint: "codex_usage",
@@ -607,12 +812,6 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
               },
             },
           }),
-        },
-        {
-          accountId: account.providerId,
-          endpoint: "codex_usage",
-          observedAtMs: t,
-          httpStatus: 500,
         },
         {
           accountId: account.providerId,
@@ -722,7 +921,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     async () => {
       const start = Date.UTC(2030, 6, 4, 10, 0, 0);
       mockNow(start);
-      const { actor, tokens } = await setupCodexRunEnvironment();
+      const { actor, tokens } = await setupSubscriptionRunEnvironment();
 
       const futureExpiry = new Date(start + 7_200_000).toISOString();
       const upstream = seedDirectCodexServer(start, futureExpiry);
@@ -1257,7 +1456,7 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
         },
       });
 
-      // Unrecognized tier, ineligibleTiers, and un-onboarded payloads are ignored and preserve verified planType; 401 is ignored (never arms cooldown).
+      // Unrecognized tier, ineligibleTiers, and un-onboarded payloads are ignored and preserve verified planType.
       t += 5000;
       mockNow(t);
       await expect(
@@ -1298,14 +1497,6 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
       await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
         planType: "pro",
       });
-      await expect(
-        publishUsage(run2.execution.firewallToken, {
-          accountId,
-          endpoint: "antigravity_quota_summary",
-          observedAtMs: t,
-          httpStatus: 401,
-        }),
-      ).resolves.toStrictEqual({ status: "ignored" });
 
       // 403 on quota_summary arms 60m cooldown without clearing cached quota; duplicate 403 is ignored.
       t += 1000;

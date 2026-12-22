@@ -27,6 +27,7 @@
     <string name="artifact_catalog_load_failed">Artefak tidak dapat dimuat untuk sementara</string>
     <string name="artifact_catalog_refresh_failed">Pembaruan tidak dapat dilakukan untuk sementara. Menampilkan artefak yang sudah dimuat.</string>
     <string name="artifact_catalog_page_failed">Untuk sementara tidak dapat memuat lebih banyak</string>
+    <string name="artifact_preview_loading_more">Memuat lebih banyak hasil…</string>
     <string name="chat_resources_load_failed">Sumber daya chat tidak dapat dimuat untuk sementara</string>
     <string name="artifact_catalog_access_denied">Anda tidak memiliki akses ke katalog artefak ini</string>
     <string name="artifact_catalog_missing">Katalog artefak ini sudah tidak tersedia</string>
@@ -100,6 +101,11 @@
     <string name="artifact_zip_too_large">Arsip di atas 32 MB tidak dapat dipratinjau</string>
     <string name="artifact_zip_invalid">Arsip ini tidak dapat dibuka</string>
     <string name="artifact_zip_too_many_entries">Arsip ini memiliki terlalu banyak file untuk dipratinjau</string>
+    <string name="artifact_zip_entry_encrypted">File ini terenkripsi dan tidak dapat dipratinjau</string>
+    <string name="artifact_zip_entry_too_large">File ini terlalu besar untuk dipratinjau</string>
+    <string name="artifact_zip_entry_unsafe">File ini tidak dapat dipratinjau dengan aman</string>
+    <string name="artifact_zip_entry_load_failed">File ini tidak dapat dibuka</string>
+    <string name="artifact_zip_back">Kembali ke arsip</string>
     <string name="artifact_text_truncated_of_total_exportable">Menampilkan %1$s pertama dari %2$s. Simpan atau buka file untuk melihat isi lengkap.</string>
     <string name="artifact_text_truncated_of_total">Menampilkan %1$s pertama dari %2$s.</string>
     <string name="artifact_text_truncated_exportable">Menampilkan %1$s pertama. Simpan atau buka file untuk melihat isi lengkap.</string>

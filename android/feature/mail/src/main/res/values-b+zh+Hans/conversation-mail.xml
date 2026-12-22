@@ -51,6 +51,9 @@
     <plurals name="mail_review_email_count">
         <item quantity="other">%d 封邮件</item>
     </plurals>
+    <plurals name="mail_review_drafts_action">
+        <item quantity="other">审阅 %d 封草稿</item>
+    </plurals>
     <string name="mail_review_delete_title">删除邮件草稿？</string>
     <string name="mail_review_delete_description">这会从你的邮箱账号中删除该草稿。</string>
     <string name="mail_review_detail_unavailable">草稿详情不可用。</string>

@@ -67,6 +67,19 @@ final class DesktopModel: ObservableObject {
   @Published var error: String?
   @Published var busy = false
   @Published var keepAwake = false
+  @Published var chromeAvailable = false
+  @Published var chromeProfiles: [ChromeProfile] = []
+  @Published var chromeNotice: String?
+  private let chromeNode: NodeProcessManager
+  private var chromeTask: Task<Void, Never>?
+  private var chromeRegistration: ChromeRegistration? {
+    guard let id = Bundle.main.object(forInfoDictionaryKey: "OkouChromeExtensionID") as? String
+    else { return nil }
+    return ChromeRegistration(
+      extensionID: id, development: Bundle.main.bundleIdentifier == "ai.okou.desktop.dev",
+      helper: Self.helpersDirectoryURL.appendingPathComponent("okou-node"),
+      support: FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0])
+  }
   @Published var antigravityAvailable = false
   @Published var subscriptionSyncing = false
   @Published var subscriptionSyncMessage: String?
@@ -95,7 +108,8 @@ final class DesktopModel: ObservableObject {
   private var sessionStarted = false
   private var startupComplete = false
   private var authTask: Task<Void, Never>?
-  private var localStateTask: Task<Void, Never>?
+  private var permissionEvents: PermissionEvents?
+  private var permissionRevision = 0
   private var subscriptionSyncTask: Task<Void, Never>?
   private var lastSessionIdentity: DesktopSessionIdentity?
   private var awakeAssertion: IOPMAssertionID = 0
@@ -147,6 +161,7 @@ final class DesktopModel: ObservableObject {
     let node = NodeProcessManager(
       helpersDirectory: Self.helpersDirectoryURL, apiURL: configuration.apiURL,
       appVersion: version)
+    chromeNode = node
     api = APIClient(baseURL: configuration.apiURL, version: version)
     let installationId = try preferences.installationId
     let remoteUpdate: (@MainActor @Sendable () -> Void)?
@@ -201,6 +216,7 @@ final class DesktopModel: ObservableObject {
         self.organizationID = state.identity?.organizationId
         self.organization = state.organizationName
         self.antigravityAvailable = state.antigravityAvailable
+        self.configureChrome(available: state.chromeAvailable && state.signedIn)
         self.error = state.error
         if identityChanged || !state.antigravityAvailable {
           self.subscriptionSyncTask?.cancel()
@@ -216,8 +232,12 @@ final class DesktopModel: ObservableObject {
           self.beginRequiredUpgrade()
         }
         self.didChange?()
-        if !self.preparing && !self.busy {
-          Task { await self.startHostIfSupported() }
+        let recheck = self.startupComplete && identityChanged && self.signedIn
+        if recheck || (!self.preparing && !self.busy) {
+          Task {
+            if recheck { await self.refreshPermissions() }
+            if !self.busy { await self.startHostIfSupported() }
+          }
         }
       })
   }
@@ -242,6 +262,10 @@ final class DesktopModel: ObservableObject {
   func start() {
     applyKeepAwake()
     remoteActivityWatcher.refresh()
+    permissionEvents = PermissionEvents { [weak self] in
+      guard let self, self.startupComplete, self.signedIn else { return }
+      Task { await self.refreshPermissions() }
+    }
     authTask = Task {
       let alreadyRequired = compatibility.required
       await checkCompatibility()
@@ -256,15 +280,6 @@ final class DesktopModel: ObservableObject {
       preparing = sessionCoordinator.state.preparing
       didChange?()
       if ready { Task { await startHostIfSupported() } }
-      localStateTask = Task {
-        while !Task.isCancelled {
-          do {
-            try await Task.sleep(for: .seconds(5))
-            if !busy { await refreshPermissions() }
-            remoteActivityWatcher.refreshIfUnwatched()
-          } catch { return }
-        }
-      }
     }
   }
   func checkCompatibility() async {
@@ -443,6 +458,7 @@ final class DesktopModel: ObservableObject {
   func goOnline() {
     perform {
       await self.sessionCoordinator.synchronize()
+      await self.refreshPermissions()
       guard self.ready else {
         throw DesktopFailure(
           "permission_denied", "Complete account and permissions setup before going online")
@@ -456,9 +472,16 @@ final class DesktopModel: ObservableObject {
     sessionCoordinator.setOnlineIntent(false)
     perform { await self.host.stop() }
   }
-  private func refreshPermissions() async {
+  func refreshPermissions() async {
+    guard permissionEvents != nil else {
+      error = "Could not observe macOS privacy changes. Restart Okou to enable remote access."
+      return
+    }
+    permissionRevision += 1
+    let revision = permissionRevision
     let value = await permissionsProvider.state()
-    guard !Task.isCancelled, permissions != value else { return }
+    guard !Task.isCancelled, revision == permissionRevision else { return }
+    guard permissions != value else { return }
     let wasReady = permissionsReady
     permissions = value
     await host.updatePermissions(value)
@@ -496,6 +519,84 @@ final class DesktopModel: ObservableObject {
       didChange?()
     } catch { self.error = error.localizedDescription }
   }
+  private func configureChrome(available: Bool) {
+    chromeTask?.cancel()
+    chromeTask = nil
+    chromeAvailable = available && chromeRegistration != nil
+    if !chromeAvailable {
+      chromeProfiles = []
+      chromeNotice = nil
+      Task { await chromeNode.configureChrome(nil) }
+      return
+    }
+    guard let registration = chromeRegistration else { return }
+    chromeTask = Task {
+      var nextCheck = ContinuousClock.now.advanced(by: .seconds(30))
+      while !Task.isCancelled {
+        if ContinuousClock.now >= nextCheck {
+          let response = try? await api.authenticatedRequest(
+            ApiRoutes.enabledFeatureSwitches, timeout: 10
+          ) { [weak self] forceRefresh in
+            guard let self else { throw CancellationError() }
+            return try await self.sessionToken(forceRefresh: forceRefresh)
+          }
+          guard !Task.isCancelled else { return }
+          guard let response, response.status == 200,
+            let switches = try? response.decode(EnabledFeatureSwitches.self),
+            switches.enabled.contains("okouChromeExtension")
+          else {
+            configureChrome(available: false)
+            return
+          }
+          nextCheck = ContinuousClock.now.advanced(by: .seconds(30))
+        }
+        if runtime.status == "online" {
+          do {
+            try registration.install()
+            await chromeNode.configureChrome(registration.extensionID)
+            let profiles = await chromeNode.chromeProfiles
+            guard !Task.isCancelled else { return }
+            if chromeProfiles != profiles { chromeProfiles = profiles }
+          } catch {
+            chromeNotice = error.localizedDescription
+            await chromeNode.configureChrome(nil)
+          }
+        } else {
+          await chromeNode.configureChrome(nil)
+          if !chromeProfiles.isEmpty { chromeProfiles = [] }
+        }
+        try? await Task.sleep(for: .seconds(2))
+      }
+    }
+  }
+
+  func openChromeInstallation() {
+    guard chromeAvailable, let registration = chromeRegistration else { return }
+    do {
+      try registration.install()
+      if registration.development {
+        let directory = Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/ChromeExtension")
+        NSWorkspace.shared.selectFile(directory.path, inFileViewerRootedAtPath: "")
+        chromeNotice = "In the test profile, open chrome://extensions, enable Developer mode and load the selected folder."
+      } else if let store = URL(string: "https://chromewebstore.google.com/detail/" + registration.extensionID) {
+        guard let chrome = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.Chrome")
+        else {
+          chromeNotice = "Install Google Chrome to connect a profile."
+          return
+        }
+        chromeNotice = "Confirm installation in the Chrome profile you want to connect."
+        NSWorkspace.shared.open([store], withApplicationAt: chrome, configuration: .init(), completionHandler: nil)
+      }
+    } catch {
+      chromeNotice = error.localizedDescription
+    }
+  }
+
+  func manageChrome(_ profile: ChromeProfile, name: String? = nil) {
+    guard chromeAvailable else { return }
+    Task { await chromeNode.manageChrome(profile: profile.id, name: name) }
+  }
+
   func syncAntigravitySubscription() {
     guard !subscriptionSyncing, !busy, antigravityAvailable, signedIn, organizationID != nil else {
       return
@@ -602,7 +703,11 @@ final class DesktopModel: ObservableObject {
     sessionCoordinator.setOnlineIntent(false)
     compatibilityTask?.cancel()
     authTask?.cancel()
-    localStateTask?.cancel()
+    chromeTask?.cancel()
+    startupComplete = false
+    permissionRevision += 1
+    permissionEvents?.stop()
+    permissionEvents = nil
     subscriptionSyncTask?.cancel()
     subscriptionSyncTask = nil
     accessTickerTask?.cancel()

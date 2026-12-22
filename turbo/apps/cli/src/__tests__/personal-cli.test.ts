@@ -158,7 +158,13 @@ describe("captured personal CLI help and dispatch", () => {
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     server.use(
       http.get("*/api/org", () => {
-        return HttpResponse.json({ id: "org-a", name: "Workspace A" });
+        return HttpResponse.json({
+          id: "org-a",
+          name: "Workspace A",
+          tier: "limited-free-1",
+          role: "member",
+          computerLimit: 1,
+        });
       }),
     );
     try {
@@ -186,7 +192,13 @@ describe("captured personal CLI help and dispatch", () => {
         });
       }),
       http.get("*/api/org", () => {
-        return HttpResponse.json({ id: "org-a", name: "Workspace A" });
+        return HttpResponse.json({
+          id: "org-a",
+          name: "Workspace A",
+          tier: "limited-free-1",
+          role: "member",
+          computerLimit: 1,
+        });
       }),
     );
     try {

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.57.15](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.57.14...sandbox-firecracker-v0.57.15) (2026-12-22)
+
+
+### Bug Fixes
+
+* **runner:** report expected balloon retention once at info ([#58337](https://github.com/okou-ai/okou/issues/58337)) ([ab5fbf5](https://github.com/okou-ai/okou/commit/ab5fbf52dee336a1e8926b84a155935b14072fc0))
+
+## [0.57.14](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.57.13...sandbox-firecracker-v0.57.14) (2026-12-21)
+
+## [0.57.13](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.57.12...sandbox-firecracker-v0.57.13) (2026-12-21)
+
 ## [0.57.12](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.57.11...sandbox-firecracker-v0.57.12) (2026-12-20)
 
 ## [0.57.11](https://github.com/okou-ai/okou/compare/sandbox-firecracker-v0.57.10...sandbox-firecracker-v0.57.11) (2026-12-20)

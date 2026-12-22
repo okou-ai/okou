@@ -154,7 +154,10 @@ private val BaseConversationParseHooks =
         resolveInlineImage = ::inlineImageSource,
     )
 
-private fun conversationParseHooks(actionContext: ConversationActionContext?): MarkdownParseHooks {
+private fun conversationParseHooks(
+    actionContext: ConversationActionContext?,
+    messageKey: String? = null,
+): MarkdownParseHooks {
     if (actionContext == null) return BaseConversationParseHooks
     return MarkdownParseHooks(
         parseArtifact = BaseConversationParseHooks.parseArtifact,
@@ -167,6 +170,14 @@ private fun conversationParseHooks(actionContext: ConversationActionContext?): M
             mailReviewLink(destination)?.let { ConversationActionBlock.Mail(destination, it) }
         },
         resolveInlineImage = BaseConversationParseHooks.resolveInlineImage,
+        optionsAction =
+            if (actionContext.chatFormsEnabled && messageKey != null) {
+                { json, index ->
+                    parseOptionsFence(json, actionContext.threadId, messageKey, index)?.let {
+                        ConversationActionBlock.Options("#okou-options-${it.requestId}", it)
+                    }
+                }
+            } else null,
     )
 }
 
@@ -214,8 +225,9 @@ internal class ReplyMarkdown(
     inlineImages: Boolean = true,
     showCode: Boolean = false,
     readOnlyImageLabel: String? = null,
+    messageId: String? = null,
 ) {
-    private val parsed = blocks.map { block ->
+    private val parsed = blocks.mapIndexed { index, block ->
         if (block.kind != HistoryBlockKind.Text) emptyList()
         else
             markdownBlocks(
@@ -225,7 +237,7 @@ internal class ReplyMarkdown(
                 inlineImages = inlineImages,
                 showCode = showCode,
                 requireUrlTerminator = requireUrlTerminator,
-                parseHooks = conversationParseHooks(actionContext),
+                parseHooks = conversationParseHooks(actionContext, messageId?.let { "$it/$index" }),
                 readOnlyImageLabel = readOnlyImageLabel,
                 timeFormat = timeFormat,
                 htmlPreview = actionContext?.htmlPreviewEnabled == true,
@@ -413,6 +425,7 @@ internal fun rememberReplyMarkdown(
                 inlineImages = inlineImages,
                 showCode = showCode,
                 readOnlyImageLabel = input.readOnlyImageLabel,
+                messageId = messageId,
             )
         }
     }
@@ -702,7 +715,9 @@ private fun ConversationMarkdownActionCard(
                         checkNotNull(mark as? ConnectorMailProviderMark) {
                             "Unexpected MailProviderMark: ${mark::class.qualifiedName}"
                         }
-                    ConnectorMark(providerMark.icon, size)
+                    ConnectorMark(providerMark.icon, size) {
+                        Icon(painterResource(UiR.drawable.okou_ic_mail), null, Modifier.size(size))
+                    }
                 },
                 unavailable = inlineText,
             )

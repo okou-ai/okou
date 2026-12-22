@@ -2,7 +2,6 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import java.io.File
-import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -30,40 +29,6 @@ class MailDraftConcurrencyTest {
         activate(healthyId)
 
         assertEquals(healthyDraft, entryOf(healthyId).draft)
-    }
-
-    @Test
-    fun batchSwitchRetriesTransientFailureAndCoalescesResyncDuringRead() = mailTest {
-        val holdSecondRead = CompletableDeferred<Unit>()
-        var switchReads = 0
-        fixture.onSwitches = {
-            switchReads++
-            when (switchReads) {
-                1 -> throw ApiFailure.Network(IOException("Transient offline"))
-                2 -> {
-                    holdSecondRead.await()
-                    emptySet()
-                }
-                else -> setOf("mailBatchSend", "mailBounceStatus")
-            }
-        }
-
-        // First attempt fails transiently; virtual time advances to the bounded retry, which
-        // suspends on holdSecondRead.
-        step { model.observeSwitches() }
-        assertEquals(1, switchReads)
-        assertNull(model.switches.value.batchEnabled)
-
-        // Resync arrives while the retry is in flight after advancing into attempt 2.
-        advanceTimeBy(10_000)
-        runCurrent()
-        assertEquals(2, switchReads)
-        step { fixture.changes.emit(ChatChanges(resync = true)) }
-        idle { holdSecondRead.complete(Unit) }
-
-        assertEquals(3, switchReads)
-        assertEquals(true, model.switches.value.batchEnabled)
-        assertTrue(model.switches.value.bounceEnabled)
     }
 
     @Test
@@ -157,31 +122,13 @@ class MailDraftConcurrencyTest {
         }
 
     @Test
-    fun forbidden403EvictsSwitchesAndDraftCacheWithoutRequestingReadback() = mailTest {
-        var switchStatus403 = false
+    fun forbidden403EvictsDraftCacheWithoutRequestingReadback() = mailTest {
         val draft = mailDraft("Protected draft")
         fixture[firstMailId] = draft
-        fixture.onSwitches = {
-            if (switchStatus403) throw httpFailure(403)
-            setOf("mailBatchSend", "mailBounceStatus")
-        }
         fixture.onSend = { throw httpFailure(403) }
 
-        model.observeSwitches()
         activate(firstMailId)
-        assertEquals(true, model.switches.value.batchEnabled)
-        assertTrue(model.switches.value.bounceEnabled)
         assertEquals(draft, entryOf(firstMailId).draft)
-
-        switchStatus403 = true
-        model.onChatChanges(ChatChanges(resync = true))
-        advanceUntilIdle()
-        assertNull(model.switches.value.batchEnabled)
-        assertTrue(model.switches.value.failed)
-
-        val check = model.confirmBatchSendEnabled()
-        assertEquals(MailDraftModel.BatchSendSwitchCheck.Failed, check)
-        assertNull(model.switches.value.batchEnabled)
 
         val readsBeforeSend = fixture.reads.size
         model.send(firstMailId, draft)

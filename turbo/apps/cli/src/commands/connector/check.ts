@@ -1,8 +1,8 @@
-import { connectorAccountTargetKey } from "@okouai/api-contracts/contracts/connector-accounts";
 import { Command, Option } from "commander";
 import type { ConnectorSlug } from "@okouai/api-contracts/contracts/connector-identity";
 import type { ConnectorRuntimeTarget } from "@okouai/api-contracts/contracts/runners";
 import type {
+  ConnectorCheckChatAccount,
   ConnectorCheckDiagnosticResult,
   ConnectorCheckPolicy,
 } from "@okouai/api-contracts/contracts/connector-check";
@@ -38,7 +38,6 @@ import {
 import { printConnectorCheckJson } from "./check-json";
 import { resolveDiagnosticConnectorSelector } from "./diagnostic-connector-selector";
 import { diagnoseConnectorCheckWithContext } from "../../lib/api/domains/connectors";
-import { getAllowedChatConnectorTargetKeys } from "../../lib/api/domains/run-connector-accounts";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { toPlatformUrl } from "../../lib/platform-url";
 import {
@@ -54,7 +53,7 @@ import {
 import { printLinkInstruction } from "../shared/action-link-instruction";
 import {
   isRunBoundConnectorContext,
-  resolveRunConnectorAccountLookups,
+  runCheckAccount,
   runConnectorAccountUnavailableMessage,
   type RunConnectorAccountLookup,
 } from "./run-account-context";
@@ -207,6 +206,7 @@ function checkEnvironmentNames(ctx: DiagContext): void {
 
 async function checkBuiltinConnectorStatus(
   ctx: BuiltinDiagContext,
+  selected?: ConnectorCheckChatAccount,
 ): Promise<void> {
   console.log("## Step 2: Connector configuration");
   console.log("");
@@ -226,16 +226,16 @@ async function checkBuiltinConnectorStatus(
     return;
   }
 
-  const [[account], allowedTargets] = await Promise.all([
-    resolveRunConnectorAccountLookups([target]),
-    getAllowedChatConnectorTargetKeys(),
-  ]);
-  if (!account) throw new Error("Missing run account lookup for connector");
+  const { account, allowedInChat } = await runCheckAccount(
+    target,
+    "resolved",
+    selected,
+  );
   printRunConnectionStatus(ctx, account);
   console.log("");
   console.log("### 2b: Chat account access");
   console.log(
-    allowedTargets.has(connectorAccountTargetKey(target))
+    allowedInChat
       ? `The ${ctx.label} connector has an allowed account in this Chat.`
       : `The ${ctx.label} connector has no allowed account in this Chat. Inspect connector account list ${ctx.connectorSlug} --json for accounts you can request to use.`,
   );
@@ -739,13 +739,15 @@ Permission recovery:
           ? undefined
           : await resolveDiagnosticConnectorSelector(opts.connector);
       const request = buildDiagnosticRequest({ ...opts, connector }, method);
-      const { diagnostic, awsContextIncomplete } =
-        await diagnoseConnectorCheckWithContext(request);
+      const runBound = isRunBoundConnectorContext();
+      const { diagnostic, awsContextIncomplete, allowedChatAccount } =
+        await diagnoseConnectorCheckWithContext(request, runBound);
       if (opts.json) {
         await printConnectorCheckJson(
           request,
           diagnostic,
           awsContextIncomplete,
+          allowedChatAccount,
         );
         return;
       }
@@ -774,15 +776,18 @@ Permission recovery:
         credentialResolution: result.connector.credentialResolution,
         run: result.run,
         platformOrigin: platformUrl.origin,
-        runBound: isRunBoundConnectorContext(),
+        runBound,
       };
 
       checkEnvironmentNames(ctx);
       if (target.kind === "builtin") {
-        await checkBuiltinConnectorStatus({
-          ...ctx,
-          connectorSlug: target.connectorSlug,
-        });
+        await checkBuiltinConnectorStatus(
+          {
+            ...ctx,
+            connectorSlug: target.connectorSlug,
+          },
+          allowedChatAccount,
+        );
       }
       if (custom) {
         printCustomConnectorCheckStatus(custom, ctx.platformOrigin);

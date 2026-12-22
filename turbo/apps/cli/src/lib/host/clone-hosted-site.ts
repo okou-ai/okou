@@ -218,9 +218,7 @@ export async function downloadHostedSiteFiles(
     if (
       renewed.siteId !== hostedSite.siteId ||
       renewed.deploymentId !== hostedSite.deploymentId ||
-      (hostedSite.manifestHash !== undefined &&
-        renewed.manifestHash !== undefined &&
-        renewed.manifestHash !== hostedSite.manifestHash) ||
+      renewed.manifestHash !== hostedSite.manifestHash ||
       manifestIdentity(renewed) !== identity
     )
       throw new Error(

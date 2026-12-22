@@ -272,9 +272,6 @@ test(
     expect(proactiveExecution.appendSystemPrompt ?? "").not.toContain(
       "okou data tools",
     );
-    expect(proactiveExecution.appendSystemPrompt ?? "").not.toContain(
-      "Managed research data",
-    );
     // Suggestions default to off, so the brief omits the curation phase.
     expect(proactiveExecution.prompt).toContain("# Morning Brief");
     expect(proactiveExecution.prompt).not.toContain("## Maintain suggestions");

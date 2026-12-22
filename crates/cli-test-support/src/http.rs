@@ -171,16 +171,23 @@ pub struct ControlledHttpServer {
 
 impl ControlledHttpServer {
     pub async fn start() -> Result<Self, String> {
-        Self::start_with_recording(true).await
+        Self::start_with_recording(true, false).await
+    }
+
+    pub async fn start_with_passive_requests() -> Result<Self, String> {
+        Self::start_with_recording(true, true).await
     }
 
     /// Deliver complete gated requests without retaining independent snapshots.
     /// Snapshot reads through `requests()` return an error in this mode.
     pub async fn start_without_recording() -> Result<Self, String> {
-        Self::start_with_recording(false).await
+        Self::start_with_recording(false, false).await
     }
 
-    async fn start_with_recording(record_requests: bool) -> Result<Self, String> {
+    async fn start_with_recording(
+        record_requests: bool,
+        include_passive: bool,
+    ) -> Result<Self, String> {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .map_err(|error| format!("bind controlled HTTP server: {error}"))?;
@@ -209,6 +216,11 @@ impl ControlledHttpServer {
                                 let _ = write_http_response(&mut socket, 400).await;
                                 return;
                             };
+                            // Event delivery fixtures only gate requests on the critical path.
+                            if !include_passive && request.path.starts_with("/api/runs/current/inner-voice/") {
+                                let _ = write_http_response(&mut socket, 204).await;
+                                return;
+                            }
                             connection_requests.fetch_add(1, Ordering::SeqCst);
                             if let Some(recorded_requests) = &connection_recorded_requests
                                 && let Ok(mut requests) = recorded_requests.lock()

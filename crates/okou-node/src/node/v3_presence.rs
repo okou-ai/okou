@@ -21,6 +21,8 @@ pub(crate) struct Request {
     pub reply: oneshot::Sender<Value>,
 }
 
+pub(super) type Subscription = (Arc<Client>, mpsc::Receiver<Request>, AbortOnDropHandle<()>);
+
 pub(crate) struct Client {
     requests: mpsc::Sender<Request>,
     attached: AtomicBool,
@@ -102,7 +104,7 @@ impl Access {
 const MAX_AGE: Duration = Duration::from_secs(60);
 
 impl Client {
-    pub fn start(channel: String) -> (Arc<Self>, mpsc::Receiver<Request>, AbortOnDropHandle<()>) {
+    pub fn start(channel: String) -> Subscription {
         let (client, rx) = Self::new();
         let owner = client.clone();
         let task = tokio::spawn(async move {
@@ -155,11 +157,23 @@ impl Client {
         );
         config.enter_presence = true;
         config.report_presence_latency = true;
-        let subscription = ably_subscriber::subscribe(config).await.ok()?;
-        self.listen_events(stream::unfold(subscription, |mut sub| async move {
-            sub.next().await.map(|event| (event, sub))
-        }))
-        .await
+        let mut subscription = tokio::select! {
+            _ = self.requests.closed() => return None,
+            result = ably_subscriber::subscribe(config) => result.ok()?,
+        };
+        // Closing the host request channel also interrupts a pending access
+        // refresh. Wait for Ably's background transport before returning.
+        tokio::select! {
+            result = self.listen_events(stream::unfold(&mut subscription, |sub| async move {
+                sub.next().await.map(|event| (event, sub))
+            })) => result,
+            _ = self.requests.closed() => {
+                if subscription.close_and_wait().await.is_err() {
+                    tracing::warn!("V3 presence transport did not close cleanly");
+                }
+                None
+            }
+        }
     }
 
     async fn listen_events(&self, events: impl Stream<Item = Event>) -> Option<()> {

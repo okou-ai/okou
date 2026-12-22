@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="computer_new_chat">新增聊天</string>
+    <string name="computer_chat_failed">無法新增聊天，請再試一次。</string>
+    <string name="computer_usage">系統用量</string>
+    <string name="computer_cpu">CPU</string>
+    <string name="computer_memory">已用記憶體</string>
+    <string name="computer_disk">個人目錄所在磁碟用量</string>
+    <string name="computer_download">下載</string>
+    <string name="computer_upload">上傳</string>
+    <string name="computer_rate">%1$s/秒</string>
+    <string name="computer_resolution">解析度</string>
+    <string name="computer_resolution_hint">變更擷取解析度上限會重新連線桌面，電腦的顯示設定維持不變。</string>
+    <string name="computer_auto">自動</string>
+    <string name="computer_retry_hd">以 1080p 重新連線</string>
+    <string name="computer_stats">連線統計</string>
+    <string name="computer_fps">每秒影格數</string>
+    <string name="computer_path">連線方式</string>
+    <string name="computer_direct">直接連線</string>
+    <string name="computer_relay">中繼</string>
+    <string name="computer_rtt">往返延遲</string>
+    <string name="computer_ms">%1$d 毫秒</string>
+    <string name="computer_clipboard">剪貼簿</string>
+    <string name="computer_clip_hint">每次可傳送一個複製的項目。文字上限為 1 MiB，PNG 為 16 MiB，檔案為 64 MiB。傳送後可在電腦上貼上。</string>
+    <string name="computer_clip_send">傳送到電腦</string>
+    <string name="computer_clip_receive">複製到手機</string>
+    <string name="computer_clip_text">文字</string>
+    <string name="computer_clip_waiting">正在等候電腦剪貼簿。請解鎖電腦以繼續。</string>
+    <string name="computer_clip_empty">在電腦上複製新內容後，可在此接收。</string>
+    <string name="computer_clip_sent">已複製到電腦。</string>
+    <string name="computer_clip_failed">無法傳輸此項目，請檢查剪貼簿後再試一次。</string>
+</resources>

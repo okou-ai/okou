@@ -201,7 +201,9 @@ test("chat-fork-001 forking into Launch keeps the original project and draft in 
   await screen.findByText("New chat created");
   expect(location.pathname).toBe(RUN_PATH);
   expect(original).toHaveTextContent("Keep my launch notes");
-  await expect(screen.findByText("Launch")).resolves.toBeInTheDocument();
+  await expect(
+    screen.findByText("Launch", { selector: "[data-chat-composer] *" }),
+  ).resolves.toBeInTheDocument();
   const group = document.querySelector(
     '[data-project-children-id="' + project.id + '"]',
   );

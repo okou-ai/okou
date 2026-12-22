@@ -76,9 +76,6 @@ const RESTRICTED_CONTENT_HEADING = "# Restricted Explicit Content";
 
 const BROWSER_ENABLED_PROMPT_SNIPPET = "okou browser --help";
 
-const BROWSER_DISABLED_PROMPT_SNIPPET =
-  "Okou Browser is currently off for this chat thread.";
-
 const MEMORY_RECALL_TOOL_CALLS = Object.freeze([
   Object.freeze({ name: "memories_list", arguments: {} }),
   Object.freeze({
@@ -899,9 +896,6 @@ describe("chat-events-pi-lifecycle", () => {
         expect(ownerExec.execution.appendSystemPrompt).toContain(
           BROWSER_ENABLED_PROMPT_SNIPPET,
         );
-        expect(ownerExec.execution.appendSystemPrompt).not.toContain(
-          BROWSER_DISABLED_PROMPT_SNIPPET,
-        );
         expect(
           JSON.parse(
             ownerExec.execution.platformEnvironment[
@@ -912,9 +906,6 @@ describe("chat-events-pi-lifecycle", () => {
 
         expect(memberExec.execution.appendSystemPrompt).toContain(
           BROWSER_ENABLED_PROMPT_SNIPPET,
-        );
-        expect(memberExec.execution.appendSystemPrompt).not.toContain(
-          BROWSER_DISABLED_PROMPT_SNIPPET,
         );
         expect(
           JSON.parse(

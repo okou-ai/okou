@@ -17,6 +17,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.pm.PackageInfoCompat
+import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -152,11 +153,31 @@ class AndroidUpdateClient(
             .forEach { it.delete() }
     }
 
+    // A process killed before commit can leave a second APK occupying the space needed
+    // for a replacement download. Sweep once, before this process can stage an APK.
+    private val sessionCleanup = lazy {
+        try {
+            val installer = context.packageManager.packageInstaller
+            for (session in installer.mySessions) {
+                if (session.appPackageName == context.packageName && !session.isSealed) {
+                    installer.abandonSession(session.sessionId)
+                }
+            }
+        } catch (_: SecurityException) {
+            throw UpdateException(UpdateProblem.Install)
+        }
+    }
+
+    private fun preparePackage(release: AndroidUpdatesRelease): File {
+        validateRelease(release)
+        sessionCleanup.value
+        ensureDirectory()
+        return File(directory, "${release.sha256}.apk")
+    }
+
     override suspend fun recover(release: AndroidUpdatesRelease): File? =
         withContext(dispatcher) {
-            ensureDirectory()
-            validateRelease(release)
-            val file = File(directory, "${release.sha256}.apk")
+            val file = preparePackage(release)
             if (!file.isFile) return@withContext null
             try {
                 verify(file, release)
@@ -169,14 +190,12 @@ class AndroidUpdateClient(
 
     override suspend fun download(release: AndroidUpdatesRelease, progress: (Long) -> Unit): File =
         withContext(dispatcher) {
-            validateRelease(release)
-            ensureDirectory()
+            val destination = preparePackage(release)
             val active = currentCoroutineContext()
             val temporary = File(directory, "${UUID.randomUUID()}.part")
-            val destination = File(directory, "${release.sha256}.apk")
             try {
                 transfers.download(release.url.toHttpUrl()) { input ->
-                    temporary.outputStream().use { output ->
+                    ApkOutput(temporary).use { output ->
                         val buffer = ByteArray(64 * 1024)
                         var total = 0L
                         var percent = -1L
@@ -186,21 +205,20 @@ class AndroidUpdateClient(
                             if (count < 0) break
                             total += count
                             if (total > release.size) throw UpdateException(UpdateProblem.Integrity)
-                            output.write(buffer, 0, count)
+                            output.write(buffer, count)
                             val next = total * 100 / release.size
                             if (next != percent) {
                                 percent = next
                                 progress(total)
                             }
                         }
-                        output.fd.sync()
+                        output.sync()
                     }
                 }
                 active.ensureActive()
-                verify(temporary, release)
+                apkStorage { verify(temporary, release) }
                 active.ensureActive()
-                if (!temporary.renameTo(destination))
-                    throw IOException("Cannot commit downloaded update")
+                if (!temporary.renameTo(destination)) throw UpdateException(UpdateProblem.Storage)
                 directory.listFiles()?.let { deleteOtherApks(it, destination.name) }
                 destination
             } finally {
@@ -210,13 +228,13 @@ class AndroidUpdateClient(
 
     private fun ensureDirectory() {
         if (!directory.isDirectory && !directory.mkdirs())
-            throw IOException("Cannot create update directory")
+            throw UpdateException(UpdateProblem.Storage)
     }
 
     private fun verify(file: File, release: AndroidUpdatesRelease) {
-        if (file.length() != release.size) throw UpdateException(UpdateProblem.Integrity)
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
+            if (input.channel.size() != release.size) throw UpdateException(UpdateProblem.Integrity)
             val buffer = ByteArray(64 * 1024)
             while (true) {
                 val count = input.read(buffer)
@@ -230,7 +248,10 @@ class AndroidUpdateClient(
         val installed = context.packageManager.getPackageInfo(context.packageName, flags)
         val archive =
             context.packageManager.getPackageArchiveInfo(file.path, flags)
-                ?: throw UpdateException(UpdateProblem.Identity)
+                // An open stream can finish hashing even if the cache path was evicted.
+                ?: throw UpdateException(
+                    if (file.isFile) UpdateProblem.Identity else UpdateProblem.Storage,
+                )
         if (
             archive.packageName != context.packageName ||
                 archive.versionName != release.version ||
@@ -264,3 +285,23 @@ class AndroidUpdateClient(
         http.closeTransport()
     }
 }
+
+// Keep response reads outside the storage boundary, including when closing the file fails.
+private class ApkOutput(file: File) : Closeable {
+    private val stream = apkStorage { file.outputStream() }
+
+    fun write(buffer: ByteArray, count: Int) = apkStorage { stream.write(buffer, 0, count) }
+
+    fun sync() = apkStorage { stream.fd.sync() }
+
+    override fun close() = apkStorage { stream.close() }
+}
+
+private inline fun <T> apkStorage(operation: () -> T): T =
+    try {
+        operation()
+    } catch (error: UpdateException) {
+        throw error
+    } catch (error: IOException) {
+        throw UpdateException(UpdateProblem.Storage, error)
+    }

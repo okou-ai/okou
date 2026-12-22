@@ -77,4 +77,19 @@
     <plurals name="composer_quote_count">
         <item quantity="other">인용 %1$d개</item>
     </plurals>
+    <string name="response_feedback_good">좋은 응답</string>
+    <string name="response_feedback_bad">아쉬운 응답</string>
+    <string name="response_feedback_title">어떤 점이 아쉬웠나요?</string>
+    <string name="response_feedback_reasons">이유(선택 사항)</string>
+    <string name="response_feedback_formatting">서식이 보기 불편함</string>
+    <string name="response_feedback_inaccurate">결과가 부정확함</string>
+    <string name="response_feedback_incomplete">내용이 불완전함</string>
+    <string name="response_feedback_instructions">지시 사항을 따르지 않음</string>
+    <string name="response_feedback_other">기타</string>
+    <string name="response_feedback_slow">너무 느리거나 멈춤</string>
+    <string name="response_feedback_comment">추가 의견(선택 사항)</string>
+    <string name="response_feedback_count">%1$d / %2$d</string>
+    <string name="response_feedback_submit">피드백 제출</string>
+    <string name="response_feedback_load_failed">피드백을 불러오지 못했습니다.</string>
+    <string name="response_feedback_save_failed">피드백을 저장하지 못했습니다.</string>
 </resources>

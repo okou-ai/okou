@@ -179,14 +179,8 @@ interface ProjectMenuProps {
 
 type ProjectPopupProps = Pick<ProjectChatThreadListRow, "project" | "expanded">;
 
-export function ProjectMenuPopup({
-  row,
-  nodeSidebar,
-}: {
-  row: ProjectChatThreadListRow;
-  nodeSidebar: boolean;
-}) {
-  if (nodeSidebar && row.project.connectionId && row.project.path) {
+export function ProjectMenuPopup({ row }: { row: ProjectChatThreadListRow }) {
+  if (row.project.connectionId && row.project.path) {
     return <LocalProjectMenu project={row.project} expanded={row.expanded} />;
   }
   return <ProjectMenuContent project={row.project} expanded={row.expanded} />;

@@ -23,7 +23,6 @@
   "mounts": [
     "source=config,target=/home/vscode/.config",
     "source=cache,target=/home/vscode/.cache",
-    "source=vercel,target=/home/vscode/.local/share/com.vercel.cli",
     "source=pnpm,target=/home/vscode/.local/share/pnpm",
     "source=cloudflared,target=/home/vscode/.cloudflared"
   ],

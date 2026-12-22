@@ -592,10 +592,10 @@ test("Keyboard preview still starts when the pointer passes over another present
   click(await findAction("button", "Presentation"));
   const focused = await findAction("button", "Tide");
   const skipped = await findAction("button", "Prism");
-  const user = userEvent.setup({ delay: null });
-  await user.hover(skipped);
+  // Leave in the same turn, before either preview delay can finish.
+  fireEvent.pointerEnter(skipped, { pointerType: "mouse" });
   focused.focus();
-  await user.unhover(skipped);
+  fireEvent.pointerLeave(skipped, { pointerType: "mouse" });
   await waitFor(() => {
     expect(focused.querySelector("video")).toHaveAttribute("src");
   });

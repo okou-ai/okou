@@ -13,6 +13,36 @@ control the main display through ScreenCaptureKit. Go offline or revoke either
 system permission to stop native access.
 The bundled `okou-screen` helper uses VideoToolbox HEVC or H.264 and CGEvent input.
 
+## Okou Chrome Extension
+
+Start Desktop, sign in, grant Screen Recording and Accessibility and go online.
+With `okouChromeExtension` enabled, open **Settings → Chrome**. Select **Install
+Chrome Extension** in each regular Google Chrome profile you want to use. Chrome
+asks for permission, shows the debugger banner during use and handles store
+updates. Use the short profile codes to distinguish identical names. Desktop
+can rename a profile or stop its work. Use the extension popup to mark an
+existing tab. Opening a controlled background tab releases that tab.
+
+Computer Control covers signed-in pages. Requested page content may reach
+the agent. Use temporary profiles and synthetic data for tests. The extension
+only runs with a connected bundled helper. It needs no remote debugging port.
+Hidden tabs use a DOM click. Check the resulting state and stop if the site
+requires a trusted gesture or the outcome is ambiguous.
+
+For an unpacked development build, **Install Chrome Extension** reveals the
+bundled directory. In an isolated test profile, open `chrome://extensions`,
+enable Developer mode and choose **Load unpacked**. Repeat for each profile.
+The developer origin only connects to `ai.okou.chrome.dev`. Run the worker tests
+with `node --test desktop/scripts/chrome_extension_test.mjs` on Node 24+.
+
+Create the store upload with
+`python3 desktop/scripts/package_chrome_extension.py /tmp/okou-chrome.zip`.
+This omits the development key. Set the repository variable
+`OKOU_CHROME_EXTENSION_ID` to the Chrome Web Store listing ID for production
+builds. Without it, production Desktop leaves the integration disabled.
+Verify the signed helper path after moving or updating Desktop. Store upload,
+review and enabling the switch are separate release actions.
+
 ## Development
 
 Use Xcode 26 or later. `Okou.xcodeproj` builds the application and packages the
@@ -86,8 +116,8 @@ time. `observedDurationMs` retains its original meaning: time since the first
 failure was captured, excluding that operation. The initial info event preserves
 correlation evidence when a process exits without delivering a terminal summary.
 Request diagnostics include client request/session IDs, HTTP status, response byte
-count, duration, and bounded response headers (`cf-ray`, `x-vercel-id`,
-`x-vercel-cache`, `x-request-id`, `server`, `content-type`, and `retry-after`).
+count, duration, and bounded response headers (`cf-ray`, `x-request-id`,
+`server`, `content-type`, and `retry-after`).
 A forced 401 refresh retains both wire attempts with distinct request IDs.
 HTTP metadata is recorded before JSON decoding, so HTML edge errors remain
 attributable. Non-2xx responses with non-JSON bodies retain their HTTP status,

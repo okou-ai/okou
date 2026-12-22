@@ -1,0 +1,180 @@
+//! Android transport for the Okou computer viewer and embedded host.
+mod bridge;
+mod transport;
+
+#[cfg(test)]
+mod tests;
+
+use bridge::{Reply, launch};
+use jni::{
+    Env, NativeMethod,
+    errors::Result,
+    native_method,
+    objects::{JByteArray, JLongArray, JObject},
+    sys::{jboolean, jint, jlong},
+};
+use transport::{Resource, Viewer};
+
+macro_rules! export {
+    ($class:literal, $name:ident($($arg:ident: $ty:ty),*) -> $ret:ident) => {
+        const _: NativeMethod = native_method! {
+            java_type = $class,
+            extern fn $name($($arg: $ty),*) -> $ret,
+        };
+    };
+}
+
+#[cfg(target_os = "android")]
+export!(
+    "ai.okou.android.remotedevices.NodeTransport",
+    initialize(context: JObject) -> void
+);
+#[cfg(target_os = "android")]
+fn initialize(env: &mut Env, _: JObject, context: JObject) -> Result<()> {
+    let vm = env.get_java_vm()?;
+    let app = env.new_global_ref(&context)?;
+    rustls_platform_verifier::android::init_with_env(env, context)?;
+    // SAFETY: the JVM and this global Application reference live for the
+    // process. Kotlin calls this once before starting any native work.
+    unsafe {
+        iroh::dns::install_android_jni_context(vm.get_raw().cast(), app.into_raw().cast());
+    }
+    Ok(())
+}
+
+export!(
+    "ai.okou.android.remotedevices.NodeCall",
+    connect(offer: [jbyte]) -> jlong
+);
+fn connect(env: &mut Env, this: JObject, offer: JByteArray) -> Result<jlong> {
+    let bytes = env.convert_byte_array(offer)?;
+    launch(env, this, async move {
+        let viewer = Viewer::connect(&bytes).await?;
+        Ok(Reply {
+            resource: Some(Resource::Viewer(viewer.into())),
+            bytes: None,
+        })
+    })
+}
+
+export!(
+    "ai.okou.android.remotedevices.NodeCall",
+    open(connection: jlong) -> jlong
+);
+fn open(env: &mut Env, this: JObject, connection: jlong) -> Result<jlong> {
+    launch(env, this, async move {
+        let stream = bridge::viewer(connection)?.open().await?;
+        Ok(Reply {
+            resource: Some(Resource::Stream(stream.into())),
+            bytes: None,
+        })
+    })
+}
+
+export!(
+    "ai.okou.android.remotedevices.NodeCall",
+    read(stream: jlong, size: jint, exact: jboolean) -> jlong
+);
+fn read(env: &mut Env, this: JObject, stream: jlong, size: jint, exact: jboolean) -> Result<jlong> {
+    launch(env, this, async move {
+        let bytes = bridge::stream(stream)?
+            .read(size.try_into()?, exact)
+            .await?;
+        Ok(Reply {
+            resource: None,
+            bytes,
+        })
+    })
+}
+
+export!(
+    "ai.okou.android.remotedevices.NodeCall",
+    write(stream: jlong, bytes: [jbyte]) -> jlong
+);
+fn write(env: &mut Env, this: JObject, stream: jlong, bytes: JByteArray) -> Result<jlong> {
+    let bytes = env.convert_byte_array(bytes)?;
+    launch(env, this, async move {
+        bridge::stream(stream)?
+            .tx
+            .lock()
+            .await
+            .write_all(&bytes)
+            .await?;
+        Ok(Reply::default())
+    })
+}
+
+export!(
+    "ai.okou.android.remotedevices.NodeCall",
+    finish(stream: jlong) -> jlong
+);
+fn finish(env: &mut Env, this: JObject, stream: jlong) -> Result<jlong> {
+    launch(env, this, async move {
+        bridge::stream(stream)?.tx.lock().await.finish()?;
+        Ok(Reply::default())
+    })
+}
+
+export!(
+    "ai.okou.android.remotedevices.NodeTransport",
+    path(connection: jlong, stats: [jlong]) -> jboolean
+);
+fn path(env: &mut Env, _: JObject, connection: jlong, stats: JLongArray) -> Result<jboolean> {
+    let Some(path) = bridge::viewer(connection).ok().and_then(|v| v.path()) else {
+        return Ok(false);
+    };
+    stats.set_region(env, 0, &path)?;
+    Ok(true)
+}
+
+export!(
+    "ai.okou.android.remotedevices.NodeTransport",
+    network_change(connection: jlong) -> void
+);
+fn network_change(_: &mut Env, _: JObject, connection: jlong) -> Result<()> {
+    bridge::network_change(connection);
+    Ok(())
+}
+
+export!(
+    "ai.okou.android.remotedevices.NodeTransport",
+    cancel(job: jlong) -> void
+);
+fn cancel(_: &mut Env, _: JObject, job: jlong) -> Result<()> {
+    bridge::cancel(job);
+    Ok(())
+}
+
+export!(
+    "ai.okou.android.remotedevices.NodeTransport",
+    discard(handle: jlong) -> void
+);
+fn discard(_: &mut Env, _: JObject, handle: jlong) -> Result<()> {
+    bridge::discard(handle);
+    Ok(())
+}
+
+export!(
+    "ai.okou.android.remotedevices.NodeCall",
+    close(handle: jlong) -> jlong
+);
+fn close(env: &mut Env, this: JObject, handle: jlong) -> Result<jlong> {
+    launch(env, this, async move {
+        bridge::close(handle).await;
+        Ok(Reply::default())
+    })
+}
+
+const _: NativeMethod = native_method! {
+    java_type = "ai.okou.android.remotedevices.NodeProbe",
+    extern fn start(callback: JObject) -> jlong,
+};
+fn start(env: &mut Env, _: JObject, callback: JObject) -> Result<jlong> {
+    launch(env, callback, async {
+        let (host, target) = transport::probe().await?;
+        Ok(Reply {
+            resource: Some(Resource::Probe(Box::new(host))),
+            bytes: Some(target),
+        })
+    })
+}

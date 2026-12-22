@@ -3,7 +3,6 @@ import {
   type MailDraft,
 } from "@okouai/api-contracts/contracts/mail";
 import { mailReviewDraftSchema } from "@okouai/api-contracts/validators/mail";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import {
   mailDraftBatchSchema,
   type MailDraftBatch,
@@ -20,7 +19,6 @@ export const MAIL_BATCH_STAFF_ORG_ID = "org_3ANttyrbWYJk6JKRSTRLEsbsDLe";
 export const MAIL_BATCH_OWNER_ID = "user_3EWY21Oe3f15kfs3yYmbGgDb3NV";
 
 export function batchMailPageFixture(
-  enabled = true,
   userId = MAIL_BATCH_OWNER_ID,
   orgId = MAIL_BATCH_STAFF_ORG_ID,
 ) {
@@ -32,7 +30,6 @@ export function batchMailPageFixture(
         memberships: [{ id: orgId }],
       },
     },
-    featureSwitches: { [FeatureSwitchKey.MailBatchSend]: enabled },
   };
 }
 

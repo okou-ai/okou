@@ -448,7 +448,6 @@ checkImporters(resolve(sourceRoot, "signals/route.ts"), [
   "src/production-bootstrap.ts",
 ]);
 checkImporters(resolve(sourceRoot, "production-bootstrap.ts"), [
-  "src/index.ts",
   "src/server.ts",
   "src/worker.ts",
 ]);

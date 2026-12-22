@@ -611,7 +611,9 @@
     "current": {
       "empty": "有効な権限はありません",
       "error": "権限を読み込めませんでした",
-      "noActions": "承認なしで実行できる操作はありません"
+      "noActions": "承認なしで実行できる操作はありません",
+      "noResults": "一致するコネクターまたはデバイスがありません",
+      "search": "検索"
     },
     "dates": {
       "today": "今日、{{date}}",
@@ -863,24 +865,16 @@
     },
     "concurrency": {
       "activeUntil": "{{date}} までアクティブ",
-      "addSlots": "クラウドコンピューターを追加",
       "billedMonthly": "毎月請求される",
       "buyAmount": "{{amount}} を購入する",
-      "buyButton": "クラウドコンピューターを追加",
-      "buyTitle": "クラウドコンピューターを追加",
       "cancelDescription": "これにより、現在の請求期間の終了時に更新が停止されます。それまで既存のクラウドコンピューターはアクティブのままです。",
       "cancelEntireOption": "サブスクリプション全体をキャンセル",
       "cancellationScheduled": "キャンセル予定",
       "changeButton": "変更",
       "changeQuantityOptionDescription": "増加はすぐに適用されます。削減は次回の請求日から開始されます。",
-      "changeTitle": "クラウドコンピューターを管理",
-      "concurrentRun_one": "クラウドコンピューター {{value}} 台",
-      "concurrentRun_other": "クラウドコンピューター {{value}} 台",
       "decreaseAria": "クラウドコンピューターの台数を減らす",
       "dueNow": "今回のお支払い",
       "dueToday": "本日のお支払い",
-      "emptyDescription": "ワークスペースに月額制のクラウドコンピューターを追加します。",
-      "emptyTitle": "クラウドコンピューターのサブスクリプションなし",
       "includedWithPlan": "プランに含まれる",
       "increaseAria": "クラウドコンピューターの台数を増やす",
       "monthlyTotal": "月額合計",
@@ -899,10 +893,7 @@
       "scheduleChange": "変更を予約",
       "scheduledChange": "{{date}}に{{quantity}}に変更",
       "scheduledReviewDescription": "現在のクラウドコンピューターはこの請求期間の終了まで有効です。少ない数量は更新時から適用され、返金やアカウントクレジットは発生しません。",
-      "slot_one": "クラウドコンピューター {{value}} 台",
-      "slot_other": "クラウドコンピューター {{value}} 台",
       "slots": "クラウドコンピューター",
-      "title": "クラウドコンピューター",
       "updateSlots": "クラウドコンピューターを更新"
     },
     "credits": {
@@ -986,10 +977,8 @@
         "name": "無料"
       },
       "highlights": {
-        "addOnConcurrency": "クラウドコンピューターを追加",
         "advancedTools": "数十種類の高度なツールを内蔵",
         "browserAndComputer": "ブラウザとパソコンの操作",
-        "cloudComputers": "あなた専用のクラウドコンピューター {{slots}} 台",
         "connectedAutomations": "アプリ連携と定期実行の自動化",
         "connectedComputers": "メンバーあたり最大 {{limit}} 台のコンピュータを接続",
         "create": "スライド、文書、画像、サイト、グラフ · ダウンロードとエクスポート",
@@ -1001,7 +990,6 @@
         "research": "人物検索とリサーチ",
         "sharedWorkflows": "チーム共有ワークフローと Webhook 起動",
         "supportPriority": "優先サポート",
-        "teamCloudComputers": "クラウドコンピューター {{slots}} 台",
         "teamCompliance": "SOC 2 Type II 対応中 · GDPR・CCPA/CPRA 準拠",
         "templates": "既存・カスタムテンプレート",
         "voiceInput": "音声：1日 {{requests}} 回、{{minutes}} 分"
@@ -1717,7 +1705,6 @@
       "followupTouchLabel": "OK",
       "mentionArtifactHint": "チャット、プロジェクト、成果物を検索…",
       "mentionComputersHint": "チャット、プロジェクト、コンピューターを検索…",
-      "mentionHint": "チャットやプロジェクトを検索…",
       "message": "メッセージ",
       "modelForThisChat": "このチャットのモデル",
       "presentationFormat": {
@@ -1734,8 +1721,6 @@
         "actions": "アクション",
         "archive": "チャットをアーカイブ",
         "back": "戻る",
-        "connect": "ツールを接続",
-        "connectHint": "Gmail、Slack、Notion など",
         "effort": "推論の深さ",
         "effortHint": "回答前にどれだけ考えるか",
         "model": "モデル",
@@ -1774,21 +1759,8 @@
     },
     "computerUse": {
       "checkingCompatibility": "互換性の確認",
-      "connectMyComputer": "コンピューターを接続する",
       "downloadMacos": "macOS をダウンロード",
-      "macosRequirement": "macOS 14 以降を搭載した Apple Silicon Mac が必要です。 Intel Mac はサポートされていません。",
-      "setupSteps": {
-        "chatDescription": "チャット入力欄のコネクターを開き、「リモートデバイス」でコンピューターへのアクセスを許可します。",
-        "chatTitle": "チャットで有効にする",
-        "done": "完了",
-        "installDescription": "{{desktopProductName}} をインストールして開き、Web と同じアカウントとワークスペースを使用します。",
-        "installTitle": "インストールしてログイン",
-        "permissionsDescription": "「アクセシビリティ」と「画面収録」を許可し、デスクトップアプリをオンラインに保ちます。",
-        "permissionsTitle": "権限を許可してオンラインにする",
-        "thisMac": "この Mac"
-      },
-      "unsupportedIntelMac": "AppleシリコンMacが必要です",
-      "yourComputer": "あなたのコンピュータ"
+      "unsupportedIntelMac": "AppleシリコンMacが必要です"
     },
     "connectorAccountApproval": {
       "accountFallback": "コネクターアカウント",
@@ -1806,40 +1778,17 @@
       "unavailableTitle": "アカウントを利用できません"
     },
     "connectors": {
-      "addConnectors": "コネクタの追加",
-      "back": "戻る",
       "directory": {
-        "allCategories": "すべて",
         "askAdmin": "管理者に有効化を依頼してください",
-        "configure": "設定",
-        "connected": "接続済み",
-        "createCustom": "カスタムを作成",
-        "customBadge": "カスタム",
-        "detailAccounts": "アカウント",
-        "detailCategory": "カテゴリー",
-        "detailConnection": "接続",
-        "detailMethod": "認証方法",
-        "detailPermissions": "権限",
-        "emptyCustomBody": "HTTP API や MCP サーバーから作成すると、Okou は他のコネクターと同じように使えます。",
-        "emptyCustomTitle": "カスタムコネクターはまだありません",
-        "matchCount_other": "{{count}} 件の一致",
-        "nextCategories": "次のカテゴリ",
-        "noResultsBody": "製品名で検索するか、API や MCP サーバーから自分で作成してください。",
-        "noResultsTitle": "「{{query}}」に一致するコネクターがありません",
-        "openDetailAria": "{{connector}} の詳細を開く",
-        "otherCategory": "その他",
-        "permissionCount_other": "{{count}} 件の権限",
-        "previousCategories": "前のカテゴリ",
-        "tabCustom": "カスタム",
-        "tabDiscover": "見つける"
-      },
-      "find": "コネクタを検索...",
-      "title": "コネクター"
+        "openDetailAria": "{{connector}} の詳細を開く"
+      }
     },
     "documentTitle": "チャット",
     "elicitation": {
+      "addAnswer": "他の回答も追加できます",
       "allowAndContinue": "許可して続行",
       "cancelRequest": "リクエストをキャンセル",
+      "clear": "回答をクリア",
       "dateTimePlaceholder": "YYYY-MM-DDTHH:MM:SSZ",
       "decline": "拒否",
       "declineAnswer": "回答を拒否",
@@ -1855,17 +1804,20 @@
       "grantTitle": "{{slug}} に {{toolName}} の使用を許可しますか？",
       "loadFailed": "このリクエストを読み込めませんでした。",
       "loading": "リクエストを読み込んでいます…",
-      "nextQuestion": "次の質問",
+      "more": "その他の操作",
+      "multi": "複数選択可",
+      "nextQuestion": "次へ",
       "no": "いいえ",
       "notifyApproval": "保存済みの承認をチャットに送信",
       "notifyRefusal": "保存済みの拒否をチャットに送信",
       "openConversation": "会話を開く",
-      "previous": "前の質問",
+      "previous": "戻る",
       "selectPlaceholder": "オプションを選択",
-      "skip": "スキップ",
-      "skipForm": "このフォームをスキップ",
+      "skip": "この質問をスキップ",
+      "skipForm": "すべてスキップ",
       "skipped": "スキップ済み",
       "submit": "送信",
+      "submitAnswers": "回答を送信",
       "submitFailed": "回答を送信できませんでした。もう一度お試しください。",
       "submitted": "回答を送信しました",
       "submitting": "送信中…",
@@ -1887,6 +1839,7 @@
         "required": "この項目は必須です",
         "selectAtLeastOne": "1つ以上選択してください"
       },
+      "writeIn": "または回答を直接入力",
       "yes": "はい"
     },
     "errors": {
@@ -2366,7 +2319,6 @@
       "keepGoing": "続ける",
       "keepGoingAt": "続ける · {{timestamp}}",
       "modelChangedTo": "モデルを{{model}}に変更しました",
-      "queueEllipsis": "行列...",
       "relatedArtifactCount_one": "{{formattedCount}} 個のアーティファクト",
       "relatedArtifactCount_other": "{{formattedCount}} 個のアーティファクト",
       "relatedArtifacts": "関連するアーティファクト",
@@ -2377,7 +2329,6 @@
       },
       "ultrafastModelName": "{{model}} · Ultrafast",
       "viewLogs": "実行ログを表示する",
-      "waitingIn": "待機中",
       "workedFor": "{{duration}}で働いていました",
       "workingFor": "{{duration}}作業中"
     },
@@ -3009,12 +2960,10 @@
   },
   "connectorChatAccess": {
     "accountAccess": "{{account}} のアクセス",
-    "manageAccounts": "アカウントを管理",
     "memberPolicyLoadFailed": "アカウントへのアクセス設定を読み込めませんでした。",
     "memberSettingsDescription": "Okou がすべてのチャットで使用できる {{connector}} アカウントを選択します。",
     "permissions": "権限",
-    "permissionsDescription": "このルールは、すべてのチャットとアカウントでこのコネクタに適用されます。",
-    "totalAccounts": "{{value}} 個のアカウント"
+    "permissionsDescription": "このルールは、すべてのチャットとアカウントでこのコネクタに適用されます。"
   },
   "connectors": {
     "accounts": {
@@ -3205,7 +3154,6 @@
       "myOkouDescriptionWithCount": "あなたのOkouが使う{{value}}件のサービスを接続します。",
       "noConnectorsAlt": "コネクターなし",
       "otherCategory": "その他",
-      "remoteAccess": "リモートアクセス",
       "scope": {
         "aria": "コネクタの表示範囲",
         "connected": "接続済み",
@@ -3217,7 +3165,6 @@
       "search": "コネクターを検索",
       "shelf": {
         "moreCategories": "その他のカテゴリ",
-        "popular": "人気",
         "seeMore_one": "{{names}} ほか {{count}} 件を見る",
         "seeMore_other": "{{names}} ほか {{count}} 件を見る",
         "top": "人気のコネクタ"
@@ -5121,9 +5068,6 @@
     "fromChat": "Create a Project from this chat",
     "hidePath": "パスを隠す",
     "localFolder": "ローカルフォルダ（任意）",
-    "localFolderAccessActive": "アクセス有効",
-    "localFolderNeedsAccess": "アクセス許可が必要",
-    "localFolderUnavailable": "コンピュータを利用できません",
     "move": "Move to Project",
     "moveError": "Could not move chat",
     "moveTitle": "Move chat",
@@ -5137,7 +5081,6 @@
     "project": "Project",
     "projects": "Projects",
     "remove": "Remove from Project",
-    "removeFromNewChat": "{{name}}を削除",
     "rename": "Rename",
     "renameProject": "Rename Project",
     "save": "Save",
@@ -5155,36 +5098,26 @@
     "untitledThread": "Untitled thread"
   },
   "queue": {
-    "concurrentRuns_one": "クラウドコンピューター {{count}} 台",
-    "concurrentRuns_other": "クラウドコンピューター {{count}} 台",
-    "description": "タスクは待機中です。クラウドコンピューターが空き次第、自動的に開始します。",
     "perMonth": "/月",
     "pricePerMonth": "{{price}}/月",
     "purchase": {
       "addOn": "アドオン",
       "addsToLimit": "現在の制限に追加されます",
       "appliedAfterCheckout": "チェックアウト完了後に適用されます",
-      "buy": "追加 · {{price}}/月",
       "decreaseQuantity": "クラウドコンピューターの台数を減らす",
-      "description": "ワークスペースに月額制のクラウドコンピューターを追加します。",
       "increaseQuantity": "クラウドコンピューターの台数を増やす",
       "quantity": "数量",
-      "subscription_one": "クラウドコンピューター {{count}} 台（月払い）",
-      "subscription_other": "クラウドコンピューター {{count}} 台（月払い）",
       "title": "クラウドコンピューターを追加"
     },
     "redirecting": "リダイレクト中...",
     "status": {
-      "availableNow": "現在利用可能",
-      "inUse_one": "クラウドコンピューター {{limit}} 台中 {{active}} 台を使用中",
-      "inUse_other": "クラウドコンピューター {{limit}} 台中 {{active}} 台を使用中"
+      "availableNow": "現在利用可能"
     },
     "tiers": {
       "free": "無料",
       "pro": "プロ",
       "team": "チーム"
     },
-    "title": "すべてのクラウドコンピューターが使用中です",
     "upgrade": {
       "action": "{{plan}} にアップグレードする",
       "features": {
@@ -5196,18 +5129,13 @@
       "proDescription": "{{price}} のメンバー使用量パック付き Pro プラン。",
       "recommended": "おすすめ",
       "teamDescription": "Team でより多くのタスクを並行実行。"
-    },
-    "usageDescription": "クラウドコンピューターは1台につき一度に1つのタスクを処理できます。",
-    "usageTitle": "クラウドコンピューターの使用状況"
+    }
   },
   "remoteAccessGuide": {
     "bannerTitle": "リモートアクセスの使い方"
   },
   "remoteControlSetup": {
-    "back": "戻る",
-    "catalogDescription": "アプリやデバイスを接続します。",
     "computerUse": "Computer use",
-    "next": "続ける",
     "resourceUnavailable": "この設定は利用できないか、アクセス権がありません。"
   },
   "remoteDesktop": {
@@ -5229,6 +5157,9 @@
     "denied": "リモートデバイスでアクセスを許可してから再試行してください。",
     "disconnect": "切断",
     "disconnected": "切断されました。デバイスのアクセス権を確認して再接続してください。",
+    "displayNumber": "ディスプレイ {{number}}",
+    "displayRemoved": "ディスプレイが切断されました。別のディスプレイを選択してください。",
+    "displays": "ディスプレイ",
     "download": "ダウンロード",
     "expired": "セッションが期限切れです。アクセス権を確認して再接続してください。",
     "frames": "画面更新",
@@ -5241,6 +5172,7 @@
     "options": "デスクトップのオプション",
     "pathRelay": "現在の経路のリレー",
     "popout": "新しいタブで開く",
+    "primaryDisplay": "メイン",
     "received": "受信済み",
     "release": "操作を終了",
     "resolution": "キャプチャ解像度",
@@ -5256,29 +5188,31 @@
     "upload": "アップロード",
     "video": "映像",
     "visibility": "このコンピューターにアクセスできる人は誰でも、このデスクトップの内容を見ることができます。",
+    "waitingForDisplay": "ディスプレイの接続を待っています…",
     "watching": "表示のみ"
   },
   "remoteDevices": {
     "accessImmediateHelp": "取り消し後は全チャットで新規アクセスが停止します。既存の 接続は続く場合があります。",
     "accessOff": "アクセスなし",
-    "accessScope": "取り消し後は全チャットで新規アクセスが停止します。既存の 接続は続く場合があります。",
     "accessStillActive": "アクセスはまだ有効です",
     "accessUntil": "{{time}} まで",
     "addNode": "ノードを追加",
     "agentAccess": "エージェントの権限",
     "allowDuration": "{{duration}} 許可",
     "alwaysAllowed": "常に許可",
+    "applyProfiles": "選択を適用",
     "approval": "リモートデバイスへのアクセス",
     "approvalReason": "アクセスの理由",
     "approvalTitle": "{{device}} へのアクセスを許可しますか？",
     "approved": "デバイスへのアクセスを許可しました",
     "ask": "毎回確認する",
-    "authorizedCount": "{{value}} 台を許可済み",
     "batchDevices_other": "デバイス {{count}} 台",
     "batchScope": "すべてのチャットに適用されます。既存の権限の有効期限は変わりません。",
     "blockAccess": "アクセスをブロック",
     "blocked": "ブロック中",
     "cancel": "キャンセル",
+    "chromeProfiles": "Chrome プロフィール",
+    "chromeUnavailable": "Okou Desktop で Chrome プロフィールを接続して再試行してください。",
     "confirmUpdate": "今すぐ更新",
     "connections": "接続",
     "continuationFailed": "デバイスへのアクセスは許可されました。タスクを続行できませんでした。",
@@ -5297,7 +5231,6 @@
     "linux": "Linux",
     "loadFailed": "リモートデバイスを読み込めませんでした。",
     "mac": "Mac",
-    "manage": "デバイスを管理",
     "minutesLeft": "残り {{minutes}} 分",
     "moreOptions": "{{name}} のその他のオプション",
     "name": "デバイス名",
@@ -5308,7 +5241,6 @@
     "offline": "オフライン",
     "online": "オンライン",
     "onlyMe": "自分のみ",
-    "policy": "{{device}} へのアクセス、{{status}}",
     "quickAccess": "エージェントのアクセス",
     "removeReference": "参照を削除",
     "rename": "名前を変更",
@@ -5760,9 +5692,6 @@
       }
     },
     "preferences": {
-      "account": {
-        "manage": "管理"
-      },
       "appearance": {
         "colorTheme": {
           "description": "明るく淡いカラーパレットをインターフェース全体に反映します。",

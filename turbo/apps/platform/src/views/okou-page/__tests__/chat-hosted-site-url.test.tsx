@@ -428,8 +428,6 @@ test("custom domain verification stays manual and saves directly from the verifi
   await within(menu).findByRole("heading", { name: "Domain ready" });
   expect(verifies).toBe(1);
   expect(saves).toBe(0);
-  expect(within(menu).queryByText("Continue")).not.toBeInTheDocument();
-  expect(within(menu).queryByText("Remove")).not.toBeInTheDocument();
   expect(getNamedButton("Cancel", menu)).toBeEnabled();
   click(getNamedButton("Save", menu));
   await waitFor(() => {
@@ -1296,7 +1294,6 @@ test.each(["Cloudflare", "Vercel"] as const)(
         "Confirm the ownership TXT and website CNAME at your DNS provider. HTTPS is configured automatically, then return here and click Verify.",
       ),
     ).toBeInTheDocument();
-    expect(getNamedButton("Verify", menu)).toBeEnabled();
     expect(getNamedButton("Verify", menu)).toBeEnabled();
   },
 );

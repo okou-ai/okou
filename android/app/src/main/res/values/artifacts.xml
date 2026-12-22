@@ -7,13 +7,7 @@
     <string name="artifact_return_list">Back to artifacts</string>
     <string name="artifact_return_preview">Back to artifact preview</string>
     <string name="artifact_select_prompt">Select an artifact to preview it</string>
-    <string name="artifact_preview_loading_more">Loading more artifacts…</string>
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>
     <string name="chat_resources_messages">Messages</string>
-    <string name="artifact_zip_entry_encrypted">This file is encrypted and can’t be previewed</string>
-    <string name="artifact_zip_entry_too_large">This file is too large to preview</string>
-    <string name="artifact_zip_entry_unsafe">This file can’t be previewed safely</string>
-    <string name="artifact_zip_entry_load_failed">Couldn’t open this file</string>
-    <string name="artifact_zip_back">Back to archive</string>
 </resources>

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { HttpStatusError } from "@okouai/connectors/accept";
 import { GMAIL_MCP_ENDPOINT } from "@okouai/connectors/connector-catalog/artifacts/tool-policy";
 import { array, boolean, literal, object, string, unknown } from "zod";
 
@@ -50,6 +51,7 @@ export async function callGmailMcp(
 ) {
   const id = randomUUID();
   const version = "2026-07-28";
+  const method = "tools/call";
   const response = await fetch(GMAIL_MCP_ENDPOINT, {
     ...(name === "forward" ? { redirect: "error" as const } : {}),
     method: "POST",
@@ -59,15 +61,17 @@ export async function callGmailMcp(
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
       "MCP-Protocol-Version": version,
+      "Mcp-Method": method,
+      "Mcp-Name": name,
     },
     body: JSON.stringify({
       jsonrpc: "2.0",
       id,
-      method: "tools/call",
+      method,
       params: {
+        ...replay,
         name,
         arguments: input,
-        ...replay,
         _meta: {
           "io.modelcontextprotocol/protocolVersion": version,
           "io.modelcontextprotocol/clientInfo": {
@@ -82,7 +86,7 @@ export async function callGmailMcp(
     }),
   });
   if (!response.ok) {
-    throw new Error("Gmail MCP request failed (" + response.status + ")");
+    throw new HttpStatusError(response);
   }
   const text = await response.text();
   const frames = response.headers

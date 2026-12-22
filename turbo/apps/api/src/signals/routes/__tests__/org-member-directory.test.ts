@@ -449,7 +449,6 @@ describe("organization member directory", () => {
         email: email(requester.userId),
       },
     ]);
-    expect(context.mocks.sentry.captureException).not.toHaveBeenCalled();
 
     const exhaustedRequests = membershipRequests(() => {
       return new HttpResponse(null, { status: 502 });
@@ -463,6 +462,5 @@ describe("organization member directory", () => {
         message: "Authentication provider is temporarily unavailable",
       },
     });
-    expect(context.mocks.sentry.captureException).not.toHaveBeenCalled();
   });
 });

@@ -1,13 +1,13 @@
 import { chatInputStatusContract } from "@okouai/api-contracts/client/chat-input-status";
 import {
   CHAT_OPTIONS_PATH_PREFIX,
+  chatOptionsSpecSchema,
   formatChatOptionsSelectionMessage,
   parseChatOptionsActionUrlParts,
   resolveChatOptionsPrefillText,
   type ChatOptionsOption,
   type ChatOptionsPayload,
   type ChatOptionsSelection,
-  type ParsedChatOptionsActionUrl,
 } from "@okouai/api-contracts/validators/chat-options";
 import {
   command,
@@ -18,6 +18,8 @@ import {
   type State,
 } from "ccstate";
 
+import { optionsRequestId } from "./card-callback-ids.ts";
+import { jsonParseOr } from "../utils.ts";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
 import {
@@ -35,8 +37,13 @@ import {
 } from "./card-signal-map.ts";
 import type { TrustedPlatformLink } from "./trusted-platform-url.ts";
 
-export interface OptionsActionDescriptor extends ParsedChatOptionsActionUrl {
-  readonly originalUrl: string;
+export interface OptionsActionDescriptor {
+  readonly requestId: string;
+  readonly threadId: string;
+  readonly payload: ChatOptionsPayload;
+  /** Only legacy link cards have a destination. */
+  readonly originalUrl?: string;
+  readonly encodedPayload?: string;
 }
 
 export type OptionsCardReceiptState = "pending" | "submitted" | "unavailable";
@@ -66,11 +73,35 @@ type OptionsActionCardSignalsRegistry = CardSignalsRegistry<
 >;
 
 function optionsActionResourceKey(descriptor: OptionsActionDescriptor): string {
+  if (!descriptor.encodedPayload) {
+    return descriptor.requestId;
+  }
   return [
     descriptor.requestId,
     descriptor.threadId,
     descriptor.encodedPayload,
   ].join("/");
+}
+
+export function parseOptionsFence(
+  json: string,
+  index: number,
+  context: ChatActionContext,
+): OptionsActionDescriptor | undefined {
+  if (!context.eventId || json.length > 64 * 1024) {
+    return undefined;
+  }
+  const spec = chatOptionsSpecSchema.safeParse(
+    jsonParseOr<unknown>(json, null),
+  );
+  if (!spec.success) {
+    return undefined;
+  }
+  return {
+    threadId: context.threadId,
+    requestId: optionsRequestId(context.threadId, context.eventId, index, json),
+    payload: { v: 1, ...spec.data },
+  };
 }
 
 export function parseOptionsActionUrl(

@@ -53,7 +53,7 @@ export const connectorAccountDisplayNameSchema = string()
 export const CONNECTOR_ACCOUNT_INSPECTION_MAX_SELECTIONS = 256;
 export const CONNECTOR_ACCOUNT_LIST_MAX_LIMIT = 100;
 
-const connectorAccountInspectionAvailableSchema = object({
+export const connectorAccountInspectionAvailableSchema = object({
   ...connectorAccountFieldMetadataSchema.shape,
   kind: literal("available"),
   connectionId: uuid(),

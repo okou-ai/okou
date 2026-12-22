@@ -1,7 +1,5 @@
 import type { NodeTab } from "../remote-node.ts";
 import { command, computed, state } from "ccstate";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
-import { featureSwitches$ } from "../external/feature-switch.ts";
 import {
   currentLeftThread$,
   currentRightThread$,
@@ -350,7 +348,7 @@ const navigatePreparedThreadMail$ = command(
   },
 );
 
-/** Batch opening is flag-checked and prepares the review without sending. */
+/** Opening a batch prepares the review without sending. */
 export const navigateThreadMail$ = command(
   async (
     { get, set },
@@ -359,18 +357,6 @@ export const navigateThreadMail$ = command(
     signal: AbortSignal,
   ): Promise<void> => {
     signal.throwIfAborted();
-    if (
-      destination.view !== "batch" &&
-      !(destination.view === "detail" && destination.fromBatchId)
-    ) {
-      set(navigatePreparedThreadMail$, thread, destination, signal);
-      return;
-    }
-    const features = await get(featureSwitches$);
-    signal.throwIfAborted();
-    if (!features[FeatureSwitchKey.MailBatchSend]) {
-      return;
-    }
     if (destination.view !== "batch") {
       set(navigatePreparedThreadMail$, thread, destination, signal);
       return;

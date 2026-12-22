@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.37.34](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.33...runner-remote-v0.37.34) (2026-12-21)
+
+
+### Bug Fixes
+
+* **runner:** keep guest telemetry available during cooperative cancellation ([#58221](https://github.com/okou-ai/okou/issues/58221)) ([95102ce](https://github.com/okou-ai/okou/commit/95102cee073e7d231cbd2cda6d14b82c3f292f74))
+
+## [0.37.33](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.32...runner-remote-v0.37.33) (2026-12-21)
+
 ## [0.37.32](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.31...runner-remote-v0.37.32) (2026-12-21)
 
 ## [0.37.31](https://github.com/okou-ai/okou/compare/runner-remote-v0.37.30...runner-remote-v0.37.31) (2026-12-20)

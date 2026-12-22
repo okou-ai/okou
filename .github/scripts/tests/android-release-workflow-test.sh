@@ -61,6 +61,37 @@ with tempfile.TemporaryDirectory() as temp:
     assert git(source, 'rev-list', '--count', 'HEAD') == '2'
     assert git(source, 'for-each-ref', 'refs/remotes', 'refs/tags') == ''
 
+    # Publishing builds from source without the PR workflow's prepared JNI directory.
+    # A correctly versioned APK can still lack the library for one supported ABI.
+    app = source / 'android'
+    app.mkdir()
+    (app / 'scripts').symlink_to(root / 'android/scripts')
+    (app / 'version.txt').write_text('1.2.3')
+    (app / 'gradlew').symlink_to('/bin/true')
+    outputs = app / 'app/build/outputs'
+    mapping = outputs / 'mapping/release/mapping.txt'
+    mapping.parent.mkdir(parents=True)
+    mapping.write_text('fixture')
+    apk = outputs / 'apk/release/app-release.apk'
+    apk.parent.mkdir(parents=True)
+    with zipfile.ZipFile(apk, 'w') as archive:
+        archive.writestr('lib/arm64-v8a/libokou_node_android.so', b'arm64')
+    sdk = source / 'sdk'
+    tools = sdk / 'build-tools/37.0.0'
+    tools.mkdir(parents=True)
+    (tools / 'apksigner').symlink_to('/bin/false')
+    (tools / 'aapt').write_text(
+        "#!/bin/sh\necho \"package: name='ai.okou.android' versionCode='2' versionName='1.2.3' fixture\"\n")
+    (tools / 'zipalign').write_text('#!/bin/sh\nif [ "$1" = -f ]; then cp "$5" "$6"; fi\n')
+    for name in ('aapt', 'zipalign'):
+        (tools / name).chmod(0o755)
+    staging = source / 'staging'
+    result = subprocess.run(
+        ['bash', root / '.github/scripts/artifacts/build-okou-android-apk.sh', '1.2.3', staging],
+        cwd=source, env=dict(os.environ, ANDROID_HOME=str(sdk)), text=True, capture_output=True)
+    assert result.returncode != 0 and 'Unexpected native computer libraries' in result.stderr, result
+    assert not staging.exists()
+
 assert job['environment'] == 'production'
 assert job['permissions'] == {'contents': 'write'}
 assert not any('artifact' in step.get('uses', '') for step in job['steps'])
@@ -81,6 +112,13 @@ for output, suffix in [('android_version', 'version'), ('android_tag', 'tag_name
     assert release['outputs'][output] == "${{ steps.release.outputs['android--" + suffix + "'] }}"
 assert 'publish-android' in jobs['update-rollback-dashboard']['needs']
 
+# A JNI-only fix has no android/ file for Release Please to match.
+config = json.loads((root / 'release-please-config.json').read_text())
+bridge = 'crates/okou-node-android'
+assert config['packages'][bridge]['release-type'] == 'rust'
+dependencies, = (p for p in config['plugins'] if p['type'] == 'release-dependencies')
+assert {'source': bridge, 'dependent': 'android', 'minimumBump': 'patch'} in dependencies['rules']
+
 # Execute the shared release action and Android's aggregate gate as Actions does.
 android_workflow = json.loads(subprocess.check_output(
     ['yq', '-o=json', 'explode(.)', str(root / '.github/workflows/android.yml')], text=True))
@@ -89,16 +127,32 @@ smoke, = (step for step in android['release-smoke']['steps'] if step.get('id') =
 assert smoke['env']['SENTRY_DSN_ANDROID'] == publisher['env']['SENTRY_DSN_ANDROID']
 smoke_opts = smoke['env']['GRADLE_OPTS'].replace(
     '${{ env.GRADLE_OPTS }}', android_workflow['env']['GRADLE_OPTS'])
+ci_gradle_opts = shlex.split(android_workflow['env']['GRADLE_OPTS'])
+assert '-Dorg.gradle.parallel=true' in ci_gradle_opts
+assert '-Dorg.gradle.workers.max=4' in ci_gradle_opts
+release_gradle_opts = [
+    '-Dorg.gradle.workers.max=2' if opt == '-Dorg.gradle.workers.max=4' else opt
+    for opt in ci_gradle_opts
+]
+assert shlex.split(publisher['env']['GRADLE_OPTS']) == release_gradle_opts
 assert shlex.split(smoke_opts) == [
-    *shlex.split(publisher['env']['GRADLE_OPTS']),
+    *release_gradle_opts,
     '-Dorg.gradle.project.android.experimental.r8.enableR8ConfigurationAnalyzer=false',
 ]
 capture_workflow = json.loads(subprocess.check_output(
     ['yq', '-o=json', '.', str(root / '.github/workflows/android-capture.yml')], text=True))
 capture_job = capture_workflow['jobs']['capture']
+capture_run = next(s for s in capture_job['steps'] if 'GRADLE_OPTS' in s.get('env', {}))
+assert shlex.split(capture_run['env']['GRADLE_OPTS']) == ci_gradle_opts
+assert '--max-workers' not in (root / 'android/scripts/run-capture-scenario.sh').read_text()
 manual_workflow = json.loads(subprocess.check_output(
     ['yq', '-o=json', '.', str(root / '.github/workflows/android-release-apk.yml')], text=True))
 manual_job = manual_workflow['jobs']['build-release-apk']
+manual_build = next(s for s in manual_job['steps'] if 'SENTRY_DSN_ANDROID' in s.get('env', {}))
+assert shlex.split(manual_build['env']['GRADLE_OPTS']) == release_gradle_opts
+local_gradle_props = (root / 'android/gradle.properties').read_text().splitlines()
+assert 'org.gradle.parallel=false' in local_gradle_props
+assert 'org.gradle.workers.max=2' in local_gradle_props
 
 resolver_name = 'resolve-r2-cache-credentials'
 assert set(job['needs']) == {'release-please', resolver_name}
@@ -139,33 +193,106 @@ assert avd_job['steps'].index(publish_avd) < avd_job['steps'].index(save_avd)
 assert not publish_avd.get('continue-on-error', False)
 assert save_avd['with']['path'] == restore_avd['with']['path']
 assert save_avd['with']['key'].startswith(restore_avd['with']['restore-keys'])
+
+gmd_steps = android['instrumentation']['steps']
+gmd_device_step, = (s for s in gmd_steps if s.get('id') == 'device-test')
+assert android['instrumentation']['outputs']['refresh-avd'] == '${{ steps.device-test.outputs.refresh-avd }}'
+authorize_gmd, = (s for s in gmd_steps if s.get('id') == 'authorize-gmd-avd')
+assert authorize_gmd['env'] == credentials
+assert 'github.event.pull_request.head.repo.full_name == github.repository' in authorize_gmd['if']
+assert 'dependabot[bot]' in authorize_gmd['if']
+assert gmd_steps.index(authorize_gmd) < gmd_steps.index(gmd_device_step)
+gmd_avd_job = android['instrumentation-avd']
+assert gmd_avd_job['needs'] == 'instrumentation'
+assert 'instrumentation-avd' not in android['ci-gate-android']['needs']
+assert gmd_avd_job['continue-on-error'] is True
+assert gmd_avd_job['if'].startswith("github.event_name == 'push' && github.ref == 'refs/heads/main' && ")
+gmd_avd_reader, = (s for s in gmd_avd_job['steps'] if s.get('id') == 'gradle-r2')
+publish_gmd_avd, = (s for s in gmd_avd_job['steps'] if s.get('id') == 'publish-gmd-avd')
+assert credentials.items() <= publish_gmd_avd['env'].items()
+for step in gmd_avd_job['steps']:
+    if step not in (gmd_avd_reader, publish_gmd_avd):
+        assert 'secrets.R2_' not in str(step)
+save_gmd_avd, = (s for s in gmd_avd_job['steps'] if s.get('uses', '').startswith('actions/cache/save@'))
+restore_gmd_avd, = (s for s in gmd_steps if s.get('id') == 'gmd-avd-receipt')
+assert gmd_avd_job['steps'].index(publish_gmd_avd) < gmd_avd_job['steps'].index(save_gmd_avd)
+assert not publish_gmd_avd.get('continue-on-error', False)
+assert save_gmd_avd['with']['path'] == restore_gmd_avd['with']['path']
+assert save_gmd_avd['with']['key'].startswith(restore_gmd_avd['with']['restore-keys'])
+assert 'libs.versions.toml' not in restore_gmd_avd['with']['restore-keys']
+prepare_gmd_avd, = (s for s in gmd_avd_job['steps'] if s.get('name') == 'Prepare an empty Pixel 2 API 35 managed device')
+assert gmd_avd_job['steps'].index(prepare_gmd_avd) < gmd_avd_job['steps'].index(publish_gmd_avd)
+
+with tempfile.TemporaryDirectory() as temp:
+    work = Path(temp)
+    sdk = work / 'sdk'
+    (sdk / 'emulator').mkdir(parents=True)
+    (sdk / 'emulator/stale').write_text('old')
+    sdkmanager = sdk / 'cmdline-tools/13114758/bin/sdkmanager'
+    sdkmanager.parent.mkdir(parents=True)
+    sdkmanager.write_text('''#!/usr/bin/env bash
+set -eu
+test ! -e "$ANDROID_HOME/emulator/stale"
+test "$1" = "--sdk_root=$ANDROID_HOME"
+test "$2" = emulator
+test "$3" = 'system-images;android-35;default;x86_64'
+mkdir -p "$ANDROID_HOME/emulator" "$ANDROID_HOME/system-images/android-35/default/x86_64"
+''')
+    sdkmanager.chmod(0o755)
+    (work / 'android/scripts').mkdir(parents=True)
+    gradlew = work / 'android/gradlew'
+    gradlew.write_text('''#!/usr/bin/env bash
+set -eu
+test -d "$ANDROID_AVD_HOME"
+test "$ANDROID_AVD_HOME" = "$OKOU_AVD_ROOT/avd"
+printf '%s\\n' "$@" > "$FIXTURE/setup-args.log"
+''')
+    gradlew.chmod(0o755)
+    (work / 'android/scripts/release_avd.py').write_text(
+        'import os, pathlib, sys\n'
+        'assert sys.argv[1:] == ["--pack-gmd"], sys.argv\n'
+        'pathlib.Path(os.environ["FIXTURE"], "packed").touch()\n'
+    )
+    env = dict(os.environ, ANDROID_HOME=str(sdk), FIXTURE=str(work), OKOU_AVD_ROOT=str(work / 'okou-gmd'))
+    subprocess.run(['bash', '-ec', prepare_gmd_avd['run']], cwd=work, env=env, check=True)
+    assert (work / 'setup-args.log').read_text().splitlines() == [
+        ':app:pixel2Api35Setup', '--no-daemon',
+        '-Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect',
+        '--stacktrace', '--console=plain',
+    ]
+    assert (work / 'packed').exists()
+
 with tempfile.TemporaryDirectory() as temp:
     runner = Path(temp)
-    receipt = runner / 'avd-receipt'
     sha = 'b' * 64
-    key = f'android-gradle-dependencies/avd-v1/{sha}.tar.zst'
     aws = runner / 'aws'
     aws.write_text('#!/bin/bash\necho "$@" > "$RUNNER_TEMP/request"\necho https://example.org/snapshot\n')
     aws.chmod(0o755)
-    for step in (authorize, publish_avd):
-        for bucket, digest, allowed in [('cache-dev', sha, True), ('cache-prod', sha, False),
-                                        ('cache-dev', '../other', False)]:
-            receipt.write_text(f'{digest} inputs time device\n')
-            request = runner / 'request'
-            request.unlink(missing_ok=True)
-            env = dict(PATH=f'{runner}:/usr/bin:/bin', RUNNER_TEMP=temp, R2_BUCKET_NAME=bucket,
-                       R2_ACCOUNT_ID='a' * 32, AWS_ACCESS_KEY_ID='sample', AWS_SECRET_ACCESS_KEY='sample')
-            result = subprocess.run(['bash', '-c', step['run']], env=env, capture_output=True, text=True)
-            assert (result.returncode == 0) == allowed, result.stderr
-            assert request.exists() == allowed
-            if allowed:
-                args = shlex.split(request.read_text())
-                if step is authorize:
-                    assert args[:3] == ['s3', 'presign', f's3://{bucket}/{key}']
-                    assert args[args.index('--expires-in') + 1] == '600'
-                else:
-                    assert args[:2] == ['s3api', 'put-object']
-                    assert args[args.index('--key') + 1] == key
+    for auth_step, pub_step, receipt_name, prefix in [
+        (authorize, publish_avd, 'avd-receipt', 'android-gradle-dependencies/avd-v1/'),
+        (authorize_gmd, publish_gmd_avd, 'gmd-avd-receipt', 'android-gradle-dependencies/gmd-avd-v1/'),
+    ]:
+        receipt = runner / receipt_name
+        key = f'{prefix}{sha}.tar.zst'
+        for step in (auth_step, pub_step):
+            for bucket, digest, allowed in [('cache-dev', sha, True), ('cache-prod', sha, False),
+                                            ('cache-dev', '../other', False)]:
+                receipt.write_text(f'{digest} inputs time device\n')
+                request = runner / 'request'
+                request.unlink(missing_ok=True)
+                env = dict(PATH=f'{runner}:/usr/bin:/bin', RUNNER_TEMP=temp, R2_BUCKET_NAME=bucket,
+                           R2_ACCOUNT_ID='a' * 32, AWS_ACCESS_KEY_ID='sample', AWS_SECRET_ACCESS_KEY='sample')
+                result = subprocess.run(['bash', '-c', step['run']], env=env, capture_output=True, text=True)
+                assert (result.returncode == 0) == allowed, result.stderr
+                assert request.exists() == allowed
+                if allowed:
+                    args = shlex.split(request.read_text())
+                    if step is auth_step:
+                        assert args[:3] == ['s3', 'presign', f's3://{bucket}/{key}']
+                        assert args[args.index('--expires-in') + 1] == '600'
+                    else:
+                        assert args[:2] == ['s3api', 'put-object']
+                        assert args[args.index('--key') + 1] == key
 validation_jobs = ('build', 'lint', 'build-test', 'instrumentation', 'release-smoke')
 for consumer in [android[name] for name in validation_jobs] + [capture_job, job, manual_job]:
     steps = consumer['steps']
@@ -230,7 +357,7 @@ for consumer in [android[name] for name in validation_jobs] + [capture_job, job,
     else:
         assert not saves and not writers
     for step in steps:
-        if step is not reader and step is not authorize and step not in writers:
+        if step is not reader and step is not authorize and step is not authorize_gmd and step not in writers:
             assert 'secrets.R2_' not in str(step)
 assert len(cache_drivers) == 1
 assert len(ci_restores) == 1
@@ -582,8 +709,20 @@ assert 'if' not in history
 assert build_steps.index(shallow) < build_steps.index(history)
 assert 'detect' in android['ci-gate-android']['needs']
 assert android['ci-gate-android']['if'] == 'always()'
+assert android['node']['needs'] == 'detect'
+assert 'node' in android['ci-gate-android']['needs']
+assert set(android['node']['strategy']['matrix']['abi']) == {'arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'}
 for native in validation_jobs:
-    assert android[native]['needs'] == 'detect'
+    if native in ('instrumentation', 'release-smoke'):
+        assert android[native]['needs'] == ['detect', 'node']
+        steps = android[native]['steps']
+        fetch, = (s for s in steps if s.get('with', {}).get('pattern') == 'node-jni-*')
+        build, = (s for s in steps if 'ORG_GRADLE_PROJECT_okouNodeJniDir' in s.get('env', {}))
+        assert steps.index(fetch) < steps.index(build)
+        assert fetch['with']['merge-multiple'] is True
+        assert fetch['with']['path'] == build['env']['ORG_GRADLE_PROJECT_okouNodeJniDir']
+    else:
+        assert android[native]['needs'] == 'detect'
 for sharded in ['build-test', 'instrumentation']:
     assert android[sharded]['strategy'] == {'fail-fast': False, 'matrix': {'shard': [0, 1, 2]}}
 jvm_steps = android['build-test']['steps']
@@ -748,6 +887,203 @@ exec sleep 30
         assert not (work / 'device').exists()
         assert not (work / 'output').exists()
 
+# Exercise the parallel instrumentation wrapper: process-group termination,
+# retry on truncated system image archives, warm-daemon reuse, SDK promotion,
+# and failure propagation across all three shards.
+for failure, expected in [
+    ('gradlew', 41), ('sdkmanager', 42), ('cancel', 143), ('cancel-restore', 143),
+    ('image-once', 143), ('image-always', 1), ('license', 1),
+]:
+    with tempfile.TemporaryDirectory() as temp:
+        work = Path(temp)
+        sdk = work / 'sdk'
+        for filename in ('android/scripts/test-instrumentation.sh', 'android/scripts/run-native-tests.py'):
+            (work / filename).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(root / filename, work / filename)
+        (work / 'android/scripts/release_avd.py').write_text(
+            'import os, pathlib, subprocess, sys\n'
+            'assert sys.argv[1:] == ["--restore-gmd"], sys.argv\n'
+            'pathlib.Path(os.environ["FIXTURE"], "restore.ready").touch()\n'
+            'subprocess.run(["sleep", "30"], check=True)\n')
+        (sdk / 'licenses').mkdir(parents=True)
+        (sdk / 'platform-tools').mkdir()
+        (sdk / 'platform-tools/adb').symlink_to('/bin/true')
+        for tool in (work / 'android/gradlew', sdk / 'cmdline-tools/13114758/bin/sdkmanager'):
+            tool.parent.mkdir(parents=True, exist_ok=True)
+            tool.write_text('''#!/usr/bin/env bash
+set -eu
+name=$(basename "$0")
+if [[ $name == gradlew && "${1:-}" == --stop ]]; then
+  touch "$FIXTURE/daemon.stopped"
+  exit 0
+fi
+if [[ $name == sdkmanager ]]; then
+  test "$ANDROID_HOME" != "$FIXTURE/sdk"
+  test "$ANDROID_SDK_ROOT" = "$ANDROID_HOME"
+  test "$1" = "--sdk_root=$ANDROID_HOME"
+  test "$2" = emulator
+  test "$3" = 'system-images;android-35;default;x86_64'
+  echo "$ANDROID_HOME" > "$FIXTURE/device-sdk"
+  code=42
+else
+  test "$ANDROID_HOME" = "$FIXTURE/sdk"
+  code=41
+fi
+if [[ -e $FIXTURE/$name.ready ]]; then
+  [[ $name == sdkmanager && $FAILURE == image-* && ! -e $ANDROID_HOME/x86_64-35_r09.zip ]] || exit 43
+  if [[ $FAILURE == image-once ]]; then exit 0; fi
+  mkdir "$FIXTURE/exhausted" || exit 43
+fi
+touch "$FIXTURE/$name.ready"
+until [[ -e $FIXTURE/gradlew.ready && -e $FIXTURE/sdkmanager.ready ]]; do sleep 0.01; done
+if [[ $FAILURE == "$name" ]]; then exit "$code"; fi
+if [[ $name == sdkmanager && $FAILURE == license ]]; then
+  echo 'Warning: License for package Android Emulator not accepted.' >&2
+  exit 1
+fi
+if [[ $name == sdkmanager && $FAILURE == image-* ]]; then
+  echo partial > "$ANDROID_HOME/x86_64-35_r09.zip"
+  echo 'Warning: An error occurred while preparing SDK package Android System Image: Error on ZipFile unknown archive.' >&2
+  exit 1
+fi
+if [[ $FAILURE == cancel-restore && $name == sdkmanager ]]; then exit 0; fi
+exec sleep 30
+''')
+            tool.chmod(0o755)
+        env = dict(os.environ, PATH=f"{work}:{os.environ['PATH']}", ANDROID_HOME=str(sdk),
+                   ANDROID_SDK_ROOT=str(sdk), FIXTURE=str(work), FAILURE=failure,
+                   SHARD_INDEX='0', SHARD_COUNT='3',
+                   GITHUB_OUTPUT=str(work / 'output'), OKOU_AVD_ROOT=str(work / 'device'))
+        with subprocess.Popen(['bash', '-ec', device_step['run']], cwd=work, env=env,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
+            try:
+                if failure.startswith('cancel') or failure == 'image-once':
+                    deadline = time.monotonic() + 5
+                    ready = 'sdkmanager' if failure == 'cancel' else 'restore'
+                    while not all((work / f'{name}.ready').exists() for name in ('gradlew', ready)):
+                        assert process.poll() is None and time.monotonic() < deadline, failure
+                        time.sleep(0.01)
+                    process.terminate()
+                output, _ = process.communicate(timeout=5)
+                assert process.returncode == expected, output
+                if failure == 'image-always':
+                    assert (work / 'exhausted').exists(), output
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+        assert (work / 'daemon.stopped').exists(), failure
+        assert not Path((work / 'device-sdk').read_text().strip()).exists()
+        assert not (work / 'device').exists()
+        assert not (work / 'output').exists()
+
+for shard in range(3):
+    for phase2_exit in (7, 0):
+        with tempfile.TemporaryDirectory() as temp:
+            work = Path(temp)
+            sdk = work / 'sdk'
+            for filename in ('android/scripts/test-instrumentation.sh', 'android/scripts/run-native-tests.py'):
+                (work / filename).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(root / filename, work / filename)
+            (work / 'android/scripts/release_avd.py').write_text('''import os, pathlib, sys
+log = pathlib.Path(os.environ["FIXTURE"], "avd-calls.log")
+with log.open("a", encoding="utf-8") as out:
+    out.write(" ".join(sys.argv[1:]) + "\\n")
+if sys.argv[1:] == ["--check-gmd-refresh"]:
+    with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as gh:
+        gh.write("refresh-avd=true\\n")
+''')
+            (sdk / 'licenses').mkdir(parents=True)
+            (sdk / 'platform-tools').mkdir()
+            (sdk / 'platform-tools/adb').symlink_to('/bin/true')
+            (sdk / 'emulator').mkdir(parents=True)
+            (sdk / 'emulator/stale-preinstalled').write_text('old')
+            sdkmanager = sdk / 'cmdline-tools/13114758/bin/sdkmanager'
+            sdkmanager.parent.mkdir(parents=True)
+            sdkmanager.write_text('''#!/usr/bin/env bash
+set -eu
+mkdir -p "$ANDROID_HOME/emulator" "$ANDROID_HOME/system-images/android-35/default/x86_64"
+echo fresh > "$ANDROID_HOME/emulator/fresh-emulator"
+echo img > "$ANDROID_HOME/system-images/android-35/default/x86_64/source.properties"
+''')
+            sdkmanager.chmod(0o755)
+            gradlew = work / 'android/gradlew'
+            gradlew.write_text('''#!/usr/bin/env bash
+set -eu
+if [[ "${1:-}" == --stop ]]; then
+  echo "--stop" >> "$FIXTURE/gradle-calls.log"
+  exit 0
+fi
+if [[ "${1:-}" == :app:pixel2Api35DebugAndroidTest ]]; then
+  test -f "$ANDROID_HOME/emulator/fresh-emulator"
+  test ! -e "$ANDROID_HOME/emulator/stale-preinstalled"
+  test -f "$ANDROID_HOME/system-images/android-35/default/x86_64/source.properties"
+  test -d "$ANDROID_AVD_HOME"
+  test "$ANDROID_AVD_HOME" = "$OKOU_AVD_ROOT/avd"
+  printf '%s\\n' "$@"
+  echo "phase2:$*" >> "$FIXTURE/gradle-calls.log"
+  exit "$PHASE2_EXIT"
+fi
+test -d "$ANDROID_AVD_HOME"
+test "$ANDROID_AVD_HOME" = "$OKOU_AVD_ROOT/avd"
+printf '%s\\n' "$@"
+echo "phase1:$*" >> "$FIXTURE/gradle-calls.log"
+''')
+            gradlew.chmod(0o755)
+            output_file = work / 'github-output'
+            extra_path = os.environ['PATH']
+            if shard == 0 and phase2_exit == 0:
+                stub_bin = work / 'bin'
+                stub_bin.mkdir()
+                real_rm = shutil.which('rm')
+                (stub_bin / 'sleep').symlink_to('/bin/true')
+                rm_stub = stub_bin / 'rm'
+                rm_stub.write_text(f'''#!/usr/bin/env bash
+if [[ "$*" == "-rf $OKOU_AVD_ROOT" && ! -e "$FIXTURE/rm-retried" ]]; then
+  touch "$FIXTURE/rm-retried"
+  echo "rm: cannot remove '$OKOU_AVD_ROOT': Directory not empty" >&2
+  exit 1
+fi
+exec {shlex.quote(real_rm)} "$@"
+''')
+                rm_stub.chmod(0o755)
+                extra_path = f"{stub_bin}{os.pathsep}{extra_path}"
+            env = dict(os.environ, PATH=extra_path, ANDROID_HOME=str(sdk), ANDROID_SDK_ROOT=str(sdk),
+                       FIXTURE=str(work), SHARD_INDEX=str(shard), SHARD_COUNT='3',
+                       PHASE2_EXIT=str(phase2_exit),
+                       OKOU_AVD_ROOT=str(work / 'okou-gmd'), GITHUB_OUTPUT=str(output_file))
+            result = subprocess.run(['bash', '-ec', device_step['run']], cwd=work, env=env,
+                                    text=True, capture_output=True)
+            assert result.returncode == phase2_exit, result.stderr
+            if shard == 0 and phase2_exit == 0:
+                assert (work / 'rm-retried').exists()
+            calls = (work / 'gradle-calls.log').read_text().splitlines()
+            expected_phase1 = (
+                ':app:assembleDebug :app:packageDebugAndroidTest --stacktrace --console=plain'
+                if shard == 2 else
+                ':app:packageDebug :app:packageDebugAndroidTest --stacktrace --console=plain'
+            )
+            expected_phase2 = (
+                ':app:pixel2Api35DebugAndroidTest '
+                '-Pandroid.testInstrumentationRunnerArguments.filter=ai.okou.android.DeviceShardFilter '
+                f'-Pandroid.testInstrumentationRunnerArguments.okouShardIndex={shard} '
+                '-Pandroid.testInstrumentationRunnerArguments.okouShardCount=3 '
+                '-Pandroid.testoptions.manageddevices.emulator.gpu=swiftshader_indirect '
+                '--stacktrace --console=plain'
+            )
+            assert calls == [f'phase1:{expected_phase1}', f'phase2:{expected_phase2}', '--stop'], calls
+            assert '--no-daemon' not in calls[0] and '--no-daemon' not in calls[1], calls
+            gradle_log = (work / 'android/build/reports/instrumentation/gradle.log').read_text()
+            assert ':app:packageDebugAndroidTest' in gradle_log and ':app:pixel2Api35DebugAndroidTest' in gradle_log
+            assert (work / 'android/build/reports/instrumentation/logcat/adb.log').is_file()
+            avd_calls = (work / 'avd-calls.log').read_text().splitlines()
+            if phase2_exit == 0:
+                assert avd_calls == ['--restore-gmd', '--check-gmd-refresh'], avd_calls
+                assert output_file.read_text() == 'refresh-avd=true\n'
+            else:
+                assert avd_calls == ['--restore-gmd'], avd_calls
+                assert not output_file.exists()
+            assert not (work / 'okou-gmd').exists()
+
 with tempfile.TemporaryDirectory() as temp:
     work = Path(temp)
     scripts = work / 'scripts'
@@ -755,6 +1091,7 @@ with tempfile.TemporaryDirectory() as temp:
     shutil.copyfile(root / 'android/scripts/check.sh', scripts / 'check.sh')
     shutil.copyfile(root / 'android/scripts/gradle.sh', scripts / 'gradle.sh')
     shutil.copyfile(root / 'android/scripts/run-native-tests.py', scripts / 'run-native-tests.py')
+    shutil.copyfile(root / 'android/scripts/test-instrumentation.sh', scripts / 'test-instrumentation.sh')
     (work / 'platform-tools').mkdir()
     (work / 'platform-tools/adb').symlink_to('/bin/true')
     python = work / 'python3'
@@ -782,8 +1119,8 @@ fi
                                 text=True, capture_output=True)
         assert result.returncode == 7, result.stderr
         assert result.stdout.splitlines() == [':app:testDebugUnitTest', *args], result.stdout
-        # The device wrapper and tee must preserve Gradle failures on every shard.
-        result = subprocess.run(['bash', '-c', device_step['run']], cwd=work, env=shard_env,
+        # Local test-instrumentation.sh (without --install-emulator) preserves single-invocation --no-daemon and failures.
+        result = subprocess.run(['bash', 'scripts/test-instrumentation.sh'], cwd=work, env=shard_env,
                                 text=True, capture_output=True)
         assert result.returncode == 7, result.stderr
         assert (work / 'build/reports/instrumentation/gradle.log').read_text() == result.stdout
@@ -827,7 +1164,7 @@ fi
     ]:
         result = subprocess.run(['bash', '-c', step['run']], cwd=work, env=ci_env, text=True, capture_output=True)
         assert result.returncode == 7, result.stderr
-        assert result.stdout.splitlines() == [*expected, '--no-daemon', '--parallel', '--stacktrace'], result.stdout
+        assert result.stdout.splitlines() == [*expected, '--no-daemon', '--stacktrace'], result.stdout
     local = subprocess.check_output(['bash', 'scripts/check.sh'], cwd=work, env=env, text=True).splitlines()
     assert local[:2] == script_checks, local
     assert local[2] in {
@@ -888,9 +1225,10 @@ print(os.environ['QUEUED_BRANCH'])
     assert failed.returncode != 0, failed.stderr
 
     gate_env = dict(IS_RELEASE='false', DETECT='success',
-                    NEEDED='true', BUILD='success', LINT='success', JVM='success',
+                    NEEDED='true', BUILD='success', LINT='success', JVM='success', NODE='success',
                     INSTRUMENTATION='success', RELEASE_SMOKE='success')
-    skipped = dict(BUILD='skipped', LINT='skipped', JVM='skipped', INSTRUMENTATION='skipped', RELEASE_SMOKE='skipped')
+    skipped = dict(BUILD='skipped', LINT='skipped', JVM='skipped', NODE='skipped',
+                   INSTRUMENTATION='skipped', RELEASE_SMOKE='skipped')
     for values, passed in [
         ({}, True),
         (skipped | {'IS_RELEASE': 'true', 'NEEDED': ''}, True),
@@ -902,6 +1240,8 @@ print(os.environ['QUEUED_BRANCH'])
         ({'BUILD': 'failure'}, False),
         ({'LINT': 'failure'}, False),
         ({'JVM': 'failure'}, False),
+        ({'NODE': 'failure'}, False),
+        ({'NODE': 'skipped'}, False),
         ({'INSTRUMENTATION': 'cancelled'}, False),
         ({'INSTRUMENTATION': 'skipped'}, False),
         ({'RELEASE_SMOKE': 'failure'}, False),

@@ -211,22 +211,6 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
     }
 
     @Test
-    fun bulkSendConfirmationRechecksSwitchAndAbortsWithoutSendingWhenDisabled() =
-        withBatch(waitFor = hasText("Quarterly follow-up")) { fixture ->
-            checkbox(firstMailId).performClick()
-            checkbox(secondMailId).performClick()
-            panelText("Send 2").performClick()
-
-            text("Send 2 emails?").assertIsDisplayed()
-            text("Each email will be sent separately.").assertIsDisplayed()
-
-            fixture.batchEnabled = false
-            dialogAction("Send 2").performClick()
-            compose.waitUntilDoesNotExist(hasTestTag("mail-review-panel"), 10_000)
-            onIdle { assertTrue(fixture.batchSends.isEmpty()) }
-        }
-
-    @Test
     fun bulkSendReportsPartialSentAndQueuedOutcomeAndUpdatesSelection() =
         withBatch(
             waitFor = hasText("Quarterly follow-up"),
@@ -340,7 +324,7 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
         }
 
     @Test
-    fun bulkSendConfirmationSurfacesSwitchCheckFailureWithoutSending() =
+    fun bulkSendConfirmationSurfacesGmailReviewCheckFailureWithoutSending() =
         withBatch(waitFor = hasText("Quarterly follow-up")) { fixture ->
             checkbox(firstMailId).performClick()
             panelText("Send 1").performClick()
@@ -539,7 +523,6 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
         block: (Fixture) -> Unit,
     ) =
         withMailFixture(
-            batchEnabled = true,
             draft = draft,
             moreDrafts = moreDrafts,
             keyboard = keyboard,

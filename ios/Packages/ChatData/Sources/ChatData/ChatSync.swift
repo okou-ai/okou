@@ -69,11 +69,24 @@ public actor ChatSync {
   public func cachedThreadList(
     newerThan sequence: Int? = nil, excluding cursor: ChatCacheCursor? = nil
   ) async -> ThreadList? {
+    await restoreThreadList(newerThan: sequence, excluding: cursor)?.list
+  }
+
+  /// Keep the decoded input only until the first foreground refresh.
+  public struct ThreadListSeed: Sendable {
+    fileprivate let owner: ChatSync
+    fileprivate let state: ThreadListState
+  }
+
+  public func restoreThreadList(
+    newerThan sequence: Int? = nil, excluding cursor: ChatCacheCursor? = nil
+  ) async -> (list: ThreadList, seed: ThreadListSeed)? {
     guard var cached = await readCachedThreadList(newerThan: sequence, excluding: cursor) else {
       return nil
     }
     let unavailable = await threadAbsences(confirmed: true)
-    return cached.list(unavailable: unavailable, persisted: true)
+    let list = cached.list(unavailable: unavailable, persisted: true)
+    return (list, ThreadListSeed(owner: self, state: cached))
   }
 
   public func cachedHistory(threadID: String) async -> ChatHistory? {
@@ -116,8 +129,9 @@ extension ChatSync {
   }
 
   /// Synchronize list metadata independently of unread and running-state reads.
-  public func threadList() async throws -> ThreadList {
-    try await synchronizeThreadList(requirePersistence: false)
+  public func threadList(reusing seed: ThreadListSeed? = nil) async throws -> ThreadList {
+    try await synchronizeThreadList(
+      requirePersistence: false, reusing: seed?.owner === self ? seed?.state : nil)
   }
 
   /// Cache navigation without fetching indicators or marking any conversation read.
@@ -125,8 +139,10 @@ extension ChatSync {
     _ = try await synchronizeThreadList(requirePersistence: true)
   }
 
-  private func synchronizeThreadList(requirePersistence: Bool) async throws -> ThreadList {
-    let cached = await readCachedThreadList()
+  private func synchronizeThreadList(
+    requirePersistence: Bool, reusing restored: ThreadListState? = nil
+  ) async throws -> ThreadList {
+    let cached = await readCachedThreadList(reusing: restored)
     var state: ThreadListState
     let baseline: ChatCacheCursor?
     if let cached {
@@ -164,7 +180,7 @@ extension ChatSync {
       persisted = try await persistThreadList(
         &state, startingAt: baseline ?? ChatCacheCursor(eventID: nil, seqID: 0),
         previouslyListed: previousIDs, deletions: deletedIDs)
-      if let durable = await readCachedThreadList(newerThan: persisted ? state.cursor.seqID : nil) {
+      if let durable = await readCachedThreadList(reusing: persisted ? state : nil) {
         state = durable
         if !persisted { deletedIDs.removeAll() }
         persisted = true
@@ -222,15 +238,13 @@ extension ChatSync {
     }
     let result: Indicators = try await client.request("/api/indicators")
     try Task.checkCancellation()
-    let threads = await cachedThreads() ?? []
-    try Task.checkCancellation()
     guard indicatorState.accepts(localRequest) else {
       guard let current = await cachedIndicators() else { throw CancellationError() }
       return current.indicators
     }
     if let request, let cache {
       do {
-        let saved = try await cache.saveIndicators(result, threads: threads, request: request)
+        let saved = try await cache.saveIndicators(result, request: request)
         if !saved {
           // A newer request or confirmed mutation won in the other process.
           guard let current = try await cache.loadIndicators() else { throw CancellationError() }
@@ -242,7 +256,7 @@ extension ChatSync {
       } catch { logIndicatorCacheFailure(error) }
     }
     try Task.checkCancellation()
-    guard indicatorState.save(result, threads: threads, request: localRequest) else {
+    guard indicatorState.save(result, request: localRequest) else {
       guard let current = await cachedIndicators() else { throw CancellationError() }
       return current.indicators
     }
@@ -313,17 +327,7 @@ extension ChatSync {
     guard let cache else { return }
     let ids = Array(Set(threadIDs)).sorted()
     guard !ids.isEmpty else { return }
-    var cursors: [String: EventCursor] = [:]
-    for id in ids {
-      try Task.checkCancellation()
-      if let memory = histories[id] {
-        cursors[id] = memory.cursor
-      } else if let cursor = try await cache.loadHistoryCursor(
-        threadID: id, schemaVersion: chatEventSchemaVersion)
-      {
-        cursors[id] = EventCursor(lastEventId: cursor.eventID, lastSeqId: cursor.seqID)
-      }
-    }
+    let cursors = try await warmingCursors(for: ids, cache: cache)
     let body = try JSONSerialization.data(
       withJSONObject: ids.map { [$0, cursors[$0]?.lastSeqId ?? 0] as [Any] })
     let data = try await client.data("/api/chat/events/catch-up", method: "POST", body: body).data
@@ -389,6 +393,35 @@ extension ChatSync {
       // An unsuccessful speculative write must not fill memory with unopened conversations.
       if histories[id] != nil { histories[id] = next }
     }
+  }
+
+  private func warmingCursors(for ids: [String], cache: ChatCache) async throws
+    -> [String: EventCursor]
+  {
+    var cursors = [String: EventCursor](minimumCapacity: ids.count)
+    var missing: [String] = []
+    for id in ids {
+      try Task.checkCancellation()
+      if let cursor = histories[id]?.cursor {
+        cursors[id] = cursor
+      } else {
+        missing.append(id)
+      }
+    }
+
+    // Release the cache actor between batches so foreground reads can overtake warming.
+    var remaining = missing[...]
+    while !remaining.isEmpty {
+      let batch = remaining.prefix(100)
+      let stored = try await cache.loadHistoryCursorBatch(
+        threadIDs: batch, schemaVersion: chatEventSchemaVersion)
+      try Task.checkCancellation()
+      for (id, cursor) in stored {
+        cursors[id] = EventCursor(lastEventId: cursor.eventID, lastSeqId: cursor.seqID)
+      }
+      remaining = remaining.dropFirst(batch.count)
+    }
+    return cursors
   }
 
   public func activitySummary(threadID: String, runID: String) async throws -> ChatActivitySummary {

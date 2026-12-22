@@ -470,7 +470,12 @@ test("org-members-tab-027 Alice relinquishes her own admin role after reviewing 
     return actor;
   };
   context.mocks.api(orgContract.get, ({ request, respond }) => {
-    return respond(200, { ...workspace, role: actorFor(request).role });
+    return respond(200, {
+      ...workspace,
+      role: actorFor(request).role,
+      tier: "pro",
+      computerLimit: 5,
+    });
   });
   context.mocks.api(orgMembersContract.members, ({ request, respond }) => {
     return respond(200, {
@@ -603,7 +608,6 @@ function fundedPackage() {
     return respond(200, {
       tier: "pro",
       currentPeriodEnd: null,
-      supportsMemberAdditions: true,
       allocations: [
         {
           id: "8c5fc10a-fd37-4a31-95c9-0644fc71a918",

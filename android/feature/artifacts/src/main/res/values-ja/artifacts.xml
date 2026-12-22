@@ -27,6 +27,7 @@
     <string name="artifact_catalog_load_failed">現在は成果物を読み込めません</string>
     <string name="artifact_catalog_refresh_failed">現在は更新できません。読み込み済みの成果物を表示しています。</string>
     <string name="artifact_catalog_page_failed">現在はこれ以上読み込めません</string>
+    <string name="artifact_preview_loading_more">続きの成果物を読み込み中…</string>
     <string name="chat_resources_load_failed">現在はチャットの資料を読み込めません</string>
     <string name="artifact_catalog_access_denied">この成果物カタログにアクセスする権限がありません</string>
     <string name="artifact_catalog_missing">この成果物カタログは利用できなくなりました</string>
@@ -100,6 +101,11 @@
     <string name="artifact_zip_too_large">32 MB を超えるアーカイブはプレビューできません</string>
     <string name="artifact_zip_invalid">このアーカイブを開けませんでした</string>
     <string name="artifact_zip_too_many_entries">ファイル数が多すぎるためプレビューできません</string>
+    <string name="artifact_zip_entry_encrypted">このファイルは暗号化されているためプレビューできません</string>
+    <string name="artifact_zip_entry_too_large">サイズが大きすぎるためプレビューできません</string>
+    <string name="artifact_zip_entry_unsafe">このファイルは安全にプレビューできません</string>
+    <string name="artifact_zip_entry_load_failed">このファイルを開けませんでした</string>
+    <string name="artifact_zip_back">アーカイブに戻る</string>
     <string name="artifact_text_truncated_of_total_exportable">%2$s 中の先頭 %1$s を表示しています。すべて見るにはファイルを保存するか開いてください。</string>
     <string name="artifact_text_truncated_of_total">%2$s 中の先頭 %1$s を表示しています。</string>
     <string name="artifact_text_truncated_exportable">先頭 %1$s を表示しています。すべて見るにはファイルを保存するか開いてください。</string>

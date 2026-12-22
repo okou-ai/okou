@@ -2,6 +2,9 @@ package ai.okou.android.settings
 
 import ai.okou.android.MemorySnapshotClock
 import ai.okou.android.TimedLruSnapshots
+import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.CoalescedRead
+import ai.okou.android.api.isAccessDeniedFailure
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -47,9 +50,49 @@ class ModelUsageSettings(
     private var visible = false
     private var foreground = true
     private val reader =
-        SettingsReadController(scope, { authorized() && visible && foreground }, onSessionFailure) {
-            mutable.update { it.copy(data = it.data.withoutActiveRead()) }
-        }
+        CoalescedRead(
+            scope = scope,
+            canRead = { authorized() && visible && foreground && mutable.value.timezone != null },
+            onStart = {
+                val current = mutable.value
+                val timezone = current.timezone
+                if (timezone != null) {
+                    val stale =
+                        snapshots.getFresh(ModelUsageQuery(current.selectedRange, timezone)) == null
+                    mutable.update { it.copy(data = it.data.startingRead(clock, stale)) }
+                }
+            },
+            read = {
+                val current = mutable.value
+                val timezone = current.timezone
+                if (timezone == null) {
+                    null
+                } else {
+                    val query = ModelUsageQuery(current.selectedRange, timezone)
+                    query to service.subscriptionTokenUsage(query.range, query.timezone)
+                }
+            },
+            onSuccess = { (query, result) ->
+                snapshots.put(query, result)
+                mutable.update { it.copy(data = SettingsRead(result)) }
+            },
+            onFailure = { error, denied ->
+                if ((error as? ApiFailure.Http)?.status == 404) {
+                    snapshots.clear()
+                    mutable.value = ModelUsageState()
+                    onSwitchDisabled()
+                } else {
+                    if (denied) snapshots.clear()
+                    val failed = mutable.value.data.failedRead(denied)
+                    mutable.update { it.copy(data = failed) }
+                }
+            },
+            onFinish = { mutable.update { it.copy(data = it.data.withoutActiveRead()) } },
+            onSessionFailure = onSessionFailure,
+            isAccessDenied = {
+                it.isAccessDeniedFailure() || it is ApiFailure.Http && it.status == 404
+            },
+        )
 
     fun show(timezone: String, foreground: Boolean = true) {
         if (visible) {
@@ -68,7 +111,7 @@ class ModelUsageSettings(
                 timezone = timezone,
                 data = if (fresh != null) SettingsRead(fresh) else SettingsRead(),
             )
-        if (foreground) refresh(query)
+        if (foreground) reader.join()
     }
 
     fun setForeground(active: Boolean) {
@@ -76,9 +119,7 @@ class ModelUsageSettings(
         foreground = active
         if (!visible) return
         if (active) {
-            val current = mutable.value
-            val tz = current.timezone ?: return
-            refresh(ModelUsageQuery(current.selectedRange, tz))
+            reader.join()
         } else {
             reader.cancel()
         }
@@ -100,7 +141,7 @@ class ModelUsageSettings(
                 timezone = timezone,
                 data = if (fresh != null) SettingsRead(fresh) else SettingsRead(),
             )
-        if (foreground) refresh(query)
+        if (foreground) reader.join()
     }
 
     fun selectRange(range: ModelUsageRange) {
@@ -116,7 +157,7 @@ class ModelUsageSettings(
                 timezone = tz,
                 data = if (fresh != null) SettingsRead(fresh) else SettingsRead(),
             )
-        if (visible && foreground && query != null) refresh(query)
+        if (visible && foreground && query != null) reader.join()
     }
 
     fun hide() {
@@ -144,10 +185,7 @@ class ModelUsageSettings(
     }
 
     fun refreshIfVisible() {
-        reader.invalidate {
-            val current = mutable.value
-            current.timezone?.let { refresh(ModelUsageQuery(current.selectedRange, it)) }
-        }
+        reader.refresh()
     }
 
     fun synchronizeAfterSessionFailure() {
@@ -159,30 +197,6 @@ class ModelUsageSettings(
         reader.cancel()
         snapshots.clear()
         mutable.value = ModelUsageState()
-    }
-
-    private fun refresh(query: ModelUsageQuery) {
-        reader.start(
-            onStart = {
-                val stale = snapshots.getFresh(query) == null
-                mutable.update { it.copy(data = it.data.startingRead(clock, stale)) }
-            },
-            read = { service.subscriptionTokenUsage(query.range, query.timezone) },
-            onSuccess = { result ->
-                snapshots.put(query, result)
-                mutable.update { it.copy(data = SettingsRead(result)) }
-            },
-            onFailure = { denied ->
-                if (denied) snapshots.clear()
-                val failed = mutable.value.data.failedRead(denied)
-                mutable.update { it.copy(data = failed) }
-            },
-            onNotFound = {
-                snapshots.clear()
-                mutable.value = ModelUsageState()
-                onSwitchDisabled()
-            },
-        )
     }
 
     companion object {

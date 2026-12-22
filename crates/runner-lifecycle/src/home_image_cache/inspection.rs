@@ -2,7 +2,7 @@ use super::entry::is_cache_key_name;
 use super::fs::{
     cache_entry_dir_is_dir, entry_file_type_is_dir, is_home_tmp_path_name, measured_entry_bytes,
 };
-use super::metadata::validate_current_image_identity;
+use super::metadata::{MetadataReader, validate_current_image_identity};
 use super::types::{
     CacheBudget, FsStats, HomeImageCacheInspection, HomeImageCacheInspectionEntry,
     HomeImageCacheInspectionStatus, HomeImageCacheInspectionSummary,
@@ -23,6 +23,7 @@ impl HomeImageCache {
             }
             Err(e) => return Err(e.into()),
         };
+        let mut scan = MetadataReader::scan();
         while let Some(entry) = reader.next_entry().await? {
             if !entry_file_type_is_dir(&entry).await? {
                 continue;
@@ -33,10 +34,11 @@ impl HomeImageCache {
             if !is_cache_key_name(&key) {
                 continue;
             }
-            if let Some(entry) = self.inspect_entry(key, entry.path()).await? {
+            if let Some(entry) = self.inspect_entry(key, entry.path(), &mut scan).await? {
                 entries.push(entry);
             }
         }
+        scan.warn_missing_fingerprints();
         entries.sort_unstable_by(|a, b| a.cache_key.cmp(&b.cache_key));
         let allocated = if entries
             .iter()
@@ -93,6 +95,7 @@ impl HomeImageCache {
         &self,
         key: String,
         dir: PathBuf,
+        scan: &mut MetadataReader,
     ) -> LifecycleResult<Option<HomeImageCacheInspectionEntry>> {
         let guard = match runner_host::lock::try_acquire_or_busy(self.entry_lock_path(&key)).await {
             Ok(runner_host::lock::TryLock::Acquired(guard)) => guard,
@@ -104,7 +107,7 @@ impl HomeImageCache {
         if !cache_entry_dir_is_dir(&dir).await? {
             return Ok(None);
         }
-        let metadata = match self.read_metadata_file(&dir.join("metadata.json")).await {
+        let metadata = match scan.read(&dir.join("metadata.json")).await {
             Ok(value) => Some(value),
             Err(LifecycleError::Internal(_)) => None,
             Err(LifecycleError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -158,11 +161,11 @@ impl HomeImageCache {
         result.temporary_allocated_bytes = temporary.allocated_bytes;
         result.storage_count = metadata
             .as_ref()
-            .map(|m| m.storage_fingerprints.storages.len())
+            .map(|m| m.business.storage_fingerprints.storages.len())
             .unwrap_or(0);
         result.artifact_count = metadata
             .as_ref()
-            .map(|m| m.storage_fingerprints.artifacts.len())
+            .map(|m| m.business.storage_fingerprints.artifacts.len())
             .unwrap_or(0);
         drop(guard);
         Ok(Some(result))

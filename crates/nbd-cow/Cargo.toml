@@ -1,6 +1,6 @@
 [package]
 name = "nbd-cow"
-version = "0.5.40"
+version = "0.5.41"
 edition.workspace = true
 
 [[bin]]

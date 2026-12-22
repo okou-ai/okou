@@ -9,8 +9,11 @@ the [shared adaptive panel](../shared/components.md#menus-panels-and-confirmatio
 Promote a trusted single-draft or enabled batch link in its own top-level
 paragraph to a full-width
 [conversation resource card](conversation-cards.md#conversation-resource-cards)
-(mail icon or provider mark, draft subject or batch title, recipients + status
-for single drafts, or email count + sent/queued/bounced summary for batches).
+with a mail icon or provider mark. Single drafts show the subject, recipients
+and status. Batches use a 40dp tile with the shared provider logo or a mail
+icon for mixed or unavailable providers. Pair the batch title with `Review N drafts`
+while all members are drafts, then show delivery progress. Wrap the summary
+below the title when they no longer fit together.
 Keep links inside prose, lists, quotes, and tables inline while opening the
 same native review on tap.
 
@@ -169,7 +172,8 @@ visible; Back returns to the batch at the same scroll position and row focus
   and reloading Gmail inline images/previews whenever Gmail replaces the draft
   message. Open previewable attachments (images, PDFs, video, audio, and
   UTF-8 text/Markdown/JSON/CSV/TSV/log files up to `256 KiB`) in the full-screen
-  local viewer above the modal (`Open with`, `Share file`/`Share image`, and
+  local viewer above the modal ([Image details](artifacts-and-viewers.md#image-viewer)
+  for images, `Open with`, `Share file`/`Share image`, and
   `Save file`/`Save image` once ready); keep unpreviewable or oversized files in
   the adaptive panel (`Save` and `Open with`, reserving `Preview unavailable`
   for unreadable files). Offer

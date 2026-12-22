@@ -2,15 +2,14 @@ import { mkdir, rm, writeFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import process from "node:process";
-import { bundleWorker } from "./worker-modules.mjs";
+import { bundleApnsTransport, bundleWorker } from "./worker-modules.mjs";
 import { workerSchemas } from "./worker-schemas.mjs";
 import { builtins } from "./worker-build-options.mjs";
 
 const apiRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const outputDirectory = resolve(apiRoot, "dist-worker");
 
-// This is separate from Vite/Vercel: only the Worker artifact replaces
-// unsupported image/native PostgreSQL/React email rendering operations.
+// Replace image, native PostgreSQL and React email operations unsupported by Workers.
 // All routes still come from the production app imported by src/worker.ts.
 await rm(outputDirectory, { recursive: true, force: true });
 await mkdir(outputDirectory, { recursive: true });
@@ -46,7 +45,8 @@ try {
     );
   }
 
-  for (const output of result.outputFiles) {
+  const apns = await bundleApnsTransport(apiRoot);
+  for (const output of [...result.outputFiles, ...apns.outputFiles]) {
     await writeFile(output.path, output.contents);
   }
   await writeFile(

@@ -216,35 +216,29 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
       });
       await setup.cancelRun(third.runId);
 
-      const [firstRun, secondRun, thirdRun, projectedEvents] =
-        await Promise.all([
-          setup.readRunOutcome(first.threadId, first.runId),
-          setup.readRunOutcome(first.threadId, second.runId),
-          setup.readRunOutcome(first.threadId, third.runId),
-          (async () => {
-            signIn(setup.actor);
-            return await readProjectedChatEvents(context, {
-              threadId: first.threadId,
-              headers: SESSION_HEADERS,
-            });
-          })(),
-        ]);
-
-      expect(firstRun.status).toBe("cancelled");
-      expect(secondRun.status).toBe("cancelled");
-      expect(thirdRun.status).toBe("cancelled");
-
-      const cancelledEvents = projectedEvents.filter((event) => {
-        return event.eventType === "run.cancelled";
+      signIn(setup.actor);
+      const projectedEvents = await readProjectedChatEvents(context, {
+        threadId: first.threadId,
+        headers: SESSION_HEADERS,
       });
-      expect(cancelledEvents).toHaveLength(3);
+      const terminalEvents = projectedEvents.filter((event) => {
+        return (
+          event.eventType === "run.cancelled" ||
+          event.eventType === "run.completed" ||
+          event.eventType === "run.failed"
+        );
+      });
+      expect(terminalEvents).toHaveLength(3);
       for (const runId of [first.runId, second.runId, third.runId]) {
-        const match = cancelledEvents.find((event) => {
+        const match = terminalEvents.find((event) => {
           return event.runId === runId;
         });
-        expect(match?.runLifecycleEvent).toBe("cancelled");
+        expect(match).toMatchObject({
+          eventType: "run.cancelled",
+          runLifecycleEvent: "cancelled",
+        });
       }
-      const thirdEvent = cancelledEvents.find((event) => {
+      const thirdEvent = terminalEvents.find((event) => {
         return event.runId === third.runId;
       });
       expect(thirdEvent?.content).toBe("Run cancelled");

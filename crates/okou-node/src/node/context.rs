@@ -5,14 +5,15 @@ use std::sync::{Arc, Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
+use tokio_util::task::TaskTracker;
 
 use crate::directories::DirectoryBrowser;
-use crate::node::fs_search::WorkspaceFileIndex;
 use crate::node::shell::ShellEnv;
 use crate::node::ticket::{TicketClaims, TicketError, TicketKeys, now_unix};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeKind {
+    Android,
     Desktop,
     Standalone,
     Sandbox,
@@ -21,6 +22,7 @@ pub enum NodeKind {
 impl NodeKind {
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Android => "android",
             Self::Sandbox => "sandbox",
             Self::Desktop => "desktop",
             Self::Standalone => "standalone",
@@ -49,15 +51,69 @@ pub struct NodeState {
     pub permissions: Option<Permissions>,
 }
 
+/// A Desktop update may start only after the last connection, detached
+/// terminal and script have finished. Close admission under the same lock
+/// that counts activity so a new connection cannot race updateReady.
+#[derive(Default)]
+pub(super) struct UpdateWindow {
+    state: Mutex<UpdateState>,
+    pub ready: tokio::sync::Notify,
+}
+
+#[derive(Default)]
+struct UpdateState {
+    active: usize,
+    preparing: bool,
+}
+
+pub(super) struct Activity(Arc<UpdateWindow>);
+
+impl UpdateWindow {
+    pub fn enter(self: &Arc<Self>) -> Option<Activity> {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if state.preparing && state.active == 0 {
+            return None;
+        }
+        state.active += 1;
+        Some(Activity(self.clone()))
+    }
+
+    pub fn prepare(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if !state.preparing && state.active == 0 {
+            self.ready.notify_one();
+        }
+        state.preparing = true;
+    }
+}
+
+impl Drop for Activity {
+    fn drop(&mut self) {
+        let mut state = self.0.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.active -= 1;
+        if state.preparing && state.active == 0 {
+            self.0.ready.notify_one();
+        }
+    }
+}
+
 pub struct NodeContext {
+    pub(super) updates: Arc<UpdateWindow>,
+    pub(super) handlers: super::embedded::Handlers,
+    // Connections can outlive their accept loop during relay credential renewal.
+    pub(super) tunnel_tasks: TaskTracker,
     pub(super) thread_services: std::sync::OnceLock<Arc<super::sandbox::Services>>,
+    pub(super) chrome: super::chrome::Hub,
     pub kind: NodeKind,
     pub desktop_version: Option<String>,
     pub keys: Arc<TicketKeys>,
     pub directories: Arc<DirectoryBrowser>,
-    pub fs_index: Arc<WorkspaceFileIndex>,
+    #[cfg(not(target_os = "android"))]
+    pub fs_index: Arc<super::fs_search::WorkspaceFileIndex>,
     pub(super) terminals: super::terminal::Hub,
     pub(crate) native_screen: watch::Sender<bool>,
+    #[cfg(target_os = "macos")]
+    pub(crate) screen_check: std::sync::OnceLock<crate::doctor::mac::ScreenChecks>,
     shell_env: Arc<tokio::sync::OnceCell<Arc<ShellEnv>>>,
     state: RwLock<NodeState>,
     revoke: Mutex<CancellationToken>,
@@ -65,7 +121,7 @@ pub struct NodeContext {
     pub(super) agent_revocations: watch::Sender<()>,
     pub(super) resources: Arc<super::resources::Resources>,
     goaway: watch::Sender<Option<String>>,
-    shutdown: CancellationToken,
+    pub(super) shutdown: CancellationToken,
     clock: Arc<dyn Fn() -> u64 + Send + Sync>,
 }
 
@@ -86,17 +142,33 @@ impl NodeContext {
         options: NodeContextOptions,
         clock: Arc<dyn Fn() -> u64 + Send + Sync>,
     ) -> Arc<Self> {
+        Self::with_handlers(options, clock, Default::default())
+    }
+
+    pub(super) fn with_handlers(
+        options: NodeContextOptions,
+        clock: Arc<dyn Fn() -> u64 + Send + Sync>,
+        handlers: super::embedded::Handlers,
+    ) -> Arc<Self> {
         let (goaway, _) = watch::channel(None);
         let shutdown = CancellationToken::new();
+        let updates = Arc::new(UpdateWindow::default());
         Arc::new(Self {
+            handlers,
+            tunnel_tasks: TaskTracker::new(),
             thread_services: Default::default(),
+            chrome: Default::default(),
             kind: options.kind,
             desktop_version: options.desktop_version,
             keys: options.keys,
             directories: options.directories,
+            #[cfg(not(target_os = "android"))]
             fs_index: Default::default(),
-            terminals: Default::default(),
+            terminals: super::terminal::Hub::new(updates.clone()),
+            updates,
             native_screen: watch::channel(false).0,
+            #[cfg(target_os = "macos")]
+            screen_check: Default::default(),
             shell_env: Default::default(),
             state: RwLock::new(NodeState {
                 node_id: options.node_id,
@@ -157,9 +229,23 @@ impl NodeContext {
         let Some(node_id) = self.node_id() else {
             return Err(TicketError::Invalid);
         };
-        self.keys
+        let claims = self
+            .keys
             .verify_with_clock(ticket, &node_id, || self.now_unix())
-            .await
+            .await?;
+        // Apply this to both Hello and Reauth. Interactive tickets skip the
+        // agent grant counters, and shared members have separate authority.
+        if self.kind == NodeKind::Android
+            && (claims.owner
+                || claims.bridge.is_some()
+                || claims
+                    .access_version
+                    .as_ref()
+                    .is_none_or(|v| v.member_id.is_some()))
+        {
+            return Err(TicketError::Invalid);
+        }
+        Ok(claims)
     }
 
     /// Token that is cancelled when access is revoked or the node shuts down.
@@ -228,6 +314,9 @@ impl NodeContext {
     }
 
     pub fn services(&self) -> Vec<&'static str> {
+        if self.kind == NodeKind::Android {
+            return self.handlers.services();
+        }
         crate::node::registry::services()
     }
 }

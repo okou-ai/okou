@@ -7,6 +7,9 @@
 /* Privacy - Camera Usage Description */
 "NSCameraUsageDescription" = "当你拍照或扫描文稿并附加到消息时，Okou 会使用相机。";
 
+/* Privacy - Local Network Usage Description */
+"NSLocalNetworkUsageDescription" = "打开远程桌面或终端时，Okou 会通过本地网络直连你的电脑。";
+
 /* Privacy - Microphone Usage Description */
 "NSMicrophoneUsageDescription" = "当你用语音输入消息时，Okou 会使用麦克风。";
 

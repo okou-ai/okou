@@ -27,6 +27,7 @@
     <string name="artifact_catalog_load_failed">Impossibile caricare gli artefatti al momento</string>
     <string name="artifact_catalog_refresh_failed">Impossibile aggiornare al momento. Sono visibili gli artefatti già caricati.</string>
     <string name="artifact_catalog_page_failed">Impossibile caricare altro al momento</string>
+    <string name="artifact_preview_loading_more">Caricamento di altri risultati…</string>
     <string name="chat_resources_load_failed">Impossibile caricare le risorse della chat al momento</string>
     <string name="artifact_catalog_access_denied">Non hai accesso a questo catalogo di artefatti</string>
     <string name="artifact_catalog_missing">Questo catalogo di artefatti non è più disponibile</string>
@@ -104,6 +105,11 @@
     <string name="artifact_zip_too_large">Gli archivi superiori a 32 MB non possono essere visualizzati in anteprima</string>
     <string name="artifact_zip_invalid">Impossibile aprire questo archivio</string>
     <string name="artifact_zip_too_many_entries">Questo archivio contiene troppi file per l’anteprima</string>
+    <string name="artifact_zip_entry_encrypted">Questo file è crittografato e non può essere visualizzato in anteprima</string>
+    <string name="artifact_zip_entry_too_large">Questo file è troppo grande per l’anteprima</string>
+    <string name="artifact_zip_entry_unsafe">Impossibile visualizzare in anteprima questo file in sicurezza</string>
+    <string name="artifact_zip_entry_load_failed">Impossibile aprire questo file</string>
+    <string name="artifact_zip_back">Torna all’archivio</string>
     <string name="artifact_text_truncated_of_total_exportable">Visualizzazione dei primi %1$s di %2$s. Salva o apri il file per il contenuto completo.</string>
     <string name="artifact_text_truncated_of_total">Visualizzazione dei primi %1$s di %2$s.</string>
     <string name="artifact_text_truncated_exportable">Visualizzazione dei primi %1$s. Salva o apri il file per il contenuto completo.</string>

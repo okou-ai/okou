@@ -19,6 +19,7 @@ import { scheduleReleasedSlotPicks$ } from "../services/pick-chat-run.service";
 import {
   createAgentRunCompletion,
   type CompleteSideEffectsInput,
+  type CompletionSuccessResponse,
 } from "../services/agent-webhook-complete.service";
 import { createRunPhaseCallback } from "../services/run-phase-callback.service";
 import { warmCommittedMemoryPeers$ } from "../services/runner-memory-warm.service";
@@ -88,29 +89,47 @@ const phaseCallback = createRunPhaseCallback(completionIdentity$);
 
 const completeAgentRunRoute$ = command(
   async ({ get, set }, signal: AbortSignal) => {
-    const receivedAt = new Date(get(apiStartTime$));
     const bodyResult = await get(completeRequest$);
     signal.throwIfAborted();
     if (!bodyResult.ok) {
       return bodyResult.response;
     }
 
-    const body = bodyResult.data;
     const authorized = get(bodyResult.authorizedCompletion$);
     if (!authorized) {
       return unauthorizedRunMismatch;
     }
 
-    const result = await set(
-      authorized.completion.complete$,
-      { auth: authorized.auth, body },
-      signal,
-    );
-    if (result.status === 200 && result.sideEffects?.kind === "terminal") {
+    // Releasing the active slot can cause the Runner to stop the Guest before
+    // the terminal chat event is written. Keep both steps alive on disconnect.
+    const work = (async () => {
+      const result = await set(
+        authorized.completion.complete$,
+        { auth: authorized.auth, body: bodyResult.data },
+        signal,
+      );
+      if (result.status === 200) {
+        await set(dispatchCompletion$, result, signal);
+      }
+      return { status: result.status, body: result.body };
+    })();
+    waitUntil(settleIncludingAbort(work));
+    return work;
+  },
+);
+
+const dispatchCompletion$ = command(
+  async (
+    { get, set },
+    result: CompletionSuccessResponse,
+    signal: AbortSignal,
+  ) => {
+    if (result.sideEffects?.kind === "terminal") {
       const firstSuccessfulCompletion =
         result.sideEffects.firstTerminalTransition &&
         result.sideEffects.status === "completed";
       if (firstSuccessfulCompletion) {
+        const receivedAt = new Date(get(apiStartTime$));
         const telemetrySignal = AbortSignal.any([
           signal,
           AbortSignal.timeout(5000),
@@ -128,7 +147,7 @@ const completeAgentRunRoute$ = command(
         set(
           dispatchRunCallbacks$,
           {
-            runId: body.runId,
+            runId: result.sideEffects.runId,
             status: result.sideEffects.status,
             settleWorkflowAutomation: false,
             ...(result.sideEffects.runSnapshot
@@ -180,7 +199,7 @@ const completeAgentRunRoute$ = command(
           set(warmCommittedMemoryPeers$, result.memoryWarmSource, signal),
         );
       }
-    } else if (result.status === 200) {
+    } else {
       set(scheduleReleasedSlotPicks$, result.releasedSlots, signal);
       set(
         scheduleWorkflowProgress$,
@@ -202,11 +221,6 @@ const completeAgentRunRoute$ = command(
         );
       }
     }
-
-    return {
-      status: result.status,
-      body: result.body,
-    };
   },
 );
 

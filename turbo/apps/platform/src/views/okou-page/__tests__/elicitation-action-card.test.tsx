@@ -568,7 +568,7 @@ test("a failed run shows recovery in place of the pending question", async () =>
   expect(screen.queryByTestId("elicitation-action-card")).toBeNull();
 });
 
-test("skipping a question sends no partial answers and leaves a read-only reply", async () => {
+test("skipping all questions sends no partial answers and leaves a read-only reply", async () => {
   const requestId = crypto.randomUUID();
   const url = buildElicitationActionUrl({
     origin: ORIGIN,
@@ -598,11 +598,14 @@ test("skipping a question sends no partial answers and leaves a read-only reply"
   });
   const card = await screen.findByTestId("elicitation-action-card");
   const view = within(card);
-  await findEnabledButton("Skip this form", card);
+  await findEnabledButton("More options", card);
   click(view.getByText("Phone"));
   await fill(await view.findByLabelText("Notes"), "unsent");
   expect(view.getByText("Submit")).toBeInTheDocument();
-  click(await findEnabledButton("Skip this form", card));
+  await userEvent.click(await findEnabledButton("More options", card));
+  await userEvent.click(
+    await screen.findByText("Skip all", { selector: '[role="menuitem"]' }),
+  );
   const receipt = await sent.promise;
   expect(receipt.prompt).toContain(
     JSON.stringify({ elicitationId: requestId, action: "decline" }),
@@ -612,6 +615,79 @@ test("skipping a question sends no partial answers and leaves a read-only reply"
   await screen.findByText("Device", { selector: '[data-role="user"] dt' });
   expect(screen.getAllByText("Skipped", { selector: "dd" })).toHaveLength(2);
   expect(screen.queryByTestId("elicitation-action-card")).toBeNull();
+});
+
+test("a skipped question clears only its own answer and write-ins survive navigation", async () => {
+  const requestId = crypto.randomUUID();
+  const url = buildElicitationActionUrl({
+    origin: ORIGIN,
+    requestId,
+    threadId: RUN_THREAD_ID,
+    payload: {
+      v: 1,
+      message: "Choose your filters",
+      requestedSchema: {
+        type: "object",
+        properties: {
+          region: { type: "string", title: "Region", enum: ["Asia", "Europe"] },
+          platforms: {
+            type: "array",
+            title: "Platforms",
+            items: { type: "string", enum: ["YouTube", "Instagram"] },
+            maxItems: 2,
+          },
+          budget: { type: "integer", title: "Budget", default: 100 },
+          notes: { type: "string", title: "Notes" },
+        },
+      },
+    },
+  });
+  mockElicitationReceipt(requestId);
+  const sent = context.mocks.deferred<CallbackReceipt>();
+  await openChatWithAssistantText(url, (body) => {
+    sent.resolve(body);
+  });
+  const card = await screen.findByTestId("elicitation-action-card");
+  const view = within(card);
+  await findEnabledButton("Skip question", card);
+  await fill(view.getByPlaceholderText("Or type your own answer"), "Europe");
+  click(view.getByText("Asia"));
+  click(view.getByText("YouTube"));
+  await fill(view.getByPlaceholderText("Add another answer"), "TikTok");
+  click(await findEnabledButton("Back", card));
+  const input = view.getByPlaceholderText("Or type your own answer");
+  expect(input).toHaveValue("");
+  await fill(input, "Canada");
+  expect(view.getByRole("radio", { name: "Asia" })).toHaveAttribute(
+    "aria-checked",
+    "false",
+  );
+  await userEvent.type(input, "{Enter}");
+  expect(view.getByPlaceholderText("Add another answer")).toHaveValue("TikTok");
+  click(view.getByText("Instagram"));
+  click(await findEnabledButton("Next", card));
+  await view.findByText("Select at most 2");
+  click(view.getByText("Instagram"));
+  click(await findEnabledButton("Next", card));
+  click(await findEnabledButton("Skip question", card));
+  click(await findEnabledButton("Back", card));
+  expect(view.getByLabelText("Budget")).toHaveValue(null);
+  click(await findEnabledButton("Skip question", card));
+  const notes = view.getByLabelText("Notes");
+  await userEvent.type(notes, "Draft{Enter}");
+  expect(sent.settled()).toBeFalsy();
+  click(await findEnabledButton("Clear answer", card));
+  expect(notes).toHaveValue("");
+  click(await findEnabledButton("Submit answers", card));
+  const receipt = await sent.promise;
+  expect(receipt.prompt).toContain(
+    '"content":{"region":"Canada","platforms":["YouTube","TikTok"]}',
+  );
+  await screen.findByText("Canada", { selector: "dd" });
+  expect(
+    screen.getByText("YouTube TikTok", { selector: "dd" }),
+  ).toBeInTheDocument();
+  expect(screen.getAllByText("Skipped", { selector: "dd" })).toHaveLength(2);
 });
 
 test("inline questions advance on pointer choices, retain corrections and send only the final response", async () => {
@@ -642,26 +718,24 @@ test("inline questions advance on pointer choices, retain corrections and send o
   });
   const card = await screen.findByTestId("elicitation-action-card");
   const view = within(card);
-  await findEnabledButton("Skip this form", card);
+  await findEnabledButton("More options", card);
   expect(queryButton("Cancel request", card)).toBeNull();
   expect(card.closest("[data-chat-run-status-tail]")).toBeInTheDocument();
   expect(view.queryByText("Action required")).toBeNull();
   expect(view.queryByText(message)).toBeNull();
   expect(view.getByText("1 / 3")).toBeInTheDocument();
-  expect(queryButton("Next question", card)).toBeDisabled();
-  expect(queryButton("Next", card)).toBeNull();
-  expect(view.getByText("Skip")).toBeVisible();
-  expect(view.queryByText("Cancel request")).toBeNull();
+  expect(queryButton("Next", card)).toBeDisabled();
+  expect(queryButton("Skip question", card)).toBeNull();
   expect(queryButton("Decline to answer", card)).toBeNull();
   expect(queryButton("Submit", card)).toBeNull();
   click(view.getByText("Phone"));
   await view.findByLabelText("Optional note");
-  click(await findEnabledButton("Next question", card));
+  click(await findEnabledButton("Skip question", card));
   expect(view.getByText("3 / 3")).toBeInTheDocument();
   click(view.getByText("Compact"));
-  click(await findEnabledButton("Previous question", card));
+  click(await findEnabledButton("Back", card));
   await fill(view.getByLabelText("Optional note"), "Looks good");
-  click(await findEnabledButton("Previous question", card));
+  click(await findEnabledButton("Back", card));
   const [phone, desktop] = queryAllByRoleFast("radio", card);
   expect(phone).toHaveAccessibleName("Phone");
   expect(phone).toHaveAttribute("aria-checked", "true");
@@ -670,9 +744,9 @@ test("inline questions advance on pointer choices, retain corrections and send o
   expect(desktop).toHaveAccessibleName("Desktop");
   expect(desktop).toHaveAttribute("aria-checked", "true");
   expect(view.getByText("1 / 3")).toBeInTheDocument();
-  click(await findEnabledButton("Next question", card));
+  click(await findEnabledButton("Next", card));
   expect(view.getByLabelText("Optional note")).toHaveValue("Looks good");
-  click(await findEnabledButton("Next question", card));
+  click(await findEnabledButton("Next", card));
   expect(queryAllByRoleFast("radio", card)[0]).toHaveAttribute(
     "aria-checked",
     "true",
@@ -750,7 +824,7 @@ test("inline elicitation card supports multi-select, boolean, and integer valida
   await view.findByText("Configure release sync");
 
   expect(view.queryByLabelText(/Max retries/)).toBeNull();
-  click(await findEnabledButton("Next question", card));
+  click(await findEnabledButton("Next", card));
   await view.findByText("Select at least 1");
   expect(view.getByRole("group", { name: "Targets" })).toHaveAttribute(
     "aria-invalid",
@@ -759,19 +833,19 @@ test("inline elicitation card supports multi-select, boolean, and integer valida
   expect(sent.settled()).toBeFalsy();
 
   click(view.getByText("Web app"));
-  click(await findEnabledButton("Next question", card));
+  click(await findEnabledButton("Next", card));
   await fill(view.getByLabelText(/Max retries/), "9");
-  click(await findEnabledButton("Next question", card));
+  click(await findEnabledButton("Next", card));
   await view.findByText("Must be at most 5");
-  click(await findEnabledButton("Previous question", card));
+  click(await findEnabledButton("Back", card));
   expect(view.getByRole("checkbox", { name: "Web app" })).toHaveAttribute(
     "aria-checked",
     "true",
   );
-  click(await findEnabledButton("Next question", card));
+  click(await findEnabledButton("Next", card));
   expect(view.getByLabelText(/Max retries/)).toHaveValue(9);
   await fill(view.getByLabelText(/Max retries/), "3");
-  click(await findEnabledButton("Next question", card));
+  click(await findEnabledButton("Next", card));
   expect(sent.settled()).toBeFalsy();
   click(view.getByText("Notify team"));
   click(await findEnabledButton("Submit", card));
@@ -1861,11 +1935,11 @@ test("inline elicitation card renders select dropdown for more than five options
   click(view.getByLabelText("Region"));
   click(await screen.findByText("Asia Pacific (Tokyo)"));
   await view.findByText("Canary 10%");
-  click(await findEnabledButton("Previous question", card));
+  click(await findEnabledButton("Back", card));
   expect(view.getByLabelText("Region")).toHaveTextContent(
     "Asia Pacific (Tokyo)",
   );
-  click(await findEnabledButton("Next question", card));
+  click(await findEnabledButton("Next", card));
   click(view.getByText("Canary 10%"));
   expect(sent.settled()).toBeFalsy();
   click(await findEnabledButton("Submit", card));
@@ -2020,12 +2094,12 @@ test("inline elicitation card skips receipt fetch when answered in loaded transc
   await expectSubmitted(within(firstCard));
   expect(queryButton("Submit", firstCard)).toBeNull();
   const secondView = within(secondCard);
-  click(await findEnabledButton("Next question", secondCard));
+  click(await findEnabledButton("Next", secondCard));
   click(await findEnabledButton("Submit", secondCard));
   await expect(secondView.findByRole("alert")).resolves.toHaveTextContent(
     "This field is required",
   );
-  click(await findEnabledButton("Previous question", secondCard));
+  click(await findEnabledButton("Back", secondCard));
   click(secondView.getByLabelText("Region"));
   await expect(screen.findByRole("listbox")).resolves.toBeInTheDocument();
 

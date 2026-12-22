@@ -1,4 +1,7 @@
-import { MODEL_PROVIDER_FIREWALL_CONFIGS } from "../../lib/model-provider-firewalls";
+import {
+  CLAUDE_CODE_USAGE_FIREWALL,
+  MODEL_PROVIDER_FIREWALL_CONFIGS,
+} from "../../lib/model-provider-firewalls";
 import {
   createRunnerRuntimeFirewallCatalog,
   projectRunnerConnectorFirewall,
@@ -38,7 +41,10 @@ function capturedCatalogKey(captured: CapturedCatalog): string {
 
 const localModelProviderFirewalls = singleton(
   (): readonly RunnerBuiltinFirewall[] => {
-    return Object.values(MODEL_PROVIDER_FIREWALL_CONFIGS).map((firewall) => {
+    return [
+      ...Object.values(MODEL_PROVIDER_FIREWALL_CONFIGS),
+      CLAUDE_CODE_USAGE_FIREWALL,
+    ].map((firewall) => {
       if (!firewall.name.startsWith(MODEL_PROVIDER_FIREWALL_PREFIX)) {
         throw new Error(
           `Local model-provider runner firewall has invalid ownership: ${firewall.name}`,

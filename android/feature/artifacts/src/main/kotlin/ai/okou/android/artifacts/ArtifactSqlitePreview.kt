@@ -355,7 +355,7 @@ private sealed interface SqliteTableLoadState {
 }
 
 @Composable
-fun SqliteTableDetailScreen(
+internal fun SqliteTableDetailScreen(
     overlay: SqliteTableOverlay,
     wide: Boolean,
     onBack: () -> Unit,
@@ -556,7 +556,7 @@ private fun SqliteTableDetailContent(
                             )
                         }
                         CodeIconButton(
-                            R.drawable.ic_info,
+                            MediaR.drawable.okou_ic_info,
                             R.string.artifact_sqlite_schema_action,
                             { showSchema = true },
                             Modifier.focusRequester(schemaFocus)

@@ -20,6 +20,7 @@ fn assigned(origin: &str) -> Harness {
         "assigned-sandbox".into(),
         run_id,
         &cancelled,
+        &CancellationToken::new(),
         RunServices {
             output: Publisher::new(run_id, &grant, origin.parse().unwrap()),
             ..RunServices::default()
@@ -132,6 +133,22 @@ async fn rejects_concurrent_publication_and_does_not_replay_uncertain_delivery()
             .contains("next-block")
     );
     server.assert_finished().await;
+    h.shutdown().await;
+}
+
+#[tokio::test]
+async fn cooperative_cancel_aborts_the_active_preview_and_rejects_new_ones() {
+    let mut server = RawHttpTestServer::spawn(vec![RawHttpAction::WaitForDisconnect]).await;
+    let h = assigned(&server.url());
+    let pending = submit(&h, chunk()).await;
+    server.next_request("preview before cancellation").await;
+    h.cancelled.cancel();
+    closed(pending).await;
+    server.assert_finished().await;
+    assert_eq!(
+        frames(submit(&h, chunk()).await).await,
+        error("unavailable")
+    );
     h.shutdown().await;
 }
 

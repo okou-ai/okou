@@ -27,6 +27,7 @@
     <string name="artifact_catalog_load_failed">暫時無法載入成果</string>
     <string name="artifact_catalog_refresh_failed">暫時無法更新，顯示已載入的成果</string>
     <string name="artifact_catalog_page_failed">暫時無法載入更多</string>
+    <string name="artifact_preview_loading_more">正在載入後續成果…</string>
     <string name="chat_resources_load_failed">暫時無法載入對話資料</string>
     <string name="artifact_catalog_access_denied">你無權存取此成果目錄</string>
     <string name="artifact_catalog_missing">此成果目錄已無法使用</string>
@@ -100,6 +101,11 @@
     <string name="artifact_zip_too_large">超過 32 MB 的壓縮檔無法預覽</string>
     <string name="artifact_zip_invalid">無法開啟此壓縮檔</string>
     <string name="artifact_zip_too_many_entries">此壓縮檔內檔案過多，無法預覽</string>
+    <string name="artifact_zip_entry_encrypted">此檔案已加密，無法預覽</string>
+    <string name="artifact_zip_entry_too_large">此檔案過大，無法預覽</string>
+    <string name="artifact_zip_entry_unsafe">無法安全預覽此檔案</string>
+    <string name="artifact_zip_entry_load_failed">無法開啟此檔案</string>
+    <string name="artifact_zip_back">返回壓縮檔</string>
     <string name="artifact_text_truncated_of_total_exportable">目前僅顯示前 %1$s（共 %2$s）。儲存或開啟檔案可檢視完整內容。</string>
     <string name="artifact_text_truncated_of_total">目前僅顯示前 %1$s（共 %2$s）。</string>
     <string name="artifact_text_truncated_exportable">目前僅顯示前 %1$s。儲存或開啟檔案可檢視完整內容。</string>

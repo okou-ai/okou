@@ -29,6 +29,21 @@ class TestModelJsonResponseInspectorProtocolDispatch:
 class TestResponseHeadersModelJsonParser:
     """Tests for model-provider JSON parser setup in responseheaders()."""
 
+    def test_claude_quota_response_does_not_produce_inference_usage(self, real_flow):
+        flow = real_flow(
+            host="api.anthropic.com",
+            path="/api/oauth/usage",
+            response_content_type="application/json",
+        )
+        flow.metadata[metadata_keys.FIREWALL_NAME] = "model-provider:claude-code-oauth-usage"
+        body = b'{"five_hour":{"utilization":25},"usage":{"input_tokens":12}}'
+
+        mitm_addon.responseheaders(flow)
+        assert response_stream(flow)(body) == body
+        response_streaming.finalize_model_json_usage(flow, "")
+
+        assert metadata_keys.MODEL_PROVIDER_USAGE not in flow.metadata
+
     @pytest.mark.parametrize(
         "content_type",
         [
@@ -313,8 +328,11 @@ class TestResponseHeadersSseParser:
         assert flow.metadata[metadata_keys.MODEL_PROVIDER_USAGE]["tokens.input"] == 30
         assert flow.metadata[metadata_keys.MODEL_PROVIDER_USAGE]["tokens.cache_read"] == 12
 
-    def test_codex_oauth_model_provider_uses_openai_sse_parser(self, real_flow):
-        flow = real_flow(with_response=False, host="chatgpt.com")
+    @pytest.mark.parametrize(
+        ("method", "path"), [("GET", "/"), ("POST", "/backend-api/codex/responses")]
+    )
+    def test_codex_oauth_model_provider_uses_openai_sse_parser(self, real_flow, method, path):
+        flow = real_flow(with_response=False, host="chatgpt.com", method=method, path=path)
         flow.response = tutils.tresp(
             status_code=200,
             headers=header_map({"content-type": "text/event-stream"}),

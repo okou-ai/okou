@@ -199,11 +199,16 @@ impl HomeCachePressureThresholds {
 
     pub(super) fn with_reserve(stats: FsStats, reserve: sandbox::HomeDriveSpaceReserve) -> Self {
         let reserve_bytes = reserve.bytes_for_capacity(stats.total_bytes);
-        let margin = reserve_bytes.min(stats.total_bytes.saturating_sub(reserve_bytes)) / 2;
+        let headroom = stats.total_bytes.saturating_sub(reserve_bytes);
+        let gap = reserve_bytes.min(headroom) / 2;
+        // A fresh 24 GiB Home nearly fills the 25 GiB gap above the reserve.
+        // Shift both watermarks by up to a fifth of the fixed reserve (10 GiB).
+        let buffer = (reserve_bytes / 5).min(headroom.saturating_sub(reserve_bytes));
+        let low_free_bytes = reserve_bytes + gap + buffer;
         Self {
             reserve_bytes,
-            low_free_bytes: reserve_bytes.saturating_add(margin),
-            high_free_bytes: reserve_bytes.saturating_add(margin.saturating_mul(2)),
+            low_free_bytes,
+            high_free_bytes: low_free_bytes + gap,
             reserve_feasible: reserve_bytes <= stats.total_bytes,
         }
     }

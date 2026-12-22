@@ -77,4 +77,19 @@
     <plurals name="composer_quote_count">
         <item quantity="other">%1$d 段引用</item>
     </plurals>
+    <string name="response_feedback_good">回复优秀</string>
+    <string name="response_feedback_bad">回复不佳</string>
+    <string name="response_feedback_title">哪里没做好？</string>
+    <string name="response_feedback_reasons">原因（可选）</string>
+    <string name="response_feedback_formatting">排版不好</string>
+    <string name="response_feedback_inaccurate">结果不准确</string>
+    <string name="response_feedback_incomplete">内容不完整</string>
+    <string name="response_feedback_instructions">没按要求</string>
+    <string name="response_feedback_other">其他</string>
+    <string name="response_feedback_slow">太慢或卡住</string>
+    <string name="response_feedback_comment">补充反馈（可选）</string>
+    <string name="response_feedback_count">%1$d / %2$d</string>
+    <string name="response_feedback_submit">提交反馈</string>
+    <string name="response_feedback_load_failed">无法加载反馈。</string>
+    <string name="response_feedback_save_failed">无法保存反馈。</string>
 </resources>

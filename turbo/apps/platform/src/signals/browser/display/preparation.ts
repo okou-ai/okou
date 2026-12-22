@@ -123,7 +123,7 @@ async function readMetrics(client: CdpClient, sessionId: string) {
       returnByValue: true,
     },
     sessionId,
-    release,
+    { late: release, phase: "display-metrics" },
   );
   release(remote);
   return remote;

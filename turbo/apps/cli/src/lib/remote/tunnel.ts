@@ -18,7 +18,8 @@ import {
 
 declare const __CLI_VERSION__: string;
 
-// Renew one minute before expiry. A failed renewal leaves open streams intact.
+// Ordinary terminals retain admitted streams on a transient renewal failure.
+// Chrome releases its debugger when the Control grant cannot be reconfirmed.
 const RENEW_BEFORE_EXPIRY_MS = 60_000;
 const MIN_RENEW_DELAY_MS = 1_000;
 const CLIENT = { kind: "cli", version: __CLI_VERSION__ } as const;
@@ -148,6 +149,7 @@ export async function openCliTunnel(options: {
   }
   return manageTunnel(
     session,
+    options.services.includes("svc:chrome"),
     issued,
     () => {
       return issue(session.welcome.endpointId);
@@ -158,6 +160,7 @@ export async function openCliTunnel(options: {
 
 function manageTunnel(
   opened: NodeTunnelSession,
+  closeOnRenewalFailure: boolean,
   issued: NodeTunnelV3ConnectResponse,
   renew: () => Promise<NodeTunnelV3ConnectResponse>,
   log?: (message: string) => void,
@@ -184,6 +187,7 @@ function manageTunnel(
       })
       .catch((error: unknown) => {
         if (!renewing) return;
+        if (closeOnRenewalFailure) opened.close("Chrome authorization ended");
         log?.(
           `could not renew the node tunnel ticket: ${error instanceof Error ? error.message : String(error)}`,
         );

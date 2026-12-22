@@ -41,6 +41,8 @@ class ZipArchiveReaderTest {
         val gpbf: Int = 0,
         val method: Int = ZipEntry.STORED,
         val uncompressedSizeOverride: Int? = null,
+        val localGpbf: Int = gpbf,
+        val localMethod: Int = method,
     )
 
     private fun writeRawZip(name: String, specs: List<RawZipEntrySpec>): File {
@@ -84,8 +86,8 @@ class ZipArchiveReaderTest {
             // Local file header
             out.writeU32(0x04034B50)
             out.writeU16(20)
-            out.writeU16(spec.gpbf)
-            out.writeU16(spec.method)
+            out.writeU16(spec.localGpbf)
+            out.writeU16(spec.localMethod)
             out.writeU16(0)
             out.writeU16(0)
             out.writeU32(crc)
@@ -276,6 +278,37 @@ class ZipArchiveReaderTest {
                 byName.getValue("aes-secret.pdf"),
                 temporary.newFolder("enc-out"),
             ),
+        )
+    }
+
+    @Test
+    fun listsEntriesAsEncryptedWhenEitherZipHeaderMarksThem() {
+        val file =
+            writeRawZip(
+                "mixed.zip",
+                listOf(
+                    // Keep the first local header outside the buffered ZIP tail.
+                    RawZipEntrySpec("flag.bin".toByteArray(), ByteArray(70_000), localGpbf = 1),
+                    RawZipEntrySpec("aes.docx".toByteArray(), byteArrayOf(1), localMethod = 99),
+                    RawZipEntrySpec(
+                        "central.txt".toByteArray(),
+                        byteArrayOf(2),
+                        gpbf = 1,
+                        localGpbf = 0,
+                    ),
+                    RawZipEntrySpec("plain.txt".toByteArray(), "ok".toByteArray()),
+                ),
+            )
+        val index = inspectReady(file)
+        assertEquals(3, index.encryptedCount)
+        assertEquals(
+            setOf("flag.bin", "aes.docx", "central.txt"),
+            index.entries.filter { it.isEncrypted }.map { it.filename }.toSet(),
+        )
+        val plain = index.entries.single { !it.isEncrypted }
+        assertEquals(
+            ZipTextExtractResult.Ready("ok"),
+            ZipArchiveReader.extractEntryToText(file, plain),
         )
     }
 

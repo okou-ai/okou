@@ -66,7 +66,7 @@ import okio.Path.Companion.toOkioPath
 
 internal const val TEST_APP_VERSION = "1.2.3"
 
-private val FILE_PROVIDER_SUFFIXES = listOf("updates", "chat-attachments", "artifact-shares")
+internal val FILE_PROVIDER_SUFFIXES = listOf("chat-attachments", "artifact-shares")
 
 internal fun testImageContext(): android.content.Context =
     androidx.test.core.app.ApplicationProvider.getApplicationContext()
@@ -142,8 +142,6 @@ open class TestOkouApplication : OkouApplication() {
         SingletonImageLoader.reset()
         super.onTerminate()
     }
-
-    override val animatedImageDecodingEnabled: Boolean = false
 
     override fun configureImageLoader(
         builder: coil3.ImageLoader.Builder,
@@ -274,7 +272,7 @@ open class TestOkouApplication : OkouApplication() {
             save()
         }
     var workspaceRole = OrganizationRole.MEMBER
-    var workspaceComputerLimit: Long? = null
+    var workspaceComputerLimit = 5L
     var remoteDeviceDirectoryService: ai.okou.android.remotedevices.RemoteDeviceDirectoryService? =
         null
     var connectorService: ConnectorService? = null
@@ -581,6 +579,8 @@ fun testOrganization(workspace: String = "org-a") =
     Organization(
         workspace,
         "Workspace ${workspace.last().uppercaseChar()}",
+        tier = "pro",
+        computerLimit = 5L,
         role = OrganizationRole.MEMBER,
     )
 

@@ -1,7 +1,6 @@
 import AVKit
 import ChatData
 import SwiftUI
-import WebKit
 
 /// The authenticated workspace keeps the native viewer alive while the Settings
 /// presentation is gone. No conversation, agent permission or ticket lives here.
@@ -25,7 +24,7 @@ final class ComputerViewer {
   // is open. Restore over the visible presenter in the original window.
   func restore(_ stream: ComputerStream, in window: UIWindow?) -> Bool {
     guard current === stream, let resources = stream.resources,
-      var presenter = window?.rootViewController
+      let window, var presenter = window.rootViewController
     else { return false }
     while let next = presenter.presentedViewController { presenter = next }
     guard !presenter.isBeingDismissed, !(presenter is UIAlertController) else { return false }
@@ -34,13 +33,23 @@ final class ComputerViewer {
     )
     .environment(\.computerOrientation, stream.input.orientation)
     let host = UIHostingController(rootView: session)
-    host.modalPresentationStyle = .fullScreen
+    // Removing the presenting view cancels the root SwiftUI task that owns this workspace.
+    host.modalPresentationStyle = .overFullScreen
     host.overrideUserInterfaceStyle = .dark
     // AVKit animates the transition from the system window.
-    presenter.present(host, animated: false)
-    guard host.presentingViewController != nil else { return false }
     restored = host
-    return true
+    presenter.present(host, animated: false) { [weak self, weak host, weak stream] in
+      guard let stream, self?.current === stream, let host, self?.restored === host else { return }
+      host.view.layoutIfNeeded()
+      guard let viewport = stream.viewport, viewport.window === window,
+        viewport.isDescendant(of: host.view), !viewport.bounds.isEmpty
+      else {
+        self?.close()
+        return
+      }
+      stream.pip.didPresentViewer()
+    }
+    return host.presentingViewController != nil
   }
 
   func close() {
@@ -132,17 +141,9 @@ final class ComputerPictureInPicture: NSObject {
     activation = Task { [weak self, weak stream, weak view] in
       guard let self, let stream, let view else { return }
       do {
-        // An explicit read-only command also releases held keys and buttons.
-        // A toggle here could accidentally give a spectator control.
-        let result = try await view.callAsyncJavaScript(
-          """
-          if (!window.computerInput) return false;
-          await window.computerInput({action: 'watch'});
-          return true;
-          """,
-          arguments: [:], in: nil, contentWorld: .defaultClient)
+        await stream.watch()
         guard !Task.isCancelled, phase == .starting else { return }
-        guard result as? Bool == true, view === stream.input.view,
+        guard stream.frame.phase == "watching", view === stream.input.view,
           let layer = stream.viewport?.layerForVideo,
           view.window?.windowScene?.activationState == .foregroundActive
         else {
@@ -182,11 +183,14 @@ final class ComputerPictureInPicture: NSObject {
   }
 
   func appeared() {
-    // Also handle opening the same desktop again from Settings.
-    if phase == .floating {
-      phase = .restoring
-      controller?.stopPictureInPicture()
-    }
+    // Reopening the same desktop from Settings initiates a stop without a system callback.
+    guard phase == .floating else { return }
+    phase = .restoring
+    controller?.stopPictureInPicture()
+  }
+
+  func didPresentViewer() {
+    guard phase == .restoring else { return }
     completeRestoration(true)
   }
 

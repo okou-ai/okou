@@ -1,5 +1,3 @@
-import { isFeatureEnabled } from "@okouai/core/feature-switch";
-import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createUserFeatureSwitchContext } from "../services/feature-switches.service";
 import {
   connectedSkillBundle,
@@ -232,13 +230,9 @@ const searchBuiltinConnectorsInner$ = command(async ({ get, set }) => {
   set(setResHeader$, "Cache-Control", "no-store");
   const query = get(queryOf(builtinConnectorsSearchContract.search));
   const features = await get(searchFeatures$);
-  const onDemand = isFeatureEnabled(
-    FeatureSwitchKey.OnDemandConnectorSkills,
-    features,
-  );
   const [custom, skillSlugs] = await Promise.all([
-    onDemand && query.includeCustom ? get(customCandidates$) : [],
-    onDemand ? get(skillSlugs$) : null,
+    query.includeCustom ? get(customCandidates$) : [],
+    get(skillSlugs$),
   ]);
   const connectors = await settle(
     set(builtinConnectorSearch$, {

@@ -1,8 +1,7 @@
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { EventEmitter, once } from "node:events";
-import type { ServerHttp2Session } from "node:http2";
 import { http, HttpResponse } from "msw";
-import { onTestFinished, vi } from "vitest";
+import { onTestFinished } from "vitest";
 import { iosPushRegistrationsContract } from "@okouai/api-contracts/contracts/ios-push-registrations";
 import { iosNotificationsContract } from "@okouai/api-contracts/contracts/ios-notifications";
 import { setupApp } from "../../../../__tests__/test-helpers";
@@ -10,7 +9,7 @@ import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { mockEnv } from "../../../../lib/env";
 import { now } from "../../../../lib/time";
 import { server as providerServer } from "../../../../mocks/server";
-import { createDeferredPromise, settleIncludingAbort } from "../../../utils";
+import { createDeferredPromise } from "../../../utils";
 import { iosPushRegistrationsRoutes } from "../../ios-push-registrations";
 import { iosNotificationsRoutes } from "../../ios-notifications";
 
@@ -93,13 +92,19 @@ export async function reconcileIosNotifications(
   );
 }
 
-/** Keep HTTP/2 framing while routing provider requests through shared MSW handlers. */
-export async function createApnsFixture(
+export function createApnsFixture(
   context: TestContext,
   environment: "production" | "sandbox" = "production",
 ) {
-  const http2 =
-    await vi.importActual<typeof import("node:http2")>("node:http2");
+  const provider = createApnsProvider(context, environment);
+  providerServer.use(provider.handler);
+  return provider;
+}
+
+export function createApnsProvider(
+  context: TestContext,
+  environment: "production" | "sandbox" = "production",
+) {
   const { privateKey, publicKey } = generateKeyPairSync("ec", {
     namedCurve: "prime256v1",
   });
@@ -129,117 +134,75 @@ export async function createApnsFixture(
   }
   const requests: {
     origin: string;
-    headers: import("node:http2").IncomingHttpHeaders;
+    path: string;
+    headers: Record<string, string>;
     payload: unknown;
   }[] = [];
-  const responses: { status: number; reason?: string; pause?: boolean }[] = [];
+  const responses: {
+    status: number;
+    reason?: string;
+    body?: string;
+    location?: string;
+    pause?: boolean;
+    responseId?: string;
+  }[] = [];
   const arrivals = new EventEmitter();
   const pendingReplies: (() => void)[] = [];
-  const transfers: Promise<void>[] = [];
-  const failures: unknown[] = [];
-  const sessions = new Set<ServerHttp2Session>();
   const origin =
     environment === "production"
       ? "https://api.push.apple.com"
       : "https://api.sandbox.push.apple.com";
-  providerServer.use(
-    http.post(`${origin}/3/device/:deviceToken`, async ({ params }) => {
-      if (!/^(?:[0-9a-f]{2}){32,256}$/u.test(String(params.deviceToken))) {
-        const error = new Error("Unexpected APNs device token");
-        failures.push(error);
-        throw error;
-      }
+  const handler = http.post(
+    `${origin}/3/device/:deviceToken`,
+    async ({ request }) => {
+      const url = new URL(request.url);
+      requests.push({
+        origin: url.origin,
+        path: url.pathname,
+        headers: Object.fromEntries(request.headers),
+        payload: await request.json(),
+      });
       const response = responses.shift() ?? { status: 200 };
-      const released = createDeferredPromise<void>(context.signal);
-      if (response.pause) {
+      const released = response.pause
+        ? createDeferredPromise<void>(context.signal)
+        : undefined;
+      if (released) {
         pendingReplies.push(() => {
           released.resolve();
         });
-      } else {
-        released.resolve();
       }
       arrivals.emit("request");
-      await released.promise;
+      if (released) {
+        await released.promise;
+      }
+      if (response.status === 0) {
+        return HttpResponse.error();
+      }
       return new HttpResponse(
-        response.reason ? JSON.stringify({ reason: response.reason }) : null,
-        { status: response.status },
+        response.body ??
+          (response.reason
+            ? JSON.stringify({ reason: response.reason })
+            : null),
+        {
+          status: response.status,
+          headers: {
+            ...(response.location ? { location: response.location } : {}),
+            "apns-id":
+              response.responseId ??
+              request.headers.get("apns-id")?.toUpperCase() ??
+              "",
+          },
+        },
       );
-    }),
+    },
   );
-  const server = http2.createServer();
-  onTestFinished(async () => {
+  onTestFinished(() => {
     for (const reply of pendingReplies.splice(0)) {
       reply();
     }
-    await Promise.all(transfers);
-    for (const session of sessions) {
-      session.destroy();
-    }
-    const closed = once(server, "close");
-    server.close();
-    await closed;
-    if (failures.length > 0) {
-      throw new AggregateError(failures, "Unhandled APNs fixture requests");
-    }
-  });
-  server.on("session", (session) => {
-    sessions.add(session);
-  });
-  server.on("stream", (stream, headers) => {
-    let body = "";
-    stream.setEncoding("utf8");
-    stream.on("data", (chunk: string) => {
-      body += chunk;
-    });
-    stream.on("end", () => {
-      const forward = async () => {
-        requests.push({ origin, headers, payload: JSON.parse(body) });
-        const requestHeaders = new Headers();
-        for (const [name, value] of Object.entries(headers)) {
-          if (!name.startsWith(":") && typeof value === "string") {
-            requestHeaders.set(name, value);
-          }
-        }
-        const response = await fetch(
-          new URL(String(headers[":path"]), origin),
-          {
-            method: headers[":method"],
-            headers: requestHeaders,
-            body,
-            signal: context.signal,
-          },
-        );
-        const responseBody = await response.text();
-        if (!stream.destroyed) {
-          stream.respond({ ":status": response.status });
-          stream.end(responseBody);
-        }
-      };
-      transfers.push(
-        settleIncludingAbort(forward()).then((result) => {
-          if (!result.ok) {
-            failures.push(result.error);
-            stream.close(http2.constants.NGHTTP2_INTERNAL_ERROR);
-          }
-        }),
-      );
-    });
-  });
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const address = server.address();
-  if (!address || typeof address === "string") {
-    throw new Error("Missing test APNs address");
-  }
-  context.mocks.apns.connect.mockImplementation((authority) => {
-    if (String(authority) !== origin) {
-      const error = new Error(`Unhandled APNs origin: ${String(authority)}`);
-      failures.push(error);
-      throw error;
-    }
-    return http2.connect(`http://127.0.0.1:${address.port}`);
   });
   return {
+    handler,
     requests,
     responses,
     publicKey,

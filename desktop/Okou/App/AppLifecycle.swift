@@ -439,6 +439,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   func applicationDidBecomeActive(_ notification: Notification) {
     guard model != nil, !terminating else { return }
     Task {
+      await model.refreshPermissions()
       await model.checkCompatibility()
       await model.synchronizeSession()
     }

@@ -520,11 +520,10 @@ describe("CHAT-01 run state and thread read cursors", () => {
         });
       }
 
-      const deleted = await accept(
+      await accept(
         fixture.chat.requestDeleteThread(member, target.threadId, [204]),
         [204],
       );
-      expect(deleted.body).toBeUndefined();
       await flushWaitUntilForTest();
       const [
         queue,

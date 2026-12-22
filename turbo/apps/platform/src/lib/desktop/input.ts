@@ -90,7 +90,9 @@ function keyboardInput(
   function applyKey(event: KeyboardEvent) {
     const id = event.code || event.key;
     const down = event.type === "keydown";
-    const symbol = held.get(id) ?? (down ? keysym(event) : undefined);
+    // A repeat belongs to the canvas that handled the original keydown.
+    const symbol =
+      held.get(id) ?? (down && !event.repeat ? keysym(event) : undefined);
     if (symbol) {
       if (down) {
         held.set(id, symbol);
@@ -244,6 +246,19 @@ function coordinates(
   ];
 }
 
+function pointerButtons(event: PointerEvent, previous: number) {
+  // The replacement canvas can receive the tail of a drag started on the old display.
+  if (
+    !previous &&
+    (event.type === "pointerup" ||
+      (event.type === "pointermove" && event.buttons !== 0))
+  ) {
+    return undefined;
+  }
+  const mask = event.buttons;
+  return (mask & 1) | ((mask & 2) << 1) | ((mask & 4) >> 1);
+}
+
 export function desktopInput(
   canvas: HTMLCanvasElement,
   localCursor: boolean,
@@ -282,7 +297,8 @@ export function desktopInput(
   }
 
   function move(event: PointerEvent) {
-    if (!active || !event.isPrimary) {
+    const next = pointerButtons(event, buttons);
+    if (!active || !event.isPrimary || next === undefined) {
       return;
     }
     event.preventDefault();
@@ -293,8 +309,7 @@ export function desktopInput(
     }
     [x, y] = coordinates(canvas, event);
     const previous = buttons;
-    const mask = event.buttons;
-    buttons = (mask & 1) | ((mask & 2) << 1) | ((mask & 4) >> 1);
+    buttons = next;
     pointer(buttons, event.type === "pointermove" && buttons === previous);
   }
   for (const name of ["pointermove", "pointerdown", "pointerup"] as const) {

@@ -19,6 +19,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.UUID
 import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -83,6 +84,7 @@ data class ConversationSwitches(
     val usageSubscriptionTokens: Boolean = false,
     val markdownHtmlPreview: Boolean = false,
     val googleAi: Boolean = false,
+    val chatForms: Boolean = false,
 )
 
 private fun conversationSwitches(enabled: Set<String>) =
@@ -91,6 +93,7 @@ private fun conversationSwitches(enabled: Set<String>) =
         usageSubscriptionTokens = "usageSubscriptionTokens" in enabled,
         markdownHtmlPreview = "markdownHtmlPreview" in enabled,
         googleAi = "_geminiAntigravity" in enabled,
+        chatForms = "chatForms" in enabled,
     )
 
 private val switchVisibleDestinations =
@@ -124,7 +127,6 @@ enum class SettingsNotice {
     OffersSaveFailed,
     SystemUpdatesSaveFailed,
     FeatureSwitchSaveFailed,
-    FeatureSwitchRefreshFailed,
 }
 
 data class WorkspaceSettingsState(
@@ -219,7 +221,7 @@ class WorkspaceSettingsModel(
                 identity,
                 cache,
                 authorized,
-                { error -> reportSessionFailure(error, fromBuiltInTools = true) },
+                ::reportSessionFailure,
                 nowMillis = nowMillis,
                 catalogClock = monotonicTimeSource(monotonicMillis),
                 notice = ::reportActionFailure,
@@ -358,10 +360,11 @@ class WorkspaceSettingsModel(
                             it["usageSubscriptionTokens"],
                             it["markdownHtmlPreview"],
                             it["_geminiAntigravity"],
+                            it["chatForms"],
                         )
                     }
                     .distinctUntilChanged()
-                    .collect { (debug, usage, htmlPreview, googleAi) ->
+                    .collect { (debug, usage, htmlPreview, googleAi, chatForms) ->
                         if (
                             !authorized() ||
                                 !debugRestored ||
@@ -375,7 +378,8 @@ class WorkspaceSettingsModel(
                             debug == null &&
                                 usage == null &&
                                 htmlPreview == null &&
-                                googleAi == null
+                                googleAi == null &&
+                                chatForms == null
                         )
                             return@collect
                         val current = mutable.value.conversationOptions
@@ -389,6 +393,7 @@ class WorkspaceSettingsModel(
                                 usageSubscriptionTokens = usage ?: base.usageSubscriptionTokens,
                                 markdownHtmlPreview = htmlPreview ?: base.markdownHtmlPreview,
                                 googleAi = googleAi ?: base.googleAi,
+                                chatForms = chatForms ?: base.chatForms,
                             )
                         if (current.value == next && !current.unavailable && !current.refreshing) {
                             return@collect
@@ -577,7 +582,7 @@ class WorkspaceSettingsModel(
         if (billing) {
             creditBalance.refreshOnBillingInvalidation()
             creditUsage.refreshIfVisible()
-            builtInTools?.refresh()
+            if (invalidation.resync) builtInTools?.refresh() else builtInTools?.invalidateBilling()
         }
         if (billing || runModels) {
             if (canRead() && visible == SettingsDestination.ModelAccounts) {
@@ -970,11 +975,10 @@ class WorkspaceSettingsModel(
     private fun reportSessionFailure(
         error: Exception,
         fromDefaultModel: Boolean = false,
-        fromBuiltInTools: Boolean = false,
     ) {
         if (error.isUnauthenticatedFailure()) {
             if (!fromDefaultModel) defaultModel.evictCatalogOptions()
-            if (!fromBuiltInTools) builtInTools?.evictCatalog()
+            builtInTools?.evictCatalog()
             modelUsage.evictSnapshots()
             creditBalance.evictSnapshots()
             creditUsage.evictSnapshots()
@@ -1044,3 +1048,23 @@ internal fun <T> SettingsRead<T>.withoutActiveRead(): SettingsRead<T> =
     if (refreshing || initialReadStartedAt != null) {
         copy(refreshing = false, initialReadStartedAt = null)
     } else this
+
+internal fun <T> SettingsRead<T>.startingRead(
+    clock: TimeSource,
+    stale: Boolean,
+    keepFailure: Boolean = false,
+): SettingsRead<T> =
+    copy(
+        unavailable = keepFailure && value != null && unavailable,
+        refreshFailure = if (keepFailure) refreshFailure else null,
+        refreshing = value != null && stale,
+        initialReadStartedAt =
+            if (value == null) initialReadStartedAt ?: markContentReadStart(clock) else null,
+    )
+
+internal fun <T> SettingsRead<T>.failedRead(
+    denied: Boolean,
+    notice: () -> SettingsRefreshFailure? = ::SettingsRefreshFailure,
+): SettingsRead<T> =
+    if (denied || value == null) SettingsRead(unavailable = true)
+    else SettingsRead(value, unavailable = true, readAt = readAt, refreshFailure = notice())

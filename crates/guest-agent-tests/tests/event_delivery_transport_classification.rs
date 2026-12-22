@@ -230,16 +230,6 @@ async fn run_connect_timeout_failure() -> Result<EventDeliveryDiagnostic, Box<dy
     let tmp = tempfile::tempdir()?;
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let base_url = format!("https://{}", listener.local_addr()?);
-    let (accepted_tx, mut accepted_rx) = tokio::sync::mpsc::unbounded_channel();
-    let server = tokio::spawn(async move {
-        let mut connections = Vec::new();
-        while let Ok((connection, _)) = listener.accept().await {
-            connections.push(connection);
-            if accepted_tx.send(()).is_err() {
-                break;
-            }
-        }
-    });
     let prompt = format!(
         "@ECHO@\n{}",
         json!({ "type": "result", "result": "connect-timeout" })
@@ -260,30 +250,14 @@ async fn run_connect_timeout_failure() -> Result<EventDeliveryDiagnostic, Box<dy
         Duration::from_millis(250),
     )?;
     let _run_files = common::RunFilesGuard::new_for_paths(&runtime.paths);
-    let mut execution = tokio::spawn(async move {
-        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()).await
-    });
-
-    let bounded_execution = tokio::time::timeout(Duration::from_secs(5), async {
-        for attempt in 1..=3 {
-            accepted_rx.recv().await.ok_or_else(|| {
-                io::Error::other(format!(
-                    "connect-timeout server stopped before accepting attempt {attempt}"
-                ))
-            })?;
-        }
-        Ok::<_, io::Error>((&mut execution).await)
-    })
-    .await;
-    execution.abort();
-    server.abort();
-    let joined = bounded_execution
-        .map_err(|_| io::Error::other("connect-timeout delivery exceeded its retry budget"))??;
-    assert!(
-        accepted_rx.try_recv().is_err(),
-        "connect-timeout delivery should make exactly three attempts"
-    );
-    let result = joined??;
+    // Leave the listener open without completing TLS. Passive hints use the same
+    // endpoint, so assert the retry budget on the event diagnostic in the caller.
+    let result = tokio::time::timeout(
+        Duration::from_secs(5),
+        common::execute_cli_for_runtime(&runtime, common::spawn_dummy_heartbeat()),
+    )
+    .await
+    .map_err(|_| io::Error::other("connect-timeout delivery exceeded its retry budget"))??;
 
     result
         .event_delivery

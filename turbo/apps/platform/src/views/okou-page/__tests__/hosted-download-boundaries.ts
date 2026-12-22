@@ -71,6 +71,7 @@ export function servePublication(
       deploymentId: crypto.randomUUID(),
       publicSlug: "launch-site",
       url: publication,
+      manifestHash: "a".repeat(64),
       downloadExpiresAt: new Date(now() + 300_000).toISOString(),
       fileCount: files.length,
       size: files.reduce((n, f) => {

@@ -21,13 +21,10 @@ export interface AdmittedExecutionFacts {
   readonly userTimezone: string | undefined;
   readonly continueSession: boolean;
   readonly featureFlags: {
-    readonly [FeatureSwitchKey.SessionOutputRpc]: boolean;
     readonly [FeatureSwitchKey.SessionRestore]: boolean;
     readonly [FeatureSwitchKey.ArtifactThreePointTiming]: boolean;
     // Runner protocol field controlled by the chatRunActivity switch.
     readonly agentLiveProgress: boolean;
-    readonly [FeatureSwitchKey.ForYouInnerVoice]: boolean;
-    readonly [FeatureSwitchKey.OnDemandConnectorSkills]: boolean;
   };
   readonly nodeAccess: boolean;
   readonly okouToken: string;

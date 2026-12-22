@@ -44,9 +44,7 @@ struct ChatIndicatorCacheState: Codable {
     return ChatIndicatorsRead(requestID: nextRequestID, mutationRevision: mutationRevision)
   }
 
-  mutating func save(
-    _ indicators: Indicators, threads: [ChatThread], request: ChatIndicatorsRead
-  ) -> Bool {
+  mutating func save(_ indicators: Indicators, request: ChatIndicatorsRead) -> Bool {
     guard accepts(request) else { return false }
     appliedRequestID = request.requestID
     snapshot = CachedChatIndicators(

@@ -71,6 +71,83 @@ final class MailDraftBatchLinkTests: XCTestCase {
     XCTAssertEqual(Fixture.ids.map(fixture.readCount), [0, 0, 0, 0], "The card reads no email")
   }
 
+  func testClosingTheConversationCancelsAndInvalidatesSharedLogoReads() async throws {
+    let registry = activeRegistry(Fixture())
+    let icon = try XCTUnwrap(registry.mailBatchIcon(for: Fixture.batch()))
+    let read = try registry.stateStore.get(icon)
+    registry.close()
+    do {
+      _ = try await read.value
+      XCTFail("The logo request outlived its conversation")
+    } catch is CancellationError {}
+    XCTAssertThrowsError(try registry.stateStore.get(icon)) { error in
+      XCTAssertTrue(error is CancellationError)
+    }
+  }
+
+  func testEnglishReviewCountUsesTheCompiledPluralForms() throws {
+    let url = try XCTUnwrap(Bundle.main.url(forResource: "en", withExtension: "lproj"))
+    let bundle = try XCTUnwrap(Bundle(url: url))
+    for (count, expected) in [(1, "Review 1 draft"), (5, "Review 5 drafts")] {
+      XCTAssertEqual(
+        String(
+          localized: "Review \(count) drafts", table: "MailBatch", bundle: bundle,
+          locale: Locale(identifier: "en")), expected)
+    }
+  }
+
+  func testChineseDeliveryCountsUseTheCompiledStringCatalog() throws {
+    let count = 2
+    let labels: [String.LocalizationValue] = [
+      "Review \(count) drafts", "\(count) emails", "\(count) sent", "\(count) queued",
+      "\(count) not sent",
+      "\(count) bounced", "\(count) failed", "\(count) check status", "\(count) skipped"
+    ]
+    let expectations = [
+      "zh-Hans": [
+        "审阅 2 封草稿", "2 封邮件", "已发 2 封", "2 封排队中", "未发 2 封",
+        "已退信 2 封", "发送失败 2 封", "2 封待确认", "已跳过 2 封"
+      ],
+      "zh-Hant": [
+        "檢閱 2 封草稿", "2 封郵件", "已寄 2 封", "2 封排隊中", "未寄 2 封",
+        "已退信 2 封", "傳送失敗 2 封", "2 封待確認", "已略過 2 封"
+      ]
+    ]
+    for (language, expected) in expectations {
+      let url = try XCTUnwrap(Bundle.main.url(forResource: language, withExtension: "lproj"))
+      let bundle = try XCTUnwrap(Bundle(url: url))
+      XCTAssertEqual(
+        labels.map { String(localized: $0, table: "MailBatch", bundle: bundle) }, expected, language
+      )
+    }
+  }
+
+  func testBatchLogoUsesOnlyTheSharedProviderAndDoesNotReadDrafts() async throws {
+    let fixture = Fixture()
+    let registry = activeRegistry(fixture)
+    let link = try registry.mailDraftBatchLink(action(fixture))
+    let mixed = try await registry.stateStore.get(link.batch).value
+    XCTAssertNil(registry.mailBatchIcon(for: mixed))
+
+    for (provider, slug) in [("gmail", "gmail"), ("outlook", "outlook-mail")] {
+      fixture.state.withLock { state in
+        for id in Fixture.ids { state.drafts[id]?.provider = provider }
+      }
+      link.refresh()
+      let batch = try await registry.stateStore.get(link.batch).value
+      let icon = try XCTUnwrap(registry.mailBatchIcon(for: batch))
+      let result = try await registry.stateStore.get(icon).value
+      XCTAssertEqual(result?.url.lastPathComponent, "\(slug).svg")
+    }
+
+    fixture.state.withLock { $0.drafts[Fixture.ids[0]] = nil }
+    link.refresh()
+    let missing = try await registry.stateStore.get(link.batch).value
+    XCTAssertNil(registry.mailBatchIcon(for: missing))
+    XCTAssertEqual(Fixture.ids.map(fixture.readCount), [0, 0, 0, 0])
+    XCTAssertEqual(fixture.batchReviewCount(), 0)
+  }
+
   private func action(
     _ fixture: Fixture, batch: String = Fixture.batchID
   ) throws -> ChatMailDraftBatchAction {

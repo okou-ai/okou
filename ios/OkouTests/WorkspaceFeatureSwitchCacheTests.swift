@@ -8,34 +8,6 @@ import XCTest
 
 @MainActor
 final class WorkspaceFeatureSwitchCacheTests: XCTestCase {
-  func testComputersFollowConfirmedWorkspaceSwitchAndFallBackWhenRemoved() async throws {
-    let directory = CacheTestDirectory(owner: self)
-    let enabled = Mutex(false)
-    let fixture = ChatHTTPFixture.api { request in
-      if request.url?.path == "/api/feature-switches/enabled" {
-        let on = enabled.withLock { $0 }
-        return ChatHTTPResponse(body: on ? #"{"enabled":["computers"]}"# : #"{"enabled":[]}"#)
-      }
-      return try ModelHTTPFixtures.response(request)
-    }
-    let scope = ChatCacheScope(apiBaseURL: fixture.baseURL, userID: "user", workspaceID: "org")
-    let workspace = WorkspaceStore(
-      client: fixture.client, webURL: fixture.baseURL, cache: directory.cache(scope: scope),
-      readRetrySleep: { _ in })
-    defer { await workspace.close().value }
-    let resources = workspace.settingsResources
-    let visible = resources.remoteDevices.computersEnabled
-    XCTAssertFalse(try resources.store.get(visible))
-    _ = try await resources.featureSnapshot.refresh()
-    XCTAssertFalse(try resources.store.get(visible))
-    enabled.withLock { $0 = true }
-    _ = try await resources.featureSnapshot.refresh()
-    XCTAssertTrue(try resources.store.get(visible))
-    enabled.withLock { $0 = false }
-    _ = try await resources.featureSnapshot.refresh()
-    XCTAssertFalse(try resources.store.get(visible))
-  }
-
   func testRelaunchUsesScopedSwitchesWhileRefreshingThenReplacesTheWholeSnapshot() async throws {
     let directory = CacheTestDirectory(owner: self)
     let reads = Mutex(0)

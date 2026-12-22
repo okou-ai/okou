@@ -6,9 +6,7 @@ import ai.okou.android.InlineImageFixture
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.ChatAttachmentReference
-import ai.okou.android.chat.LocalFilePreviewKind
 import ai.okou.android.chat.isAttachmentArchive
-import ai.okou.android.chat.localFilePreviewKind
 import ai.okou.android.chat.normalizeAttachmentFilename
 import ai.okou.android.jsonResponse
 import ai.okou.android.testPngBytes

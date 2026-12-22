@@ -223,7 +223,11 @@ async fn immediate_continuation_gets_the_replacement_only_after_terminal_complet
         ("prepare-for-reuse", serde_json::to_vec(&cleanup).unwrap()),
         (
             "prepare-for-cache",
-            serde_json::to_vec(&TerminalHomeCachePreparationReport { cleanup }).unwrap(),
+            serde_json::to_vec(&TerminalHomeCachePreparationReport {
+                cleanup,
+                session_source: None,
+            })
+            .unwrap(),
         ),
         (
             "stage-home-session",

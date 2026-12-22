@@ -27,6 +27,7 @@
     <string name="artifact_catalog_load_failed">暂时无法加载成果</string>
     <string name="artifact_catalog_refresh_failed">暂时无法更新，显示已加载的成果</string>
     <string name="artifact_catalog_page_failed">暂时无法加载更多</string>
+    <string name="artifact_preview_loading_more">正在加载后续成果…</string>
     <string name="chat_resources_load_failed">暂时无法加载对话资料</string>
     <string name="artifact_catalog_access_denied">你无权访问此成果目录</string>
     <string name="artifact_catalog_missing">此成果目录已不可用</string>
@@ -100,6 +101,11 @@
     <string name="artifact_zip_too_large">超过 32 MB 的压缩包无法预览</string>
     <string name="artifact_zip_invalid">无法打开此压缩包</string>
     <string name="artifact_zip_too_many_entries">此压缩包内文件过多，无法预览</string>
+    <string name="artifact_zip_entry_encrypted">此文件已加密，无法预览</string>
+    <string name="artifact_zip_entry_too_large">此文件过大，无法预览</string>
+    <string name="artifact_zip_entry_unsafe">无法安全预览此文件</string>
+    <string name="artifact_zip_entry_load_failed">无法打开此文件</string>
+    <string name="artifact_zip_back">返回压缩包</string>
     <string name="artifact_text_truncated_of_total_exportable">当前仅显示前 %1$s（共 %2$s）。保存或打开文件可查看完整内容。</string>
     <string name="artifact_text_truncated_of_total">当前仅显示前 %1$s（共 %2$s）。</string>
     <string name="artifact_text_truncated_exportable">当前仅显示前 %1$s。保存或打开文件可查看完整内容。</string>

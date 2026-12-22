@@ -2232,7 +2232,7 @@ data class ArtifactDownloadVariant2Site(
     val `artifactUrl`: String? = null,
     val `aliasUrl`: String? = null,
     val `downloadExpiresAt`: String,
-    val `manifestHash`: String? = null,
+    val `manifestHash`: String,
     val `fileCount`: Long,
     val `size`: Long,
     val `files`: List<ArtifactDownloadVariant2SiteFilesItem>,

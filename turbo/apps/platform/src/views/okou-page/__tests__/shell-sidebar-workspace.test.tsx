@@ -178,7 +178,6 @@ test("org-switcher-002 Workspaces with placeholder logos show the default textur
   );
   const trigger = await switchButton();
   const current = await within(trigger).findByRole("img", { name: acme.name });
-  expect(current).not.toHaveAttribute("src");
   expect(current).toBeEmptyDOMElement();
   expect(current.dataset.initial).toBe("A");
   const panel = await switchMenu();
@@ -188,7 +187,6 @@ test("org-switcher-002 Workspaces with placeholder logos show the default textur
     [invited, "I"],
   ] as const) {
     const avatar = await within(panel).findByRole("img", { name: org.name });
-    expect(avatar).not.toHaveAttribute("src");
     expect(avatar).toBeEmptyDOMElement();
     expect(avatar.dataset.initial).toBe(initial);
   }

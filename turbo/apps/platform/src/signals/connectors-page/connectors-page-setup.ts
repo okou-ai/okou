@@ -1,6 +1,4 @@
 import { reloadQueueData$ } from "../queue-page/queue-signals.ts";
-import { computersEnabled$ } from "../computers.ts";
-import { NotFoundPage } from "../../views/not-found-page.tsx";
 import { command } from "ccstate";
 import { createElement } from "react";
 import { i18n } from "../../i18n/index.ts";
@@ -31,21 +29,15 @@ export const setupConnectorsPage$ = command(
 );
 
 export const setupComputersPage$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const enabled = await get(computersEnabled$);
-    signal.throwIfAborted();
-    if (enabled) {
-      set(reloadQueueData$);
-      set(updatePage$, createElement(ConnectorsPage), "sidebar");
-      set(
-        updateDocumentTitle$,
-        i18n.t(($) => {
-          return $.computers.title;
-        }),
-      );
-    } else {
-      set(updatePage$, createElement(NotFoundPage), "sidebar");
-    }
+  async ({ set }, signal: AbortSignal) => {
+    set(reloadQueueData$);
+    set(updatePage$, createElement(ConnectorsPage), "sidebar");
+    set(
+      updateDocumentTitle$,
+      i18n.t(($) => {
+        return $.computers.title;
+      }),
+    );
     await set(hideAppSkeleton$, signal);
   },
 );

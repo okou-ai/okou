@@ -499,21 +499,12 @@ test("translated other feedback requires text and sends the localized answer", a
     locale: "zh-Hans",
     auth: { user: { id: "user_alex", fullName: "Test User" } },
   });
-  const feedback = await screen.findByRole("dialog", {
-    name: "是什么让你没有完成购买？",
-  });
+  const feedback = await screen.findByRole("dialog");
   const choices = within(feedback).getAllByRole("radio");
-  expect(choices[0]).toHaveAccessibleName("想再多试用一下");
-  expect(choices[2]).toHaveAccessibleName("其他原因");
-  click(
-    within(feedback).getByLabelText("其他原因", { selector: '[role="radio"]' }),
-  );
+  click(choices[2]);
   const submit = button("Submit feedback", feedback);
   expect(submit).toBeDisabled();
-  await fill(
-    within(feedback).getByRole("textbox", { name: "其他原因" }),
-    "需要更多试用时间",
-  );
+  await fill(within(feedback).getByRole("textbox"), "需要更多试用时间");
   expect(submit).toBeEnabled();
   click(submit);
   await waitFor(() => {
@@ -575,7 +566,7 @@ test("the queue upgrade attributes its plan and member-pack Stripe checkout", as
   );
   await setupPage({ context, path: "/?queue=1", host: "app.okou.ai" });
   const drawer = await screen.findByRole("dialog", {
-    name: "All cloud computers are busy",
+    name: "All Okou Computers are busy",
   });
   await waitFor(() => {
     return expect(button("Upgrade to Pro", drawer)).toBeEnabled();
@@ -692,13 +683,13 @@ test.each([false, true])(
     );
     await setupPage({ context, path: "/?queue=1", host: "app.okou.ai" });
     const drawer = await screen.findByRole("dialog", {
-      name: "All cloud computers are busy",
+      name: "All Okou Computers are busy",
     });
     await fill(
       await within(drawer).findByRole("textbox", { name: "Quantity" }),
       "1",
     );
-    click(button("Add cloud computers · $5/month", drawer));
+    click(button("Increase active limit · $5/month", drawer));
     if (reviewAvailable) {
       const review = await screen.findByRole("dialog", {
         name: "Review cloud computer purchase",

@@ -58,8 +58,17 @@ pub struct Status {
 
 pub struct RunningNode {
     file: File,
-    _owner: File,
+    owner: File,
     instance: Instance,
+}
+
+impl Drop for RunningNode {
+    fn drop(&mut self) {
+        // A child between fork and exec can keep both locks alive after close.
+        // Retire the status record before allowing a new owner to start.
+        let _ = self.file.unlock();
+        let _ = self.owner.unlock();
+    }
 }
 
 impl RunningNode {
@@ -100,7 +109,7 @@ impl RunningNode {
         let file = pending.persist(config.with_added_extension("run"))?;
         Ok(Self {
             file,
-            _owner: owner,
+            owner,
             instance,
         })
     }
@@ -192,5 +201,33 @@ pub async fn wait_connected(
             }));
         }
         sleep(Duration::from_millis(200)).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dropping_a_node_releases_its_locks_even_with_inherited_descriptors() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = dir.path().join("node.json");
+        let identity = Identity::new("api", "device", "credential", "node".into());
+        let node = RunningNode::acquire(&config, Instance::Service, &identity).unwrap();
+        node.set_connected(true).unwrap();
+
+        // Keep the same file descriptions open as a child would between fork and exec.
+        let _record = node.file.try_clone().unwrap();
+        let _owner = node.owner.try_clone().unwrap();
+        let previous = status(&config).unwrap().unwrap();
+        assert!(previous.connected);
+        assert!(RunningNode::acquire(&config, Instance::Service, &identity).is_err());
+
+        drop(node);
+        assert!(status(&config).unwrap().is_none());
+        let _replacement = RunningNode::acquire(&config, Instance::Service, &identity).unwrap();
+        let current = status(&config).unwrap().unwrap();
+        assert_ne!(current.generation, previous.generation);
+        assert!(!current.connected);
     }
 }

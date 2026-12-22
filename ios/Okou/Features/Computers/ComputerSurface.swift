@@ -1,7 +1,6 @@
-import AVFoundation
 import ChatData
+import CoreVideo
 import SwiftUI
-import WebKit
 
 extension EnvironmentValues {
   @Entry var computerOrientation: ComputerOrientation?
@@ -49,12 +48,12 @@ final class ComputerOrientation {
   }
 }
 
-/// An imperative input adapter for one mounted WebKit viewport. Commands are
-/// argument values, never interpolated into JavaScript source.
+/// The keyboard, accessory buttons and trackpad share the mounted viewer.
 @MainActor
 final class ComputerInput {
-  weak var view: WKWebView?
+  weak var view: UIView?
   weak var orientation: ComputerOrientation?
+  weak var stream: ComputerStream?
 
   func rotate(landscape: Bool, failed: @escaping @MainActor () -> Void) {
     guard let view, let orientation else {
@@ -65,12 +64,7 @@ final class ComputerInput {
   }
 
   func send(_ action: String, _ value: String = "", delta: CGSize = .zero) {
-    let command: [String: Any] = [
-      "action": action, "value": value, "x": delta.width, "y": delta.height
-    ]
-    view?.callAsyncJavaScript(
-      "window.computerInput?.(command)", arguments: ["command": command],
-      in: nil, in: .defaultClient, completionHandler: nil)
+    stream?.send(action, value: value, delta: delta)
   }
 }
 
@@ -125,74 +119,8 @@ struct ComputerSurface: UIViewRepresentable {
   }
 }
 
-@MainActor
-final class ComputerViewport: UIView {
-  let layerForVideo = AVSampleBufferDisplayLayer()
-  var zoom: CGPoint? { didSet { setNeedsLayout() } }
-  private var dimensions = CGSize.zero
-  private var latest: ComputerVideoDecoder.Picture?
-
-  init(webView: WKWebView, desktop: Bool) {
-    super.init(frame: .zero)
-    clipsToBounds = true
-    if desktop {
-      layerForVideo.videoGravity = .resizeAspect
-      layer.addSublayer(layerForVideo)
-    }
-    addSubview(webView)
-    webView.frame = bounds
-    webView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-  }
-
-  required init?(coder: NSCoder) { nil }
-
-  override func layoutSubviews() {
-    super.layoutSubviews()
-    guard dimensions.width > 0, dimensions.height > 0 else { return }
-    var rect = AVMakeRect(aspectRatio: dimensions, insideRect: bounds)
-    if let zoom {
-      rect.origin.x -= zoom.x * rect.width
-      rect.origin.y -= zoom.y * rect.height
-      rect.size.width *= 2
-      rect.size.height *= 2
-    }
-    CATransaction.begin()
-    CATransaction.setDisableActions(true)
-    layerForVideo.frame = rect
-    CATransaction.commit()
-  }
-
-  func display(_ picture: ComputerVideoDecoder.Picture, paused: Bool) throws {
-    latest = picture
-    if dimensions == .zero {
-      dimensions = CGSize(
-        width: CVPixelBufferGetWidth(picture.image), height: CVPixelBufferGetHeight(picture.image))
-      setNeedsLayout()
-    }
-    if !paused { try presentLatest() }
-  }
-
-  func presentLatest() throws {
-    guard let latest else { return }
-    let renderer = layerForVideo.sampleBufferRenderer
-    if renderer.requiresFlushToResumeDecoding {
-      renderer.flush(removingDisplayedImage: true, completionHandler: nil)
-    }
-    if renderer.isReadyForMoreMediaData { renderer.enqueue(try latest.sample()) }
-  }
-
-  func clear() {
-    latest = nil
-    layerForVideo.sampleBufferRenderer.flush(removingDisplayedImage: true, completionHandler: nil)
-  }
-}
-
-/// Only bundled scripts run in this document. No sign-in cookie, account token,
-/// external web content or general API proxy is available to the renderer.
 @MainActor @Observable
-final class ComputerStream: NSObject, WKNavigationDelegate, WKScriptMessageHandlerWithReply,
-  Identifiable
-{
+final class ComputerStream: Identifiable {
   let id = UUID()
   let selection: ComputerSelection
   let input = ComputerInput()
@@ -200,15 +128,17 @@ final class ComputerStream: NSObject, WKNavigationDelegate, WKScriptMessageHandl
   private(set) weak var resources: RemoteDeviceResources?
   private(set) var frame = ComputerFrame()
   private(set) var viewport: ComputerViewport?
-  private let decoder = ComputerVideoDecoder()
+  var hasVideo: Bool { desktop?.hasVideo == true }
+  var displays: ComputerDisplays? { desktop?.displays }
+  var selectedDisplay: ComputerDisplays.Monitor? { desktop?.selected }
+  var zoomed = false
+  private var decoder = ComputerVideoDecoder()
   private let resume: String
   private let watching: Bool
-  private(set) var hasVideo = false
-  private var started = false
-  private var requestedStream = false
+  private var terminal: ComputerTerminal?
+  private var desktop: ComputerDesktopInput?
   private var closed = false
   private var opening: Task<Void, Never>?
-  private var streamAuthorization: Task<Data, Error>?
 
   var mode: ChatComputer.Mode { selection.mode }
   var session: ChatComputer.Session? { selection.computer.session(mode) }
@@ -227,18 +157,30 @@ final class ComputerStream: NSObject, WKNavigationDelegate, WKScriptMessageHandl
     let container = UIView()
     guard !closed, let resources else { return container }
     resources.viewer.mount(self)
-    let viewport = viewport ?? createViewport(orientation: orientation)
-    self.viewport = viewport
-    viewport.frame = container.bounds
-    viewport.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-    container.addSubview(viewport)
+    input.orientation = orientation
+    input.stream = self
+    let view: UIView
+    switch mode {
+    case .desktop:
+      let surface = viewport ?? ComputerViewport(stream: self)
+      viewport = surface
+      view = surface
+    case .terminal:
+      let client = terminal ?? ComputerTerminal(stream: self, resume: resume)
+      terminal = client
+      view = client
+    }
+    input.view = view
+    view.frame = container.bounds
+    view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    container.addSubview(view)
     return container
   }
 
   func detach(_ container: UIView) {
-    guard viewport?.superview === container else { return }
-    if let view = input.view { input.orientation?.release(view) }
-    viewport?.removeFromSuperview()
+    guard let view = input.view, view.superview === container else { return }
+    input.orientation?.release(view)
+    view.removeFromSuperview()
     if !pip.retainsViewer { close() }
   }
 
@@ -252,84 +194,28 @@ final class ComputerStream: NSObject, WKNavigationDelegate, WKScriptMessageHandl
     if value.failure != nil { close() }
   }
 
-  private static let document = """
-    <!doctype html><html><head>
-    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'wasm-unsafe-eval'; worker-src blob:; connect-src wss: data:; style-src 'unsafe-inline'; img-src data:">
-    <style>
-      * { box-sizing:border-box }
-      body { margin:0; background:transparent; color:white; overflow:hidden }
-      #screen { width:100vw; height:100dvh; overflow:hidden; container-type:size; }
-      #screen.desktop { display:grid; place-items:center; touch-action:none; }
-      #screen.terminal { background:#101113; overflow:auto; padding:4px; }
-    </style></head><body><div id="screen"></div></body></html>
-    """
-
-  private func createViewport(orientation: ComputerOrientation?) -> ComputerViewport {
-    let config = WKWebViewConfiguration()
-    config.websiteDataStore = .nonPersistent()
-    // The document still owns the authorized QUIC transport when its layer
-    // moves into PiP. All other background paths explicitly close it.
-    if mode == .desktop { config.preferences.inactiveSchedulingPolicy = .none }
-    config.preferences.javaScriptCanOpenWindowsAutomatically = false
-    let scripts = config.userContentController
-    scripts.addScriptMessageHandler(
-      self, contentWorld: .defaultClient, name: "computer")
-    let view = WKWebView(frame: .zero, configuration: config)
-    input.view = view
-    input.orientation = orientation
-    view.isOpaque = false
-    view.backgroundColor = .clear
-    view.scrollView.backgroundColor = .clear
-    view.navigationDelegate = self
-    view.scrollView.isScrollEnabled = false
-    view.scrollView.contentInsetAdjustmentBehavior = .never
-    mount(view, document: Self.document)
-    return ComputerViewport(webView: view, desktop: mode == .desktop)
-  }
-
-  private func mount(_ view: WKWebView, document: String) {
-    guard let url = Bundle.main.url(forResource: "ComputerClient", withExtension: "js"),
-      let source = try? String(contentsOf: url, encoding: .utf8)
-    else {
-      Task { @MainActor [weak self] in self?.fail() }
-      return
-    }
-    #if DEBUG || STAGING
-      let script = ComputerPicturePreview.enabled ? ComputerPicturePreview.source : source
-    #else
-      let script = source
-    #endif
-    view.configuration.userContentController.addUserScript(
-      WKUserScript(
-        source: script, injectionTime: .atDocumentEnd, forMainFrameOnly: true,
-        in: .defaultClient))
-    // A secure, non-routable origin enables WebCrypto without loading a URL.
-    view.loadHTMLString(document, baseURL: URL(string: "https://computer.invalid/"))
-  }
-
-  func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async
-    -> WKNavigationActionPolicy
-  {
-    guard !started, !closed, action.targetFrame?.isMainFrame == true,
-      let url = action.request.url,
-      url.absoluteString == "about:blank"
-        || url.absoluteString == "https://computer.invalid/"
-    else { return .cancel }
-    return .allow
-  }
-
-  private func isActive(_ view: WKWebView) -> Bool {
-    !closed && view === input.view
+  func isActive(_ view: UIView) -> Bool {
+    !closed && view === input.view && resources?.viewer.current === self
       && view.window?.windowScene?.activationState == .foregroundActive
   }
 
-  // SwiftUI can mount a new document as the scene leaves the foreground.
+  // SwiftUI can mount a new viewer as the scene leaves the foreground.
   // Only the active viewer may request or receive a ticket.
-  private func authorize(
-    in view: WKWebView, request: RemoteDeviceResources.Authorization
+  func authorize(
+    in view: UIView, request: RemoteDeviceResources.Authorization
   ) async throws -> Data {
     try Task.checkCancellation()
+    // The first direct dial can present the iOS Local Network permission sheet.
+    // A relay can connect while the sheet is up. Wait for the same scene to
+    // become active before asking for the single-use stream ticket.
+    if case .stream = request, let scene = view.window?.windowScene,
+      scene.activationState == .foregroundInactive
+    {
+      let events = NotificationCenter.default.notifications(
+        named: UIScene.didActivateNotification, object: scene)
+      for await _ in events.map({ _ in () }) { break }
+      try Task.checkCancellation()
+    }
     guard isActive(view), let resources, let session else { throw CancellationError() }
     let data = try await resources.authorize(session, request: request)
     try Task.checkCancellation()
@@ -337,148 +223,196 @@ final class ComputerStream: NSObject, WKNavigationDelegate, WKScriptMessageHandl
     return data
   }
 
-  func webView(_ view: WKWebView, didFinish navigation: WKNavigation!) {
-    guard !started, !closed else { return }
-    started = true
-    opening?.cancel()
+  func start(_ view: UIView) {
+    guard view === input.view, opening == nil, !closed, let session else { return }
     opening = Task { [weak self, weak view] in
-      guard let self, let view, let session else { return }
+      guard let self, let view else { return }
       do {
+        #if DEBUG || STAGING
+          if ComputerPicturePreview.enabled || ComputerPicturePreview.workspaceClient != nil {
+            if let terminal {
+              try await terminal.run(ComputerTerminalPreview(resume: resume).channel)
+            } else {
+              try await preview()
+            }
+            return
+          }
+        #endif
         let data = try await authorize(in: view, request: .connect)
-        guard let authorization = String(data: data, encoding: .utf8) else {
-          throw APIClientError.incompatibleData
-        }
-        var config =
-          [
-            "mode": session.mode.rawValue, "authorization": authorization,
-            "resume": resume,
-            "version": Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
-              as? String ?? "ios"
-          ] as [String: Any]
-        config["watching"] = watching
-        guard let url = Bundle.main.url(forResource: "ComputerTunnel", withExtension: "wasm")
-        else { throw APIClientError.invalidResponse }
-        config["tunnel"] = try Data(contentsOf: url).base64EncodedString()
-        _ = try await view.callAsyncJavaScript(
-          "document.getElementById('screen').className = config.mode; window.startComputer(config);",
-          arguments: ["config": config], in: nil, contentWorld: .defaultClient)
+        let tunnel = ComputerTunnel(
+          offer: try ComputerOffer.parse(data, host: session.connectionID),
+          version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString")
+            as? String ?? "ios",
+          authorize: { id in
+            try await self.authorize(in: view, request: .stream(sessionID: id))
+          },
+          viewer: viewer())
+        try await tunnel.run()
+        throw ComputerConnectionFailure.disconnected
       } catch {
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, !closed else { return }
         fail(error)
       }
     }
   }
 
-  func userContentController(
-    _ userContentController: WKUserContentController, didReceive message: WKScriptMessage
-  ) async -> (Any?, String?) {
-    guard !closed, started, message.frameInfo.isMainFrame, let view = message.webView,
-      view === input.view,
-      let body = message.body as? [String: Any]
-    else { return (nil, "Unavailable") }
-    if let id = body["sessionId"] as? String, let sessionID = UUID(uuidString: id),
-      !requestedStream
-    {
-      requestedStream = true
-      let task = Task { [weak self] in
-        guard let self else { throw CancellationError() }
-        return try await self.authorize(in: view, request: .stream(sessionID: sessionID))
-      }
-      streamAuthorization?.cancel()
-      streamAuthorization = task
-      defer { streamAuthorization = nil }
-      do {
-        let data = try await task.value
-        guard isActive(view) else { return (nil, "Closed") }
-        guard let value = String(data: data, encoding: .utf8) else {
-          throw APIClientError.incompatibleData
+  private func viewer() -> ComputerTunnel.Viewer {
+    if let terminal {
+      return .terminal { channel in try await terminal.run(channel) }
+    }
+    return .desktop(
+      display: { format, data, key in
+        try await self.display(format, data: data, key: key)
+      },
+      connected: { format, channel in
+        try await self.enable(format, write: channel.write)
+      },
+      configure: { try await self.configure($0) })
+  }
+
+  private func display(_ format: DesktopFormat, data: Data, key: Bool) async throws {
+    let picture = try await decoder.decode(data, codec: format.codec, key: key)
+    try Task.checkCancellation()
+    guard !closed, let viewport, resources?.viewer.current === self else {
+      throw CancellationError()
+    }
+    guard desktop?.awaitingSelection != true else { return }
+    if let displays {
+      guard displays.active != 0, CVPixelBufferGetWidth(picture.image) == displays.width,
+        CVPixelBufferGetHeight(picture.image) == displays.height
+      else { throw ComputerConnectionFailure.invalidVideo }
+    }
+    try viewport.display(picture, paused: pip.paused)
+  }
+
+  func didEnqueuePicture() {
+    guard !hasVideo, let desktop, let viewport else { return }
+    let control = frame.phase == "connecting" ? !watching : frame.canType
+    guard desktop.present(control: control) else { return }
+    viewport.input = desktop
+    update(ComputerFrame(phase: control ? "controlling" : "watching"))
+  }
+
+  private func enable(
+    _ format: DesktopFormat, write: @escaping @Sendable (Data) async throws -> Void
+  ) throws -> ComputerDesktopInput {
+    try Task.checkCancellation()
+    guard let viewport, isActive(viewport) else { throw CancellationError() }
+    let desktop = ComputerDesktopInput(
+      format: format, watching: true, write: write,
+      disconnected: { [weak self] in self?.update(ComputerFrame(phase: "disconnected")) })
+    self.desktop = desktop
+    return desktop
+  }
+
+  func selectDisplay(_ id: Int) {
+    guard !closed, let viewport, isActive(viewport), !pip.starting, !pip.retainsViewer,
+      desktop?.select(id) == true
+    else { return }
+    viewport.resetDisplay()
+  }
+
+  private func configure(_ next: ComputerDisplays) throws -> ComputerDesktopInput.DisplayChange {
+    guard !closed, let desktop else { throw CancellationError() }
+    let change = try desktop.configure(next)
+    if change != .unchanged {
+      viewport?.resetDisplay()
+      decoder = ComputerVideoDecoder()
+    }
+    return change
+  }
+
+  #if DEBUG || STAGING
+    private func preview() async throws {
+      let format = DesktopFormat(width: 112, height: 64, codec: 1, pixelScroll: true)
+      while !closed {
+        for frame in ComputerPicturePreview.frames {
+          try Task.checkCancellation()
+          guard let bytes = Data(base64Encoded: frame) else {
+            throw ComputerConnectionFailure.invalidVideo
+          }
+          if desktop == nil { _ = try enable(format, write: { _ in }) }
+          try await display(format, data: bytes, key: true)
+          try await Task.sleep(for: .milliseconds(700))
         }
-        return (value, nil)
-      } catch {
-        fail(error)
-        return (nil, "Stream authorization failed")
       }
     }
-    if let video = body["video"] as? String, let codec = body["codec"] as? Int,
-      let key = body["key"] as? Bool, mode == .desktop, requestedStream
-    {
-      do {
-        let picture = try await decoder.decode(video, codec: codec, key: key)
-        guard !closed, !Task.isCancelled, view === input.view, let viewport else {
-          return (nil, "Closed")
-        }
-        try viewport.display(picture, paused: pip.paused)
-        if !hasVideo { hasVideo = true }
-        return ("", nil)
-      } catch {
-        if !closed { update(ComputerFrame(phase: "nativeUnavailable")) }
-        return (nil, "Video unavailable")
-      }
+  #endif
+
+  func watch() async {
+    guard let desktop else { return }
+    desktop.control(false)
+    viewport?.fit()
+    update(ComputerFrame(phase: "watching"))
+    await desktop.flush()
+  }
+
+  fileprivate func send(_ action: String, value: String, delta: CGSize) {
+    guard !closed, let view = input.view, isActive(view), !pip.starting, !pip.retainsViewer else {
+      return
     }
-    if body["magnification"] != nil, mode == .desktop {
-      let origin = body["magnification"] as? [String: Double]
-      viewport?.zoom = origin.map { CGPoint(x: $0["x"] ?? 0.5, y: $0["y"] ?? 0.5) }
-      return ("", nil)
+    if let terminal {
+      terminal.send(action, value)
+      return
     }
-    guard let phase = body["phase"] as? String else { return (nil, "Invalid message") }
-    update(
-      ComputerFrame(
-        phase: phase, ids: body["ids"] as? [String] ?? [],
-        titles: body["titles"] as? [String: String] ?? [:],
-        current: body["current"] as? String ?? "", control: body["control"] as? Bool == true))
-    return ("", nil)
+    guard hasVideo, let desktop else { return }
+    switch action {
+    case "control":
+      desktop.control(!desktop.controlling)
+      viewport?.fit()
+      update(ComputerFrame(phase: desktop.controlling ? "controlling" : "watching"))
+    case "zoom": viewport?.toggleZoom()
+    case "move": viewport?.move(delta)
+    case "click": desktop.click(secondary: value == "right")
+    case "key": desktop.key(value)
+    case "text": desktop.text(value)
+    default: break
+    }
   }
 
-  func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { fail() }
-
-  func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-    fail(error)
-  }
-
-  func webView(
-    _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
-    withError error: Error
-  ) {
-    fail(error)
-  }
-
-  private func fail(_ error: Error? = nil) {
+  func fail(_ error: Error? = nil) {
     guard !closed else { return }
     let api = error as? APIClientError
     let phase: String
-    switch api?.serverCode {
-    case "HOST_OFFLINE": phase = "offline"
-    case "HOST_UNSUPPORTED": phase = "unsupported"
-    default: phase = api?.statusCode == 403 ? "denied" : "connectionFailed"
+    switch error as? ComputerConnectionFailure {
+    case .denied: phase = "denied"
+    case .unsupported: phase = "unsupported"
+    case .invalidVideo: phase = "nativeUnavailable"
+    case .disconnected: phase = "disconnected"
+    case nil:
+      switch api?.serverCode {
+      case "HOST_OFFLINE": phase = "offline"
+      case "HOST_UNSUPPORTED": phase = "unsupported"
+      default:
+        if api?.statusCode == 403 {
+          phase = "denied"
+        } else if error is ComputerVideoDecoder.Failure {
+          phase = "nativeUnavailable"
+        } else {
+          phase = hasVideo || frame.phase == "ready" ? "disconnected" : "connectionFailed"
+        }
+      }
     }
     update(ComputerFrame(phase: phase))
   }
 
   func close() {
-    opening?.cancel()
-    streamAuthorization?.cancel()
     guard !closed else { return }
     closed = true
+    opening?.cancel()
+    opening = nil
     pip.close()
+    desktop?.close()
+    desktop = nil
     viewport?.clear()
-    if let view = input.view { disconnect(view) }
+    if let view = input.view { input.orientation?.release(view) }
+    input.view = nil
+    input.stream = nil
+    input.orientation = nil
+    terminal?.close()
+    terminal = nil
     viewport = nil
     if frame.failure == nil { frame = ComputerFrame(phase: "disconnected") }
     if resources?.viewer.current === self { resources?.viewer.current = nil }
-  }
-
-  private func disconnect(_ view: WKWebView) {
-    input.orientation?.release(view)
-    input.orientation = nil
-    input.view = nil
-    view.navigationDelegate = nil
-    let scripts = view.configuration.userContentController
-    scripts.removeScriptMessageHandler(forName: "computer", contentWorld: .defaultClient)
-    scripts.removeAllUserScripts()
-    view.callAsyncJavaScript(
-      "window.stopComputer?.()", arguments: [:], in: nil, in: .defaultClient,
-      completionHandler: nil)
-    view.stopLoading()
-    view.removeFromSuperview()
   }
 }

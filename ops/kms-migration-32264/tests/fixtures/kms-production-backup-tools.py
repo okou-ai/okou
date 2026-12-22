@@ -51,26 +51,25 @@ if parsed.hostname == "pipelines.actions.githubusercontent.com":
     ]
     assert "Authorization: Bearer github-request-fixture" in headers
     response = {"value": "oidc-fixture-secret"}
-elif parsed.hostname == "api.vercel.com":
-    assert "Authorization: Bearer vercel-fixture-secret" in headers
-    state["deploymentReads"] += 1
-    deployment_id = "dpl_fixture"
-    if scenario == "changed-deployment" and state["deploymentReads"] == 2:
-        deployment_id = "dpl_changed"
-    response = {
-        "id": "prj_6mw0CgYjECVrJV57VJ47VN03B4UR",
-        "accountId": "team_WRqI0kCoX5KcRInRWgZ1nBF0",
-        "targets": {
-            "production": {
-                "id": deployment_id,
-                "url": "fixture.vm6.ai",
-                "readyState": "READY",
-                "target": "production",
-                "alias": ["api.okou.ai"],
-                "meta": {"githubCommitSha": "b" * 40},
-            }
-        },
-    }
+elif parsed.hostname == "api.cloudflare.com":
+    assert headers == ["@-"] and method == "GET"
+    assert sys.stdin.read().strip() == "Authorization: Bearer cf-fixture-secret"
+    base = f"/client/v4/accounts/{'a' * 32}/workers/scripts/okou-api-production"
+    version = "44444444-4444-4444-4444-444444444444"
+    if parsed.path == f"{base}/deployments":
+        state["deploymentReads"] += 1
+        changed = scenario == "changed-deployment" and state["deploymentReads"] == 2
+        deployment = {
+            "id": "55555555-5555-5555-5555-555555555555" if changed else "33333333-3333-3333-3333-333333333333",
+            "versions": [{"version_id": version, "percentage": 100}],
+        }
+        response = {"success": True, "result": {"deployments": [deployment]}}
+    else:
+        assert parsed.path == f"{base}/versions/{version}"
+        response = {"success": True, "result": {"id": version, "annotations": {"workers/tag": "b" * 40}}}
+elif url == "https://api.okou.ai/api/build-info":
+    assert headers == ["Cache-Control: no-cache"] and method == "GET"
+    response = {"commitSha": "b" * 40}
 elif parsed.hostname == "api.doppler.com" and parsed.path == "/v3/auth/oidc":
     assert body == {
         "identity": "c0c87790-e651-45dd-b7fa-c5ed07bb990f",
@@ -127,4 +126,5 @@ else:
 
 state_path.write_text(json.dumps(state))
 print(json.dumps(response))
-print(status, end="")
+if "--write-out" in arguments:
+    print(status, end="")

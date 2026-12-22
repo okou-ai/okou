@@ -36,6 +36,7 @@ type SafeTab = {
 
 type TabOptions = {
   readonly json?: boolean;
+  readonly session?: string;
 };
 
 function parseTabId(value: string): string {
@@ -45,19 +46,23 @@ function parseTabId(value: string): string {
   return value;
 }
 
-function runAgentBrowser(args: readonly string[]): string {
+function runAgentBrowser(
+  args: readonly string[],
+  session = DEFAULT_AGENT_BROWSER_SESSION,
+): string {
+  if (
+    session !== DEFAULT_AGENT_BROWSER_SESSION &&
+    !/^okou-chrome-[a-f0-9-]{36}$/u.test(session)
+  )
+    throw new Error("Use a session from browser use");
   // Both stdout and stderr can contain full URLs, OAuth parameters or titles.
   // Capture them without forwarding untrusted child output to the agent.
-  const result = spawnSync(
-    "agent-browser",
-    ["--session", DEFAULT_AGENT_BROWSER_SESSION, ...args],
-    {
-      encoding: "utf8",
-      timeout: 15_000,
-      maxBuffer: 1024 * 1024,
-      stdio: ["ignore", "pipe", "ignore"],
-    },
-  );
+  const result = spawnSync("agent-browser", ["--session", session, ...args], {
+    encoding: "utf8",
+    timeout: 15_000,
+    maxBuffer: 1024 * 1024,
+    stdio: ["ignore", "pipe", "ignore"],
+  });
   if (result.error || result.status !== 0) {
     throw new Error(
       "Could not inspect the attached Browser tab; run `okou browser use` and retry.",
@@ -66,9 +71,9 @@ function runAgentBrowser(args: readonly string[]): string {
   return result.stdout;
 }
 
-function driverJson(args: readonly string[]): unknown {
+function driverJson(args: readonly string[], session?: string): unknown {
   try {
-    return JSON.parse(runAgentBrowser(args));
+    return JSON.parse(runAgentBrowser(args, session));
   } catch {
     throw new Error(
       "Could not inspect the attached Browser safely; run `okou browser use`.",
@@ -87,8 +92,10 @@ function safeOrigin(rawUrl: string): string {
   }
 }
 
-function driverTabs(): readonly DriverTab[] {
-  const list = tabListSchema.safeParse(driverJson(["tab", "list", "--json"]));
+function driverTabs(session?: string): readonly DriverTab[] {
+  const list = tabListSchema.safeParse(
+    driverJson(["tab", "list", "--json"], session),
+  );
   if (!list.success) {
     throw new Error(
       "Could not read Browser tabs safely; retry after `okou browser use`.",
@@ -121,10 +128,11 @@ const listCommand = new Command()
   .description(
     "Show tab IDs, origins and selection without full URLs or titles",
   )
+  .option("--session <name>", "Session returned by browser use")
   .option("--json", "Print safe machine-readable tab metadata")
   .action(
     withErrorHandler(async (options: TabOptions) => {
-      printTabs(driverTabs(), options.json === true);
+      printTabs(driverTabs(options.session), options.json === true);
     }),
   );
 
@@ -132,12 +140,13 @@ const selectCommand = new Command()
   .name("select")
   .description("Select a current-session tab without printing its URL or title")
   .argument("<tab-id>", "Tab ID from a fresh `okou browser tab list`")
+  .option("--session <name>", "Session returned by browser use")
   .option("--json", "Print safe machine-readable selection metadata")
   .action(
     withErrorHandler(async (id: string, options: TabOptions) => {
       const parsedId = parseTabId(id);
-      runAgentBrowser(["tab", parsedId]);
-      const selected = driverTabs().find((item) => {
+      runAgentBrowser(["tab", parsedId], options.session);
+      const selected = driverTabs(options.session).find((item) => {
         return item.tabId === parsedId && item.active;
       });
       const tab = selected ? safeTab(selected) : undefined;

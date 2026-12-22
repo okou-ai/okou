@@ -1,9 +1,13 @@
 import { computed, type Computed } from "ccstate";
+import { CHAT_OPTIONS_PATH_PREFIX } from "@okouai/api-contracts/validators/chat-options";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { chatThreadFollowupContract } from "@okouai/api-contracts/client/chat-thread-followup";
 import type { ChatRecommendedFollowup } from "@okouai/api-contracts/contracts/chat-threads";
 import { chatThreadFollowupResponseSchema } from "@okouai/api-contracts/validators/chat-thread-followup";
 import { accept } from "../../lib/accept.ts";
 import { apiClient$ } from "../api-client.ts";
+import { featureSwitches$ } from "../external/feature-switch.ts";
+import { chatEventTreePlan } from "./chat-event-body-blocks.ts";
 import type { ChatEventProjectionSignals } from "./chat-event-projection-signals.ts";
 import type { ThreadMeta } from "./chat-thread-event-sourcing.ts";
 
@@ -47,7 +51,11 @@ export function createThreadFollowupSignals(
   threadId: string,
   {
     latestCompletedUserEventId$,
-  }: Pick<ChatEventProjectionSignals, "latestCompletedUserEventId$">,
+    semanticGroups$,
+  }: Pick<
+    ChatEventProjectionSignals,
+    "latestCompletedUserEventId$" | "semanticGroups$"
+  >,
   threadMeta$: Computed<ThreadMeta | null>,
 ): ThreadFollowupSignals {
   const key$ = computed((get): string | null => {
@@ -56,11 +64,42 @@ export function createThreadFollowupSignals(
     }
     return get(latestCompletedUserEventId$);
   });
+  // A suggested reply is fixed for the turn, but the selection can still change.
+  // Use the same card parser as the transcript so examples stay ordinary text.
+  const optionsMessages$ = computed((get) => {
+    const reply = get(semanticGroups$).activeGroups.at(-1);
+    if (reply?.role !== "assistant") {
+      return null;
+    }
+    const messages = reply.events.filter(({ event }) => {
+      return (
+        event.eventType === "output.message" &&
+        (event.content?.includes("okou-options") ||
+          event.content?.includes(CHAT_OPTIONS_PATH_PREFIX + "/"))
+      );
+    });
+    return messages.length ? messages : null;
+  });
   const source$ = computed(
     async (get): Promise<RecommendedFollowupSource | null> => {
       const userEventId = get(key$);
       if (userEventId === null) {
         return null;
+      }
+      const messages = get(optionsMessages$);
+      if (messages) {
+        const features = await get(featureSwitches$);
+        const enabled = features[FeatureSwitchKey.ChatForms];
+        if (
+          messages.some(({ event }) => {
+            const plan = chatEventTreePlan(event, { threadId }, enabled);
+            return plan?.descriptors.some((block) => {
+              return block.type === "options-action";
+            });
+          })
+        ) {
+          return null;
+        }
       }
       const response = await accept(
         get(apiClient$)(chatThreadFollowupContract).suggest({

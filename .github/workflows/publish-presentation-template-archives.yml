@@ -20,7 +20,8 @@ on:
         default: false
 
 concurrency:
-  group: publish-presentation-template-archives
+  # PPTX owns separate registry HEADs. Preserve the existing HTML and website queue.
+  group: publish-presentation-template-archives${{ inputs.format == 'pptx' && '-pptx' || '' }}
   cancel-in-progress: false
 
 permissions:

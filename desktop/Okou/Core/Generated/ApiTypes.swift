@@ -303,23 +303,23 @@ public struct CurrentOrganization: Codable, Equatable, Sendable {
 
   public let id: String
   public let name: String
-  public let tier: String?
-  public let computerLimit: Int?
+  public let tier: String
+  public let computerLimit: Int
   public let computerUpgrade: ComputerUpgrade?
   public let requireReverification: Bool?
   public let computerAccessLimit: ComputerAccessLimit?
-  public let role: Role?
+  public let role: Role
   public let createdBy: String?
 
   public init(
     id: String,
     name: String,
-    tier: String? = nil,
-    computerLimit: Int? = nil,
+    tier: String,
+    computerLimit: Int,
     computerUpgrade: ComputerUpgrade? = nil,
     requireReverification: Bool? = nil,
     computerAccessLimit: ComputerAccessLimit? = nil,
-    role: Role? = nil,
+    role: Role,
     createdBy: String? = nil
   ) {
     self.id = id

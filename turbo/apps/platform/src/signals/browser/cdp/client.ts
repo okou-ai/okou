@@ -10,6 +10,7 @@ import type { ProtocolMapping } from "devtools-protocol/types/protocol-mapping";
 import { addBreadcrumb } from "@sentry/react";
 import { CdpFault, isRecord, type CdpConnectionObservation } from "./errors.ts";
 import { maximumCdpMessageLength } from "../display/limits.ts";
+import type { EvaluationPhase } from "../viewer/types.ts";
 import { monotonicNow } from "../../../lib/time.ts";
 
 const responseTimeoutMs = 30_000;
@@ -32,7 +33,11 @@ export interface CdpEvent {
   params: Record<string, unknown>;
   sessionId?: string;
 }
-interface Pending {
+interface RequestOptions {
+  readonly phase?: EvaluationPhase;
+  readonly late?: (result: unknown) => void | Promise<void>;
+}
+interface Pending extends RequestOptions {
   readonly method: string;
   readonly readOnly: boolean;
   readonly sessionId: string | undefined;
@@ -41,7 +46,6 @@ interface Pending {
   readonly reject: (error: unknown) => void;
   unwatch: (() => void) | undefined;
   settled: boolean;
-  late?: (result: unknown) => void | Promise<void>;
 }
 export interface CdpClient {
   readonly signal: AbortSignal;
@@ -50,14 +54,14 @@ export interface CdpClient {
     method: M,
     params: Params<M>,
     sessionId?: string,
-    late?: (result: unknown) => void | Promise<void>,
+    options?: RequestOptions,
     signal?: AbortSignal,
   ): Promise<Result<M>>;
   requestRaw(
     method: string,
     params: unknown,
     sessionId?: string,
-    late?: (result: unknown) => void | Promise<void>,
+    options?: RequestOptions,
     signal?: AbortSignal,
   ): Promise<unknown>;
   /** Only an owning typed adapter may establish that an opaque request is pure. */
@@ -165,10 +169,7 @@ function createRequestSender(
     method: string,
     params: unknown,
     sessionId: string | undefined,
-    options: {
-      readonly late: ((result: unknown) => void | Promise<void>) | undefined;
-      readonly readOnly: boolean;
-    },
+    options: RequestOptions & { readonly readOnly: boolean },
     operation?: AbortSignal,
   ): Promise<unknown> {
     const { late, readOnly } = options;
@@ -225,7 +226,8 @@ function createRequestSender(
       },
       unwatch: undefined,
       settled: false,
-      ...(late ? { late } : {}),
+      late,
+      phase: options.phase,
     };
     connection.pending.set(id, entry);
     if (operation) {
@@ -260,14 +262,14 @@ function createRequests(
     method: string,
     params: unknown,
     sessionId?: string,
-    late?: (result: unknown) => void | Promise<void>,
+    options?: RequestOptions,
     operation?: AbortSignal,
   ): Promise<unknown> {
     return sendRequest(
       method,
       params,
       sessionId,
-      { late, readOnly: isReadMethod(method) },
+      { ...options, readOnly: isReadMethod(method) },
       operation,
     );
   }
@@ -281,7 +283,7 @@ function createRequests(
       method,
       params,
       sessionId,
-      { late: undefined, readOnly: true },
+      { readOnly: true },
       operation,
     );
   }
@@ -296,14 +298,14 @@ function createRequests(
     method: M,
     params: Params<M>,
     sessionId?: string,
-    late?: (result: unknown) => void | Promise<void>,
+    options?: RequestOptions,
     operation?: AbortSignal,
   ): Promise<Result<M>> {
     return (await requestRaw(
       method,
       params,
       sessionId,
-      late,
+      options,
       operation,
     )) as Result<M>;
   }
@@ -361,6 +363,7 @@ function receiveResponse(
           code,
           Object.freeze({
             method: entry.method,
+            ...(entry.phase ? { phase: entry.phase } : {}),
             ...(code !== undefined && Number.isSafeInteger(code)
               ? { code }
               : {}),
