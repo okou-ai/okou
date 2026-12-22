@@ -16,6 +16,11 @@ import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { logger } from "../../lib/log";
+import { waitUntil } from "../context/wait-until";
+import {
+  captureTemplateUsage$,
+  steeredTemplates,
+} from "./template-usage-telemetry";
 import { db$, writeDb$ } from "../external/db";
 import { settle } from "../utils";
 import { DiscordQueuedLaunchUnavailableError } from "./discord-queued-launch-context.service";
@@ -434,6 +439,28 @@ export const declareSteeredInput$ = command(
             : { ...steeredInput, eventType: "input.prompt" },
         );
         if (appended) {
+          const templates =
+            source.eventType === "input.prompt"
+              ? steeredTemplates(source.userMessage)
+              : [];
+          if (templates.length > 0) {
+            waitUntil(
+              "capture_template_usage",
+              set(
+                captureTemplateUsage$,
+                {
+                  userId: scope.userId,
+                  orgId: scope.orgId,
+                  threadId: scope.chatThreadId,
+                  runId: scope.runId,
+                  sourceEventId,
+                  dispatchPath: "active-input",
+                  templates,
+                },
+                signal,
+              ),
+            );
+          }
           return { outcome: "appended" };
         }
       }
