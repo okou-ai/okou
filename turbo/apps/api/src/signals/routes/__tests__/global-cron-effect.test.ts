@@ -789,7 +789,7 @@ describe("chat event search projection", () => {
   );
 
   it(
-    "run-lifecycle-chat-events.bdd-002 publishes authenticated assistant output to its chat thread",
+    "run-lifecycle-chat-events.bdd-002 publishes assistant output and searches the newest visible matches",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       // Search projection scans and advances watermarks across every tenant.
@@ -811,43 +811,41 @@ describe("chat event search projection", () => {
       );
       const execution = await fixture.api.executionInput(runId);
 
-      await accept(
-        webhookEventsClient.send({
-          headers: { authorization: `Bearer ${execution.sandboxToken}` },
-          body: {
-            runId,
-            events: [
-              {
-                type: "assistant",
-                sequenceNumber: 1,
-                message: {
-                  content: [
-                    {
-                      type: "text",
-                      text: "authenticated assistant output",
-                    },
-                  ],
-                },
-              },
-            ],
-          },
-        }),
-        [200],
-      );
-      await flushWaitUntilForTest();
+      const publishOutput = async (texts: string[], firstSequence: number) => {
+        await accept(
+          webhookEventsClient.send({
+            headers: { authorization: `Bearer ${execution.sandboxToken}` },
+            body: {
+              runId,
+              events: texts.map((text, index) => {
+                return {
+                  type: "assistant",
+                  sequenceNumber: firstSequence + index,
+                  message: { content: [{ type: "text", text }] },
+                };
+              }),
+            },
+          }),
+          [200],
+        );
+        await flushWaitUntilForTest();
+      };
+      const projectSearch = async () => {
+        await accept(
+          cronSearchClient.project({
+            headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
+          }),
+          [200],
+        );
+      };
 
+      await publishOutput(["authenticated assistant output"], 1);
       const { events } = await fixture.chat.listThreadEvents(actor, threadId);
       const outputs = eventBackedContents(events, runId);
       expect(outputs).toHaveLength(1);
       expect(outputs[0]?.content).toBe("authenticated assistant output");
 
-      await accept(
-        cronSearchClient.project({
-          headers: { authorization: `Bearer ${env("CRON_SECRET")}` },
-        }),
-        [200],
-      );
-
+      await projectSearch();
       const searched = await accept(
         chatSearchClient.search({
           headers: fixture.sessionHeaders(actor),
@@ -867,6 +865,44 @@ describe("chat event search projection", () => {
           }),
         }),
       );
+
+      // Only the original prompt contains "publish", so these searches
+      // have 1,001 and 1,000 matches with the same newest 100 messages.
+      const updates = Array.from({ length: 1000 }, (_, index) => {
+        return `publish rollout ${index + 1}`;
+      });
+      await publishOutput(updates, 2);
+      await projectSearch();
+
+      const searchContents = async (keyword: string) => {
+        const response = await accept(
+          chatSearchClient.search({
+            headers: fixture.sessionHeaders(actor),
+            query: { keyword },
+          }),
+          [200],
+        );
+        return response.body.results.map(({ matchedMessage }) => {
+          return matchedMessage.content;
+        });
+      };
+      const newest = updates.slice(-100).reverse();
+      await expect(searchContents("publish")).resolves.toStrictEqual(newest);
+      await expect(searchContents("rollout")).resolves.toStrictEqual(newest);
+
+      for (const outsider of [
+        fixture.bdd.user({ orgId: actor.orgId }),
+        fixture.bdd.user({ userId: actor.userId }),
+      ]) {
+        const denied = await accept(
+          chatSearchClient.search({
+            headers: fixture.sessionHeaders(outsider),
+            query: { keyword: "rollout" },
+          }),
+          [200],
+        );
+        expect(denied.body.results).toStrictEqual([]);
+      }
     },
   );
 });

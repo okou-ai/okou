@@ -15,7 +15,7 @@ type Source = (typeof SUPPORTED_SOURCES)[number];
 export const SEARCH_EXPLAINER = `
 Available sources:
   agent-session  prints local Claude Code, Codex, and Antigravity session-file locations for direct inspection
-  chat           user/assistant text messages from web chat (up to 25 newest matches)
+  chat           user/assistant text messages from visible chats (up to 100 newest indexed matches)
   slack          returns a recipe for calling the Slack API directly; requires the Slack connector
 
 Usage: okou search <query> --source <agent-session|chat|slack> [flags]

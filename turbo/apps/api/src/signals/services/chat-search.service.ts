@@ -7,13 +7,14 @@ import {
 import { projects } from "@okouai/db/schema/project";
 import { chatEventSearchMessages } from "@okouai/db/schema/chat-event-search";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, exists, notExists, sql, type SQL } from "drizzle-orm";
+import { type AnyPgColumn, QueryBuilder } from "drizzle-orm/pg-core";
 
 import {
   chatSearchBigramTsquery,
   chatSearchMatchRanges,
 } from "../../lib/chat-search-bigram";
-import { db$, type ReadonlyDb } from "../external/db";
+import { db$ } from "../external/db";
 
 type ChatSearchMessageRow = {
   readonly chatThreadId: string;
@@ -24,12 +25,7 @@ type ChatSearchMessageRow = {
   readonly text: string;
 };
 
-type ChatSearchMatchRow = ChatSearchMessageRow & {
-  readonly projectId: string | null;
-  readonly projectName: string | null;
-};
-
-const CHAT_SEARCH_CANDIDATE_LIMIT = 500;
+const CHAT_SEARCH_PROBE_LIMIT = 1000;
 
 function toChatSearchMessage(row: ChatSearchMessageRow): ChatSearchMessage {
   return {
@@ -63,123 +59,71 @@ function chatSearchScope(
   );
 }
 
-async function findChatSearchMatches(
-  db: ReadonlyDb,
-  args: ChatSearchInput,
-): Promise<ChatSearchMatchRow[]> {
-  /**
-   * Take up to 500 scoped keyword hits without ordering them, then sort only
-   * those visible-thread candidates by time. This intentionally does not
-   * find the newest hits across all history.
-   */
-  const tsquery = chatSearchBigramTsquery(args.keyword);
-  if (tsquery === null) {
-    return [];
-  }
+function newestFirst(keys: {
+  readonly createdAt: AnyPgColumn;
+  readonly chatThreadId: AnyPgColumn;
+  readonly seqId: AnyPgColumn;
+}) {
+  return [desc(keys.createdAt), desc(keys.chatThreadId), desc(keys.seqId)];
+}
 
-  const keywordCandidates = db
-    .select({
-      chatThreadId: chatEventSearchMessages.chatThreadId,
-      seqId: chatEventSearchMessages.seqId,
-      createdAt: chatEventSearchMessages.createdAt,
-    })
-    .from(chatEventSearchMessages)
-    .innerJoin(
-      chatThreads,
-      eq(chatThreads.id, chatEventSearchMessages.chatThreadId),
-    )
-    .where(
-      and(
-        chatSearchScope(args),
-        sql`${chatEventSearchMessages.tsv} @@ to_tsquery('simple', ${tsquery})`,
-      ),
-    )
-    // The inner LIMIT is a semantic boundary: ORDER BY applies only to its
-    // candidates. It does not bound the work done by the GIN index or force a
-    // particular physical index plan.
-    .limit(CHAT_SEARCH_CANDIDATE_LIMIT)
-    .as("chat_search_keyword_candidates");
+function chatSearchKeys(args: ChatSearchInput, tsquery: string) {
+  const query = new QueryBuilder();
+  const matchingKeys = (condition?: SQL) => {
+    return query
+      .select({
+        chatThreadId: chatEventSearchMessages.chatThreadId,
+        seqId: chatEventSearchMessages.seqId,
+        createdAt: chatEventSearchMessages.createdAt,
+        projectId: chatThreads.projectId,
+      })
+      .from(chatEventSearchMessages)
+      .innerJoin(
+        chatThreads,
+        eq(chatThreads.id, chatEventSearchMessages.chatThreadId),
+      )
+      .where(
+        and(
+          chatSearchScope(args),
+          sql`${chatEventSearchMessages.tsv} @@ to_tsquery('simple', ${tsquery})`,
+          condition,
+        ),
+      );
+  };
 
-  const newest = db
-    .select({
-      chatThreadId: keywordCandidates.chatThreadId,
-      seqId: keywordCandidates.seqId,
-      createdAt: keywordCandidates.createdAt,
-    })
-    .from(keywordCandidates)
-    .orderBy(
-      desc(keywordCandidates.createdAt),
-      desc(keywordCandidates.chatThreadId),
-      desc(keywordCandidates.seqId),
-    )
+  // Both paths share one snapshot. Sort the probe only when it contains every
+  // match. An extra hit switches to an ordered query over all scoped matches.
+  const probe = query
+    .$with("chat_search_probe")
+    .as(matchingKeys().limit(CHAT_SEARCH_PROBE_LIMIT + 1));
+  const overflow = query
+    .select({ seqId: probe.seqId })
+    .from(probe)
+    .offset(CHAT_SEARCH_PROBE_LIMIT)
+    .limit(1);
+  const newest = query
+    .select()
+    .from(probe)
+    .where(notExists(overflow))
+    .orderBy(...newestFirst(probe))
     .limit(CHAT_SEARCH_RESULT_LIMIT)
-    .as("chat_search_newest_candidates");
-
-  const matches = await db
-    .select({
-      chatThreadId: chatEventSearchMessages.chatThreadId,
-      seqId: chatEventSearchMessages.seqId,
-      runId: chatEventSearchMessages.runId,
-      role: chatEventSearchMessages.role,
-      createdAt: chatEventSearchMessages.createdAt,
-      text: chatEventSearchMessages.text,
-      existingChatThreadId: chatThreads.id,
-      projectId: projects.id,
-      projectName: projects.name,
-    })
-    .from(newest)
-    .innerJoin(
-      chatEventSearchMessages,
-      and(
-        eq(chatEventSearchMessages.chatThreadId, newest.chatThreadId),
-        eq(chatEventSearchMessages.seqId, newest.seqId),
-      ),
+    .unionAll(
+      matchingKeys(exists(overflow))
+        .orderBy(...newestFirst(chatEventSearchMessages))
+        .limit(CHAT_SEARCH_RESULT_LIMIT),
     )
-    .leftJoin(chatThreads, eq(chatThreads.id, newest.chatThreadId))
-    .leftJoin(
-      projects,
-      and(
-        args.projectMetadata
-          ? eq(projects.id, chatThreads.projectId)
-          : sql`false`,
-        eq(projects.orgId, args.orgId),
-        eq(projects.userId, args.userId),
-      ),
-    )
-    .orderBy(
-      desc(newest.createdAt),
-      desc(newest.chatThreadId),
-      desc(newest.seqId),
-    );
-
-  return matches.flatMap((candidate): ChatSearchMatchRow[] => {
-    if (
-      candidate.existingChatThreadId === null ||
-      (args.projectId !== undefined && candidate.projectId !== args.projectId)
-    ) {
-      return [];
-    }
-    return [
-      {
-        chatThreadId: candidate.chatThreadId,
-        seqId: candidate.seqId,
-        runId: candidate.runId,
-        role: candidate.role,
-        createdAt: candidate.createdAt,
-        text: candidate.text,
-        projectId: candidate.projectId,
-        projectName: candidate.projectName,
-      },
-    ];
-  });
+    .as("chat_search_newest");
+  return { probe, newest };
 }
 
 export function chatSearch(
   input: ChatSearchInput | Computed<ChatSearchInput>,
 ): Computed<
   Promise<{
-    readonly results: readonly (ChatSearchResult &
-      Pick<ChatSearchMatchRow, "projectId" | "projectName">)[];
+    readonly results: readonly (ChatSearchResult & {
+      readonly projectId: string | null;
+      readonly projectName: string | null;
+    })[];
   }>
 > {
   const input$ =
@@ -190,8 +134,42 @@ export function chatSearch(
         });
   return computed(async (get) => {
     const args = get(input$);
-    const db = get(db$);
-    const matches = await findChatSearchMatches(db, args);
+    const tsquery = chatSearchBigramTsquery(args.keyword);
+    if (tsquery === null) {
+      return { results: [] };
+    }
+
+    const { probe, newest } = chatSearchKeys(args, tsquery);
+    const matches = await get(db$)
+      .with(probe)
+      .select({
+        chatThreadId: chatEventSearchMessages.chatThreadId,
+        seqId: chatEventSearchMessages.seqId,
+        runId: chatEventSearchMessages.runId,
+        role: chatEventSearchMessages.role,
+        createdAt: chatEventSearchMessages.createdAt,
+        text: chatEventSearchMessages.text,
+        projectId: projects.id,
+        projectName: projects.name,
+      })
+      .from(newest)
+      .innerJoin(
+        chatEventSearchMessages,
+        and(
+          eq(chatEventSearchMessages.chatThreadId, newest.chatThreadId),
+          eq(chatEventSearchMessages.seqId, newest.seqId),
+        ),
+      )
+      .leftJoin(
+        projects,
+        and(
+          args.projectMetadata ? eq(projects.id, newest.projectId) : sql`false`,
+          eq(projects.orgId, args.orgId),
+          eq(projects.userId, args.userId),
+        ),
+      )
+      .where(args.projectId ? eq(projects.id, args.projectId) : undefined)
+      .orderBy(...newestFirst(newest));
 
     const results = matches.map((match) => {
       const matchedMessage = toChatSearchMessage(match);

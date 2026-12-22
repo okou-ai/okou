@@ -1240,7 +1240,7 @@ const chatSearchResultSchema = object({
 
 export const CHAT_SEARCH_RESULT_LIMIT = 100;
 
-/** Up to 100 newest messages within an unordered set of 500 keyword matches. No pagination or full-history newest guarantee. */
+/** The newest indexed matches in visible chats, ordered by createdAt, chatThreadId and seqId descending. */
 const chatSearchResponseSchema = object({
   results: array(chatSearchResultSchema).max(CHAT_SEARCH_RESULT_LIMIT),
 });
@@ -1253,7 +1253,7 @@ const chatSearchResponseSchema = object({
  * The search index is updated asynchronously. Recent messages can be available
  * in event history before search, including after their Run completes. Empty
  * results do not prove absence. The response provides no index freshness signal
- * or lag bound; candidate/result limits do not imply a complete or current view.
+ * or lag bound. Results are limited to the newest 100 indexed matches.
  *
  * Confirm recent sends using the known thread's chatThreadEventsContract
  * snapshot and rows operations. Read the snapshot when present, then follow
@@ -1275,7 +1275,7 @@ export const chatSearchContract = c.router({
       401: apiErrorSchema,
       403: apiErrorSchema,
     },
-    summary: "Search up to 100 messages from 500 scoped keyword candidates",
+    summary: "Return the 100 newest indexed matches in visible chats",
   },
 });
 
