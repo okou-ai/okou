@@ -258,7 +258,9 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         assertFalse(ui.isEditing)
         assertEquals(workflowId, ui.detail?.id)
     }
+}
 
+internal class WorkflowFilesTest : WorkflowModelTestFixture() {
     @Test
     fun titleSaveWaitsForFreshBodiesBeforeOfferingFileActions() = workflowTest {
         val old = WorkflowDetailFileContentsItem("notes.txt", "old")
@@ -502,7 +504,9 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
             byteArrayOf(-1).inputStream().readWorkflowText()
         }
     }
+}
 
+internal class WorkflowImportsTest : WorkflowModelTestFixture() {
     @Test
     fun importResultsSurviveExpiryButStayBoundToTheCopiedSession() = runTest {
         val service = Service()
