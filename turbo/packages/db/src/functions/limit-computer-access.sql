@@ -2,8 +2,8 @@
 -- these writes a fresh snapshot after waiting for in-flight grant writers.
 CREATE OR REPLACE FUNCTION public.revoke_capped_computer_access(p_org_id text, p_deadline timestamp)
 RETURNS jsonb LANGUAGE sql VOLATILE STRICT AS $revoke$
-  -- Host and share deletion cascade to grants. Lock affected parents first,
-  -- using the same host rows for both owner and member changes.
+  -- Keep every grant key outside the locking query. After a concurrent
+  -- reconnect, rechecking a locked join can lose sibling grants.
   WITH targets AS MATERIALIZED (
     SELECT h.id, g.user_id, g.service
     FROM public.computer_use_hosts AS h
@@ -16,11 +16,20 @@ RETURNS jsonb LANGUAGE sql VOLATILE STRICT AS $revoke$
     ) AS g ON g.connection_id = h.id
     WHERE h.org_id = p_org_id AND g.action = 'allow'
       AND (g.expires_at IS NULL OR g.expires_at > p_deadline)
+  ), hosts AS MATERIALIZED (
+    -- Lock each parent once before its grants and use the locked generation
+    -- for notifications. A fresh scan would see the pre-reconnect snapshot.
+    SELECT * FROM (
+      SELECT id, user_id, status, revoked_at, connection_generation,
+        access_allowed AND (access_expires_at IS NULL OR access_expires_at > p_deadline) AS legacy
+      FROM public.computer_use_hosts WHERE org_id = p_org_id
+    ) AS h
+    WHERE h.legacy OR h.id IN (SELECT id FROM targets)
     FOR NO KEY UPDATE OF h
   ), owner_grants AS (
     UPDATE public.remote_service_grants AS g
     SET expires_at = p_deadline
-    FROM targets AS t
+    FROM targets AS t JOIN hosts AS h ON h.id = t.id
     WHERE t.user_id IS NULL AND g.connection_id = t.id AND g.service = t.service
     RETURNING g.connection_id, g.service
   ), owner_changes AS (
@@ -32,9 +41,7 @@ RETURNS jsonb LANGUAGE sql VOLATILE STRICT AS $revoke$
         service <> 'forward' AS control, service = 'forward' AS network
       FROM owner_grants
       UNION ALL
-      SELECT id, true, true, true FROM public.computer_use_hosts
-      WHERE org_id = p_org_id AND access_allowed
-        AND (access_expires_at IS NULL OR access_expires_at > p_deadline)
+      SELECT id, true, true, true FROM hosts WHERE legacy
     ) AS shortened
     GROUP BY connection_id
   ), owners AS (
@@ -45,15 +52,15 @@ RETURNS jsonb LANGUAGE sql VOLATILE STRICT AS $revoke$
     FROM owner_changes AS c
     WHERE h.id = c.connection_id
     RETURNING h.id
-  ), member_targets AS (
-    SELECT t.* FROM targets AS t
-    JOIN public.remote_shares AS s ON s.connection_id = t.id
-    WHERE t.user_id IS NOT NULL
+  ), shares AS MATERIALIZED (
+    SELECT s.connection_id
+    FROM public.remote_shares AS s JOIN hosts AS h ON h.id = s.connection_id
+    WHERE h.id IN (SELECT id FROM targets WHERE user_id IS NOT NULL)
     FOR SHARE OF s
   ), member_grants AS (
     UPDATE public.remote_member_grants AS g
     SET expires_at = p_deadline
-    FROM member_targets AS t
+    FROM targets AS t JOIN shares AS s ON s.connection_id = t.id
     WHERE g.connection_id = t.id AND g.user_id = t.user_id AND g.service = t.service
     RETURNING g.connection_id, g.user_id, g.service
   ), members AS (
@@ -70,8 +77,8 @@ RETURNS jsonb LANGUAGE sql VOLATILE STRICT AS $revoke$
   SELECT coalesce(jsonb_agg(jsonb_build_object(
     'hostId', h.id, 'userId', h.user_id, 'connectionGeneration', h.connection_generation
   )), '[]'::jsonb)
-  FROM public.computer_use_hosts AS h
-  WHERE h.org_id = p_org_id AND h.status = 'online' AND h.revoked_at IS NULL
+  FROM hosts AS h
+  WHERE h.status = 'online' AND h.revoked_at IS NULL
     AND h.id IN (SELECT id FROM owners UNION ALL SELECT connection_id FROM members);
 $revoke$;
 --> statement-breakpoint

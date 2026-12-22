@@ -1585,7 +1585,15 @@ describe("Native Computer Use session authentication", () => {
     });
     expect(countPublishedTo(context.mocks, target)).toBe(before + 1);
 
-    await accept(setLimit("1h"), [204]);
+    // A concurrent host update must not drop any owner or recipient grants
+    // from the cap, regardless of which request finishes first.
+    await Promise.all([
+      accept(
+        devices.rename({ headers, params, body: { displayName: "Studio" } }),
+        [200],
+      ),
+      accept(setLimit("1h"), [204]),
+    ]);
     const capped = await readAccessVersions(connection);
     expect(capped).toStrictEqual({
       ...initial,
