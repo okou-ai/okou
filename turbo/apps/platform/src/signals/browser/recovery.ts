@@ -596,9 +596,8 @@ function createRecoveryObservation(
     const view = get(ports.view$);
     const active = get(graph.active$);
     if (view.paused) {
-      // A foreground return may retry, but retains the last report.
+      // Pausing releases the retry budget. The retained session can still fail.
       set(graph.spent$, null);
-      return;
     }
     if (active && !sameScope(active, view)) {
       set(ports.reset$);
@@ -617,9 +616,8 @@ function createRecoveryObservation(
     ) {
       return;
     }
-    // A session can confirm a terminal failure during revalidation. Transient
-    // errors must wait for the current descriptor and attempt to settle.
-    if ((view.pending || active) && current.error.transient) {
+    // Only retry transient errors once the viewer is active and confirmed.
+    if (current.error.transient && (view.paused || view.pending || active)) {
       return;
     }
     if (!current.mode) {

@@ -793,7 +793,7 @@ test("browser-automatic-recovery-099 A transient disconnect during revalidation 
   expect(live.cdp.connections()).toBe(2);
   expect(live.errors.reports).toStrictEqual([]);
 });
-test("browser-automatic-recovery-100 A refresh superseding Reconnect leaves the original capability error reported once", async () => {
+async function pendingCapabilityReconnect() {
   const live = await online();
   await failCapability(live, "replacement");
   const reconnect = await reconnectButton(unsupported.message);
@@ -806,10 +806,31 @@ test("browser-automatic-recovery-100 A refresh superseding Reconnect leaves the 
   });
   click(reconnect);
   await requested.promise;
+  return { live, reply };
+}
+test("browser-automatic-recovery-100 A refresh superseding Reconnect leaves the original capability error reported once", async () => {
+  const { live, reply } = await pendingCapabilityReconnect();
   await replaceEndpoint(live, "same");
   reply.resolve();
   await expectStreamingAt(primary.url);
   expect(live.errors.reports).toMatchObject([unsupported.report]);
+});
+test("browser-automatic-recovery-101 Resuming a pending Reconnect reports a second capability failure only after it occurs", async () => {
+  const visibility = context.mocks.browser.visibilityState("visible");
+  const { live, reply } = await pendingCapabilityReconnect();
+  visibility.changeTo("hidden");
+  await screen.findByText("Viewing paused");
+  visibility.changeTo("visible");
+  await screen.findByText("Connecting to browser…");
+  expect(live.errors.reports).toMatchObject([unsupported.report]);
+
+  live.cdp.failNext("Page.enable", "Unavailable page domain", -32_601);
+  reply.resolve();
+  await reconnectButton(unsupported.message);
+  expect(live.errors.reports).toMatchObject([
+    unsupported.report,
+    unsupported.report,
+  ]);
 });
 test("browser-automatic-recovery-073 An empty reconnected window offers New tab and excludes Foreign", async () => {
   const live = await online();

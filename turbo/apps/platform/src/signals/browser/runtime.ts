@@ -1154,8 +1154,8 @@ function createRootObservation(
       }
       if (paused) {
         set(context.cancelAutomatic$);
-      } else {
-        // Resuming explicitly permits retrying the retained failure.
+      } else if (get(context.model.snapshot$).error?.transient) {
+        // Only a retryable failure needs to be reconsidered on resume.
         set(context.retiredFailure$, null);
       }
       // Suspend the request observation, not the native owner or the caller's

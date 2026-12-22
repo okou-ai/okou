@@ -201,6 +201,23 @@ test("browser-page-crash-017 Returning to a crashed tab keeps one report and wai
   await expectStreamingAt(crashedTabUrl);
   expect(reports).toMatchObject([crashReport]);
 });
+test("browser-page-crash-020 A tab that crashes and closes while paused leaves one report and a usable successor", async () => {
+  const { reports } = context.mocks.sentry();
+  const visibility = context.mocks.browser.visibilityState("visible");
+  const cdp = await twoTabs();
+  visibility.changeTo("hidden");
+  await screen.findByText("Viewing paused");
+
+  cdp.crash(first, "session");
+  cdp.event("Target.targetDestroyed", { targetId: first });
+  visibility.changeTo("visible");
+  await expectStreamingAt(otherUrl);
+  expect(cdp.connections()).toBe(1);
+  expect(cdp.requests).not.toContainEqual(
+    expect.objectContaining({ method: "Page.reload" }),
+  );
+  expect(reports).toMatchObject([crashReport]);
+});
 test("browser-page-crash-016 A second crash during Reload has its own report and the next Reload restores the tab", async () => {
   const { reports } = context.mocks.sentry();
   const cdp = await twoTabs();
