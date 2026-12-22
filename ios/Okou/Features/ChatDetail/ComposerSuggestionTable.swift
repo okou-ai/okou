@@ -3,6 +3,7 @@ import SwiftUI
 struct ComposerSuggestionItem: Equatable, Identifiable {
   let id: String
   let title: String
+  var icon: String?
   var detail: String?
   var command: String?
   let accessibilityLabel: String
@@ -169,17 +170,23 @@ private final class SuggestionCell: UITableViewCell {
     guard let item else { return }
     let showsFocus = keyboardFocused || isHighlighted
     contentConfiguration = UIHostingConfiguration {
-      OkouSuggestionRow(title: item.title, detail: item.detail, command: item.command)
-        .padding(.horizontal, OkouSpace.lg)
-        .padding(.vertical, OkouSpace.sm)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-          RoundedRectangle(cornerRadius: OkouRadius.control)
-            .fill(showsFocus ? OkouColor.stateSelected : .clear)
-            .padding(.horizontal, OkouSpace.six)
-            .padding(.vertical, OkouSpace.one)
+      HStack(spacing: OkouSpace.sm) {
+        if let icon = item.icon {
+          OkouIcon(icon, size: OkouIconSize.inline)
+            .foregroundStyle(OkouColor.mutedForeground)
         }
-        .accessibilityHidden(true)
+        OkouSuggestionRow(title: item.title, detail: item.detail, command: item.command)
+      }
+      .padding(.horizontal, OkouSpace.lg)
+      .padding(.vertical, OkouSpace.sm)
+      .frame(maxWidth: .infinity, alignment: .leading)
+      .background {
+        RoundedRectangle(cornerRadius: OkouRadius.control)
+          .fill(showsFocus ? OkouColor.stateSelected : .clear)
+          .padding(.horizontal, OkouSpace.six)
+          .padding(.vertical, OkouSpace.one)
+      }
+      .accessibilityHidden(true)
     }
     .margins(.all, 0)
   }

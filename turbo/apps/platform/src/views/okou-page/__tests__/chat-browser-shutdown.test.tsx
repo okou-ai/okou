@@ -9,6 +9,7 @@ import { click, setupPage } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import {
   arrangeNativePage,
+  crashReport,
   expectStreamingAt,
 } from "../../browser-session/__tests__/browser-native-page-fixture.ts";
 import { findFastControl } from "./chat-message-experience-test-helpers.ts";
@@ -132,6 +133,46 @@ test("chat-browser-shutdown-003 a rejected Shift release preserves the protocol 
       request: { method: "Input.dispatchKeyEvent", code: -32_001 },
     });
   });
+});
+
+async function crashedSidebar() {
+  const { cdp, close, errors } = await sidebar();
+  cdp.crash("example-page", "both");
+  const reload = await screen.findByText("Reload", { selector: "button" });
+  expect(errors.reports).toMatchObject([crashReport]);
+  return { cdp, close, reload, reports: errors.reports };
+}
+
+test("chat-browser-shutdown-006 A reopened sidebar reports a retained crash only when the new viewer confirms it", async () => {
+  const { cdp, close, reports } = await crashedSidebar();
+  click(close);
+  const attach = cdp.holdNext("Target.attachToTarget", "example-page");
+  click(await findFastControl("button", /Open .*browser/i));
+  await attach.received;
+  expect(reports).toMatchObject([crashReport]);
+
+  await attach.release();
+  const reload = await screen.findByText("Reload", { selector: "button" });
+  expect(reports).toMatchObject([crashReport, crashReport]);
+  click(reload);
+  await expectStreamingAt("https://example.com");
+});
+
+test("chat-browser-shutdown-007 Closing during Reload and reopening a healthy tab keeps one crash report", async () => {
+  const { cdp, close, reports, reload } = await crashedSidebar();
+  const reply = cdp.holdNext("Page.reload", "example-page");
+  click(reload);
+  await reply.received;
+  click(close);
+  click(await findFastControl("button", /Open .*browser/i));
+  await reply.release();
+  await expectStreamingAt("https://example.com");
+  expect(
+    cdp.requests.filter((request) => {
+      return request.method === "Page.reload";
+    }),
+  ).toHaveLength(1);
+  expect(reports).toMatchObject([crashReport]);
 });
 
 test("The prior browser releases Shift before the reopened viewer sends typing on its new connection", async () => {

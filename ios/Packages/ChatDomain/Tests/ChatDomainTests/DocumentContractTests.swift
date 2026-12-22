@@ -47,6 +47,47 @@ final class DocumentContractTests: XCTestCase {
       try transcript(#"{"type":"file","filenameSnapshot":"a","contentType":"text/plain"}"#))
   }
 
+  func testTaggedComputerSpansRestoreWriteFormatInTextAndQuotesWithoutBindingPlainNames() throws {
+    let device = "10000000-0000-4000-8000-000000000111"
+    let profiles = """
+      [{"profileId":"20000000-0000-4000-8000-000000000111","name":"Work"},
+       {"profileId":"20000000-0000-4000-8000-000000000222","name":"Work"}]
+      """
+    let tagged = """
+      {"type":"text","text":"@My Mac","remoteDeviceId":"\(device)","chromeProfiles":\(profiles)}
+      """
+    let expected = """
+      {"type":"remote_device","nameSnapshot":"My Mac","deviceId":"\(device)","chromeProfiles":\(profiles)}
+      """
+    let literal = #"{"type":"text","text":"@My Mac"}"#
+    func quote(_ body: String) -> String {
+      #"{"type":"feedback","quote":"Run here","note":[\#(body)]}"#
+    }
+    for (input, output) in [
+      (tagged, expected), (quote(tagged), quote(expected)),
+      ("\(literal),\(tagged)", "\(literal),\(expected)")
+    ] {
+      let draft = try JSONDecoder().decode(ChatDraftDocument.self, from: data(input))
+      XCTAssertTrue(draft.isSupported)
+      XCTAssertTrue(draft.hasTextContent)
+      let saved = try JSONEncoder().encode(draft.trimmingWhitespace())
+      XCTAssertEqual(
+        try JSONDecoder().decode(MessageJSON.self, from: saved),
+        try JSONDecoder().decode(MessageJSON.self, from: data(output)))
+      XCTAssertEqual(try JSONDecoder().decode(ChatDraftDocument.self, from: saved), draft)
+    }
+    XCTAssertEqual(try transcript(expected).messages.first?.text, "@My Mac")
+    XCTAssertEqual(try transcript(quote(expected)).messages.first?.text, "\nRun here\n@My Mac\n")
+  }
+
+  func testIncompleteComputerSpansStayProtectedFromPlainTextEdits() throws {
+    let broken = #"{"type":"text","text":"@Mac","remoteDeviceId":"invalid"}"#
+    let draft = try JSONDecoder().decode(ChatDraftDocument.self, from: data(broken))
+    XCTAssertFalse(draft.isSupported)
+    let saved = try JSONEncoder().encode(draft)
+    XCTAssertEqual(try JSONDecoder().decode(ChatDraftDocument.self, from: saved), draft)
+  }
+
   func testRichEditingAndVoiceInsertionPreserveFileAndReferenceIdentityAcrossSend() throws {
     let parts = """
       {"type":"text","text":"  Hello "},

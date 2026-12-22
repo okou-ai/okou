@@ -13,7 +13,11 @@ import { SignJWT } from "jose";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { getResponse, http, HttpResponse } from "msw";
 import { workerBuildOptions } from "./worker-build-options.mjs";
-import { bundleApnsTransport, bundleWorker } from "./worker-modules.mjs";
+import {
+  bundleApnsTransport,
+  bundleTaskWorkflow,
+  bundleWorker,
+} from "./worker-modules.mjs";
 import { workerRequireBanner } from "./worker-bundle-banner.mjs";
 import { lowerSchemas, workerSchemas } from "./worker-schemas.mjs";
 
@@ -793,4 +797,94 @@ test("the deployed APNs transport rejects HTTP callers without contacting Apple"
   assert.equal(response.status, 404);
   assert.equal(await response.text(), "");
   assert.deepEqual(requests, []);
+});
+
+test("a scheduled Workflow admits the UTC occurrence and bounds recovery work per wake", async (t) => {
+  const bundle = await bundleTaskWorkflow(apiRoot);
+  const name = "api-task-pilot";
+  const runtime = new Miniflare(
+    convertV4MiniflareOptions({
+      cf: false,
+      telemetry: { enabled: false },
+      workers: [
+        {
+          name,
+          compatibilityDate: "2026-09-02",
+          modulesRoot: apiRoot,
+          modules: [
+            {
+              type: "ESModule",
+              path: resolve(apiRoot, "schedule.js"),
+              // Local Workflow.create has no scheduled event source.
+              contents: `
+                import { ApiTaskWorkflow } from "./dist-worker/task-workflow.js";
+                export { default } from "./dist-worker/task-workflow.js";
+                export class Scheduled extends ApiTaskWorkflow {
+                  run(event, step) {
+                    return super.run({ ...event, schedule: event.payload.schedule }, step);
+                  }
+                }
+              `,
+            },
+            {
+              type: "ESModule",
+              path: bundle.outputFiles[0].path,
+              contents: bundle.outputFiles[0].text,
+            },
+          ],
+          workflowExports: { Scheduled: { name } },
+          workflows: { MONITOR: { name, className: "Scheduled" } },
+          serviceBindings: {
+            TASKS: { name: "api", entrypoint: "ApiTaskRunner" },
+          },
+        },
+        {
+          name: "api",
+          compatibilityDate: "2026-09-02",
+          modules: true,
+          script: `
+            import { WorkerEntrypoint } from "cloudflare:workers";
+            let pending = 0;
+            export class ApiTaskRunner extends WorkerEntrypoint {
+              admitMonitor(time) {
+                if (time !== 1_800_000_000_000) throw new Error("Wrong occurrence");
+                pending += 5;
+                return "admitted";
+              }
+              consumeMonitor(time) {
+                if (pending === 5 && time !== 1_800_000_000_000) throw new Error("Expected current occurrence");
+                if (pending < 5 && time !== undefined) throw new Error("Expected backlog scan");
+                if (pending === 0) return "idle";
+                pending--;
+                return "completed";
+              }
+            }
+          `,
+        },
+      ],
+    }),
+  );
+  t.after(() => {
+    return runtime.dispose();
+  });
+  const response = await runtime.dispatchFetch("https://workflow.test/");
+  assert.equal(response.status, 404);
+  const { MONITOR } = await runtime.getBindings(name);
+  async function run(params) {
+    const instance = await MONITOR.create({ params });
+    await t.waitFor(async () => {
+      const { status } = await instance.status();
+      assert.equal(status, "complete");
+    });
+    return (await instance.status()).output;
+  }
+  const schedule = { cron: "* * * * *", scheduledTime: 1_800_000_000_000 };
+  assert.deepEqual(await run({ schedule }), [
+    "completed",
+    "completed",
+    "completed",
+    "completed",
+  ]);
+  assert.deepEqual(await run({}), ["completed"]);
+  assert.deepEqual(await run({}), []);
 });

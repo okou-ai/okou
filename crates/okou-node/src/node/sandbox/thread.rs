@@ -14,17 +14,19 @@ use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 use tokio::{io::AsyncWriteExt, sync::watch};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-// Older APIs and exact-target clients require an epoch until their rollout
-// and rollback windows close (#58366). Never expose the local port list.
+// Fence Agent and Context grants without exposing the local port list.
 fn presence_data() -> Value {
-    json!({"epoch": Uuid::new_v4().simple().to_string(), "tcpScope": true})
+    json!({"epoch": Uuid::new_v4().simple().to_string()})
 }
 
 pub(in crate::node) struct Local {
@@ -39,6 +41,7 @@ pub(crate) struct Services {
     pub(super) stopped: CancellationToken,
     local: Mutex<HashMap<String, Arc<Local>>>,
     presence: watch::Sender<Value>,
+    attached: AtomicBool,
 }
 
 pub(super) struct Owner {
@@ -69,6 +72,7 @@ impl Services {
                 stopped: CancellationToken::new(),
                 local: Mutex::default(),
                 presence: watch::channel(presence_data()).0,
+                attached: AtomicBool::new(false),
             })
         })
     }
@@ -93,11 +97,18 @@ impl Services {
         for target in targets {
             entries.insert(target.clone(), local.clone());
         }
-        self.presence.send_replace(presence_data());
+        // TCP resolves the publisher on each stream and has no epoch.
+        if request.agent_port.is_some() || request.context {
+            self.presence.send_replace(presence_data());
+        }
         Ok(Owner {
             services: self.clone(),
             local,
         })
+    }
+
+    pub(in crate::node) fn attached(&self) -> bool {
+        self.attached.load(Ordering::Acquire)
     }
 
     pub(in crate::node) fn exact(&self, claims: &TicketClaims) -> Option<Arc<Local>> {
@@ -322,7 +333,7 @@ impl Host for ThreadHost {
         channel: &String,
         transport: &IrohTransportRegistration,
         _: &(),
-    ) -> Result<Option<Relays>, HostFailure> {
+    ) -> Result<Relays, HostFailure> {
         let next = self
             .node
             .write_transport("state", transport)
@@ -334,7 +345,7 @@ impl Host for ThreadHost {
         if next.v3_channel != *channel {
             return Err(HostFailure::new("assignment"));
         }
-        Ok(Some(next.relays()))
+        Ok(next.relays())
     }
 
     async fn presence(&self, channel: &String, stop: CancellationToken) -> Result<(), HostFailure> {
@@ -348,19 +359,30 @@ impl Host for ThreadHost {
             }),
             channel.clone(),
         );
+        // The interop fixture serves the API and Ably on one loopback port.
+        #[cfg(feature = "dev-relay")]
+        if let Some(port) = self.node.base.strip_prefix("http://127.0.0.1:")
+            && let Ok(port) = port.parse::<u16>()
+        {
+            config.host = Some(format!("127.0.0.1:{port}"));
+        }
         // The signed request supplies its own authorization through the Runner proxy.
         config.token_user_agent = Some("okou-node".into());
         config.presence_data = Some(self.node.services.presence.subscribe());
-        v3_presence::listen(config, None, stop.cancelled())
-            .await
-            .map_err(|err| match err {
-                ably_subscriber::Error::TokenFetch(error) => error
-                    .downcast::<HostFailure>()
-                    .map(|failure| *failure)
-                    .unwrap_or_else(|_| HostFailure::new("realtime-token")),
-                ably_subscriber::Error::Http(error) => HostFailure::http("exchange", &error),
-                _ => HostFailure::new("presence"),
-            })?;
+        v3_presence::listen(
+            config,
+            v3_presence::Host::Run(&self.node.services.attached),
+            stop.cancelled(),
+        )
+        .await
+        .map_err(|err| match err {
+            ably_subscriber::Error::TokenFetch(error) => error
+                .downcast::<HostFailure>()
+                .map(|failure| *failure)
+                .unwrap_or_else(|_| HostFailure::new("realtime-token")),
+            ably_subscriber::Error::Http(error) => HostFailure::http("exchange", &error),
+            _ => HostFailure::new("presence"),
+        })?;
         if stop.is_cancelled() {
             Ok(())
         } else {
@@ -368,8 +390,8 @@ impl Host for ThreadHost {
         }
     }
 
-    fn relay_error(&self, _: String) -> Result<(), HostFailure> {
-        Err(HostFailure::new("relay"))
+    fn relay_error(&self, _: String) -> HostFailure {
+        HostFailure::new("relay")
     }
     fn endpoint_error(&self) -> HostFailure {
         HostFailure::new("endpoint")

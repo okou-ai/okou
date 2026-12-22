@@ -30,14 +30,12 @@ struct ComputerKeys: View {
       GeometryReader { proxy in
         ScrollView(.horizontal, showsIndicators: false) {
           HStack(spacing: 0) {
+            key("Esc", "Escape")
+            key("Tab", "Tab")
             if keys.isMac {
               ForEach(DesktopModifier.allCases, id: \.self) { modifier in
                 modifierKey(modifier)
               }
-            }
-            key("Esc", "Escape")
-            key("Tab", "Tab")
-            if keys.isMac {
               Button(action: keys.toggleArrows) {
                 Group {
                   if keys.arrows {

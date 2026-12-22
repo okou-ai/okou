@@ -213,7 +213,7 @@ export const createComputerUseHostRealtimeToken$ = command(
   },
 );
 
-export const threadNodePresence$ = command(
+export const threadNodePresenceEpoch$ = command(
   async ({ get }, channelName: string, userId: string, signal: AbortSignal) => {
     const items = await queryChannelPresenceWithTimeout(
       get(ablyClient$).channels.get(channelName),
@@ -225,15 +225,10 @@ export const threadNodePresence$ = command(
     if (!data || typeof data !== "object") {
       return null;
     }
-    // Keep the published epoch until exact clients and rollback hosts are
-    // excluded (#58366). Only upgraded receivers understand network grants.
     return "epoch" in data &&
       typeof data.epoch === "string" &&
       /^[0-9a-f]{32}$/.test(data.epoch)
-      ? {
-          epoch: data.epoch,
-          network: "tcpScope" in data && data.tcpScope === true,
-        }
+      ? data.epoch
       : null;
   },
 );

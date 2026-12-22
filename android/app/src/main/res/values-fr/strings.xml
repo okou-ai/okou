@@ -85,6 +85,7 @@
     <string name="elicitation_decline_answer">Refuser de répondre</string>
     <string name="elicitation_cancel_request">Annuler la demande</string>
     <string name="elicitation_submit">Envoyer</string>
+    <string name="elicitation_skip_all">Tout ignorer</string>
     <string name="elicitation_submitted">Réponse envoyée</string>
     <string name="elicitation_select">Sélectionner une option</string>
     <string name="elicitation_write_failed">Impossible d’envoyer votre réponse. Veuillez réessayer.</string>

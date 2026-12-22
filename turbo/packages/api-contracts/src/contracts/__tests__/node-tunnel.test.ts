@@ -64,7 +64,7 @@ describe("Thread node requests", () => {
     expect(threadNodeBrowserConnectSchema.parse(request)).toStrictEqual(
       request,
     );
-    for (const target of ["svc:agent", "tcp://127.0.0.1:3000"]) {
+    for (const target of ["svc:agent", "svc:network"]) {
       expect(
         threadNodeBrowserConnectSchema.safeParse({ threadId, target }).success,
       ).toBe(false);
@@ -100,25 +100,12 @@ describe("Thread node requests", () => {
   });
 
   it("selects a single service on the current instance", () => {
-    for (const target of [
-      "svc:agent:context",
-      "svc:agent",
-      "svc:network",
-      "tcp://127.0.0.1:1",
-      "tcp://127.0.0.1:65535",
-    ]) {
+    for (const target of ["svc:agent:context", "svc:agent", "svc:network"]) {
       expect(threadNodeConnectSchema.parse({ threadId, target })).toStrictEqual(
         { threadId, target },
       );
     }
-    for (const target of [
-      "svc:exec",
-      "tcp",
-      "tcp://localhost:80",
-      "tcp://127.0.0.1:0",
-      "tcp://127.0.0.1:65536",
-      "tcp://127.0.0.1:080",
-    ]) {
+    for (const target of ["svc:exec", "tcp"]) {
       expect(
         threadNodeConnectSchema.safeParse({ threadId, target }).success,
       ).toBe(false);

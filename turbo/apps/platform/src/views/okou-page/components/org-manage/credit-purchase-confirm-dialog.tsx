@@ -8,6 +8,8 @@ import {
   creditPurchasePreview$,
 } from "../../../../signals/okou-page/billing.ts";
 import { numberFormat$ } from "../../../../signals/locale-formatters.ts";
+import { AppliedDiscountRows } from "./billing-discount-rows.tsx";
+import { PromotionControl } from "./subscription-purchase-confirm-dialog.tsx";
 import {
   formatPurchaseAmount,
   PurchaseConfirmDialogShell,
@@ -15,8 +17,10 @@ import {
 
 function CreditPurchaseConfirmDialogContent({
   preview,
+  editing,
 }: {
   readonly preview: CreditPurchasePreviewResponse;
+  readonly editing: boolean;
 }) {
   const { t } = useTranslation();
   const numberFormat = useGet(numberFormat$);
@@ -25,6 +29,7 @@ function CreditPurchaseConfirmDialogContent({
     <PurchaseConfirmDialogShell
       close$={closeCreditPurchasePreview$}
       confirm$={confirmCreditPurchase$}
+      confirmDisabled={editing}
       title={t(($) => {
         return $.billing.credits.reviewTitle;
       })}
@@ -38,30 +43,53 @@ function CreditPurchaseConfirmDialogContent({
         return $.billing.credits.payAndAddCredits;
       })}
     >
-      <div className="mt-1 min-w-0">
+      <div className="mt-1 min-w-0 text-sm font-medium">
         <p className="pb-0.5 pt-1 text-xs font-medium text-muted-foreground">
           {t(($) => {
             return $.billing.credits.today;
           })}
         </p>
-        <div className="grid min-w-0 grid-cols-1 gap-1 border-t border-border py-3.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-3">
-          <p className="text-sm font-medium text-foreground">
+        <div className="flex items-center justify-between gap-3 border-t border-border py-2.5">
+          <p>
+            {t(($) => {
+              return $.billing.credits.creditsAdded;
+            })}
+          </p>
+          <p className="tabular-nums">
+            +{numberFormat.format(preview.credits)}
+          </p>
+        </div>
+        {preview.promotionCodesEnabled && (
+          <div
+            className={
+              preview.promotion && !editing
+                ? "border-t border-border pb-2.5"
+                : undefined
+            }
+          >
+            <PromotionControl target="credits" preview={preview} />
+          </div>
+        )}
+        <AppliedDiscountRows
+          oneTime
+          discounts={preview.appliedDiscounts}
+          subtotalCents={preview.subtotalCents}
+          totalCents={preview.amountCents}
+          currency={preview.currency}
+        />
+        <div
+          aria-live="polite"
+          className="grid min-w-0 grid-cols-1 gap-1 border-t border-border py-3.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-3"
+        >
+          <p>
             {t(($) => {
               return $.billing.credits.dueNow;
             })}
           </p>
           <p className="min-w-0 break-words text-left text-2xl font-light tracking-tight tabular-nums text-foreground sm:text-right sm:text-3xl">
-            {formatPurchaseAmount(preview.amountCents, preview.currency)}
-          </p>
-        </div>
-        <div className="grid min-w-0 grid-cols-1 gap-1 border-t border-[hsl(var(--gray-100))] py-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-3">
-          <p className="text-sm font-medium text-foreground">
-            {t(($) => {
-              return $.billing.credits.creditsAdded;
-            })}
-          </p>
-          <p className="min-w-0 break-words text-left text-sm font-medium tabular-nums text-foreground sm:text-right">
-            +{numberFormat.format(preview.credits)}
+            {editing
+              ? "—"
+              : formatPurchaseAmount(preview.amountCents, preview.currency)}
           </p>
         </div>
       </div>
@@ -70,16 +98,17 @@ function CreditPurchaseConfirmDialogContent({
 }
 
 export function CreditPurchaseConfirmDialog() {
-  const preview = useGet(creditPurchasePreview$);
+  const state = useGet(creditPurchasePreview$);
 
-  if (!preview) {
+  if (!state) {
     return null;
   }
 
   return (
     <CreditPurchaseConfirmDialogContent
-      key={preview.previewToken}
-      preview={preview}
+      key={state.attribution.billing_attempt_id}
+      preview={state.preview}
+      editing={!!state.editor}
     />
   );
 }

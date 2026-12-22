@@ -27,11 +27,13 @@ import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import {
   getStripeClient,
+  stripeErrorInfo,
   type StripeClient,
   type StripeCheckoutSessionCreateParams,
   type StripeInvoice,
   type StripeMetadataParam,
 } from "../external/stripe-client";
+import { settle } from "../utils";
 import { getOrCreateStripeCustomer$ } from "./billing-customer.service";
 import {
   addStripeConcurrencySubscriptionItem$,
@@ -51,7 +53,11 @@ import {
   type BillingPurchasePaymentMethod,
 } from "./billing-payment-method.service";
 import {
+  discountExpansion,
+  discountSummary,
   expandedLatestInvoice,
+  purchaseDiscountAmount,
+  resolvePurchasePromotion,
   stripeObjectId,
   stripeSubscriptionWillEnd,
   stripeTimestampDate,
@@ -92,6 +98,8 @@ interface CreateCreditCheckoutSessionArgs {
 interface PreviewExistingBillingCreditPurchaseArgs {
   readonly orgId: string;
   readonly credits: number;
+  readonly allowPromotionCodes: boolean;
+  readonly promotionCode?: string;
   readonly successUrl: string;
   readonly cancelUrl: string;
 }
@@ -168,13 +176,11 @@ export const orgPlanSubscriptionId$ = command(
   },
 );
 
-const creditPurchasePreviewTokenSchema = object({
-  version: literal(1),
+const creditPurchasePreviewTokenBase = object({
   purchaseId: uuid(),
   orgId: string().min(1),
   customerId: string().min(1),
   paymentMethodId: string().min(1),
-  couponId: string().min(1).nullable(),
   priceId: string().min(1),
   quantity: number().int().positive(),
   credits: number().int().positive(),
@@ -184,6 +190,21 @@ const creditPurchasePreviewTokenSchema = object({
   cancelUrl: zUrl().optional(),
   expiresAt: iso.datetime(),
 });
+
+// A reader that cannot check the reviewed discount must reject the quote.
+const discountedCreditPurchaseToken = creditPurchasePreviewTokenBase.extend({
+  version: literal(2),
+  discountCents: number().int().nonnegative(),
+});
+const creditPurchasePreviewTokenSchema = creditPurchasePreviewTokenBase
+  .extend({ version: literal(1), couponId: string().min(1).nullable() })
+  .or(discountedCreditPurchaseToken.extend({ couponId: string().min(1) }))
+  .or(
+    discountedCreditPurchaseToken.extend({
+      promotionCodeId: string().min(1),
+      promotionCode: string().min(1),
+    }),
+  );
 
 type CreditPurchasePreviewToken = zInfer<
   typeof creditPurchasePreviewTokenSchema
@@ -457,6 +478,32 @@ async function existingCreditCouponId(
   return stripeObjectId(customer.discount?.source.coupon);
 }
 
+function creditPurchaseDiscountSource(
+  couponId: string | null,
+  promotion: Awaited<ReturnType<typeof resolvePurchasePromotion>>,
+) {
+  if (promotion) {
+    return {
+      version: 2 as const,
+      promotionCodeId: promotion.id,
+      promotionCode: promotion.code,
+    };
+  }
+  return couponId
+    ? { version: 2 as const, couponId }
+    : { version: 1 as const, couponId: null };
+}
+
+function creditPurchaseDiscounts(
+  source:
+    { readonly couponId: string | null } | { readonly promotionCodeId: string },
+) {
+  if ("promotionCodeId" in source) {
+    return [{ promotion_code: source.promotionCodeId }];
+  }
+  return source.couponId ? [{ coupon: source.couponId }] : "";
+}
+
 function assertCreditPurchasePreviewLine(
   invoice: StripeInvoice,
   purchaseId: string,
@@ -478,6 +525,40 @@ function creditPurchasePayableAmount(invoice: StripeInvoice): number {
     throw new Error("Stripe credit purchase invoice has an invalid amount");
   }
   return amount;
+}
+
+function creditPurchaseDiscountDisplay(
+  invoice: StripeInvoice,
+  allowPromotionCodes: boolean,
+  promotion: Awaited<ReturnType<typeof resolvePurchasePromotion>>,
+) {
+  const summary = discountSummary(invoice);
+  if (!promotion) {
+    return !allowPromotionCodes || summary.appliedDiscounts?.length
+      ? summary
+      : { promotionCodesEnabled: true as const };
+  }
+  const { appliedDiscounts, subtotalCents } = summary;
+  const reduction = appliedDiscounts?.[0];
+  if (
+    !reduction ||
+    appliedDiscounts?.length !== 1 ||
+    subtotalCents === undefined ||
+    subtotalCents < 0
+  ) {
+    return null;
+  }
+  return {
+    promotionCodesEnabled: true as const,
+    promotion: {
+      code: promotion.code,
+      percentOff: promotion.percentOff,
+      duration: promotion.duration,
+      months: promotion.months,
+      subtotalCents,
+      discountCents: reduction.amountCents,
+    },
+  };
 }
 
 export const previewExistingBillingCreditPurchase$ = command(
@@ -504,11 +585,21 @@ export const previewExistingBillingCreditPurchase$ = command(
     if (route.kind === "checkout") {
       return null;
     }
-    const couponId = await existingCreditCouponId(
-      stripe,
-      billing.customerId,
-      signal,
-    );
+    const promotion = args.promotionCode
+      ? await resolvePurchasePromotion(
+          stripe,
+          billing.customerId,
+          args.promotionCode,
+        )
+      : null;
+    signal.throwIfAborted();
+    if (args.promotionCode && !promotion) {
+      return null;
+    }
+    const couponId = promotion
+      ? null
+      : await existingCreditCouponId(stripe, billing.customerId, signal);
+    const discount = creditPurchaseDiscountSource(couponId, promotion);
 
     const priceId = activeCustomCreditUnitPriceId();
     if (!priceId) {
@@ -517,38 +608,60 @@ export const previewExistingBillingCreditPurchase$ = command(
     const quantity = Math.ceil(args.credits / CREDITS_PER_DOLLAR);
     const credits = quantity * CREDITS_PER_DOLLAR;
     const purchaseId = randomUUID();
-    const invoice = await stripe.invoices.createPreview({
-      // Keep this preview independent from the customer's active subscription.
-      // Passing the subscribed customer would make `next` include renewal lines,
-      // while confirmation creates a standalone invoice for this credit item.
-      preview_mode: "next",
-      discounts: couponId ? [{ coupon: couponId }] : "",
-      invoice_items: [
-        {
-          price: priceId,
-          quantity,
-          metadata: {
-            [CREDIT_PURCHASE_PREVIEW_LINE_METADATA_KEY]: purchaseId,
+    const result = await settle(
+      stripe.invoices.createPreview({
+        // Keep this preview independent from the customer's active subscription.
+        // Passing the subscribed customer would make `next` include renewal lines,
+        // while confirmation creates a standalone invoice for this credit item.
+        preview_mode: "next",
+        discounts: creditPurchaseDiscounts(discount),
+        ...(couponId ? discountExpansion() : {}),
+        invoice_items: [
+          {
+            price: priceId,
+            quantity,
+            metadata: {
+              [CREDIT_PURCHASE_PREVIEW_LINE_METADATA_KEY]: purchaseId,
+            },
           },
-        },
-      ],
-    });
-    signal.throwIfAborted();
+        ],
+      }),
+      signal,
+    );
+    if (!result.ok) {
+      if (
+        promotion &&
+        stripeErrorInfo(result.error)?.type === "StripeInvalidRequestError"
+      ) {
+        return null;
+      }
+      throw result.error;
+    }
+    const invoice = result.value;
     if (invoice.currency.length !== 3) {
       throw new Error("Stripe credit purchase preview has an invalid currency");
     }
     assertCreditPurchasePreviewLine(invoice, purchaseId);
     const amountCents = creditPurchasePayableAmount(invoice);
+    const display = creditPurchaseDiscountDisplay(
+      invoice,
+      args.allowPromotionCodes && !couponId,
+      promotion,
+    );
+    if (!display) {
+      return null;
+    }
     const expiresAt = new Date(
       nowDate().getTime() + CREDIT_PURCHASE_PREVIEW_TTL_MS,
     ).toISOString();
     const payload: CreditPurchasePreviewToken = {
-      version: 1,
+      ...(discount.version === 2
+        ? { ...discount, discountCents: purchaseDiscountAmount(invoice) }
+        : discount),
       purchaseId,
       orgId: args.orgId,
       customerId: route.customerId,
       paymentMethodId: route.paymentMethodId,
-      couponId,
       priceId,
       quantity,
       credits,
@@ -560,6 +673,7 @@ export const previewExistingBillingCreditPurchase$ = command(
     };
     return {
       status: "preview",
+      ...display,
       credits,
       amountCents,
       currency: invoice.currency,
@@ -572,16 +686,30 @@ export const previewExistingBillingCreditPurchase$ = command(
 async function finalizeCreditPurchaseInvoice(
   stripe: StripeClient,
   invoice: StripeInvoice,
-  purchaseId: string,
+  preview: CreditPurchasePreviewToken,
   signal: AbortSignal,
-): Promise<StripeInvoice> {
+): Promise<StripeInvoice | null> {
   if (invoice.status !== "draft") {
     return invoice;
+  }
+  // A balance can cover a missing discount and settle at finalization.
+  // Check the discount itself while the draft can still be discarded.
+  if (
+    preview.version === 2 &&
+    purchaseDiscountAmount(invoice) !== preview.discountCents
+  ) {
+    await discardChangedCreditPurchaseInvoice(
+      stripe,
+      invoice,
+      preview.purchaseId,
+      signal,
+    );
+    return null;
   }
   const finalized = await stripe.invoices.finalizeInvoice(
     invoice.id,
     {},
-    { idempotencyKey: `credit-purchase:${purchaseId}:finalize` },
+    { idempotencyKey: `credit-purchase:${preview.purchaseId}:finalize` },
   );
   signal.throwIfAborted();
   return finalized;
@@ -616,6 +744,59 @@ async function discardChangedCreditPurchaseInvoice(
   }
 }
 
+async function createCreditPurchaseInvoice(
+  stripe: StripeClient,
+  preview: CreditPurchasePreviewToken,
+  paymentMethod: BillingPurchasePaymentMethod,
+  signal: AbortSignal,
+): Promise<StripeInvoice | null> {
+  if ("promotionCodeId" in preview) {
+    const promotion = await resolvePurchasePromotion(
+      stripe,
+      preview.customerId,
+      preview.promotionCode,
+    );
+    signal.throwIfAborted();
+    if (promotion?.id !== preview.promotionCodeId) {
+      return null;
+    }
+  }
+
+  const metadata: StripeMetadataParam = {
+    purpose: "credit_purchase",
+    type: "credit_purchase",
+    orgId: preview.orgId,
+    creditsAmountMode: "amount_subtotal",
+    requestedCreditsAmount: String(preview.credits),
+    creditPurchaseId: preview.purchaseId,
+    purchaseCreatedAt: purchasePreviewCreatedAt(preview),
+    ...stripePreviewMetadata(),
+  };
+  const created = await settle(
+    stripe.invoices.create(
+      {
+        customer: preview.customerId,
+        auto_advance: false,
+        ...stripeBillingPurchasePaymentParams(paymentMethod),
+        discounts: creditPurchaseDiscounts(preview),
+        metadata,
+      },
+      { idempotencyKey: `credit-purchase:${preview.purchaseId}:invoice` },
+    ),
+    signal,
+  );
+  if (!created.ok) {
+    if (
+      preview.version === 2 &&
+      stripeErrorInfo(created.error)?.type === "StripeInvalidRequestError"
+    ) {
+      return null;
+    }
+    throw created.error;
+  }
+  return created.value;
+}
+
 export const confirmExistingBillingCreditPurchase$ = command(
   async (
     { set },
@@ -648,6 +829,9 @@ export const confirmExistingBillingCreditPurchase$ = command(
       signal,
     );
     if (route.kind === "checkout") {
+      if (preview.version === 2) {
+        return { status: "invalid_preview" };
+      }
       if (!preview.successUrl || !preview.cancelUrl) {
         return { status: "billing_unavailable" };
       }
@@ -674,28 +858,15 @@ export const confirmExistingBillingCreditPurchase$ = command(
     ) {
       return { status: "invalid_preview" };
     }
-
-    const metadata: StripeMetadataParam = {
-      purpose: "credit_purchase",
-      type: "credit_purchase",
-      orgId,
-      creditsAmountMode: "amount_subtotal",
-      requestedCreditsAmount: String(preview.credits),
-      creditPurchaseId: preview.purchaseId,
-      purchaseCreatedAt: purchasePreviewCreatedAt(preview),
-      ...stripePreviewMetadata(),
-    };
-    const invoice = await stripe.invoices.create(
-      {
-        customer: preview.customerId,
-        auto_advance: false,
-        ...stripeBillingPurchasePaymentParams(route),
-        discounts: preview.couponId ? [{ coupon: preview.couponId }] : "",
-        metadata,
-      },
-      { idempotencyKey: `credit-purchase:${preview.purchaseId}:invoice` },
+    const invoice = await createCreditPurchaseInvoice(
+      stripe,
+      preview,
+      route,
+      signal,
     );
-    signal.throwIfAborted();
+    if (!invoice) {
+      return { status: "invalid_preview" };
+    }
     await stripe.invoiceItems.create(
       {
         invoice: invoice.id,
@@ -716,9 +887,12 @@ export const confirmExistingBillingCreditPurchase$ = command(
     const confirmedInvoice = await finalizeCreditPurchaseInvoice(
       stripe,
       draftInvoice,
-      preview.purchaseId,
+      preview,
       signal,
     );
+    if (!confirmedInvoice) {
+      return { status: "invalid_preview" };
+    }
     const confirmedAmountCents = creditPurchasePayableAmount(confirmedInvoice);
     // Customer balance can settle the invoice during finalization. A paid
     // invoice is irreversible and its webhook already owns the credit grant.

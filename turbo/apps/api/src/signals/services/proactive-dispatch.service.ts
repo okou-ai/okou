@@ -37,10 +37,8 @@ import { writeDb$ } from "../external/db";
 import { canonicalChatEventAppendCtes } from "./chat-event-append.service";
 
 import { createUserMessageDocument } from "./chat-user-message.service";
-import {
-  platformScheduleOwnerActiveSince$,
-  platformScheduleOwnerIsActive$,
-} from "./platform-schedule-activity.service";
+import { activePlatformScheduleOwnerQuery } from "./platform-schedule-activity.service";
+import { shouldServeProactiveSlot } from "./proactive-cadence";
 import {
   nextProactiveSlot,
   scheduleOwner,
@@ -72,39 +70,6 @@ function observedSlot(row: Schedule, anchor: Date) {
     noOutstanding,
   );
 }
-
-const DAY_MS = 24 * 60 * 60_000;
-// Cron lag can delay a dispatch by minutes. Without this margin, the daily
-// occurrence could slip to the following hourly slot.
-const DAILY_SLOT_MARGIN_MS = 30 * 60_000;
-
-/**
- * Suggestions are hourly while the owner has used Okou in the past day. A
- * quieter owner, still inside the platform activity window, receives at most
- * one occurrence per day; the next manual Run restores the hourly cadence.
- */
-const proactiveOwnerServed$ = command(
-  async ({ set }, row: Schedule, at: Date, signal: AbortSignal) => {
-    if (row.task === "suggestions") {
-      const recent = await set(
-        platformScheduleOwnerActiveSince$,
-        row,
-        new Date(at.getTime() - DAY_MS),
-        signal,
-      );
-      if (recent) {
-        return true;
-      }
-      if (
-        row.lastRunAt &&
-        at.getTime() - row.lastRunAt.getTime() < DAY_MS - DAILY_SLOT_MARGIN_MS
-      ) {
-        return false;
-      }
-    }
-    return set(platformScheduleOwnerIsActive$, row, at, signal);
-  },
-);
 
 const proactiveThread$ = command(
   async (
@@ -151,7 +116,13 @@ const proactiveThread$ = command(
 );
 
 const dispatchSlot$ = command(
-  async ({ set }, row: Schedule, at: Date, signal: AbortSignal) => {
+  async (
+    { set },
+    row: Schedule,
+    at: Date,
+    active: boolean,
+    signal: AbortSignal,
+  ) => {
     const anchor = row.nextRunAt;
     if (!anchor || row.task === "reflection") {
       return "contended";
@@ -159,15 +130,13 @@ const dispatchSlot$ = command(
     const db = set(writeDb$);
     const next = nextProactiveSlot(row, row.task, row.timezone, at);
     const expired = row.task === "morning-brief" && scheduleExpired(anchor, at);
-    const active =
-      !expired && (await set(proactiveOwnerServed$, row, at, signal));
     const cursor = {
       nextRunAt: next,
       deferredAnchorAt: null,
       deferredUntil: null,
       deferredReason: null,
     };
-    if (!active) {
+    if (expired || !active) {
       const advanced = await db
         .update(proactiveSchedules)
         .set(cursor)
@@ -453,9 +422,17 @@ export const dispatchProactiveSchedules$ = command(
     await set(recoverProactiveSchedules$, at, signal);
     signal.throwIfAborted();
     const db = set(writeDb$);
+    const activity = activePlatformScheduleOwnerQuery(
+      proactiveSchedules,
+      at,
+    ).as("owner_activity");
     const due = await db
-      .select()
+      .select({
+        schedule: proactiveSchedules,
+        lastInputAt: activity.createdAt,
+      })
       .from(proactiveSchedules)
+      .leftJoinLateral(activity, sql`true`)
       .where(
         and(
           eq(proactiveSchedules.enabled, true),
@@ -477,9 +454,10 @@ export const dispatchProactiveSchedules$ = command(
       .limit(100);
     signal.throwIfAborted();
     const counts = { enqueued: 0, expired: 0, inactive: 0, contended: 0 };
-    for (const row of due) {
+    for (const { schedule, lastInputAt } of due) {
       signal.throwIfAborted();
-      counts[await set(dispatchSlot$, row, at, signal)]++;
+      const active = shouldServeProactiveSlot(schedule, lastInputAt, at);
+      counts[await set(dispatchSlot$, schedule, at, active, signal)]++;
     }
     return {
       phase: "standalone" as const,

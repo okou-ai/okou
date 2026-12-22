@@ -21,6 +21,8 @@ declare const __CLI_VERSION__: string;
 // Ordinary terminals retain admitted streams on a transient renewal failure.
 // Chrome releases its debugger when the Control grant cannot be reconfirmed.
 const RENEW_BEFORE_EXPIRY_MS = 60_000;
+// A Thread ticket itself lasts at most one minute.
+const THREAD_RENEW_BEFORE_EXPIRY_MS = 10_000;
 const MIN_RENEW_DELAY_MS = 1_000;
 const CLIENT = { kind: "cli", version: __CLI_VERSION__ } as const;
 
@@ -38,7 +40,10 @@ export interface CliTunnel {
   close(reason: string): void;
 }
 
-type Grant = {
+type Grant = Pick<
+  NodeTunnelV3ConnectResponse,
+  "managed" | "threadId" | "threadTitle"
+> & {
   readonly target: NodeTunnelV3ConnectResponse["target"] & {
     readonly runId?: string;
   };
@@ -105,26 +110,7 @@ export async function openThreadTunnel(
     target,
   );
 
-  // A long-lived pipe requests another ticket only when opening a new stream.
-  let pending: Promise<void> | undefined;
-  async function renew() {
-    await renewSession(session, issued, await issue());
-  }
-  return {
-    session,
-    thread: {},
-    async beforeOpen() {
-      if (session.welcome.ticketExp * 1000 <= Date.now() + 1000) {
-        pending ??= renew().finally(() => {
-          pending = undefined;
-        });
-        await pending;
-      }
-    },
-    close(reason) {
-      session.close(reason);
-    },
-  };
+  return manageTunnel(session, false, issued, issue);
 }
 
 export async function openCliTunnel(options: {
@@ -180,37 +166,49 @@ export async function openCliTunnel(options: {
 function manageTunnel(
   opened: NodeTunnelSession,
   closeOnRenewalFailure: boolean,
-  issued: NodeTunnelV3ConnectResponse,
-  renew: () => Promise<NodeTunnelV3ConnectResponse>,
+  issued: Grant,
+  renew: () => Promise<Grant>,
   log?: (message: string) => void,
 ): CliTunnel {
-  let renewal: ReturnType<typeof setTimeout> | null = null;
+  const lead = issued.target.runId
+    ? THREAD_RENEW_BEFORE_EXPIRY_MS
+    : RENEW_BEFORE_EXPIRY_MS;
+  let renewal: ReturnType<typeof setTimeout> | undefined;
+  let pending: Promise<void> | undefined;
   let renewing = true;
   function scheduleFromExpiry() {
     if (!renewing) return;
     const delayMs = Math.max(
       MIN_RENEW_DELAY_MS,
-      opened.welcome.ticketExp * 1000 - Date.now() - RENEW_BEFORE_EXPIRY_MS,
+      opened.welcome.ticketExp * 1000 - Date.now() - lead,
     );
-    renewal = setTimeout(renewTicket, delayMs);
-    renewal.unref();
-  }
-  function renewTicket() {
-    void renew()
-      .then(async (next) => {
-        if (!renewing) return;
-        const previousExpiry = opened.welcome.ticketExp;
-        await renewSession(opened, issued, next);
-        // A temporary grant caps the ticket. Only an extension needs another renewal.
-        if (opened.welcome.ticketExp > previousExpiry) scheduleFromExpiry();
-      })
-      .catch((error: unknown) => {
+    renewal = setTimeout(() => {
+      void renewTicket().catch((error: unknown) => {
         if (!renewing) return;
         if (closeOnRenewalFailure) opened.close("Chrome authorization ended");
         log?.(
           `could not renew the node tunnel ticket: ${error instanceof Error ? error.message : String(error)}`,
         );
       });
+    }, delayMs);
+    renewal.unref();
+  }
+  function renewTicket() {
+    // The timer and concurrent TCP opens must share one control exchange.
+    if (pending) return pending;
+    clearTimeout(renewal);
+    pending = renew()
+      .then(async (next) => {
+        if (!renewing) throw new Error("Tunnel is draining");
+        const previousExpiry = opened.welcome.ticketExp;
+        await renewSession(opened, issued, next);
+        // A temporary grant caps the ticket. Only an extension needs another renewal.
+        if (opened.welcome.ticketExp > previousExpiry) scheduleFromExpiry();
+      })
+      .finally(() => {
+        pending = undefined;
+      });
+    return pending;
   }
   scheduleFromExpiry();
   const stopRenewal = () => {
@@ -222,6 +220,12 @@ function manageTunnel(
   return {
     session: opened,
     stopRenewal,
+    async beforeOpen() {
+      if (!renewing) throw new Error("Tunnel is draining");
+      if (opened.welcome.ticketExp * 1000 <= Date.now() + MIN_RENEW_DELAY_MS) {
+        await renewTicket();
+      }
+    },
     managed: issued.managed,
     thread: issued.managed
       ? {}
