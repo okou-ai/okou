@@ -115,9 +115,13 @@ test("rejects invalid Morning Brief updates without changing the saved preferenc
   const actor = bdd.user();
   await bdd.updateUserTimezone(actor, "UTC");
   const headers = sessionHeaders(actor);
-  const options = { context, routes: morningBriefPreferenceRoutes };
-  const brief = setupApp(options)(morningBriefPreferenceContract);
-  const request = setupRawAppRequest(options);
+  const brief = setupApp({ context, routes: morningBriefPreferenceRoutes })(
+    morningBriefPreferenceContract,
+  );
+  const request = setupRawAppRequest({
+    context,
+    routes: morningBriefPreferenceRoutes,
+  });
   const saved = await accept(
     brief.update({ headers, body: { enabled: true } }),
     [200],
