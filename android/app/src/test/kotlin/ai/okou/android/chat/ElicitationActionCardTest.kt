@@ -65,6 +65,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.ViewModelStore
@@ -752,6 +753,33 @@ internal class ElicitationQuestionTest : ElicitationActionCardFixture() {
         text("Submit").performClick()
         checkQuestionReceipt("accept", """{"region":"Canada"}""")
         text("Canada").assertIsDisplayed()
+    }
+
+    @Test
+    fun clearingAWriteInBeforeTheNextFrameCannotSubmitThePreviousChoice() {
+        switches.value = chatForms
+        val form =
+            elicitationFixtureRequest(
+                """"region":{"type":"string","title":"Region","enum":["Europe","USA"],"default":"Europe"}""",
+                """"region"""",
+            )
+        renderQuestion(form)
+        await("Europe")
+        val input = node(singleWriteIn)
+        input.performTextReplacement("x".repeat(ElicitationMaxTextLength + 1))
+        text("Europe").assertIsSelected()
+        val submit =
+            checkNotNull(
+                text("Submit").fetchSemanticsNode().config[SemanticsActions.OnClick].action,
+            )
+        input.performSemanticsAction(SemanticsActions.SetText) { setText ->
+            assertTrue(setText(AnnotatedString("Japan")))
+            assertTrue(setText(AnnotatedString("")))
+            assertTrue(submit())
+        }
+        text("Europe").assertIsNotSelected()
+        text("Submit").assertIsNotEnabled()
+        compose.runOnIdle { assertTrue(api.writes.isEmpty()) }
     }
 
     @Test

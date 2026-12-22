@@ -17,11 +17,10 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.maxLengthReject
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.text.input.then
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -34,13 +33,27 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
-import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
 
 internal val TextFieldState.hasAnswer: Boolean
-    get() = text.toString().trimElicitation().isNotEmpty()
+    get() = text.hasAnswer
+
+private val CharSequence.hasAnswer: Boolean
+    get() = any { !it.isWebWhitespace() }
+
+private fun writeInInput(hasPreset: Boolean, clearPreset: () -> Unit): InputTransformation {
+    val limit = InputTransformation.maxLengthReject(ElicitationMaxTextLength)
+    if (!hasPreset) return limit
+    // An edit and its deletion can both precede the next frame. Forward the accepted
+    // edit to the choice model without changing the native text or selection.
+    return limit.then(
+        InputTransformation {
+            if (changes.changeCount > 0 && asCharSequence().hasAnswer) clearPreset()
+        },
+    )
+}
 
 @Composable
 internal fun ElicitationActionField(
@@ -85,17 +98,10 @@ internal fun ElicitationActionField(
     ) {
         when (kind) {
             is ElicitationFieldKind.SingleChoice -> {
-                if (writeIn != null && value != null) {
-                    // Deleting a write-in must not restore the previously selected preset.
-                    LaunchedEffect(writeIn, value) {
-                        snapshotFlow { writeIn.hasAnswer }.first { it }
-                        change(null)
-                    }
-                }
                 ElicitationSingleChoice(
                     label,
                     kind.options,
-                    (value as? JsonPrimitive)?.content?.takeUnless { writeIn?.hasAnswer == true },
+                    (value as? JsonPrimitive)?.content,
                     enabled,
                     issueText,
                     if (hasInnerFocusTarget) focusModifier else Modifier,
@@ -169,7 +175,10 @@ internal fun ElicitationActionField(
                 state = writeIn,
                 label = writeInLabel,
                 enabled = enabled,
-                inputTransformation = InputTransformation.maxLengthReject(ElicitationMaxTextLength),
+                inputTransformation =
+                    writeInInput(kind is ElicitationFieldKind.SingleChoice && value != null) {
+                        change(null)
+                    },
                 supportingText = issueText.takeUnless { outlinedChoice },
                 isError = issueText != null,
             )
