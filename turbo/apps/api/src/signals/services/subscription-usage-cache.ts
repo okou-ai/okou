@@ -319,17 +319,27 @@ function codexCredits(ctx: CacheUpdateContext) {
   const expiry = prior?.subscriptionResetCreditsNextExpiresAt;
   // A zero balance ends the old entitlement. Don't discard details from a
   // newer observation that arrived ahead of this summary.
-  const clearExpiry =
-    (prior?.resetCreditExpiryObservedAtMs ?? 0) <= observed.startedAtMs &&
-    (count === 0 || (expiry && Date.parse(expiry) <= observed.startedAtMs));
+  const clearedByZero =
+    count === 0 &&
+    (prior?.resetCreditExpiryObservedAtMs ?? 0) <= observed.startedAtMs;
+  const expired = expiry && Date.parse(expiry) <= observed.startedAtMs;
   return {
     subscriptionCredits: observed.snapshot.subscriptionCredits ?? null,
     subscriptionResetCredits: count,
-    subscriptionResetCreditsNextExpiresAt: clearExpiry ? null : expiry,
-    resetCreditExpiryObservedAtMs: clearExpiry
+    subscriptionResetCreditsNextExpiresAt:
+      clearedByZero || expired ? null : expiry,
+    resetCreditExpiryObservedAtMs: clearedByZero
       ? observed.startedAtMs
       : prior?.resetCreditExpiryObservedAtMs,
   };
+}
+
+function liveResetCreditCount(snapshot: StoredSnapshot, nowMs: number) {
+  const count = snapshot?.subscriptionResetCredits;
+  const expiry = snapshot?.subscriptionResetCreditsNextExpiresAt;
+  return count && expiry && Date.parse(expiry) <= nowMs
+    ? undefined
+    : (count ?? undefined);
 }
 
 function metadataOnlyCredits(ctx: CacheUpdateContext) {
@@ -339,7 +349,11 @@ function metadataOnlyCredits(ctx: CacheUpdateContext) {
   }
   const { snapshot } = observed;
   if (snapshot.resetCreditExpiryObservedAtMs !== undefined) {
-    return snapshot;
+    // Replacing the old expiry must not make an expired count visible again.
+    return {
+      ...snapshot,
+      subscriptionResetCredits: liveResetCreditCount(ctx.prior, ctx.nowMs),
+    };
   }
   if (
     account.type === "codex-oauth-token" &&
@@ -505,18 +519,15 @@ function visibleCredits(
   snapshot: StoredSnapshot,
   nowMs: number,
 ) {
-  const count = snapshot?.subscriptionResetCredits;
+  const count = liveResetCreditCount(snapshot, nowMs);
   const expiry = snapshot?.subscriptionResetCreditsNextExpiresAt;
-  const expired = expiry && Date.parse(expiry) <= nowMs;
   return {
     subscriptionCredits: subscriptionCreditsField(
       accountType,
       snapshot?.subscriptionCredits,
     ),
-    subscriptionResetCredits:
-      expired && count ? undefined : (count ?? undefined),
-    subscriptionResetCreditsNextExpiresAt:
-      count && expiry && !expired ? expiry : null,
+    subscriptionResetCredits: count,
+    subscriptionResetCreditsNextExpiresAt: count && expiry ? expiry : null,
   };
 }
 

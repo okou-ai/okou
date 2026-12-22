@@ -638,7 +638,30 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       subscriptionResetCredits: 1,
       subscriptionResetCreditsNextExpiresAt: null,
     });
+    // The next pair can have the same capture time even when the summary
+    // reaches us first. Expiring the old date must not suppress the new one.
+    const nextExpiry = new Date(start + 61_000).toISOString();
+    await expect(
+      publishDetails(token, accountId, now(), nextExpiry),
+    ).resolves.toStrictEqual({ status: "published" });
+    await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+      subscriptionResetCredits: 1,
+      subscriptionResetCreditsNextExpiresAt: nextExpiry,
+    });
     mockNow(start + 61_000);
+    // A later detail report alone cannot restore the now-expired count.
+    const laterExpiry = new Date(start + 3_600_000).toISOString();
+    await expect(
+      publishDetails(token, accountId, now(), laterExpiry),
+    ).resolves.toStrictEqual({ status: "published" });
+    const pendingSummary = await listSubscription(actor, accountId);
+    expect(pendingSummary?.subscriptionResetCredits).toBeUndefined();
+    expect(pendingSummary?.subscriptionResetCreditsNextExpiresAt).toBeNull();
+    await expect(summary(3)).resolves.toStrictEqual({ status: "published" });
+    await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+      subscriptionResetCredits: 3,
+      subscriptionResetCreditsNextExpiresAt: laterExpiry,
+    });
     await expect(
       publishUsage(token, {
         accountId,
@@ -647,7 +670,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
         httpStatus: 401,
       }),
     ).resolves.toStrictEqual({ status: "ignored" });
-    mockNow(start + 60_000 + FIVE_MINUTES_MS);
+    mockNow(start + 61_000 + FIVE_MINUTES_MS);
     await expect(heartbeat({ runId, execution })).resolves.toStrictEqual({
       ok: true,
       fetchSubscriptionUsage: true,
