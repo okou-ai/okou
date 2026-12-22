@@ -32,7 +32,7 @@ export const accessSessionBackup$ = command(
     }
     const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
     const key = sessionBackupKey(target);
-    const head = await get(s3ObjectHead(bucket, key, undefined, signal));
+    const head = await get(s3ObjectHead(bucket, key, signal));
     signal.throwIfAborted();
 
     if (input.action === "upload") {

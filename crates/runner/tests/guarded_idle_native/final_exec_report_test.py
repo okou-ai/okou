@@ -107,6 +107,21 @@ class FinalExecReportTests(unittest.TestCase):
         self.values[6]["response"] = self.response
         self.validate()
 
+    def test_optional_shm_cleanup_is_checked_independently_of_capacity(self):
+        cleanup = dict(beforeUsedBytes=8192, afterUsedBytes=4096, removedEntries=1, complete=False)
+
+        def replay(shm):
+            stdout = json.dumps(dict(self.result, shmCleanup=shm)).encode()
+            final.wire(self.make_result(stdout=stdout), 0x0e)
+
+        replay(cleanup)
+        replay(dict(cleanup, beforeUsedBytes=None, afterUsedBytes=None, removedEntries=0))
+        for invalid in (None, {}, dict(cleanup, complete=1), dict(cleanup, removedEntries=-1),
+                        dict(cleanup, beforeUsedBytes=True), dict(cleanup, afterUsedBytes=2**64),
+                        dict(cleanup, extra=0)):
+            with self.subTest(shm=invalid), self.assertRaises(ValueError):
+                replay(invalid)
+
     def test_custody_progress_identity_and_false_running_claims_are_rejected(self):
         self.validate()
         baseline = copy.deepcopy(self.witnesses)

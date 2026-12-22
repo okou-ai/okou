@@ -4,9 +4,7 @@
     <string name="artifact_scope_message_attachments">मैसेज के अटैचमेंट</string>
     <string name="artifact_scope_unsent_images">भेजे जाने वाले चित्र</string>
     <string name="artifact_search">आर्टिफ़ैक्ट खोजें</string>
-    <string name="artifact_return_list">आर्टिफ़ैक्ट सूची पर वापस जाएँ</string>
     <string name="artifact_return_preview">आर्टिफ़ैक्ट के पूर्वावलोकन पर वापस जाएँ</string>
-    <string name="artifact_select_prompt">पूर्वावलोकन के लिए कोई आर्टिफ़ैक्ट चुनें</string>
     <string name="chat_resources_wechat">WeChat</string>
     <string name="chat_resources_feishu">Feishu</string>
     <string name="chat_resources_messages">मैसेज</string>

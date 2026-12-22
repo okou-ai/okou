@@ -16,9 +16,6 @@ import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { logger } from "../../lib/log";
-import { recordTemplateUsage } from "../../lib/template-usage-log";
-import { resolveThreadGenerationTemplates } from "../../lib/thread-generation-template";
-import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
 import { settle } from "../utils";
 import { DiscordQueuedLaunchUnavailableError } from "./discord-queued-launch-context.service";
@@ -40,7 +37,6 @@ import {
   pendingChatInputsFromRows,
 } from "./chat-event-queue.service";
 import type { NextSteerableInput } from "@okouai/api-contracts/contracts/runners";
-import { projectUserMessage } from "./chat-user-message.service";
 import { canonicalChatEventUserMessage } from "./canonical-chat-event-read.service";
 
 /*
@@ -438,27 +434,6 @@ export const declareSteeredInput$ = command(
             : { ...steeredInput, eventType: "input.prompt" },
         );
         if (appended) {
-          // Record the committed winner before the caller observes cancellation.
-          if (source.eventType === "input.prompt") {
-            const projection = projectUserMessage(source.userMessage);
-            const { identities } = resolveThreadGenerationTemplates({
-              explicit: projection.primaryTemplate,
-              explicitTemplates: projection.templates,
-              includeManagedImageInstructions: false,
-            });
-            recordTemplateUsage(
-              {
-                runId: scope.runId,
-                sourceEventId: source.id,
-                orgId: scope.orgId,
-                userId: scope.userId,
-                chatThreadId: scope.chatThreadId,
-                dispatchPath: "active-input",
-                usedAt: nowDate(),
-              },
-              identities,
-            );
-          }
           return { outcome: "appended" };
         }
       }

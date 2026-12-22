@@ -298,8 +298,8 @@ and retain it through terminal unpark, namespace/auth
 cleanup, home freeze and immediate termination. Waiting jobs remain parked.
 Terminal unpark keeps the normal physical-deflation readiness boundary. Direct
 and parked terminal callers use the same cleanup/promotion helper after required
-artifact and log readers finish. Idle/handoff preparation remains its
-separate non-destructive reader-preservation contract.
+artifact and log readers finish. Idle and direct handoff preparation preserve
+the runtime directories needed by current and retained readers.
 
 The fixed `guest-agent prepare-for-cache` receives typed current/retained runtime
 anchors. It validates containment and canonical
@@ -331,6 +331,26 @@ bytes. Normal startup/reuse and active completion do not take idle reclamation
 admission. This bounds concurrent resumed guests, not team Run concurrency;
 capacity-pressure reclamation can therefore take longer. Four is an initial
 policy, not a measured optimum or a latency promise.
+
+### Temporary files in Guest shared memory
+
+Workload files in `/dev/shm` are temporary for one Run. Use Home for files
+needed by a later Run. After verifying workload containment and completing
+required cleanup, `guest-agent prepare-for-reuse` sweeps the Guest tmpfs before
+parking or direct handoff. Terminal `prepare-for-cache` skips the sweep.
+The sweep reserves two names at the mount root. `.okou-current-session` remains
+available for [Session recovery](session-archive-format.md#7-pressure-eviction).
+The existing [completion flow](home-history-restore-telemetry.md#terminal-publication)
+removes the consumed `.okou-home-completion` separately.
+
+The sweep unlinks symlinks without following them and stops at nested mounts
+or errors. It checks a 50 ms budget between filesystem operations. Removing
+one large file can exceed that budget and leave no time for a final scan.
+Partial cleanup does not change admission. The preparation event records
+`shm_removed_entries` for direct children, `shm_cleanup_complete`, and, when
+measurable, `shm_before_used_bytes` and `shm_after_used_bytes`. These bytes cover
+the mount. Open unlinked files can still occupy pages, and Linux `Shmem` also
+includes memory outside that mount.
 
 ### Managed terminal private-state inventory
 

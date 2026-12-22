@@ -162,7 +162,7 @@ class NativePdfPreviewTest {
                 app.pdfDiskCache.directory.toFile().listFiles()?.firstOrNull { it.length() > 0L },
             )
 
-            desc(R.string.artifact_return_list).click()
+            desc(ArtifactsR.string.artifact_return_list).click()
             text(artifacts.checklist.title).click()
 
             val secondOpen =

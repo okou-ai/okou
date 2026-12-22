@@ -5225,7 +5225,6 @@
     "resourceUnavailable": "Questa configurazione non è disponibile o non hai più accesso."
   },
   "remoteDesktop": {
-    "automatic": "Automatica",
     "browserRelay": "Relay principale del browser",
     "clipCopy": "Copia dal computer remoto",
     "clipDisconnected": "Appunti disconnessi",
@@ -5265,7 +5264,7 @@
     "resolutionFailed": "Connessione non riuscita con la risoluzione scelta.",
     "resolutionHint": "La modifica del limite comporta la riconnessione al desktop.",
     "retry": "Riconnetti",
-    "retryAutomatic": "Riconnetti con risoluzione automatica",
+    "retry1080p": "Riconnetti a 1080p",
     "sent": "Inviati",
     "stats": "Statistiche di connessione",
     "title": "Desktop",

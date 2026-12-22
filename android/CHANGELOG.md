@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.194.0](https://github.com/okou-ai/okou/compare/android-v0.193.0...android-v0.194.0) (2026-12-22)
+
+
+### Features
+
+* **android:** add collapsible structure views to document previews ([#58332](https://github.com/okou-ai/okou/issues/58332)) ([c378c8f](https://github.com/okou-ai/okou/commit/c378c8f7d0029a6f96264cf6d5fb60b55597b771))
+* **android:** open the new project form on long press of new chat ([#58466](https://github.com/okou-ai/okou/issues/58466)) ([bec25dd](https://github.com/okou-ai/okou/commit/bec25dde31d0ce9af12d6d6b236c561478e8186a))
+
+
+### Bug Fixes
+
+* **android:** ignore r8 class-file markers when validating release mappings ([#58433](https://github.com/okou-ai/okou/issues/58433)) ([d9b1e3a](https://github.com/okou-ai/okou/commit/d9b1e3aa74600f45882a96d99d3a6185a0089178))
+* **android:** keep inline options json out of copy, find and share previews ([#58412](https://github.com/okou-ai/okou/issues/58412)) ([500d9aa](https://github.com/okou-ai/okou/commit/500d9aa26c4172a35fe095439e2156f168f2ff52))
+* **android:** remove the retired computers feature switch ([#58428](https://github.com/okou-ai/okou/issues/58428)) ([1118ed8](https://github.com/okou-ai/okou/commit/1118ed8563bd8ff34d54cfde3908ce12a7e0015f))
+* **runner:** preserve sandbox dns and confirmed agent oom failure reasons ([#58423](https://github.com/okou-ai/okou/issues/58423)) ([e3850b6](https://github.com/okou-ai/okou/commit/e3850b68f289813fabbea1a7502673ca9043056f)) [#58416](https://github.com/okou-ai/okou/issues/58416)
+
+### Release Dependencies
+
+* Release of `crates/okou-node-android`
+
 ## [0.193.0](https://github.com/okou-ai/okou/compare/android-v0.192.0...android-v0.193.0) (2026-12-22)
 
 

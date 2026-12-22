@@ -342,6 +342,7 @@ async fn speculative_repark_preserves_expected_capacity_rejection() {
                 available_inodes: 4096,
             },
             removed_entries: 0,
+            shm_cleanup: None,
             home: crate::idle_reuse_preparation::healthy_reuse_preparation_report().home,
         })
         .unwrap(),

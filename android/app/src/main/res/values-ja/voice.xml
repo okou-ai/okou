@@ -2,6 +2,9 @@
 <resources>
     <string name="voice_record">音声を録音</string>
     <string name="voice_message">音声メッセージ</string>
+    <string name="voice_short">音声</string>
+    <string name="voice_loading">読み込み中</string>
+    <string name="voice_clip_position">%1$d / %2$d</string>
     <string name="voice_recording">録音中</string>
     <string name="voice_time">%1$02d / %2$d 秒</string>
     <string name="voice_seconds">%1$02d 秒</string>

@@ -3,7 +3,7 @@ import { command } from "ccstate";
 import type { ContentBundle } from "@okouai/api-contracts/contracts/content-bundle";
 import { contentBundleKey } from "@okouai/core/content-bundle";
 import { envSingleton } from "../../lib/env";
-import { monotonicNow, nowDate } from "../../lib/time";
+import { nowDate } from "../../lib/time";
 import { signContentBundleGetUrls$ } from "../external/s3";
 import type { CapturedExecutionPackages } from "./execution-workflow-selection";
 
@@ -43,18 +43,10 @@ export const signExecutionContentBundles$ = command(
     signal: AbortSignal,
   ): Promise<{
     readonly contentBundles: ExecutionContext["startupInputs"]["contentBundles"];
-    readonly timing: {
-      readonly timestamp: string;
-      readonly startedAt: number;
-      readonly readyAt: number;
-      readonly localMissCount: number;
-    };
-    readonly signingMs: number | undefined;
   }> => {
     signal.throwIfAborted();
     const recent = contentBundleUrlCache();
     const clock = nowDate();
-    const startedAt = monotonicNow();
     // The 48-hour lifetime leaves at least 24 hours in every UTC bucket.
     const signingAt =
       Math.floor(clock.getTime() / SIGNING_BUCKET_MS) * SIGNING_BUCKET_MS;
@@ -72,8 +64,6 @@ export const signExecutionContentBundles$ = command(
         urls.set(hash, cached);
       }
     }
-    const readyAt = monotonicNow();
-    let signingMs: number | undefined;
     if (missing.length > 0) {
       const signed = await set(
         signContentBundleGetUrls$,
@@ -82,7 +72,6 @@ export const signExecutionContentBundles$ = command(
         signal,
       );
       signal.throwIfAborted();
-      signingMs = monotonicNow() - readyAt;
       for (const [index, hash] of missing.entries()) {
         const url = signed[index];
         if (url === undefined) {
@@ -113,13 +102,6 @@ export const signExecutionContentBundles$ = command(
           return { name, bundle: withDownloadUrl(contentBundle) };
         }),
       },
-      timing: {
-        timestamp: clock.toISOString(),
-        startedAt,
-        readyAt,
-        localMissCount: missing.length,
-      },
-      signingMs,
     };
   },
 );

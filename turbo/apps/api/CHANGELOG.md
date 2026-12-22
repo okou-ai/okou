@@ -11,6 +11,36 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.100.0](https://github.com/okou-ai/okou/compare/api-v3.99.0...api-v3.100.0) (2026-12-22)
+
+
+### Features
+
+* **api:** report background task durations and pending work after five seconds ([#58450](https://github.com/okou-ai/okou/issues/58450)) ([9940ca9](https://github.com/okou-ai/okou/commit/9940ca9a788203c2fada6745c23763e0b7cdd901))
+* **desktop:** add scoped chrome actions and file transfers ([#58434](https://github.com/okou-ai/okou/issues/58434)) ([83126ff](https://github.com/okou-ai/okou/commit/83126ff52616ae1a35e4669333304a2c9176ce91))
+
+
+### Bug Fixes
+
+* **runner:** preserve sandbox dns and confirmed agent oom failure reasons ([#58423](https://github.com/okou-ai/okou/issues/58423)) ([e3850b6](https://github.com/okou-ai/okou/commit/e3850b68f289813fabbea1a7502673ca9043056f)) [#58416](https://github.com/okou-ai/okou/issues/58416)
+* use catalog routes for native models and reasoning efforts ([#58452](https://github.com/okou-ai/okou/issues/58452)) ([1953480](https://github.com/okou-ai/okou/commit/19534805fc5f4b77682624d2e6ac7f90a73901ca))
+
+
+### Performance Improvements
+
+* **api:** stream discord and wechat attachments from providers ([#58447](https://github.com/okou-ai/okou/issues/58447)) ([e132dc9](https://github.com/okou-ai/okou/commit/e132dc9004758230e590f6b3cacae25baa2ee67e))
+* **api:** stream integration attachments into private storage ([#58445](https://github.com/okou-ai/okou/issues/58445)) ([645db57](https://github.com/okou-ai/okou/commit/645db57737701441f3ecd2a677dd821eecf2cf8c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.95.0
+    * @okouai/core bumped to 8.1018.1
+    * @okouai/db bumped to 3.48.1
+    * @okouai/pi-agent-runtime bumped to 1.59.26
+
 ## [3.99.0](https://github.com/okou-ai/okou/compare/api-v3.98.0...api-v3.99.0) (2026-12-22)
 
 

@@ -25,6 +25,7 @@ fn report(
             available_inodes: after_inodes,
         },
         removed_entries: 3,
+        shm_cleanup: None,
         home: healthy_reuse_preparation_report().home,
     }
 }
@@ -65,6 +66,44 @@ async fn execute_preparation(
 fn captured_event<'a>(events: &'a [CapturedEvent], message: &str) -> &'a CapturedEvent {
     find_captured_event(events, message)
         .unwrap_or_else(|| panic!("missing event {message:?}; captured={events:#?}"))
+}
+
+#[tokio::test]
+async fn partial_shm_cleanup_is_reported_without_changing_idle_admission() {
+    use guest_contracts::reuse_preparation::ShmCleanupReport;
+
+    for (full_home, message) in [
+        (false, "sandbox prepared for idle reuse"),
+        (true, "sandbox rejected from idle reuse"),
+    ] {
+        let mut report = healthy_reuse_preparation_report();
+        if full_home {
+            report.home.available_bytes = 0;
+        }
+        report.shm_cleanup = Some(ShmCleanupReport {
+            before_used_bytes: Some(8192),
+            after_used_bytes: Some(4096),
+            removed_entries: 1,
+            complete: false,
+        });
+        let sandbox = MockSandbox::new("partial-shm-cleanup");
+        sandbox.push_exec_result(Ok(ExecResult::new(
+            0,
+            serde_json::to_vec(&report).unwrap(),
+            Vec::new(),
+        )));
+        let (result, events) = capture_preparation(&sandbox, RunId::new_v4()).await;
+        assert_eq!(result.is_err(), full_home);
+        let event = captured_event(&events, message);
+        for (key, value) in [
+            ("shm_before_used_bytes", "8192"),
+            ("shm_after_used_bytes", "4096"),
+            ("shm_removed_entries", "1"),
+            ("shm_cleanup_complete", "false"),
+        ] {
+            assert_eq!(event.fields.get(key).map(String::as_str), Some(value));
+        }
+    }
 }
 
 #[tokio::test]

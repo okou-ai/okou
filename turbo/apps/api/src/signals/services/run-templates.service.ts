@@ -3,7 +3,6 @@ import {
   resolveGenerationTemplatesGuidance,
   usesManagedImageInstructions,
 } from "../../lib/generation-template-prompt";
-import { templateUsageIdentities } from "../../lib/template-usage-identity";
 import { projectUserMessage } from "./chat-user-message.service";
 import type { PickedThreadInputEvent } from "./thread-run-prompt/types";
 
@@ -31,7 +30,6 @@ export function createRunTemplates(
       };
     }
     return {
-      templateUsageIdentities: templateUsageIdentities(templates),
       systemPromptVariables: {},
       userPromptVariables: { generationTemplatePrompt: guidance.render() },
     };

@@ -168,8 +168,6 @@ final class ChatForkStore: Identifiable {
         sendTask = nil
       }
       do {
-        let workflows = try await workflowSource.prepareUse(
-          in: pending.text, document: pending.document)
         try Task.checkCancellation()
         guard !closed else { return nil }
         let target: ChatThread
@@ -200,7 +198,6 @@ final class ChatForkStore: Identifiable {
         try Task.checkCancellation()
         guard !closed else { return nil }
         update { $0.deliveryUnconfirmed = false }
-        workflowSource.recordUse(workflows)
         return target
       } catch is CancellationError {
       } catch {

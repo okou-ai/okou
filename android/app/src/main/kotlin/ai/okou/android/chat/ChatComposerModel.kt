@@ -82,6 +82,8 @@ class ChatComposerModel(
 
     internal fun isVoiceAuthorized(): Boolean = connection.current()
 
+    internal fun sentVoiceSeconds(fileId: String): Int? = owner.sentVoiceSeconds(fileId)
+
     internal fun reportVoiceFailure(error: Exception): Boolean {
         if (!connection.current() || !error.isWorkspaceSessionFailure()) return false
         connection.onFailure(error)

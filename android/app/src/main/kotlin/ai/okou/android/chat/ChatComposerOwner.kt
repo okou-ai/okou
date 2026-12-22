@@ -33,6 +33,7 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.settings.DefaultModelOptions
 import ai.okou.android.settings.SubscriptionResetOutcome
 import android.net.Uri
+import android.util.LruCache
 import androidx.annotation.StringRes
 import java.io.File
 import java.io.IOException
@@ -133,6 +134,10 @@ internal class ChatComposerOwner(
     private val connections = mutableSetOf<Connection>()
     private val operations = mutableMapOf<String, Operation>()
     private val reads = mutableMapOf<AttachmentRead, DraftInput>()
+    // The wire document contains only clip IDs. Keep recent local timing through history sync.
+    private val sentVoiceDurations = LruCache<String, Int>(MaxVoiceClips)
+
+    fun sentVoiceSeconds(fileId: String): Int? = sentVoiceDurations.get(fileId)
 
     private var restoring: Job? = null
     private var contextJob: Job? = null
@@ -1679,6 +1684,12 @@ internal class ChatComposerOwner(
         val draft = journal.drafts[draftKey] ?: EditableComposerDraft()
         val uploaded = draft.attachments.filter { it.reference != null }
         val hasVoice = uploaded.any { it.voice }
+        if (hasVoice) {
+            for (clip in uploaded) {
+                val seconds = clip.voiceDurationSeconds ?: continue
+                sentVoiceDurations.put(checkNotNull(clip.reference).id, seconds)
+            }
+        }
         val attachments = uploaded.filterNot { it.voice }.map { checkNotNull(it.reference) }
         val hasPlainText = !entry.text.isBlankWebDraft()
         val hasText =

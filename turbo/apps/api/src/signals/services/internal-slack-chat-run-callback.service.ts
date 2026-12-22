@@ -263,7 +263,6 @@ export const dispatchSlackChatDeliveryOnce$ = command(
   ): Promise<void> => {
     await runChannelChatDeliveryDispatch(
       {
-        actionType: "slack_chat_delivery",
         channelName: "Slack",
         runId: args.runId,
         chatEventId: args.chatEventId,

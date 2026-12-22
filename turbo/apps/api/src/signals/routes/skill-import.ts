@@ -38,10 +38,8 @@ import {
   verifySkillImportToken,
 } from "../auth/tokens";
 import { authorization$, request$, setResHeader$ } from "../context/hono";
-import { waitUntil } from "../context/wait-until";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$ } from "../external/db";
-import { recordSkillImportFact } from "../services/skill-import-telemetry";
 import { workflowSummary } from "../services/workflow-data.service";
 import { WorkflowAttachmentError } from "../services/workflow-attachments.service";
 import type { RouteEntry } from "../route-entry";
@@ -113,16 +111,6 @@ const createSessionInner$ = command(
       auth.orgId,
       bodyResult.data.provider,
       sessionId,
-    );
-    waitUntil(
-      "record_skill_import",
-      recordSkillImportFact({
-        event: "session_created",
-        userId: auth.userId,
-        orgId: auth.orgId,
-        sessionId,
-        provider: bodyResult.data.provider,
-      }),
     );
     // The token is a credential; keep it out of every cache on the way back.
     set(setResHeader$, "Cache-Control", "no-store");

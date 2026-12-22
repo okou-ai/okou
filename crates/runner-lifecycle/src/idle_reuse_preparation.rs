@@ -236,6 +236,7 @@ pub fn healthy_reuse_preparation_report() -> ReusePreparationReport {
             available_inodes: 2048,
         },
         removed_entries: 0,
+        shm_cleanup: None,
         home: FilesystemCapacity {
             available_bytes: 256 * 1024 * 1024,
             available_inodes: 2048,
@@ -345,43 +346,33 @@ fn log_report(
         .after
         .available_inodes
         .saturating_sub(report.before.available_inodes);
-    if ready {
-        info!(
-            run_id = %run_id,
-            sandbox_id,
-            reason,
-            helper_termination = helper_exec_termination_label(result),
-            removed_entries = report.removed_entries,
-            before_available_bytes = report.before.available_bytes,
-            after_available_bytes = report.after.available_bytes,
-            home_cleanup_attempted = report.home_cleanup_attempted,
-            home_available_bytes = report.home.available_bytes,
-            home_available_inodes = report.home.available_inodes,
-            reclaimed_bytes,
-            before_available_inodes = report.before.available_inodes,
-            after_available_inodes = report.after.available_inodes,
-            reclaimed_inodes,
-            "sandbox prepared for idle reuse"
-        );
+    let message = if ready {
+        "sandbox prepared for idle reuse"
     } else {
-        info!(
-            run_id = %run_id,
-            sandbox_id,
-            reason,
-            helper_termination = helper_exec_termination_label(result),
-            removed_entries = report.removed_entries,
-            before_available_bytes = report.before.available_bytes,
-            after_available_bytes = report.after.available_bytes,
-            home_cleanup_attempted = report.home_cleanup_attempted,
-            home_available_bytes = report.home.available_bytes,
-            home_available_inodes = report.home.available_inodes,
-            reclaimed_bytes,
-            before_available_inodes = report.before.available_inodes,
-            after_available_inodes = report.after.available_inodes,
-            reclaimed_inodes,
-            "sandbox rejected from idle reuse"
-        );
-    }
+        "sandbox rejected from idle reuse"
+    };
+    let shm = report.shm_cleanup;
+    info!(
+        run_id = %run_id,
+        sandbox_id,
+        reason,
+        helper_termination = helper_exec_termination_label(result),
+        removed_entries = report.removed_entries,
+        before_available_bytes = report.before.available_bytes,
+        after_available_bytes = report.after.available_bytes,
+        home_cleanup_attempted = report.home_cleanup_attempted,
+        home_available_bytes = report.home.available_bytes,
+        home_available_inodes = report.home.available_inodes,
+        reclaimed_bytes,
+        before_available_inodes = report.before.available_inodes,
+        after_available_inodes = report.after.available_inodes,
+        reclaimed_inodes,
+        shm_before_used_bytes = shm.and_then(|s| s.before_used_bytes),
+        shm_after_used_bytes = shm.and_then(|s| s.after_used_bytes),
+        shm_removed_entries = shm.map(|s| s.removed_entries),
+        shm_cleanup_complete = shm.map(|s| s.complete),
+        "{message}"
+    );
 }
 
 #[cfg(test)]

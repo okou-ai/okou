@@ -47,7 +47,7 @@ export function readDisplays(bytes: Uint8Array): DesktopDisplays {
   return { epoch, selection, active, width, height, displays };
 }
 
-export function displayCommand(kind: 4 | 6, value: number) {
+export function displayCommand(kind: 4 | 6 | 7, value: number) {
   const bytes = new Uint8Array(5);
   bytes[0] = kind;
   new DataView(bytes.buffer).setUint32(1, value);
