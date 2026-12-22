@@ -41,9 +41,6 @@
     <string name="composer_first_send_rejected">Senden fehlgeschlagen. Dein Entwurf bleibt erhalten.</string>
     <string name="composer_project_destination">%1$s. Senden an %2$s</string>
     <string name="composer_retry">Dieselbe Nachricht erneut senden</string>
-    <string name="updates_later">Später</string>
-    <string name="updates_allow_install">Update-Installation erlauben</string>
-    <string name="updates_permission">Android benötigt deine Erlaubnis zur Installation. Erlaube Okou in den Einstellungen als Installationsquelle und kehre dann zurück.</string>
     <string name="updates_open_settings">Einstellungen öffnen</string>
     <string name="settings_sign_out_title">Abmelden?</string>
     <string name="settings_sign_out_body">Du meldest dich auf diesem Gerät nur vom aktuellen Konto ab. Entwürfe bleiben bei diesem Konto.</string>

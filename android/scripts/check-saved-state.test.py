@@ -76,6 +76,9 @@ class SavedStateAuditTest(unittest.TestCase):
         self.assertTrue(self.scan(source, "core/design/src/main/kotlin/ai/okou/android/Theme.kt"))
         self.assertTrue(self.scan(source, "app/src/main/kotlin/ai/okou/android/src/Screen.kt"))
 
+        for source_set in ("apk", "play"):
+            self.assertTrue(self.scan(source, f"app/src/{source_set}/kotlin/Update.kt"))
+
         for ignored in (
             "design/src/main/kotlin/SpecExample.kt",
             "scripts/src/main/kotlin/ToolExample.kt",

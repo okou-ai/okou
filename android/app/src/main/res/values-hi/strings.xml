@@ -41,9 +41,6 @@
     <string name="composer_first_send_rejected">संदेश नहीं भेजा जा सका। आपका ड्राफ़्ट सुरक्षित है।</string>
     <string name="composer_project_destination">%1$s। %2$s को भेजें</string>
     <string name="composer_retry">यही संदेश फिर भेजें</string>
-    <string name="updates_later">बाद में</string>
-    <string name="updates_allow_install">अपडेट इंस्टॉल करने की अनुमति दें</string>
-    <string name="updates_permission">इस अपडेट को इंस्टॉल करने के लिए Android को आपकी अनुमति चाहिए। सेटिंग में Okou को ऐप इंस्टॉल करने की अनुमति दें, फिर वापस आएँ।</string>
     <string name="updates_open_settings">सेटिंग खोलें</string>
     <string name="settings_sign_out_title">साइन आउट करें?</string>
     <string name="settings_sign_out_body">इस डिवाइस पर सिर्फ़ मौजूदा खाते से साइन आउट किया जाएगा। ड्राफ़्ट इसी खाते में रहेंगे।</string>

@@ -6,12 +6,9 @@ import ai.okou.android.chat.canMarkAllRead
 import ai.okou.android.chat.icon
 import ai.okou.android.chat.label
 import ai.okou.android.core.ui.R as UiR
-import ai.okou.android.updates.UpdateToolbarAction
-import ai.okou.android.updates.UpdateToolbarButton
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
@@ -87,7 +84,7 @@ internal fun WorkspaceToolbarActions(
     listState: State<ChatListUiState>,
     selectFilter: ((ChatListFilter) -> Unit)?,
     markAllRead: (() -> Unit)?,
-    update: UpdateToolbarAction?,
+    update: UpdateToolbarContent?,
     filterFocus: FocusRequester,
     settingsFocus: FocusRequester,
     openSettings: ((restoreFocus: Boolean) -> Unit)?,
@@ -249,7 +246,7 @@ internal fun WorkspaceToolbarActions(
             }
         }
     } else {
-        UpdateToolbarButton(update, height = workspaceSearchControlHeight())
+        update(workspaceSearchControlHeight())
     }
     if (hasUpdate) {
         Box {

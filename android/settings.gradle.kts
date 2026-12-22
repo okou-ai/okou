@@ -100,6 +100,8 @@ include(":feature:connectors")
 
 include(":feature:mail")
 
+include(":feature:play-updates")
+
 include(":feature:remote-devices")
 
 include(":feature:settings")

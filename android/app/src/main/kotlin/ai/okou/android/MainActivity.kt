@@ -17,12 +17,6 @@ import ai.okou.android.push.extractNotificationDestination
 import ai.okou.android.push.resolveNotificationSettingStatus
 import ai.okou.android.settings.PushDiagnosticsSettings
 import ai.okou.android.state.SavedStatePolicy
-import ai.okou.android.state.rememberUpdateDetailsOpen
-import ai.okou.android.updates.AppUpdateSettings
-import ai.okou.android.updates.InstallAttempt
-import ai.okou.android.updates.UpdateHost
-import ai.okou.android.updates.UpdateRelease
-import ai.okou.android.updates.updateToolbarAction
 import android.Manifest
 import android.app.Activity
 import android.content.ActivityNotFoundException
@@ -42,7 +36,6 @@ import androidx.annotation.ChecksSdkIntAtLeast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -50,13 +43,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toDrawable
 import androidx.core.net.toUri
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.initializer
@@ -89,13 +80,7 @@ class MainActivity : AppCompatActivity() {
             pushRegistrar.onPermissionResult()
         }
 
-    private val updateInstall
-        get() = updates.installation
-
-    private val sourceSettings =
-        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            updateInstall.authorizationReturned(canInstallPackages())
-        }
+    private val updateHost = AppUpdateHost(this)
     private val session: SessionModel by viewModels {
         viewModelFactory {
             initializer {
@@ -146,6 +131,7 @@ class MainActivity : AppCompatActivity() {
             clearAppEntryExtras(intent)
         }
         val authentication = session
+        (application as OkouApplication).observeUpdateChecks(lifecycle)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 authentication.messageAccepted.collect {
@@ -161,7 +147,6 @@ class MainActivity : AppCompatActivity() {
             val account by authentication.account.collectAsStateWithLifecycle(initialValue = null)
             val updateState by updates.state.collectAsStateWithLifecycle()
             val pendingShare by incomingShares.pending.collectAsStateWithLifecycle()
-            val lifecycleState by lifecycle.currentStateAsState()
             val updateRequired =
                 updateState.required || sessionState.stage == SessionStage.UpdateRequired
             // Capture the rendered owner, rather than reading a newer State value on an old click.
@@ -215,31 +200,8 @@ class MainActivity : AppCompatActivity() {
                     // recreation.
                     window.setBackgroundDrawable(windowBackground.toDrawable())
                 }
-                val updateDetails = rememberUpdateDetailsOpen()
-                val attempt = updateInstall.attempt
-                val installProgress = updateInstall.progressLabel(updateState)
-                LaunchedEffect(
-                    attempt,
-                    updateState.selectedRelease,
-                    updateState.canInstall,
-                    lifecycleState,
-                ) {
-                    if (attempt != null && lifecycle.currentState == Lifecycle.State.RESUMED) {
-                        val installer = (application as OkouApplication).updateInstaller
-                        updateInstall.resume(attempt, installer, ::canInstallPackages)?.let {
-                            confirmInstallation(attempt.release, it)
-                        }
-                    }
-                }
                 ProvideSystemTimeFormatRevision {
-                    UpdateHost(
-                        updateState.copy(required = updateRequired),
-                        { updates.check() },
-                        { updateInstall.download(it, advanceRetry = true) },
-                        updateInstall::install,
-                        installProgress,
-                        detailsOpen = updateDetails,
-                    ) { openUpdates ->
+                    updateHost.Content(updateState, updateRequired) { controls ->
                         SessionRoot(
                             sessionState,
                             { authentication.retry(presentedGeneration) },
@@ -255,13 +217,7 @@ class MainActivity : AppCompatActivity() {
                                 authentication.refreshWorkspaceChooser(presentedGeneration)
                             },
                             account = account,
-                            appUpdates = {
-                                AppUpdateSettings(
-                                    updateState,
-                                    openUpdates,
-                                    updateDetails.value,
-                                )
-                            },
+                            appUpdates = controls.settings,
                             notifications = {
                                 val pushState by pushRegistrar.state.collectAsStateWithLifecycle()
                                 val pushAvailable by
@@ -286,15 +242,7 @@ class MainActivity : AppCompatActivity() {
                                     notificationsRevision,
                                 )
                             },
-                            updateToolbarAction =
-                                updateToolbarAction(
-                                        updateState,
-                                        { updateInstall.download(it) },
-                                        updateInstall::install,
-                                        installProgress,
-                                        openUpdates,
-                                    )
-                                    ?.copy(detailsOpen = updateDetails.value),
+                            updateToolbarAction = controls.toolbar,
                             incomingShare =
                                 pendingShare.takeUnless {
                                     updateRequired || sessionState.signingOut
@@ -314,28 +262,8 @@ class MainActivity : AppCompatActivity() {
                                 },
                             dismissNotificationSwitchFailure =
                                 authentication::dismissNotificationSwitchFailure,
-                            dismissHostOverlays = {
-                                updateDetails.value = false
-                                if (attempt is InstallAttempt.Explain) {
-                                    updateInstall.dismissExplanation(attempt)
-                                }
-                            },
+                            dismissHostOverlays = controls.dismiss,
                         )
-                    }
-                }
-                if (
-                    attempt is InstallAttempt.Explain &&
-                        updateState.canInstall &&
-                        updateState.selectedRelease == attempt.release
-                ) {
-                    OkouConfirmationDialog(
-                        title = stringResource(R.string.updates_allow_install),
-                        confirm = stringResource(R.string.updates_open_settings),
-                        onDismiss = { updateInstall.dismissExplanation(attempt) },
-                        onConfirm = { authorizeUpdate(attempt) },
-                        dismissLabel = stringResource(R.string.updates_later),
-                    ) {
-                        Text(stringResource(R.string.updates_permission))
                     }
                 }
             }
@@ -361,8 +289,6 @@ class MainActivity : AppCompatActivity() {
     override fun onStart() {
         super.onStart()
         notificationsRevision++
-        // A paused activity can remain visible in split-screen or desktop mode.
-        updates.windowStarted()
     }
 
     override fun onResume() {
@@ -378,7 +304,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
-        updates.windowStopped()
         (application as OkouApplication).composerJournal.flush()
         super.onStop()
     }
@@ -509,31 +434,6 @@ class MainActivity : AppCompatActivity() {
                 }
             },
         )
-    }
-
-    private fun canInstallPackages() = packageManager.canRequestPackageInstalls()
-
-    private fun authorizeUpdate(explanation: InstallAttempt.Explain) {
-        if (!updateInstall.beginAuthorization(explanation, canInstallPackages())) return
-        try {
-            sourceSettings.launch(
-                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, "package:$packageName".toUri()),
-            )
-        } catch (_: ActivityNotFoundException) {
-            updateInstall.launchFailed(explanation.release)
-        } catch (_: SecurityException) {
-            updateInstall.launchFailed(explanation.release)
-        }
-    }
-
-    private fun confirmInstallation(release: UpdateRelease, intent: Intent) {
-        try {
-            startActivity(intent)
-        } catch (_: ActivityNotFoundException) {
-            updateInstall.launchFailed(release)
-        } catch (_: SecurityException) {
-            updateInstall.launchFailed(release)
-        }
     }
 }
 

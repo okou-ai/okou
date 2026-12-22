@@ -1,5 +1,21 @@
 # App updates
 
+## Google Play
+
+- Keep the Home filter visible. Play manages normal updates. There is no
+  version polling, Home update action, or update status in Settings.
+- The `App updates` row under `On this device` opens the Okou listing in Google
+  Play. The full-screen required update uses the same destination for its
+  `Update` button. Show the current version and the reason for the block.
+- A server rejection (HTTP 426) blocks the installed version, including after
+  returning from the store or restarting. Open the listing only on a tap.
+  If the Play app is unavailable, open the same listing in the browser.
+  Follow the [external link failure rules](../shared/layout-and-navigation.md#external-links)
+  when neither can open. Keep the action available for another attempt.
+
+## Website APK and Debug
+
+The following checks, transfers and installation controls apply to these builds.
 Home, Settings, update detail, and required update share one check, download,
 and installation state. Started downloads continue across navigation or panel
 dismissal; verified packages are reused when eligible.
@@ -103,6 +119,10 @@ download when revalidation finds it missing. On first start after upgrade,
 clean up old APKs, show the new installed version, and start fresh check state.
 
 ## Verification
+
+- On Play, verify both listing actions, the absence of Home prompts, and a
+  persistent 426 block across return, rotation and restart until upgrade.
+  Verify the remaining scenarios on the website APK and Debug.
 
 - Verify 10-minute check cadence across visible/hidden windows, `Retry-After`
   handling, and manual `Retry check` / `Retry download` takeover.

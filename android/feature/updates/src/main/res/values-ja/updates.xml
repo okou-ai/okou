@@ -1,12 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="updates_title">アプリの更新</string>
-    <string name="updates_installed">現在のバージョン %1$s</string>
     <string name="updates_current">最新バージョンです</string>
     <string name="updates_preparing">準備中…</string>
     <string name="updates_installing">インストール中…</string>
     <string name="updates_check">更新を確認</string>
-    <string name="updates_toolbar">更新</string>
     <string name="updates_download">アップデートをダウンロード</string>
     <string name="updates_download_failed">ダウンロードに失敗</string>
     <string name="updates_check_compatible">バージョンを確認</string>
@@ -14,10 +11,7 @@
     <string name="updates_newer_android_required">このアップデートには新しいバージョンの Android が必要です。</string>
     <string name="updates_required_incompatible_description">このバージョンの Okou はサポートされていません。Android を更新してから、利用可能なバージョンを確認してください。</string>
     <string name="updates_required_incompatible_short">更新できません</string>
-    <string name="updates_required_short">アップデートが必要</string>
     <string name="updates_ready">インストールを続ける</string>
-    <string name="updates_required">続行するには Okou を更新してください</string>
-    <string name="updates_required_description">このバージョンはサポートされていません。作業を続けるには更新してください。</string>
     <string name="updates_downloading">ダウンロード中 · %1$s</string>
     <string name="updates_needed">新しいバージョンあり</string>
     <string name="updates_not_needed">最新バージョン</string>
@@ -36,4 +30,7 @@
     <string name="updates_waiting_to_install">インストール待ち</string>
     <string name="updates_retry_download">ダウンロードを再試行</string>
     <string name="updates_retry_check">再確認</string>
+    <string name="updates_later">後で</string>
+    <string name="updates_allow_install">更新のインストールを許可</string>
+    <string name="updates_permission">Android で更新をインストールする許可が必要です。設定で Okou にアプリのインストールを許可してから戻ってください。</string>
 </resources>

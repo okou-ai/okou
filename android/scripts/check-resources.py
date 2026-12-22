@@ -66,7 +66,7 @@ def violations(root: Path) -> list[str]:
     modules = [root / "app", *sorted(root.glob("core/*")), *sorted(root.glob("feature/*"))]
     for module in modules:
         main_keys: set[Key] = set()
-        for source in ("main", "debug", "release"):
+        for source in ("main", "debug", "release", "play"):
             res = module / "src" / source / "res"
             if not res.is_dir():
                 continue

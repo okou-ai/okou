@@ -41,9 +41,6 @@
     <string name="composer_first_send_rejected">送信できませんでした。下書きは保持されています。</string>
     <string name="composer_project_destination">%1$s。送信先：%2$s</string>
     <string name="composer_retry">同じメッセージを再送</string>
-    <string name="updates_later">後で</string>
-    <string name="updates_allow_install">更新のインストールを許可</string>
-    <string name="updates_permission">Android で更新をインストールする許可が必要です。設定で Okou にアプリのインストールを許可してから戻ってください。</string>
     <string name="updates_open_settings">設定を開く</string>
     <string name="settings_sign_out_title">ログアウトしますか？</string>
     <string name="settings_sign_out_body">この端末で現在のアカウントからのみログアウトします。下書きはこのアカウントに保持されます。</string>
