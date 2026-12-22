@@ -325,7 +325,7 @@ internal class PersonalInstructionsOwner(
                     currentCoroutineContext().ensureActive()
                     failRead(op, error)
                 } finally {
-                    if (operation === op) finish(op, interrupted = !isActive)
+                    if (operation === op) finish(op, interrupted = !isActive || !current(op))
                 }
             }
         op.job = job
@@ -386,7 +386,7 @@ internal class PersonalInstructionsOwner(
                     currentCoroutineContext().ensureActive()
                     rejectSave(op, error)
                 } finally {
-                    finish(op, interrupted = !isActive)
+                    if (operation === op) finish(op, interrupted = !isActive || !current(op))
                 }
             }
         op.job = job
