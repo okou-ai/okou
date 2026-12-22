@@ -315,6 +315,11 @@ test("private-integration-uploads-003 keeps a GitHub upload private through comp
   const oauthToken = `gho_${randomUUID()}`;
 
   server.use(
+    http.all("https://api.github.com/*", ({ request }) => {
+      if (request.headers.get("user-agent") !== "Okou") {
+        return new HttpResponse(null, { status: 403 });
+      }
+    }),
     http.get(
       `https://api.github.com/app/installations/${installationId}`,
       () => {
