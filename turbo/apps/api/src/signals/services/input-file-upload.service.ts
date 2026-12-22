@@ -1,14 +1,11 @@
 import { createHash } from "node:crypto";
 import { command } from "ccstate";
 import {
-  abortMultipartS3Upload,
-  completeMultipartS3Upload,
-  createMultipartS3Upload,
-  privateInputBinding,
   putPrivateInputStream$,
   putS3Object$,
-  uploadMultipartS3Part,
+  startPrivateInputMultipart$,
   type MultipartS3Part,
+  type PrivateInputMultipart,
 } from "../external/s3";
 import { onRejection, settleIncludingAbort } from "../utils";
 import { privateArtifactsBucket } from "./private-artifact-storage.service";
@@ -86,85 +83,37 @@ async function* inputParts(
 
 const uploadParts$ = command(
   async (
-    { get, set },
+    { set },
     input: PrivateInput & { readonly bucket: string },
     body: ReadableStream<Uint8Array>,
     signal: AbortSignal,
   ) => {
-    const { bucket, key, contentType, metadata } = input;
-    const binding = privateInputBinding(bucket);
     const parts: MultipartS3Part[] = [];
-    let uploadId: string | undefined;
+    let multipart: PrivateInputMultipart | undefined;
     const upload = (async () => {
       for await (const { bytes, last } of inputParts(body, signal)) {
         signal.throwIfAborted();
-        if (!uploadId) {
+        if (!multipart) {
           if (last) {
-            await set(
-              putS3Object$,
-              { bucket, key, contentType, metadata, body: bytes },
-              signal,
-            );
+            await set(putS3Object$, { ...input, body: bytes }, signal);
             return;
           }
-          uploadId = binding
-            ? (
-                await binding.createMultipartUpload(key, {
-                  httpMetadata: { contentType },
-                  customMetadata: metadata,
-                })
-              ).uploadId
-            : await get(
-                createMultipartS3Upload(
-                  bucket,
-                  key,
-                  contentType,
-                  metadata,
-                  signal,
-                ),
-              );
+          multipart = await set(startPrivateInputMultipart$, input, signal);
           signal.throwIfAborted();
         }
-        const partNumber = parts.length + 1;
-        const part = binding
-          ? await binding
-              .resumeMultipartUpload(key, uploadId)
-              .uploadPart(partNumber, bytes)
-          : await get(
-              uploadMultipartS3Part(
-                { bucket, key, uploadId, partNumber, body: bytes },
-                signal,
-              ),
-            );
+        const part = await multipart.uploadPart(parts.length + 1, bytes);
         signal.throwIfAborted();
         parts.push(part);
         if (last) {
-          if (binding) {
-            await binding.resumeMultipartUpload(key, uploadId).complete(parts);
-          } else {
-            await get(
-              completeMultipartS3Upload(bucket, key, uploadId, parts, signal),
-            );
-          }
+          await multipart.complete(parts);
           signal.throwIfAborted();
         }
       }
     })();
     await onRejection(upload, async () => {
-      if (uploadId) {
+      if (multipart) {
         // The transfer may have been cancelled. Only abort this attempt's parts.
-        await settleIncludingAbort(
-          binding
-            ? binding.resumeMultipartUpload(key, uploadId).abort()
-            : get(
-                abortMultipartS3Upload(
-                  bucket,
-                  key,
-                  uploadId,
-                  AbortSignal.timeout(15_000),
-                ),
-              ),
-        );
+        await settleIncludingAbort(multipart.abort());
       }
     });
     signal.throwIfAborted();

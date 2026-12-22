@@ -49,6 +49,7 @@ import { OPENROUTER_URL, openRouterTextResponse } from "./helpers/openrouter";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createPublicTelegramActor } from "./helpers/public-telegram-actor";
 import { createRouteMocks } from "./helpers/route-test";
+import { installDurableUserExportStorage } from "./helpers/durable-user-export-storage";
 import { installSharedThreadStorage } from "./helpers/shared-thread-storage";
 import { uniqueSlackUserId } from "./helpers/slack-public-install";
 
@@ -638,6 +639,87 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       slackInputFiles(inbox.owner.actor, second),
     ).resolves.toStrictEqual(stored);
     await reply(second, "I still have the notes.");
+  });
+
+  it("makes only complete Slack downloads available alongside a large streamed file", async () => {
+    const inbox = await slackInbox();
+    const storage = installDurableUserExportStorage(context, {
+      prefixes: ["private-artifacts/"],
+    });
+    // A distinct tail detects a missing part or reuse of the first part's bytes.
+    const large = new Uint8Array(5 * 1024 * 1024 + 17).fill(97);
+    large.fill(98, large.length - 17);
+    const downloads = [
+      { name: "empty", body: new Uint8Array(), length: undefined },
+      { name: "short", body: new Uint8Array(10), length: 11 },
+      { name: "long", body: new Uint8Array(12), length: 11 },
+      {
+        name: "oversized",
+        body: new Uint8Array(1),
+        length: 100 * 1024 * 1024 + 1,
+      },
+      { name: "truncated", body: large, length: large.length + 1 },
+      { name: "large", body: large, length: undefined },
+    ];
+    const files = downloads.map(({ name, body, length }, index) => {
+      const url = "https://files.slack.com/files/" + name;
+      server.use(
+        http.get(url, () => {
+          return new HttpResponse(
+            new ReadableStream<Uint8Array>({
+              start(controller) {
+                // Each provider chunk should own only its bytes when MSW
+                // clones the response for its listeners.
+                for (let offset = 0; offset < body.length; offset += 65_535) {
+                  controller.enqueue(body.slice(offset, offset + 65_535));
+                }
+                controller.close();
+              },
+            }),
+            {
+              headers: {
+                "content-type": "text/plain",
+                ...(length === undefined
+                  ? {}
+                  : { "content-length": String(length) }),
+              },
+            },
+          );
+        }),
+      );
+      return {
+        id: "FSTREAM" + index,
+        name: name + ".txt",
+        mimetype: "text/plain",
+        url_private_download: url,
+      };
+    });
+    const execution = await inbox.receive({
+      ...inbox.mention("Read the complete attachment"),
+      files,
+    });
+    const stored = await slackInputFiles(inbox.owner.actor, execution);
+    expect(
+      stored.map((file) => {
+        return file.filenameSnapshot;
+      }),
+    ).toStrictEqual(
+      files.map((file) => {
+        return file.name;
+      }),
+    );
+    for (const file of stored.slice(0, -1)) {
+      await expect(
+        chat.requestWebFileUrl(inbox.owner.actor, file.fileId, [404]),
+      ).resolves.toMatchObject({ status: 404 });
+    }
+    const attachment = await chat.resolveWebFileUrl(
+      inbox.owner.actor,
+      stored.at(-1)!.fileId,
+    );
+    expect(attachment.publicUrl).toBeNull();
+    expect(storage.download(attachment.url).equals(large)).toBeTruthy();
+    await reply(execution, "I read the complete attachment.");
   });
 
   it("keeps repeated Slack file references private when a sibling download fails", async () => {
