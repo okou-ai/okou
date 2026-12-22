@@ -26,6 +26,13 @@
     <plurals name="mail_review_bounce_more">
         <item quantity="other">외 %d개 주소 반송됨</item>
     </plurals>
+    <string name="mail_review_gmail_attachments">Gmail에서 첨부파일을 확인하거나 다운로드하세요.</string>
+    <string name="mail_review_gmail_read">액세스 검토</string>
+    <string name="mail_review_gmail_read_required">이 이메일을 표시하려면 Google의 승인 요청을 확인하세요.</string>
+    <string name="mail_review_gmail_trash">휴지통으로 이동</string>
+    <string name="mail_review_gmail_trash_description">Google에서 Gmail 임시보관 메일을 휴지통으로 이동하기 전에 각각 확인을 요청합니다. 선택한 다른 임시보관 메일은 삭제됩니다.</string>
+    <string name="mail_review_gmail_trash_unknown">Gmail에서 임시보관 메일이 휴지통으로 이동했는지 확인하세요. 다시 시도하지 마세요.</string>
+    <string name="mail_review_gmail_trashed">휴지통으로 이동됨</string>
     <string name="mail_review_deleted">삭제됨</string>
     <string name="mail_review_unavailable">이메일 초안을 사용할 수 없음</string>
     <string name="mail_review_read_failed">이 초안을 불러오지 못했습니다.</string>

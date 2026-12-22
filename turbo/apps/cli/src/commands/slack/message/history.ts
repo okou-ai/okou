@@ -36,7 +36,7 @@ Examples:
   okou slack message history --channel C012345 --cursor <next-cursor>
 
 Notes:
-  - Requires slack:read and uses the organization's Slack bot.
+  - Uses the organization's Slack bot.
   - Both your connected Slack account and Okou must belong to the conversation.
   - IM history is limited to your single-user conversation with the bot, identified by a D-prefixed ID, not a user ID.
   - To find a bot DM's ID, open its details in Slack and copy the conversation ID or link.

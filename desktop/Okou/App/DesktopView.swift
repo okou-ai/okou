@@ -791,7 +791,9 @@ struct DesktopView: View {
             : isEven ? Color.primary.opacity(0.035) : .clear
       )
       .overlay(alignment: .bottom) {
-        Divider()
+        Rectangle()
+          .fill(Color(nsColor: .separatorColor))
+          .frame(height: dividerThickness)
       }
     }
     .buttonStyle(.plain)

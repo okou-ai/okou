@@ -676,7 +676,7 @@ async function isUtf8File(localPath: string): Promise<boolean> {
 
 /**
  * Upload a local file and receive metadata including its stable file URL.
- * Authenticates via OKOU_TOKEN (`file:write` capability) or a CLI
+ * Authenticates via OKOU_TOKEN or a CLI
  * PAT / Clerk session.
  *
  * Three-step flow:
@@ -820,7 +820,7 @@ export async function uploadWebFile(
 
 /**
  * Generate a billed image from a prompt and receive the public CDN URL.
- * Authenticates via OKOU_TOKEN (`file:write` capability) or a CLI PAT /
+ * Authenticates via OKOU_TOKEN or a CLI PAT /
  * Clerk session.
  */
 export async function generateWebImage(

@@ -211,16 +211,13 @@ const send$ = command(async ({ get, set }, signal: AbortSignal) => {
 const readAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "wechat:read",
+  agentAccess: "wechat:read",
 } as const;
 export const integrationsWechatMessagesRoutes: readonly RouteEntry[] = [
   { route: contract.listChannels, handler: authRoute(readAuth, channels$) },
   { route: contract.history, handler: authRoute(readAuth, history$) },
   {
     route: contract.sendMessage,
-    handler: authRoute(
-      { ...readAuth, requiredCapability: "wechat:write" },
-      send$,
-    ),
+    handler: authRoute({ ...readAuth, agentAccess: "wechat:write" }, send$),
   },
 ];

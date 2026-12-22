@@ -81,14 +81,14 @@ import {
 const connectorReadAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "connector:read",
+  agentAccess: true,
 } as const;
 
 const connectorWriteAuth = {
   reverify: "connectorAuthorization",
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "connector:write",
+  agentAccess: true,
 } as const;
 
 function connectorUnavailable(connectorSlug: string) {

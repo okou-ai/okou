@@ -91,7 +91,7 @@ function missingSkill() {
 
 it("writes a private MCP guide with CLI usage and permitted tool summaries without calling a tool", async () => {
   vi.stubEnv("TMPDIR", await cli.directory());
-  vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+  vi.stubEnv("OKOU_TOKEN", capturedRunToken());
   const slug = "google-gmail-mcp";
   const connector = runMcpConnector({
     slug,
@@ -155,7 +155,7 @@ it("writes a private MCP guide with CLI usage and permitted tool summaries witho
 });
 
 it("preserves the missing skill error when only an MCP display name matches", async () => {
-  vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+  vi.stubEnv("OKOU_TOKEN", capturedRunToken());
   cli.use(
     missingSkill(),
     stubRunMcpConnectors(

@@ -5178,8 +5178,15 @@
     {
       "idx": 1818,
       "version": "7",
-      "when": 1797923281245,
-      "tag": "1818_retire_task_link_storage",
+      "when": 1797922566160,
+      "tag": "1818_pause_stranded_recurring_schedules",
+      "breakpoints": true
+    },
+    {
+      "idx": 1819,
+      "version": "7",
+      "when": 1797924188311,
+      "tag": "1819_retire_task_link_storage",
       "breakpoints": true
     }
   ]

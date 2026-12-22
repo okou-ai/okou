@@ -7,7 +7,6 @@ import { createArtifactPresentation } from "./artifact-return";
 import {
   applyArtifactVisibility,
   createArtifactVisibilityOption,
-  prepareArtifactVisibility,
   type ArtifactVisibility,
 } from "./artifact-visibility";
 import { createStyledImageCompilationInstructions } from "./image-style-authoring";
@@ -363,7 +362,7 @@ Output:
   --json includes inlineMarkdownLink, previewMarkdownBlock, and artifactPresentationContext.
 
 Notes:
-  - Authenticates via OKOU_TOKEN (requires file:write capability)
+  - Authenticates via OKOU_TOKEN
   - Charges org credits after successful image generation
   - Uses fal.ai for the current built-in image models
   - The image model is not a command option. Built-in generation uses the
@@ -456,9 +455,6 @@ ${formatRegistryListing(styles, "image styles")}`;
         const imagePromptStrength = parseImagePromptStrength(
           options.imagePromptStrength,
         );
-        const requirePrivateArtifact = await prepareArtifactVisibility(
-          options.visibility,
-        );
         const generate = options.wait ? generateWebImage : submitWebImage;
         const generated = await generate({
           prompt: resolvedPrompt,
@@ -475,7 +471,7 @@ ${formatRegistryListing(styles, "image styles")}`;
           maskImageUrl: options.maskImageUrl,
           inputFidelity,
           imagePromptStrength,
-          requirePrivateArtifact,
+          requirePrivateArtifact: options.visibility ? true : undefined,
         });
         if ("generationId" in generated) {
           if (options.json) {

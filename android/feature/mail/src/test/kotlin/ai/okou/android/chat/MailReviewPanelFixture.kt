@@ -555,8 +555,12 @@ abstract class MailReviewPanelFixture {
             error("Unexpected Gmail review")
         }
 
-        override suspend fun sendReviewed(id: String, messageId: String, answer: GmailAnswer?) =
-            onReviewed(id, messageId, answer)
+        override suspend fun reviewGmail(
+            id: String,
+            messageId: String,
+            answer: GmailAnswer?,
+            action: GmailAction,
+        ) = onReviewed(id, messageId, answer)
 
         override suspend fun send(id: String): MailDraft {
             sends += id

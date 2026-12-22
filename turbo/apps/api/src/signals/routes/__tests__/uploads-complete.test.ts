@@ -510,7 +510,7 @@ describe("POST /api/uploads/complete", () => {
   });
 
   it(
-    "uploads-complete-017 returns 403 for an agent token without file:write capability",
+    "uploads-complete-017 returns 403 for a sandbox credential",
     { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const admin = bdd.user({ orgRole: "org:admin" });
@@ -525,7 +525,9 @@ describe("POST /api/uploads/complete", () => {
       );
 
       expect(response.body.error.code).toBe("FORBIDDEN");
-      expect(response.body.error.message).toContain("file:write");
+      expect(response.body.error.message).toContain(
+        "not available for sandbox tokens",
+      );
     },
   );
 });

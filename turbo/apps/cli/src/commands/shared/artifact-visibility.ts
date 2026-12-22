@@ -1,7 +1,6 @@
 import { Option } from "commander";
 import type { ArtifactShareTarget } from "@okouai/api-contracts/contracts/artifact-shares";
 import { setArtifactAudience } from "../../lib/api/domains/artifact-shares";
-import { decodeSandboxTokenPayload } from "../../lib/api/sandbox-token";
 import { assertPrivateArtifactUrl } from "../../lib/artifact-url";
 
 export type ArtifactVisibility = "only-me" | "org" | "public";
@@ -11,32 +10,6 @@ export function createArtifactVisibilityOption(): Option {
     "--visibility <visibility>",
     "Who can access the result (defaults to only-me)",
   ).choices(["only-me", "org", "public"]);
-}
-
-/** Omission uses the server's default-private creation policy. */
-export function prepareArtifactVisibility(
-  visibility: ArtifactVisibility | undefined,
-): Promise<true | undefined> {
-  if (visibility === undefined) return Promise.resolve(undefined);
-
-  const capabilities = decodeSandboxTokenPayload()?.capabilities;
-  const required =
-    visibility === "only-me"
-      ? ["artifact:read"]
-      : ["artifact:read", "artifact:write"];
-  if (
-    capabilities &&
-    required.some((value) => {
-      return !capabilities.includes(value);
-    })
-  ) {
-    return Promise.reject(
-      new Error(
-        "--visibility requires artifact sharing capabilities. Start a new run.",
-      ),
-    );
-  }
-  return Promise.resolve(true);
 }
 
 /** Apply sharing only after creation; a failed share must never retry creation. */

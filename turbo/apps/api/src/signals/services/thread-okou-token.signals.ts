@@ -14,9 +14,7 @@ interface OkouTokenInput {
   readonly runId: string;
   readonly orgId: string;
   readonly featureOverrides: FeatureSwitchContext["overrides"];
-  readonly options: NonNullable<Parameters<typeof generateOkouToken>[4]> & {
-    readonly nodeAccess: boolean;
-  };
+  readonly options: Parameters<typeof generateOkouToken>[4];
 }
 
 /** Capture token facts from the owning picked-event graph before signing. */
@@ -47,10 +45,7 @@ export function createOkouTokenInputSignals(
             ? event.sourceNodeAccess === true
             : event.contextType !== null &&
               sandboxNodeSources.includes(event.contextType),
-        personalExecution: true,
-        ...(event.contextType === "proactive"
-          ? { dataSearchEnabled: false }
-          : {}),
+        dataSearchEnabled: event.contextType !== "proactive",
       },
     };
   });

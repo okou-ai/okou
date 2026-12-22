@@ -16,7 +16,7 @@ import type { RouteEntry } from "../route-entry";
 const runReadAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "agent-run:read",
+  agentAccess: true,
 } as const;
 
 const getRunQueueInner$ = computed(async (get) => {

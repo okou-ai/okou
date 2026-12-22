@@ -172,55 +172,45 @@ const getBrowserInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     : { status: 200 as const, body: result.value };
 });
 
-function browserAuth<
-  C extends "browser:read" | "browser:write",
-  const A extends readonly ("session" | "agent")[],
->(requiredCapability: C, accept: A) {
-  return Object.freeze({
-    requireOrganization: true,
-    missingOrganizationStatus: 401 as const,
-    requiredCapability,
-    accept: Object.freeze(accept),
-  });
-}
-
-const browserReadAuth = browserAuth("browser:read", ["session", "agent"]);
-const browserWriteAuth = browserAuth("browser:write", ["agent"]);
-// Keeping a browser alive and restarting a suspended one are viewer actions, so
-// the signed-in owner may call them without a live run.
-const browserViewerWriteAuth = browserAuth("browser:write", [
-  "session",
-  "agent",
-]);
-const browserCurrentAuth = browserAuth("browser:read", ["agent"]);
+const browserAgentAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  agentAccess: true,
+  accept: ["agent"],
+} as const;
+// Viewers can also keep their browser alive and restart it without a live Run.
+const browserViewerAuth = {
+  ...browserAgentAuth,
+  accept: ["session", "agent"],
+} as const;
 
 export const browserRoutes: readonly RouteEntry[] = [
   {
     route: browserContract.lease,
-    handler: authRoute(browserWriteAuth, leaseBrowserInner$),
+    handler: authRoute(browserAgentAuth, leaseBrowserInner$),
   },
   {
     route: browserContract.leaseByThread,
-    handler: authRoute(browserViewerWriteAuth, leaseBrowserByThreadInner$),
+    handler: authRoute(browserViewerAuth, leaseBrowserByThreadInner$),
   },
   {
     route: browserContract.open,
-    handler: authRoute(browserViewerWriteAuth, openBrowserInner$),
+    handler: authRoute(browserViewerAuth, openBrowserInner$),
   },
   {
     route: browserContract.close,
-    handler: authRoute(browserViewerWriteAuth, closeBrowserInner$),
+    handler: authRoute(browserViewerAuth, closeBrowserInner$),
   },
   {
     route: browserContract.resizeByThread,
-    handler: authRoute(browserViewerWriteAuth, resizeBrowserByThreadInner$),
+    handler: authRoute(browserViewerAuth, resizeBrowserByThreadInner$),
   },
   {
     route: browserContract.current,
-    handler: authRoute(browserCurrentAuth, currentBrowserInner$),
+    handler: authRoute(browserAgentAuth, currentBrowserInner$),
   },
   {
     route: browserContract.get,
-    handler: authRoute(browserReadAuth, getBrowserInner$),
+    handler: authRoute(browserViewerAuth, getBrowserInner$),
   },
 ];

@@ -67,7 +67,7 @@ export const chatThreadUsageRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
+        agentAccess: true,
       },
       diagnostics$,
     ),
@@ -78,7 +78,7 @@ export const chatThreadUsageRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
+        agentAccess: true,
       },
       readUsage$,
     ),

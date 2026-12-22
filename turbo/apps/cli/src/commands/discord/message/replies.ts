@@ -33,7 +33,7 @@ Examples:
   okou discord message replies --channel-id <parent-channel-id> --message-id <root-message-id> --before <next-before>
 
 Notes:
-  - Requires discord:read and access to the thread for both your verified Discord user and Okou.
+  - Requires access to the thread for both your verified Discord user and Okou.
   - A Discord reply reference is not a native thread. This command never creates a thread.
   - Results are newest first. Each call reads one page and does not include the parent channel's root message.
   - If you already know the native thread ID, use message history --channel-id <thread-id>.

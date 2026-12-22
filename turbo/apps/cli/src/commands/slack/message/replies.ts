@@ -36,7 +36,7 @@ Examples:
   okou slack message replies --channel C012345 --thread 1750000000.000001 --cursor <next-cursor> --json
 
 Notes:
-  - Requires slack:read and uses the organization's Slack bot.
+  - Uses the organization's Slack bot.
   - Both your connected Slack account and Okou must belong to the conversation.
   - DMs are limited to your existing one-to-one bot DM; other users' DMs and group DMs are excluded.
   - Use the parent's ts from history, or a reply's thread_ts, for --thread.

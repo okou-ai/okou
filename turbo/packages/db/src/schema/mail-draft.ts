@@ -47,7 +47,7 @@ export const mailDrafts = pgTable(
     gmailThreadId: text("gmail_thread_id"),
     gmailMessageId: text("gmail_message_id"),
     sentGmailMessageId: text("sent_gmail_message_id"),
-    status: text("status").$type<MailDraftStatus>(),
+    status: text("status").$type<MailDraftStatus | "trashing" | "trashed">(),
     senderName: text("sender_name"),
     senderAddress: text("sender_address"),
     subject: text("subject"),

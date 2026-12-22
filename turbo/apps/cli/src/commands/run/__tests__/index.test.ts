@@ -110,10 +110,10 @@ const partialZero = {
   },
 };
 
-function token(capabilities = ["run-usage:read"]) {
+function token() {
   vi.stubEnv(
     "OKOU_TOKEN",
-    `vm0_sandbox_e30.${Buffer.from(JSON.stringify({ scope: "okou", capabilities, userId: "owner", orgId: "org", runId })).toString("base64url")}.signature`,
+    `vm0_sandbox_e30.${Buffer.from(JSON.stringify({ scope: "okou", capabilities: [], userId: "owner", orgId: "org", runId })).toString("base64url")}.signature`,
   );
 }
 
@@ -275,12 +275,12 @@ describe("okou run usage", () => {
     expect(process.exitCode).toBe(1);
   });
 
-  it("rejects direct execution without the rollout capability before dispatch", async () => {
-    token(["billing:read", "ssh:read"]);
+  it("rejects direct execution outside a Run before dispatch", async () => {
+    vi.stubEnv("OKOU_TOKEN", undefined);
     await expect(invoke()).rejects.toThrow("CLI exit");
     expect(spawn).not.toHaveBeenCalled();
     expect(errors).toHaveBeenCalledWith(
-      expect.stringContaining("run-usage:read"),
+      expect.stringContaining("current Run token"),
     );
   });
 });

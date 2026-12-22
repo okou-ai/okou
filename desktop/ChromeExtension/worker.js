@@ -350,6 +350,8 @@ async function request(m) {
         await release(m.binding);
         return { closed: true, error: "Unsupported page" };
       }
+      if (m.method === "Okou.readSnapshotChunk")
+        return b.driver.readSnapshotChunk(m.params);
       return { result: await b.driver.execute(m.method, m.params) };
     }
   }
@@ -371,8 +373,16 @@ async function receive(source, m) {
   }
   if (source !== port || !m.id) return;
   const reply = { id: m.id, body };
-  if (new TextEncoder().encode(JSON.stringify(reply)).length > 1000000)
-    reply.body = { error: "Response exceeds the Chrome message limit" };
+  if (new TextEncoder().encode(JSON.stringify(reply)).length > 1000000) {
+    const driver = bindings.get(m.binding)?.driver;
+    reply.body =
+      m.kind === "cdp" &&
+      m.method === "Accessibility.getFullAXTree" &&
+      m.params?.okouSnapshotChunks === true &&
+      driver
+        ? driver.startSnapshot(body.result)
+        : { error: "Response exceeds the Chrome message limit" };
+  }
   source.postMessage(reply);
 }
 async function connect() {

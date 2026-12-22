@@ -23,7 +23,7 @@ import {
 } from "@okouai/api-contracts/contracts/workflows";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it, onTestFinished } from "vitest";
-import { array, literal, object, string } from "zod";
+import { literal, object, string } from "zod";
 
 import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -84,7 +84,6 @@ const okouTokenClaimsSchema = object({
   userId: string().min(1),
   orgId: string().min(1),
   runId: string().min(1),
-  capabilities: array(string()),
 });
 
 function readOkouTokenClaims(token: string | undefined) {
@@ -1420,7 +1419,7 @@ describe("POST /api/webhooks/github for workflow automations", () => {
       const okouClaims = readOkouTokenClaims(
         execution?.platformEnvironment.OKOU_TOKEN,
       );
-      expect(okouClaims.capabilities).toContain("chat-thread:write");
+      expect(okouClaims.runId).toBe(activeRunId);
       expect(execution?.prompt).toContain(
         `GitHub Actions workflow "Turbo" completed with conclusion "failure" (run 9002 attempt 2, GitHub webhook delivery ${failureDeliveryId}).`,
       );

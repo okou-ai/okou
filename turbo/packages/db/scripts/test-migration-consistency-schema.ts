@@ -2833,7 +2833,7 @@ async function main(): Promise<void> {
     );
     await validateTaskLinkRetirement(
       dbUrl1,
-      await migrationTimestamp("1818_retire_task_link_storage"),
+      await migrationTimestamp("1819_retire_task_link_storage"),
     );
     await runMigrations(dbUrl1);
     console.log("   ✅ Migrations applied successfully\n");

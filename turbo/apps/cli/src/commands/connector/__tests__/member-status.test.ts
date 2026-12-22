@@ -376,7 +376,7 @@ describe("current-member connector status", () => {
   )(
     "$name keeps the member account view inside a Run",
     async ({ command, args, name, target, id }) => {
-      vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+      vi.stubEnv("OKOU_TOKEN", capturedRunToken());
       server.use(
         stubConnectorAccounts([connectorAccount(target, { id })]),
         stubRunConnectorAccountInventory({

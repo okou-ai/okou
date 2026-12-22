@@ -26,6 +26,13 @@
     <plurals name="mail_review_bounce_more">
         <item quantity="other">ほか %d 件のアドレスが配信失敗</item>
     </plurals>
+    <string name="mail_review_gmail_attachments">添付ファイルの確認やダウンロードは Gmail で行ってください。</string>
+    <string name="mail_review_gmail_read">アクセスを確認</string>
+    <string name="mail_review_gmail_read_required">このメールを表示するには Google への承認が必要です。</string>
+    <string name="mail_review_gmail_trash">ゴミ箱に移動</string>
+    <string name="mail_review_gmail_trash_description">Gmail の下書きをゴミ箱に移動する前に、Google が 1 件ずつ確認します。選択した他の下書きは削除されます。</string>
+    <string name="mail_review_gmail_trash_unknown">下書きがゴミ箱に移動したか Gmail で確認してください。再試行しないでください。</string>
+    <string name="mail_review_gmail_trashed">ゴミ箱に移動しました</string>
     <string name="mail_review_deleted">削除済み</string>
     <string name="mail_review_unavailable">メールの下書きを利用できません</string>
     <string name="mail_review_read_failed">この下書きを読み込めませんでした。</string>

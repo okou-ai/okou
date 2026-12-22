@@ -135,7 +135,7 @@ const complete$ = command(async ({ get, set }, signal: AbortSignal) => {
 const githubWriteAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "github:write",
+  agentAccess: true,
 } as const;
 
 export const integrationsGithubUploadCompleteRoutes: readonly RouteEntry[] = [

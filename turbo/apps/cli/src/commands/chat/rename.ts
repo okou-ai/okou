@@ -36,7 +36,7 @@ Examples:
 
 Notes:
   - Defaults --thread to OKOU_CHAT_THREAD_ID
-  - Authenticates via OKOU_TOKEN (requires chat-thread:write capability)`,
+  - Authenticates via OKOU_TOKEN`,
   )
   .action(
     withErrorHandler(async (titleParts: string[], options: RenameOptions) => {

@@ -247,7 +247,7 @@ export const connectedConnectorsRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "connector:read",
+        agentAccess: true,
       },
       list$,
     ),
