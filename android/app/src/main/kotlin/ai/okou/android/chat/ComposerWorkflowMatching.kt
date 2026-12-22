@@ -67,13 +67,19 @@ internal fun insertWorkflow(
 
 internal fun WorkflowRepository.accepted(text: String) = recordUse(sentWorkflowNames(text))
 
+// Search can match display names and purposes. Sent commands must match workflowNameSchema.
+private val workflowNamePattern = Regex("[a-z0-9][a-z0-9-]{0,62}[a-z0-9]")
+
 internal fun sentWorkflowNames(text: String): Set<String> {
     if ('/' !in text) return emptySet()
     return buildSet {
         var start = 0
         for (end in 0..text.length) {
             if (end < text.length && !text[end].isWhitespace()) continue
-            if (end > start + 1 && text[start] == '/') add(text.substring(start + 1, end))
+            if (end > start + 1 && text[start] == '/') {
+                val name = text.substring(start + 1, end)
+                if (workflowNamePattern.matches(name)) add(name)
+            }
             start = end + 1
         }
     }

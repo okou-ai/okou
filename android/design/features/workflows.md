@@ -14,7 +14,9 @@ Share one directory within the authorized workspace. Search and management
 load the visible workflow summaries, including same-name overrides. Chat uses
 the available commands from that directory. When only chat needs a refresh,
 request just the ID, command, display name and purpose. Reuse an in-flight
-directory read while showing the authorized disk cache. If search closes
+directory read while showing the authorized disk cache. After a send succeeds,
+record recent use only for complete slash commands with valid workflow names.
+Paths such as `/tmp/build.log` must not cause a command read. If search closes
 before returning IDs needed for an accepted send, use one command read.
 A command refresh cannot establish management permissions or
 extend the lifetime of cached details. Keep only command fields and confirmed

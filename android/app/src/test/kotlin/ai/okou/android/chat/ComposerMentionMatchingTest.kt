@@ -182,6 +182,17 @@ internal class ComposerMentionMatchingTest {
     }
 
     @Test
+    fun acceptedCommandsIgnorePathsAndSearchTermsThatCannotBeWorkflowNames() {
+        val longest = "a".repeat(64)
+        assertEquals(
+            setOf("a1", "release-check", longest),
+            sentWorkflowNames(
+                "/a1 /tmp/build.log /release-check /foo.md /发布 /A1 /a /-ab /ab- /$longest /${longest}b",
+            ),
+        )
+    }
+
+    @Test
     fun onlyAnEditableSlashTokenOffersCompletion() {
         assertEquals(
             WorkflowToken(TextRange(5, 8), "发"),

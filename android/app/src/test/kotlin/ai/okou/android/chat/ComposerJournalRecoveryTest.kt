@@ -606,6 +606,25 @@ class ComposerJournalRecoveryTest {
     }
 
     @Test
+    fun pathsInAcceptedMessagesDoNotRefreshTheWorkflowCatalog() = runTest {
+        val file = temporary.newFile()
+        var reads = 0
+        val service =
+            WorkflowService(recent = { emptyList() }) {
+                reads++
+                listOf(releaseWorkflow)
+            }
+        withWorkflowCatalog(service, file) { catalog ->
+            catalog.state.first { it.snapshot != null }
+            catalog.accepted("Inspect /tmp/build.log")
+            catalog.accepted("/release-check /usr/bin/env")
+        }
+        val saved = Json.decodeFromString<ComposerWorkflowSnapshot>(file.readText())
+        assertEquals(listOf(releaseWorkflow.id), saved.recent)
+        assertEquals(1, reads)
+    }
+
+    @Test
     fun recordsAnAcceptedCommandFromTheCatalogRefreshAlreadyInFlight() = runTest {
         val refreshStarted = CompletableDeferred<Unit>()
         val refreshResponse = CompletableDeferred<List<ComposerWorkflow>>()
