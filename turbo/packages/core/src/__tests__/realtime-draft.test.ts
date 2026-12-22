@@ -204,6 +204,98 @@ it("keeps repeated quotes independent when one is removed during a note edit", (
   expect(content).toStrictEqual(draft(edit, updated, prefix));
 });
 
+it("keeps a concurrent removal when typing and quoting the same source again in one save", () => {
+  const original = { ...quote, note: [artifact] };
+  const another = { ...quote, note: [] };
+  const { content } = concurrent(
+    draft(original),
+    draft({ ...original, note: [artifact, edit] }, another),
+    draft(another),
+  );
+  expect(content).toStrictEqual(draft({ ...quote, note: [edit] }, another));
+});
+
+it("edits the surviving quote when deleting its same-source neighbor in the same save", () => {
+  const other = {
+    ...artifact,
+    artifactId: "22222222-2222-4222-8222-222222222222",
+  };
+  const first = { ...quote, note: [other] };
+  const second = { ...quote, note: [artifact] };
+  const { content } = concurrent(
+    draft(first, second),
+    draft({ ...second, note: [artifact, edit] }),
+    draft(first, { ...second, note: [] }),
+  );
+  expect(content).toStrictEqual(draft({ ...second, note: [edit] }));
+});
+
+it("keeps an edit on its original quote when one identical source replaces another", () => {
+  const second = { ...quote, note: [edit] };
+  const updated = { ...second, note: [edit, artifact] };
+  const added = { ...quote, note: [] };
+  const { content } = concurrent(
+    draft(quote, second),
+    draft(second, added),
+    draft(quote, updated),
+  );
+  expect(content).toStrictEqual(draft(updated, added));
+});
+
+it("keeps both positions when clearing a note makes it identical to its neighbor", () => {
+  const empty = { ...quote, note: [] };
+  const { content } = concurrent(
+    draft(quote, empty),
+    draft(empty, empty),
+    draft(
+      { ...quote, note: [...quote.note, edit] },
+      { ...empty, note: [artifact] },
+    ),
+  );
+  expect(content).toStrictEqual(
+    draft({ ...quote, note: [edit] }, { ...empty, note: [artifact] }),
+  );
+});
+
+it("uses the intervening reference to locate a surviving empty quote", () => {
+  const empty = { ...quote, note: [] };
+  const { content } = concurrent(
+    draft(empty, artifact, empty),
+    draft(artifact, { ...empty, note: [edit] }),
+    draft(empty, artifact, { ...empty, note: [artifact] }),
+  );
+  expect(content).toStrictEqual(
+    draft(artifact, { ...empty, note: [edit, artifact] }),
+  );
+});
+
+it("keeps a reference inserted into the surviving text note while a neighbor is removed", () => {
+  const second = { ...quote, note: [prefix] };
+  const typed = { ...prefix, text: prefix.text + "!" };
+  const { content } = concurrent(
+    draft({ ...quote, note: [artifact] }, second),
+    draft({ ...second, note: [typed] }),
+    draft(
+      { ...quote, note: [artifact] },
+      { ...second, note: [artifact, prefix] },
+    ),
+  );
+  expect(content).toStrictEqual(draft({ ...second, note: [artifact, typed] }));
+});
+
+it("does not move a binding when typing the beginning of a neighboring note", () => {
+  const empty = { ...quote, note: [] };
+  const first = { ...quote, note: [{ ...prefix, text: "S" }] };
+  const second = { ...quote, note: [prefix] };
+  const bound = { ...quote, note: [prefix, artifact] };
+  const { content } = concurrent(
+    draft(empty, second),
+    draft(first, second),
+    draft(empty, bound),
+  );
+  expect(content).toStrictEqual(draft(first, bound));
+});
+
 it("edits a note independently of adding a different quote", () => {
   const another = { ...quote, quote: "A different source" };
   const { content } = concurrent(

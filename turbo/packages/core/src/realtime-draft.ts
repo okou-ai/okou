@@ -31,7 +31,14 @@ export function emptyDraft() {
 type Quote = Extract<UserMessageInputPart, { type: "feedback" }>;
 type Embed = { part: string } | Y.Text;
 type Span = { insert: string | Embed };
-type Anchor = { index: number; key: string; quote?: Quote; editor?: Y.Text };
+type Anchor = {
+  index: number;
+  key: string;
+  quote?: Quote;
+  editor?: Y.Text;
+  earliest?: number;
+};
+type Occurrence = { anchor: Anchor; quote: Quote; value: string };
 type Change = { offset: number; remove: number; insert: string[] };
 
 function readPart(insert: string | Embed): UserMessageInputPart {
@@ -124,7 +131,7 @@ class Sequence {
   tokens: string[] = [];
   positions: number[] = [];
   anchors: Anchor[] = [];
-  counts = new Map<string, number>();
+  quotes = new Map<string, Occurrence[]>();
   end = 0;
 
   add(part: UserMessageInputPart, offset?: number, editor?: Y.Text) {
@@ -140,12 +147,86 @@ class Sequence {
       const value = partKey(part);
       const quote = part.type === "feedback" ? part : undefined;
       const key = quote ? quoteHeader(quote) : value;
-      this.anchors.push({ index: this.tokens.length, key, quote, editor });
-      if (quote) this.counts.set(key, (this.counts.get(key) ?? 0) + 1);
+      const anchor = { index: this.tokens.length, key, quote, editor };
+      this.anchors.push(anchor);
+      if (quote) {
+        const group = this.quotes.get(key) ?? [];
+        group.push({ anchor, quote, value });
+        this.quotes.set(key, group);
+      }
       this.tokens.push(value);
       if (offset !== undefined) this.positions.push(offset++);
     }
     if (offset !== undefined) this.end = offset;
+  }
+}
+
+function* matched<T>(
+  base: T[],
+  next: T[],
+  comparator: (a: T, b: T) => boolean,
+): Generator<[T, T]> {
+  const diff = diffArrays(base, next, { maxEditLength: 512, comparator });
+  let cursor = 0;
+  for (const edit of diff ?? []) {
+    if (edit.added) continue;
+    if (edit.removed) {
+      cursor += edit.value.length;
+      continue;
+    }
+    for (const item of edit.value) {
+      const previous = base[cursor++];
+      if (!previous) throw new Error("Missing draft anchor");
+      yield [previous, item];
+    }
+  }
+}
+
+// An unchanged note or retained resource identifies a specific occurrence
+// only when it belongs to one quote of this passage in each snapshot.
+function noteIndex(group: Occurrence[]) {
+  const unique = new Map<string, Anchor | undefined>();
+  const text: { value: string; anchor: Anchor }[] = [];
+  function register(key: string, anchor: Anchor) {
+    if (!unique.has(key)) unique.set(key, anchor);
+    else if (unique.get(key) !== anchor) unique.set(key, undefined);
+  }
+  for (const { anchor, quote, value } of group) {
+    register(value, anchor);
+    for (const part of quote.note) {
+      if (part.type === "text") text.push({ value: part.text, anchor });
+      else register(partKey(part), anchor);
+    }
+  }
+  return { unique, text };
+}
+
+function alignRepeatedQuotes(base: Sequence, next: Sequence) {
+  for (const [key, before] of base.quotes) {
+    const after = next.quotes.get(key);
+    if (!after || before.length === 1) continue;
+    const old = noteIndex(before);
+    const updated = noteIndex(after);
+    for (const [value, anchor] of updated.unique) {
+      const previous = old.unique.get(value);
+      if (anchor && previous) anchor.earliest ??= previous.index;
+    }
+    // When a quote disappeared, a whole surviving text run can distinguish
+    // its neighbor even after typing at either end. Do not match on a keystroke.
+    if (after.length < before.length) {
+      const sharedText = matched(old.text, updated.text, (a, b) => {
+        return b.value.includes(a.value);
+      });
+      for (const [previous, current] of sharedText)
+        current.anchor.earliest ??= previous.anchor.index;
+    }
+    // Both editors append new quotes. Once we find a survivor, later
+    // occurrences cannot belong to any of its deleted predecessors.
+    let start = 0;
+    for (const { anchor } of after) {
+      anchor.earliest = Math.max(start, anchor.earliest ?? 0);
+      start = anchor.earliest + 1;
+    }
   }
 }
 
@@ -203,36 +284,18 @@ function changes(base: Sequence, next: Sequence, doc: Y.Doc) {
       } else index += edit.value.length;
     }
   }
-  const diff = diffArrays(base.anchors, next.anchors, {
-    maxEditLength: 512,
-    comparator: (a, b) => {
-      if (a.key !== b.key) return false;
-      // If identical quotes are inserted or removed, keep exact note matches.
-      return (
-        !a.quote ||
-        base.counts.get(a.key) === next.counts.get(b.key) ||
-        base.tokens[a.index] === next.tokens[b.index]
-      );
-    },
+  alignRepeatedQuotes(base, next);
+  const anchors = matched(base.anchors, next.anchors, (a, b) => {
+    return a.key === b.key && a.index >= (b.earliest ?? 0);
   });
-  let cursor = 0;
-  for (const edit of diff ?? []) {
-    if (edit.added) continue;
-    if (edit.removed) {
-      cursor += edit.value.length;
-      continue;
-    }
-    for (const anchor of edit.value) {
-      const previous = base.anchors[cursor++];
-      if (!previous) throw new Error("Missing draft anchor");
-      gap(previous.index, anchor.index);
-      if (
-        previous.editor &&
-        anchor.quote &&
-        base.tokens[previous.index] !== next.tokens[anchor.index]
-      )
-        replaceBody(doc, previous.editor, anchor.quote.note);
-    }
+  for (const [previous, anchor] of anchors) {
+    gap(previous.index, anchor.index);
+    if (
+      previous.editor &&
+      anchor.quote &&
+      base.tokens[previous.index] !== next.tokens[anchor.index]
+    )
+      replaceBody(doc, previous.editor, anchor.quote.note);
   }
   gap(base.tokens.length, next.tokens.length);
   return edits;
