@@ -2728,20 +2728,27 @@ const subscriptionQuoteMatches$ = command(
     if (root.stripePromotionCodeId && !root.promotionCode) {
       return false;
     }
+    const memberUsagePacks: MemberUsagePack[] = Array.from(
+      storedTargetPacks(stored),
+      ([memberId, usagePackUsd]) => {
+        return {
+          memberId,
+          usagePackUsd: usagePackUsdSchema.parse(usagePackUsd),
+        };
+      },
+    );
+    // Repricing needs an explicit opt-out for every allocation being removed.
+    for (const change of stored.allocationChanges) {
+      if (change.kind === "removal") {
+        memberUsagePacks.push({ memberId: change.userId, usagePackUsd: 0 });
+      }
+    }
     const prepared = await set(
       prepareSubscriptionChange$,
       {
         orgId: root.orgId,
         targetTier: root.targetTier,
-        memberUsagePacks: Array.from(
-          storedTargetPacks(stored),
-          ([memberId, usagePackUsd]) => {
-            return {
-              memberId,
-              usagePackUsd: usagePackUsdSchema.parse(usagePackUsd),
-            };
-          },
-        ),
+        memberUsagePacks,
       },
       signal,
     );
