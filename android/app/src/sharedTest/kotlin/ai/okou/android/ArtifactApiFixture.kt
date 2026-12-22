@@ -437,18 +437,29 @@ internal class ArtifactApiFixture(
                         )
                     }
                     else -> {
-                        val path =
+                        val reference =
                             when (item) {
                                 checklist -> "/artifacts/checklist1.md"
                                 summary -> "/artifacts/artifacts2.md"
                                 image ->
-                                    if (imageDownloadAllowed != null) "/artifacts/thumbnail1.png"
-                                    else api.server.url("/artifact-bytes/image").toString()
-                                video -> api.server.url("/artifact-bytes/video").toString()
-                                in olderFiles ->
-                                    api.server.url("/artifact-bytes/summary").toString()
-                                else -> api.server.url("/artifact-bytes/image").toString()
+                                    "/artifacts/thumbnail1.png"
+                                        .takeIf { imageDownloadAllowed != null }
+                                else -> null
                             }
+                        val resource =
+                            when (item) {
+                                checklist -> "checklist"
+                                summary,
+                                in olderFiles -> "summary"
+                                video -> "video"
+                                else -> "image"
+                            }
+                        val preview = api.server.url("/artifact-bytes/$resource").toString()
+                        val source = reference ?: preview
+                        val path = if (favorite) preview else source
+                        if (favorite) {
+                            put("sourceUrl", if (item.id in editorIds) preview else source)
+                        }
                         val (filename, type) =
                             when {
                                 item.kind == "image" || item in galleryImages ->

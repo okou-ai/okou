@@ -2249,6 +2249,7 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
           imageDetail.shape.kind.value,
           avatarDetail.shape.kind.value,
         ]),
+        sourceUrl: fileDetail.shape.sourceUrl,
         file: fileDetail.shape.file,
       }),
       favoriteDetailBase.extend({

@@ -39,6 +39,10 @@ in the trailing `filter_list`
   and paging as the other filters. Skip unavailable items when browsing
   previews. An `Unavailable` favorite hides its previous name and image and
   offers only `Remove from favorites`.
+- **Saved files:** For an owner's file, use its canonical reference to check
+  [export and link permissions](sharing.md#artifact-sharing-export-and-access)
+  just as in the directory. A temporary preview URL alone grants neither
+  export nor access management.
 - **Hosted favorites:** Open a saved website or presentation with the temporary
   preview address authorized by its detail response. Keep that address out of
   [link sharing](sharing.md#artifact-sharing-export-and-access). Resolve the
@@ -242,7 +246,9 @@ conversation's [composer draft](composer.md#quoted-passages).
 ## Verification
 
 - Check favorite status and failure recovery across lists and previews, search
-  and page through favorites, and remove unavailable entries. Open a shared
+  and page through favorites, and remove unavailable entries. Compare an
+  owner's saved file with a viewer's preview and verify that Save and Manage
+  access follow the confirmed permissions. Open a shared
   presentation from Favorites in the viewer and browser. For an owned site,
   verify that Copy link uses the confirmed custom domain. Check owner and
   editor menus, cancellation and failure. Refresh a cached chat row during

@@ -448,7 +448,7 @@ class ArtifactService(
         transport
             .read(service) { favoriteArtifactDetail(it, id) }
             .also { if (it.id != id) throw ApiFailure.IncompatibleResponse() }
-            .toInfo(webOrigin)
+            .toInfo(webOrigin, ::parseArtifact)
 
     fun parseArtifact(id: String): MessageArtifact? = parseMessageArtifact(id, webOrigin, apiOrigin)
 
@@ -1467,7 +1467,10 @@ private fun ArtifactCatalogArtifactsItem.toItem(): ArtifactItem =
             )
     }
 
-private fun FavoriteArtifactDetail.toInfo(webOrigin: String): ArtifactInfo {
+private fun FavoriteArtifactDetail.toInfo(
+    webOrigin: String,
+    parseArtifact: (String) -> MessageArtifact?,
+): ArtifactInfo {
     fun item(kind: ArtifactKind, thumbnail: String?) =
         ArtifactItem(
             id,
@@ -1487,11 +1490,15 @@ private fun FavoriteArtifactDetail.toInfo(webOrigin: String): ArtifactInfo {
                     FavoriteArtifactDetailVariant1Kind.IMAGE -> ArtifactKind.Image
                     FavoriteArtifactDetailVariant1Kind.AVATAR -> ArtifactKind.Avatar
                 }
+            // Only a canonical owner reference can grant export and link access.
+            val ownerReference = sourceUrl?.takeIf {
+                isOwner && parseArtifact(it) is MessageArtifact.Reference
+            }
             ArtifactInfo(
                 item(kind, thumbnail?.url),
                 sourceChatThreadId,
                 ArtifactResource.File(
-                    file.url,
+                    ownerReference ?: file.url,
                     file.filename,
                     file.contentType,
                     file.previewImageUrl,

@@ -778,16 +778,38 @@ internal class ArtifactActionsRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun sharedFavoriteShowsTheFileWithoutGrantingExportOrManagement() {
+        val api =
+            installAndOpen(openHub = true, filter = "Favorites") {
+                favoriteIds = setOf(checklist.id)
+                editorIds = setOf(checklist.id)
+            }
+        clickAfter(api.checklist.title)
+        awaitText("Check the release notes", partial = true)
+        openArtifactActions()
+        awaitText("Remove from favorites")
+        assertMissing("Save file", "Share file", "Manage access", "Delete")
+    }
+
+    @Test
     fun favoritePreviewKeepsFailedDeleteOpenAndReturnsToTheDirectoryOnRetry() {
         val api =
             installAndOpen(openHub = true, filter = "Favorites") {
                 favoriteIds = setOf(checklist.id)
             }
         failPath("/api/artifacts/catalog/${api.checklist.id}", 403, oneShot = true)
+        app.fixture.interceptCommandPath("/api/artifacts/${api.checklist.id}/visibility") {
+            jsonResponse(
+                """{"artifactId":"${api.checklist.id}","kind":"file","visibility":"private","ownerUrl":"https://app.okou.ai/artifacts/checklist1.md","shareUrl":null,"shortUrl":null,"organization":{"id":"org","name":"Launch team"}}""",
+            )
+        }
         clickAfter(api.checklist.title)
         awaitText("Check the release notes", partial = true)
         openArtifactActions()
         awaitText("Remove from favorites")
+        text("Save file").assertIsEnabled()
+        text("Share file").assertIsEnabled()
+        awaitText("Manage access")
         text("Delete").performScrollTo().performClick()
         awaitText("Delete artifact?")
         text("Delete").performClick()

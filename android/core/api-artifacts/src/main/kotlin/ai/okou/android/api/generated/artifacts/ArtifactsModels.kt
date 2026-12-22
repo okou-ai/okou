@@ -2303,6 +2303,7 @@ data class FavoriteArtifactDetailVariant1(
     val `sourceChatThreadId`: String? = null,
     override val `isOwner`: Boolean,
     val `kind`: FavoriteArtifactDetailVariant1Kind,
+    val `sourceUrl`: String? = null,
     val `file`: FavoriteArtifactDetailVariant1File,
 ) : FavoriteArtifactDetail
 
