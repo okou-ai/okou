@@ -21,12 +21,66 @@ private final class RemoteTerminalView: UITerminalView {
   var canType = false
   override var canBecomeFirstResponder: Bool { canType }
   private(set) var isResigning = false
+  private var keys: ComputerTerminalKeys?
+  private var bar: ComputerKeyBar?
+  private var navigation: UIView?
+
+  override var inputAccessoryView: UIView? { bar }
+  override var inputView: UIView? { navigation }
+
+  override func becomeFirstResponder() -> Bool {
+    guard canType else { return false }
+    if keys == nil {
+      let keys = ComputerTerminalKeys { [weak self] press in
+        guard let self, self.canType, self.isFirstResponder else { return }
+        self.sendKey(press)
+      }
+      self.keys = keys
+      bar = ComputerKeyBar(keys: keys, responder: self) { [weak self, weak keys] panel in
+        guard let self, let keys, self.keys === keys else { return }
+        self.navigation = panel
+      }
+    }
+    guard super.becomeFirstResponder() else {
+      endKeyboard()
+      return false
+    }
+    return true
+  }
+
+  private func endKeyboard() {
+    keys?.close()
+    keys = nil
+    bar = nil
+    navigation = nil
+  }
+
+  private func handle(_ text: String) -> Bool {
+    guard canType, isFirstResponder, markedTextRange == nil,
+      UITextInputContext.current()?.isDictationInputExpected != true
+    else { return false }
+    return keys?.handle(text) == true
+  }
+
+  override func insertText(_ text: String) {
+    if !handle(text) { super.insertText(text) }
+  }
+
+  override func replace(_ range: UITextRange, withText text: String) {
+    if !handle(text) { super.replace(range, withText: text) }
+  }
+
+  override func deleteBackward() {
+    if !handle("\u{7f}") { super.deleteBackward() }
+  }
 
   override func resignFirstResponder() -> Bool {
     // UIKit can announce the dismissal before it clears isFirstResponder.
     isResigning = true
     defer { isResigning = false }
-    return super.resignFirstResponder()
+    guard super.resignFirstResponder() else { return false }
+    endKeyboard()
+    return true
   }
 }
 
@@ -191,9 +245,6 @@ final class ComputerTerminal: UIView, TerminalSurfaceGridResizeDelegate {
     terminal.isAccessibilityElement = true
     terminal.accessibilityIdentifier = "computer-terminal"
     terminal.accessibilityLabel = computerText("Terminal")
-    terminal.inputAccessoryItems = [
-      .esc, .tab, .ctrl, .arrowLeft, .arrowUp, .arrowDown, .arrowRight
-    ]
     terminal.delegate = self
     terminal.configuration = TerminalSurfaceOptions(backend: .inMemory(backend))
     terminal.controller = controller
