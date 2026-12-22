@@ -129,6 +129,7 @@ import {
   agentEnvironmentScalarSubquerySql,
   bootstrapEnvironmentRowSchema,
   createAgentRunContextSignals,
+  createAcceptedSendContext,
   materializeBootstrapEnvironmentSnapshot,
   type AgentRunContextSignals,
   preloadAgentRunContext$,
@@ -2107,6 +2108,9 @@ export const publishEnqueuedNormalSend$ = command(
           chatThreadId: input.chatThreadId,
           ...(enqueueCommit ? { enqueueCommit } : {}),
           ...(publishedLease ? { publishedLease } : {}),
+          ...(input.sources
+            ? { context: createAcceptedSendContext(input, input.sources) }
+            : {}),
         },
         signal,
       ),
@@ -2645,7 +2649,7 @@ const captureSendModels$ = command(
 
 const publishPreparedNormalSend$ = command(
   async (
-    { set },
+    { get, set },
     args: NormalSendArgs,
     publication: {
       readonly input: NormalSendInput;
@@ -2664,6 +2668,8 @@ const publishPreparedNormalSend$ = command(
         ? null
         : publication.input.sourceAutonomyBudget,
     );
+    const { providers, rows } = await get(context.memberModels$);
+    signal.throwIfAborted();
     const committed = await set(
       appendNormalSendInput$,
       args,
@@ -2684,6 +2690,7 @@ const publishPreparedNormalSend$ = command(
     // notice follow this pick's outcome.
     requestIO().enqueue({
       kind: "normal-send",
+      sources: { providers, rows },
       orgId: args.orgId,
       userId: args.userId,
       chatThreadId: thread.threadId,

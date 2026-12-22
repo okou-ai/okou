@@ -167,18 +167,21 @@ test(
       // Only count notifications sent during this completion.
       context.mocks.ably.publish.mockClear();
       const controller = new AbortController();
-      const completed = await owner.completePublication(
+      // The request now joins its peer hint. Cancel while that hint is
+      // blocked, after publication, and verify completion still succeeds.
+      const completion = owner.completePublication(
         run,
         prepared.versionId,
         undefined,
         controller.signal,
       );
-      expect(completed.body).toMatchObject({ status: "completed" });
       const peerSignal = await peerRequest.promise;
       expect(peerSignal.aborted).toBeFalsy();
       controller.abort();
       expect(peerSignal.aborted).toBeTruthy();
       releasePeer.resolve();
+      const completed = await completion;
+      expect(completed.body).toMatchObject({ status: "completed" });
       await flushApiTasksForTest();
       await owner.completePublication(run, prepared.versionId);
       await accept(archive.read({ headers: run.headers }), [401]);

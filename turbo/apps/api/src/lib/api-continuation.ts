@@ -14,6 +14,26 @@ import {
 
 const id = string().min(1);
 const thread = Object.freeze({ orgId: id, userId: id, chatThreadId: id });
+// Preserve source identities selected at admission. Credential values and
+// authorization checks remain with the provider and the execution boundary.
+const acceptedSources = object({
+  providers: array(object({ id, type: string() })),
+  rows: array(
+    object({
+      account: object({
+        id,
+        modelProviderId: id,
+        type: string(),
+        authMethod: string().nullable(),
+        externalAccountId: string().nullable(),
+        isActive: boolean(),
+        needsReconnect: boolean(),
+      }),
+      secret: object({ name: string() }).nullable(),
+    }),
+  ),
+});
+export type AcceptedSources = output<typeof acceptedSources>;
 const enqueue = object({
   eventId: id,
   committedAt: number(),
@@ -73,6 +93,7 @@ const completion = Object.freeze({
 export const continuationSchema = discriminatedUnion("kind", [
   object({
     kind: literal("normal-send"),
+    sources: acceptedSources.optional(),
     ...thread,
     eventId: id,
     touch: boolean(),
