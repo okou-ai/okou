@@ -622,12 +622,25 @@ class WorkflowModel(
                 )
         }
         val detail = state.detail?.let { it.withRules(ruleStore.forWorkflow(it.id)) }
-        mutable.value =
+        // editingFor merges confirmed values into the live session. Check for user input
+        // before the merge so a refresh of an untouched field cannot dismiss a rejection.
+        val rejected = state.issue?.rejectedDraft
+        val edited = rejected != null && state.editor != rejected
+        val refreshed =
             state.copy(
                 detail = detail,
                 editing = state.editingFor(detail),
                 rules = if (directoryLoaded) ruleStore.directory() else null,
             )
+        mutable.value =
+            when {
+                // A new rule has no confirmed counterpart and can submit unchanged defaults.
+                rejected == null || rejected is WorkflowEdit.Rule && rejected.id == null ->
+                    refreshed
+                edited || !refreshed.hasUnsavedEdits -> refreshed.copy(issue = null)
+                refreshed.editor == rejected -> refreshed
+                else -> refreshed.copy(issue = state.issue.copy(rejectedDraft = refreshed.editor))
+            }
         // An older directory read can still need a newer detail after its metadata is evicted.
         ruleStore.prune(directoryLoaded) { id ->
             id == detail?.id ||

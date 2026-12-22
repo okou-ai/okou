@@ -185,6 +185,13 @@ internal class WorkflowApiFixture(
                 sharedAutomation = confirmed
                 jsonResponse(confirmed.response())
             }
+            "/api/workflow-automations/rejected-cron" -> {
+                if (request.method != "PATCH") return null
+                jsonResponse(
+                        """{"error":{"code":"BAD_REQUEST","message":"Invalid cron expression"}}""",
+                    )
+                    .setResponseCode(400)
+            }
             "/api/workflow-automations/shared-weekday" -> {
                 val body = request.jsonBody()
                 val confirmed = readSharedSchedule(body, checkNotNull(sharedAutomation).enabled)

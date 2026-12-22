@@ -398,6 +398,42 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun rejectedDefaultScheduleHasNoConfirmedRuleToClearItsError() = workflowTest {
+        openWorkflow()
+        service.createRule = { _, _ -> throw httpError(400) }
+        val editor = WorkflowEdit.Rule(id = null, original = RuleFields(ScheduleFields("UTC")))
+        editAndSave(editor)
+
+        assertEquals(WorkflowWriteFailure.Failed, ui.issue?.failure)
+        assertEquals(editor, ui.issue?.rejectedDraft)
+    }
+
+    @Test
+    fun rejectedSubjectFollowsSenderRefreshesUntilTheServerConfirmsTheSubject() = workflowTest {
+        val editing = editMail("""{"from":{"contains":"alpha"}}""")
+        editing.subject.edit { replace(0, length, "local") }
+        service.updateRule = { _, _ -> throw httpError(400) }
+        service.setSingleRule(service.mailRule("""{"from":{"contains":"beta"}}"""))
+        saveAndRun(editing.draft)
+
+        val sender = MailCondition(MailField.From, MailOperator.Contains)
+        assertEquals("beta", editing.conditions.getValue(sender).single().text.toString())
+        assertEquals("local", editing.subject.text.toString())
+        val issue = ui.issue
+        assertEquals(WorkflowWriteFailure.Failed, issue?.failure)
+        assertEquals(editing.draft, issue?.rejectedDraft)
+        reforeground()
+        assertSame(issue, ui.issue)
+
+        service.setSingleRule(
+            service.mailRule("""{"from":{"contains":"beta"},"subject":{"contains":"local"}}"""),
+        )
+        reforeground()
+        assertFalse(ui.hasUnsavedEdits)
+        assertNull(ui.issue)
+    }
+
+    @Test
     fun savingSenderIncludesTheExclusionReceivedDuringEditing() = workflowTest {
         val editing = editMail("""{"from":{"contains":"alpha"}}""")
         val sender = MailCondition(MailField.From, MailOperator.Contains)

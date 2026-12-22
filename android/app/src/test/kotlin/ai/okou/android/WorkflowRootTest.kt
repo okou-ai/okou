@@ -1306,6 +1306,31 @@ internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
     }
 
     @Test
+    fun rejectedCronKeepsItsErrorAcrossAZoneRefreshUntilTheUserEditsIt() {
+        val fixture = app.fixture
+        fun rules(zone: String) =
+            listOf(fixture.schedule("rejected-cron", cron = "*/9 * * * *", timezone = zone))
+        fixture.additionalRules = rules("UTC")
+        openAutomations()
+        ruleNode("rejected-cron", "Edit").performClick()
+        val cron = desc("Custom cron")
+        cron.performScrollTo().performTextReplacement("61 9 * * *")
+
+        // The detail read after the failed PATCH picks up another device's timezone.
+        fixture.additionalRules = rules("Asia/Tokyo")
+        val save = tag("workflow_save")
+        save.assertIsEnabled().performClick()
+        awaitAny(hasText("Tokyo (UTC+9)"))
+        assertEquals(1, requestCount("/api/workflow-automations/rejected-cron", "PATCH"))
+        val error = text("Couldn’t save. Your changes are kept.")
+        error.assertIsDisplayed()
+        cron.assertTextContains("61 9 * * *")
+        save.assertIsEnabled()
+        cron.performTextReplacement("*/7 * * * *")
+        error.assertDoesNotExist()
+    }
+
+    @Test
     fun returningToUtcReleasesTheZoneForLaterRefreshes() {
         val fixture = app.fixture
         fixture.additionalRules =

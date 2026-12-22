@@ -549,7 +549,7 @@ internal fun WorkflowEditor(
     val issue = state.issue
     if (issue?.rejectedDraft != null) {
         LaunchedEffect(model, editing, issue) {
-            snapshotFlow { editing.draft.hasSameInput(issue.rejectedDraft) }.first { !it }
+            snapshotFlow { editing.draft }.first { it != issue.rejectedDraft }
             model.clearRejectedEdit(editing, issue)
         }
     }
@@ -790,16 +790,6 @@ private fun workflowEditorMinimumFieldHeight(): Dp {
         outlineHeight + typography.bodySmall.lineHeight.toDp() + NativeAboveLabelPadding
     }
 }
-
-private fun WorkflowEdit.hasSameInput(other: WorkflowEdit): Boolean =
-    when (this) {
-        is WorkflowEdit.File ->
-            other is WorkflowEdit.File && path == other.path && text == other.text
-        // A refresh can change untouched fields without changing the rejected edits.
-        is WorkflowEdit.Instructions ->
-            other is WorkflowEdit.Instructions && updateRequest() == other.updateRequest()
-        is WorkflowEdit.Rule -> other is WorkflowEdit.Rule && id == other.id && value == other.value
-    }
 
 @Composable
 private fun WorkflowEditorWriteFeedback(editor: WorkflowEdit, failure: WorkflowWriteFailure?) {
