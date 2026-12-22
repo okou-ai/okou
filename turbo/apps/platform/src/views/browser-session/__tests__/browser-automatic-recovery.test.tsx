@@ -2,6 +2,7 @@ import { browserContract } from "@okouai/api-contracts/contracts/browser";
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { expect, test, vi } from "vitest";
+import type { BrowserTarget } from "../../../__tests__/browser-cdp-fixture.ts";
 import { click } from "../../../__tests__/page-helper.ts";
 import { testContext } from "../../../signals/__tests__/test-helpers.ts";
 import { mockMonotonicNow } from "../../../lib/time.ts";
@@ -53,12 +54,14 @@ function clock() {
     speed = rate;
   };
 }
-async function online() {
+async function online(
+  targets: readonly BrowserTarget[] = [primary, sibling, foreign],
+) {
   const time = clock();
   const errors = context.mocks.sentry();
   const session = arrangeNativePage(
     context,
-    { targets: [primary, sibling, foreign], endpointAliases: [endpoint] },
+    { targets, endpointAliases: [endpoint] },
     19,
   );
   await session.openPage();
@@ -475,6 +478,60 @@ test("browser-automatic-recovery-104 Closing Ledger after image retries run out 
   await reply.release();
   await write(live, "r", sibling.targetId);
   expect(live.errors.reports).toStrictEqual(reported);
+});
+const notes = Object.freeze({
+  targetId: "notes",
+  title: "Notes",
+  url: "https://notes.example",
+  windowId: primary.windowId,
+});
+async function closingCrashedTab(tab: BrowserTarget) {
+  const live = await online([primary, sibling, notes]);
+  click(pageTab(tab.title));
+  await expectStreamingAt(tab.url);
+  live.cdp.crash(primary.targetId, "none");
+  live.cdp.crash(tab.targetId, "both");
+  await screen.findByText("Reload", { selector: "button" });
+  const close = live.cdp.holdClose(tab.targetId);
+  click(screen.getByLabelText(`Close ${tab.title}`));
+  await close.received;
+  return { live, close };
+}
+async function expectSuccessor(live: Live, tab: BrowserTarget) {
+  await expectStreamingAt(tab.url);
+  expect(pageTab(tab.title)).toHaveAttribute("aria-selected", "true");
+  await write(live, "s", tab.targetId);
+  expect(live.cdp.requests).not.toContainEqual(
+    expect.objectContaining({ method: "Page.reload" }),
+  );
+  expect(live.errors.reports).toMatchObject([crashReport]);
+}
+test("browser-automatic-recovery-105 Closing Other while hidden resumes on Notes to its right", async () => {
+  const visibility = context.mocks.browser.visibilityState("visible");
+  const { live, close } = await closingCrashedTab(sibling);
+  visibility.changeTo("hidden");
+  await screen.findByText("Viewing paused");
+  await close.release();
+  await waitFor(() => {
+    expect(screen.queryByLabelText("Close Other")).toBeNull();
+  });
+  visibility.changeTo("visible");
+  await expectSuccessor(live, notes);
+});
+test("browser-automatic-recovery-106 Closing the last tab during revalidation keeps its left neighbor before destruction", async () => {
+  const { live, close } = await closingCrashedTab(notes);
+  const descriptor = refresh(live, "same");
+  await descriptor.arrived;
+  await screen.findByText("Connecting to browser…");
+  live.cdp.acknowledgeNextCloseBeforeDestruction();
+  await close.release();
+  await waitFor(() => {
+    expect(screen.queryByLabelText("Close Notes")).toBeNull();
+  });
+  await descriptor.release();
+  await expectStreamingAt(sibling.url);
+  live.cdp.event("Target.targetDestroyed", { targetId: notes.targetId });
+  await expectSuccessor(live, sibling);
 });
 async function waitForReloadAfterDelay(live: Live) {
   const reload = screen.getByText("Reload", { selector: "button" });

@@ -1088,8 +1088,18 @@ function createDiscoveryGraph(
     directory$,
     nativeHost,
   } = context;
-  const hasSelectionRecovery$ = computed((get) => {
-    return get(model.imageRecovery$) !== null || get(context.crashed$) !== null;
+  const canAttach$ = computed((get) => {
+    if (!get(available$) || get(context.creationOwner$)) {
+      return false;
+    }
+    if (!get(model.selectedTabId$)) {
+      return !get(chosenOnce$) && !get(bootstrapping$);
+    }
+    return (
+      !get(context.selectedOwner$) &&
+      !get(model.imageRecovery$) &&
+      !get(context.crashed$)
+    );
   });
   const readmitted$ = createDiscoveryReadmission(links$);
   const discoveryFailed$ = createDiscoveryFailure(context, links$);
@@ -1101,56 +1111,41 @@ function createDiscoveryGraph(
       set(context.readinessFailure$, (error) => {
         return isRecoverableReadFailure(error) ? null : error;
       });
-      const snapshot = get(model.snapshot$);
-      const { targets } = snapshot.inventory;
-      let next: ViewerTarget | undefined = targets[0];
-      let selected = snapshot.selectedTargetId;
+      const { inventory, selectedTargetId } = get(model.snapshot$);
+      const { targets } = inventory;
       if (
-        selected &&
+        selectedTargetId &&
         !targets.some((target) => {
-          return target.id === selected;
+          return target.id === selectedTargetId;
         })
       ) {
-        const preceding = get(closingTargets$).get(selected);
-        if (preceding) {
-          next = successorAfterClose(targets, preceding);
-        }
+        const preceding = get(closingTargets$).get(selectedTargetId);
+        const next = preceding && successorAfterClose(targets, preceding);
         set(context.selectionChanged$);
         // An explicit close supersedes a pending new tab. Passive loss lets it finish.
         set(get(links$).retireCurrent$, "target-replaced", false, !preceding);
-        // Successor selection or discovery owns any final failure after this loss.
-        set(model.transition$, {
-          type: "target-lost",
-          error: null,
-        });
-        // Resume the existing initial-selection path after losing this selection.
-        set(chosenOnce$, false);
-        selected = null;
-      }
-      if (
-        selected &&
-        !get(context.selectedOwner$) &&
-        !get(hasSelectionRecovery$) &&
-        !get(context.creationOwner$) &&
-        get(available$)
-      ) {
-        detachBrowser(
-          set(get(links$).selectTab$, selected, signal),
-          Reason.DomCallback,
-          "browser revalidated selection",
+        // Remember the neighbor even when visibility or authority delays attachment.
+        set(
+          model.transition$,
+          next
+            ? {
+                type: "select",
+                targetId: next.id,
+                paused: get(model.intent$).paused,
+              }
+            : { type: "target-lost", error: null },
         );
-      } else if (
-        !selected &&
-        !get(context.creationOwner$) &&
-        !get(chosenOnce$) &&
-        !get(bootstrapping$) &&
-        next &&
-        get(available$)
-      ) {
+        set(chosenOnce$, false);
+      }
+      const selected = get(model.selectedTabId$);
+      const targetId = selected ?? targets[0]?.id;
+      if (targetId && get(canAttach$)) {
         detachBrowser(
-          set(get(links$).selectTab$, next.id, signal),
+          set(get(links$).selectTab$, targetId, signal),
           Reason.DomCallback,
-          "browser discovered selection",
+          selected
+            ? "browser revalidated selection"
+            : "browser discovered selection",
         );
       } else if (!selected && !targets.length && !get(context.creationOwner$)) {
         set(model.transition$, { type: "target-lost", error: null });
@@ -4138,11 +4133,12 @@ function createTabClosingGraph(
       if (!receipt.success) {
         throw new CdpFault("tab", "The browser did not close the tab.");
       }
-      set(assertAvailable$, signal);
+      // Like targetDestroyed, a confirmed close updates discovery even while paused.
       set(targetRevision$, (value) => {
         return value + 1;
       });
       set(discovery.removed$, targetId, client.signal);
+      set(assertAvailable$, signal);
       if (
         get(model.snapshot$).inventory.targets.some((target) => {
           return target.id === targetId;
