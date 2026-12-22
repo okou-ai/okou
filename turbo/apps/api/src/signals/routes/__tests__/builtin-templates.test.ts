@@ -3,7 +3,10 @@ import { createStore } from "ccstate";
 import { describe, expect, it } from "vitest";
 import { builtinTemplatesContract } from "@okouai/api-contracts/contracts/builtin-templates";
 import { DOCUMENT_TEMPLATE_ITEMS } from "@okouai/core/document-template-items";
-import { ILLUSTRATION_TEMPLATE_ITEMS } from "@okouai/core/illustration-template-items";
+import {
+  ILLUSTRATION_TEMPLATE_ITEMS,
+  PRODUCT_MATERIAL_IMAGE_TEMPLATE_ITEMS,
+} from "@okouai/core/illustration-template-items";
 import { PRESENTATION_TEMPLATE_PICKER_ITEMS } from "@okouai/core/presentation-template-items";
 import { WEBSITE_TEMPLATE_ITEMS } from "@okouai/core/website-template-items";
 import { WORKFLOW_TEMPLATE_ITEMS } from "@okouai/core/workflow-template-items";
@@ -19,7 +22,7 @@ const mocks = createRouteMocks(context);
 const headers = Object.freeze({ authorization: "Bearer clerk-session" });
 
 describe("GET /api/builtin-templates", () => {
-  it("returns all five curated template catalogs without server-only fields", async () => {
+  it("returns the curated template catalogs without server-only fields", async () => {
     const orgId = `org_${randomUUID()}`;
     const userId = `user_${randomUUID()}`;
     await store.set(
@@ -45,6 +48,9 @@ describe("GET /api/builtin-templates", () => {
     );
     expect(response.body.illustrations).toHaveLength(
       ILLUSTRATION_TEMPLATE_ITEMS.length,
+    );
+    expect(response.body.productMaterialImages).toHaveLength(
+      PRODUCT_MATERIAL_IMAGE_TEMPLATE_ITEMS.length,
     );
     expect(response.body.websites).toHaveLength(WEBSITE_TEMPLATE_ITEMS.length);
     expect(response.body.workflows).toHaveLength(

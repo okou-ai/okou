@@ -344,7 +344,6 @@ test("org-billing-tab-054 The billing overview omits invoice details", async () 
       tier: "team",
       allocations: [allocation("alex", 200)],
       currentPeriodEnd: april,
-      supportsMemberAdditions: true,
       currentPricing: {
         currency: "usd",
         monthlyAmountCents: 0,
@@ -386,7 +385,6 @@ test("org-billing-tab-052 Keep catalog totals until the discounted confirmation"
     return respond(200, {
       tier: "pro",
       currentPeriodEnd: april,
-      supportsMemberAdditions: true,
       allocations: [allocation("alex", 20)],
       currentPricing: {
         monthlyAmountCents: 0,
@@ -628,7 +626,6 @@ function managedPackages(
     return respond(200, {
       tier,
       currentPeriodEnd,
-      supportsMemberAdditions: true,
       allocations: read(),
     });
   });

@@ -59,6 +59,7 @@ class ArtifactsApiModelsTest {
         assertEquals(ArtifactDownloadVariant1Kind.FILE, fileVariant.kind)
         assertEquals("report.pdf", fileVariant.filename)
 
+        val manifestHash = "a".repeat(64)
         val htmlPayload =
             """
             {
@@ -69,6 +70,7 @@ class ArtifactsApiModelsTest {
                 "publicSlug": "launch-site",
                 "url": "https://launch-site.okou.app",
                 "downloadExpiresAt": "2026-12-18T12:00:00Z",
+                "manifestHash": "$manifestHash",
                 "fileCount": 1,
                 "size": 128,
                 "files": [
@@ -89,6 +91,7 @@ class ArtifactsApiModelsTest {
         val htmlVariant = htmlDownload as ArtifactDownloadVariant2
         assertEquals(ArtifactDownloadVariant2Kind.HTML, htmlVariant.kind)
         assertEquals("launch-site", htmlVariant.site.publicSlug)
+        assertEquals(manifestHash, htmlVariant.site.manifestHash)
         assertEquals("index.html", htmlVariant.site.files.single().path)
     }
 

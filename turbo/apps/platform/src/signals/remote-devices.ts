@@ -224,7 +224,7 @@ export const computerAllowance$ = computed(async (get) => {
     get(org$),
     get(remoteDeviceDirectory$),
   ]);
-  if (org?.computerLimit === undefined) {
+  if (org === undefined) {
     return null;
   }
   const used = devices.filter((device) => {

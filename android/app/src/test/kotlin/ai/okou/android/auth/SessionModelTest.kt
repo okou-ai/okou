@@ -1068,6 +1068,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                             Organization(
                                 id = "org-a",
                                 name = "Workspace A",
+                                tier = "pro",
                                 role = orgARole,
                                 computerLimit = orgAComputerLimit,
                             )
@@ -1151,6 +1152,7 @@ class SessionWorkspaceIntegrationTest : SessionModelTestFixture() {
                 Organization(
                     id = "org-a",
                     name = "Stale Workspace A",
+                    tier = "pro",
                     role = OrganizationRole.ADMIN,
                     computerLimit = 99L,
                 ),

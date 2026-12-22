@@ -82,6 +82,7 @@ test("shared-thread-snapshot-viewer-003 previews the requested HTML slide and sa
       deploymentId,
       publicSlug: "coast-slides",
       url: preview,
+      manifestHash: "a".repeat(64),
       downloadExpiresAt: "2099-01-01T00:00:00.000Z",
       fileCount: 1,
       size: new TextEncoder().encode(original).length,

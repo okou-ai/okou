@@ -284,11 +284,7 @@ export const hostedSiteFilesResponseSchema = object({
   artifactUrl: artifactUrlSchema.optional(),
   aliasUrl: url().optional(),
   downloadExpiresAt: iso.datetime(),
-  // New CLI -> old API: serving and rollback writers can omit this fingerprint.
-  // Remove optionality after both writer sets upgrade and drain; tracked in #57759.
-  manifestHash: string()
-    .regex(/^[a-f0-9]{64}$/u)
-    .optional(),
+  manifestHash: string().regex(/^[a-f0-9]{64}$/u),
   fileCount: number().int().nonnegative(),
   size: number().int().nonnegative(),
   files: array(hostedSiteDownloadFileSchema),

@@ -847,10 +847,7 @@ export function createAuthOrgBddApi(context: TestContext) {
       );
     },
 
-    async updateOrg(
-      actor: ApiTestUser,
-      body: UpdateOrgRequest,
-    ): Promise<OrgResponse> {
+    async updateOrg(actor: ApiTestUser, body: UpdateOrgRequest) {
       const client = setupAppWithRoutes({ context, routes: authOrgRoutes })(
         orgContract,
       );

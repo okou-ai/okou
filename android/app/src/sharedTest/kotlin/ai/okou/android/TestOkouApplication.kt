@@ -272,7 +272,7 @@ open class TestOkouApplication : OkouApplication() {
             save()
         }
     var workspaceRole = OrganizationRole.MEMBER
-    var workspaceComputerLimit: Long? = null
+    var workspaceComputerLimit = 5L
     var remoteDeviceDirectoryService: ai.okou.android.remotedevices.RemoteDeviceDirectoryService? =
         null
     var connectorService: ConnectorService? = null
@@ -579,6 +579,8 @@ fun testOrganization(workspace: String = "org-a") =
     Organization(
         workspace,
         "Workspace ${workspace.last().uppercaseChar()}",
+        tier = "pro",
+        computerLimit = 5L,
         role = OrganizationRole.MEMBER,
     )
 
