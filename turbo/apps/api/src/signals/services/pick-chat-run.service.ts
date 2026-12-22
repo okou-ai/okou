@@ -25,7 +25,7 @@ import {
 } from "./agent-run-context.signals";
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
 import { db$, writeDb$ } from "../external/db";
-import { requestIO, waitUntil } from "../context/wait-until";
+import { joinPickReads, requestIO, waitUntil } from "../context/wait-until";
 import { publishDesktopShellAuthorizationChangedSafely$ } from "../external/realtime";
 import { nowDate } from "../../lib/time";
 import type { EnqueuedChatInputFacts } from "./chat-run-preparation-facts";
@@ -651,7 +651,14 @@ function createPickObjects() {
 }
 
 /** Stable entry; successful write receipts own per-Store memoized child graphs. */
-export const pickChatThread$ = createPickObjects().pick$;
+const { pick$ } = createPickObjects();
+export const pickChatThread$ = command(
+  async ({ set }, input: PickInput, signal: AbortSignal) => {
+    return await joinPickReads(() => {
+      return set(pick$, input, signal);
+    });
+  },
+);
 
 /**
  * A finite organization pass visits at most the queued-thread count captured

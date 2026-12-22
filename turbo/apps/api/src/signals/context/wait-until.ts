@@ -109,9 +109,10 @@ class RequestIO {
   prefetch(read: Promise<unknown>) {
     // The consumer still observes the original value or rejection. An unused
     // read (e.g. lost admission) must also finish before releasing its pool.
-    if (!this.reads.has(read)) {
-      this.reads.add(read);
-      this.pending.push(settleIncludingAbort(read));
+    const owner = waitUntilLifecycle().getStore()?.pickReads ?? this;
+    if (!owner.reads.has(read)) {
+      owner.reads.add(read);
+      owner.pending.push(settleIncludingAbort(read));
     }
   }
 
@@ -147,7 +148,7 @@ export function requestIO() {
   if (!scope) {
     throw new Error("Request I/O outside an invocation");
   }
-  return scope.io;
+  return scope.lifecycle.io;
 }
 
 interface WaitUntilLifecycle {
@@ -167,8 +168,30 @@ export interface WaitUntilLifecycleResult {
 }
 
 const waitUntilLifecycle = singleton(() => {
-  return new AsyncLocalStorage<WaitUntilLifecycle>();
+  return new AsyncLocalStorage<{
+    readonly lifecycle: WaitUntilLifecycle;
+    readonly pickReads?: RequestIO;
+  }>();
 });
+
+// A pick can overlap the response that published its queue head. Join its
+// signer reads to the pick: holding the POST open for a cold signature can
+// prevent the client from cancelling a pending Run.
+export function joinPickReads<T>(pick: () => Promise<T>): Promise<T> {
+  const scope = waitUntilLifecycle().getStore();
+  if (!scope) {
+    throw new Error("Queue pick outside an invocation");
+  }
+  const pickReads = new RequestIO();
+  return waitUntilLifecycle().run({ ...scope, pickReads }, async () => {
+    const result = await settleIncludingAbort(pick);
+    await pickReads.drain();
+    if (!result.ok) {
+      throw result.error;
+    }
+    return result.value;
+  });
+}
 
 function registerWaitUntil(work: Promise<unknown>): void {
   currentRequestRuntime()?.waitUntil(work);
@@ -178,7 +201,7 @@ function registerWaitUntil(work: Promise<unknown>): void {
 
 /** Use a static operation name. Never include request data or identifiers. */
 export function waitUntil(name: string, work: Promise<unknown>): void {
-  const lifecycle = waitUntilLifecycle().getStore();
+  const lifecycle = waitUntilLifecycle().getStore()?.lifecycle;
   if (lifecycle) {
     lifecycle.pending.push(work);
     const taskId = ++lifecycle.taskCount;
@@ -209,7 +232,7 @@ export async function observeWaitUntilLifecycle(
     onSlow,
     taskCount: 0,
   };
-  const result = await waitUntilLifecycle().run(lifecycle, () => {
+  const result = await waitUntilLifecycle().run({ lifecycle }, () => {
     return settleIncludingAbort(work);
   });
 
