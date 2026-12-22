@@ -35,7 +35,7 @@ export function supportsTunnelV3(capabilities: readonly string[]) {
 
 export function supportsV3ServiceSessions(
   capabilities: readonly string[],
-  hostKind?: ComputerUseHostKind,
+  hostKind: ComputerUseHostKind,
 ) {
   return (
     supportsTunnelV3(capabilities) &&

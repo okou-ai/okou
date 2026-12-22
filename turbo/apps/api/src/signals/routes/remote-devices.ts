@@ -13,7 +13,6 @@ import {
   CLIENT_TYPE_HEADER,
   CLIENT_TYPE_IOS,
 } from "@okouai/api-contracts/contracts/client-headers";
-import { NODE_HOST_SESSION_PREFIX } from "../services/computer-use-host-auth.service";
 import { shareConnection$ } from "../services/remote-sharing";
 import {
   changeRemoteService$,
@@ -515,7 +514,7 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
         computerUseHosts,
         "desktop",
         "connection.node_removed",
-        sql`${computerUseHosts.sessionId} LIKE ${NODE_HOST_SESSION_PREFIX + "%"} AND ${computerUseHosts.revokedAt} IS NULL`,
+        eq(computerUseHosts.hostKind, "standalone"),
       ).as("audit_event_id"),
     });
   signal.throwIfAborted();

@@ -11,7 +11,7 @@ import {
   deviceNodeContract,
   type ComputerUseHost,
   type ComputerUseHostListResponse,
-  type ComputerUseSessionHostKind,
+  type ComputerUseHostKind,
 } from "@okouai/api-contracts/contracts/computer-use";
 
 import { accept, type TestContext } from "../../../../__tests__/test-context";
@@ -43,7 +43,7 @@ interface ComputerUseHostStartOptions {
     readonly screenRecording: boolean;
   };
   readonly installationId?: string;
-  readonly hostKind?: ComputerUseSessionHostKind;
+  readonly hostKind?: ComputerUseHostKind;
   readonly hostName?: string;
   readonly appVersion?: string;
   readonly osVersion?: string;

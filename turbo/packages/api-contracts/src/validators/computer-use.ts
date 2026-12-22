@@ -7,11 +7,6 @@ export const computerUseHostKindSchema = zEnum([
 ]);
 export type ComputerUseHostKind = zInfer<typeof computerUseHostKindSchema>;
 
-export const computerUseSessionHostKindSchema = zEnum(["desktop", "android"]);
-export type ComputerUseSessionHostKind = zInfer<
-  typeof computerUseSessionHostKindSchema
->;
-
 export const computerUseHostStatusSchema = zEnum(["online", "offline"]);
 
 export const loopbackProofSchema = object({

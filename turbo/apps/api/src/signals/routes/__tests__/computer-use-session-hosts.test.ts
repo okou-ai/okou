@@ -945,10 +945,16 @@ describe("Native Computer Use session authentication", () => {
       error: { code: "ANDROID_UPDATE_REQUIRED" },
       minimumSupportedVersion: "0.191.0",
     });
+    await accept(
+      deviceHost().register({
+        headers,
+        body: { ...body, hostKind: "standalone" },
+      }),
+      [403],
+    );
     for (const supportedCapabilities of [
       [],
       ["node.tunnel.v3"],
-      [...body.supportedCapabilities, "node.android.v1"],
       [...body.supportedCapabilities, "node.resources.v1"],
       [...body.supportedCapabilities, "node.team.v1"],
     ]) {
@@ -983,7 +989,10 @@ describe("Native Computer Use session authentication", () => {
     const node = await accept(
       host.enroll({
         headers: oauthHeaders,
-        body: runtimeBody({ appVersion: supportedNodeVersion }),
+        body: {
+          ...runtimeBody({ appVersion: supportedNodeVersion }),
+          hostKind: "standalone",
+        },
       }),
       [200],
     );
@@ -1002,7 +1011,22 @@ describe("Native Computer Use session authentication", () => {
     const startedNode = await accept(
       deviceHost().register({
         headers: nodeHeaders,
-        body: runtimeBody({ appVersion: supportedNodeVersion }),
+        body: {
+          ...runtimeBody({ appVersion: supportedNodeVersion }),
+          hostKind: "standalone",
+        },
+      }),
+      [200],
+    );
+    await accept(
+      deviceHost().state({
+        headers: nodeHeaders,
+        body: {
+          hostId: startedNode.body.hostId,
+          connectionGeneration: startedNode.body.connectionGeneration,
+          ...runtimeBody({ appVersion: supportedNodeVersion }),
+          hostKind: "standalone",
+        },
       }),
       [200],
     );
@@ -1157,19 +1181,34 @@ describe("Native Computer Use session authentication", () => {
     ]) {
       expect(rejected.body.error.code).toBe("INVALID_HOST_PROFILE");
     }
-    const rejectedState = await accept(
-      v3.state({
-        headers,
-        body: {
-          hostId: desktopReg.body.hostId,
-          connectionGeneration: desktopReg.body.connectionGeneration,
-          ...body,
-          appVersion: "0.192.0",
-        },
-      }),
-      [403],
-    );
-    expect(rejectedState.body.error.code).toBe("INVALID_HOST_PROFILE");
+    for (const rejectedState of [
+      await accept(
+        v3.state({
+          headers,
+          body: {
+            hostId: desktopReg.body.hostId,
+            connectionGeneration: desktopReg.body.connectionGeneration,
+            ...body,
+            appVersion: "0.192.0",
+          },
+        }),
+        [403],
+      ),
+      await accept(
+        v3.state({
+          headers,
+          body: {
+            hostId: desktopReg.body.hostId,
+            connectionGeneration: desktopReg.body.connectionGeneration,
+            ...desktop,
+            hostKind: "standalone",
+          },
+        }),
+        [403],
+      ),
+    ]) {
+      expect(rejectedState.body.error.code).toBe("INVALID_HOST_PROFILE");
+    }
   });
 
   it("rejects a phone as a local project folder target even by connection ID", async () => {
