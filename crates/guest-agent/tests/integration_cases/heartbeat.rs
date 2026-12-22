@@ -2,6 +2,8 @@ use crate::support::*;
 use api_contracts::generated::types::runners::runs::{
     IntegrationHeartbeatConfig, IntegrationHeartbeatConfigType,
 };
+use guest_agent::env::Framework;
+use guest_agent::heartbeat::HeartbeatOptions;
 use guest_contracts::diagnostics::HttpAttemptFailureKind;
 use httpmock::prelude::*;
 use raw_http_test_support::clock::advance_timer_phase;
@@ -43,7 +45,9 @@ async fn heartbeat_first_success() {
     let observer_for_mock = observer.clone();
 
     let mock = server.mock(|when, then| {
-        when.method(POST).path("/api/webhooks/run/heartbeat");
+        when.method(POST)
+            .path("/api/webhooks/run/heartbeat")
+            .json_body(json!({"runId": TEST_RUN_ID, "supportsSubscriptionUsage": true}));
         then.respond_with(move |_req| {
             observer_for_mock.record();
             http_status(200)
@@ -53,10 +57,11 @@ async fn heartbeat_first_success() {
     let shutdown = CancellationToken::new();
     let shutdown_clone = shutdown.clone();
     let mut handle = tokio::spawn(async move {
-        guest_agent::heartbeat::heartbeat_loop_for_run(
+        guest_agent::heartbeat::heartbeat_loop_for_run_with_config(
             TEST_RUN_ID.to_string(),
             http_client!(),
             shutdown_clone,
+            HeartbeatOptions::new(Framework::ClaudeCode, None),
         )
         .await
     });
@@ -400,12 +405,13 @@ async fn integration_and_control_heartbeats_progress_while_the_other_request_is_
         http,
         shutdown.clone(),
         CONTROL_INTERVAL,
-        guest_agent::heartbeat::HeartbeatOptions {
-            integration_heartbeat: Some(IntegrationHeartbeatConfig {
+        HeartbeatOptions::new(
+            Framework::Antigravity,
+            Some(IntegrationHeartbeatConfig {
                 type_: IntegrationHeartbeatConfigType::Telegram,
                 interval_seconds: TYPING_INTERVAL.as_secs(),
             }),
-        },
+        ),
     );
     tokio::pin!(heartbeat);
 
@@ -414,6 +420,10 @@ async fn integration_and_control_heartbeats_progress_while_the_other_request_is_
         requests = async {
             let initial_control = server.next_request(MOCK_CALL_TIMEOUT).await.unwrap();
             assert_eq!(initial_control.request.path, CONTROL_PATH);
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&initial_control.request.body).unwrap(),
+                json!({"runId": TEST_RUN_ID, "supportsSubscriptionUsage": false}),
+            );
 
             advance_timer_phase(TYPING_INTERVAL).await;
             let typing = server.next_request(MOCK_CALL_TIMEOUT).await
@@ -425,6 +435,10 @@ async fn integration_and_control_heartbeats_progress_while_the_other_request_is_
             let next_control = server.next_request(MOCK_CALL_TIMEOUT).await
                 .expect("the next control heartbeat must proceed while typing is waiting");
             assert_eq!(next_control.request.path, CONTROL_PATH);
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&next_control.request.body).unwrap(),
+                json!({"runId": TEST_RUN_ID, "supportsSubscriptionUsage": true}),
+            );
             (typing, next_control)
         } => requests,
     };
@@ -479,12 +493,13 @@ async fn integration_heartbeat_uses_dedicated_endpoint_and_stops_when_inactive()
         http_client!(),
         shutdown_clone,
         CONTROL_INTERVAL,
-        guest_agent::heartbeat::HeartbeatOptions {
-            integration_heartbeat: Some(IntegrationHeartbeatConfig {
+        HeartbeatOptions::new(
+            Framework::Codex,
+            Some(IntegrationHeartbeatConfig {
                 type_: IntegrationHeartbeatConfigType::Telegram,
                 interval_seconds: INTEGRATION_INTERVAL_SECS,
             }),
-        },
+        ),
     );
     tokio::pin!(heartbeat);
 

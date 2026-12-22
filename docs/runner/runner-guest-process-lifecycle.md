@@ -232,8 +232,12 @@ a heartbeat failure that loses to a terminal CLI result leaves that result intac
 The control heartbeat can also request a subscription usage read for the
 personal account bound to the Run. The API grants at most one automatic
 attempt per account every five minutes across Runs and settings reads. A
-manual refresh can bypass the interval. Guests advertise support so older
-Guests leave the next attempt available.
+manual refresh can bypass the interval. Only heartbeats advertising support
+can reserve an attempt. Antigravity checks quota at session startup, so the
+Guest still sends the first heartbeat immediately but advertises support
+from the second heartbeat onward. This leaves time for passive reporting
+without consuming the account's refresh interval. Claude Code and Codex
+advertise support from the first heartbeat.
 
 The heartbeat loop owns a single background task for these reads. It sends
 fixed HTTPS requests with placeholders through the host proxy, which injects

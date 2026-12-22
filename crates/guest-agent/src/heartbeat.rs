@@ -7,6 +7,7 @@
 mod subscription_usage;
 
 use crate::constants;
+use crate::env::Framework;
 use crate::error::AgentError;
 use crate::http::{HttpAttemptFinished, HttpAttemptObserver, HttpAttemptStarted, HttpClient};
 use crate::timing::scheduled_tick_lag_ms;
@@ -25,8 +26,23 @@ use tokio_util::task::AbortOnDropHandle;
 /// Static per-run options controlling main and integration typing heartbeats.
 #[derive(Clone, Debug, Default)]
 pub struct HeartbeatOptions {
-    /// Static external-channel typing heartbeat schedule derived at run startup.
-    pub integration_heartbeat: Option<IntegrationHeartbeatConfig>,
+    integration_heartbeat: Option<IntegrationHeartbeatConfig>,
+    defer_initial_usage: bool,
+}
+
+impl HeartbeatOptions {
+    /// Derive the control heartbeat policy from the CLI launched for this Run.
+    pub fn new(
+        framework: Framework,
+        integration_heartbeat: Option<IntegrationHeartbeatConfig>,
+    ) -> Self {
+        Self {
+            integration_heartbeat,
+            // AGY requests quota when it opens a session. Give the host a
+            // chance to report it before asking the API for a refresh slot.
+            defer_initial_usage: framework == Framework::Antigravity,
+        }
+    }
 }
 
 const LOG_TAG: &str = "sandbox:guest-agent";
@@ -150,7 +166,7 @@ pub async fn heartbeat_loop_for_run_with_interval(
 }
 
 /// Like [`heartbeat_loop_for_run_with_interval`] with explicit per-run
-/// integration typing heartbeat options.
+/// control and integration typing heartbeat options.
 pub async fn heartbeat_loop_for_run_with_options(
     run_id: String,
     http: HttpClient,
@@ -179,12 +195,12 @@ pub async fn heartbeat_loop_for_run_with_options(
             Some((url, Duration::from_secs(cfg.interval_seconds)))
         });
 
-    let control_payload = json!({ "runId": run_id, "supportsSubscriptionUsage": true });
     let control = control_heartbeat_loop(
         &http,
         heartbeat_url,
-        &control_payload,
+        &run_id,
         interval,
+        options.defer_initial_usage,
         subscription_usage::fetch,
     );
 
@@ -227,8 +243,9 @@ async fn integration_typing_loop(http: &HttpClient, url: &str, payload: &Value, 
 async fn control_heartbeat_loop<F: Future<Output = ()> + Send + 'static>(
     http: &HttpClient,
     heartbeat_url: &str,
-    payload: &Value,
+    run_id: &str,
     interval: Duration,
+    defer_initial_usage: bool,
     fetch_usage: impl Fn(subscription_usage::Provider) -> F,
 ) -> Result<(), HeartbeatFailure> {
     let mut interval = tokio::time::interval(interval);
@@ -244,11 +261,15 @@ async fn control_heartbeat_loop<F: Future<Output = ()> + Send + 'static>(
     loop {
         let scheduled_at = interval.tick().await;
         let scheduled_lag_ms = scheduled_tick_lag_ms(scheduled_at);
+        let payload = json!({
+            "runId": run_id,
+            "supportsSubscriptionUsage": !is_first || !defer_initial_usage,
+        });
         let collector = HeartbeatAttemptCollector::default();
         let heartbeat_result = http
             .post_json_observed(
                 heartbeat_url,
-                payload,
+                &payload,
                 constants::HTTP_MAX_ATTEMPTS,
                 &collector,
             )

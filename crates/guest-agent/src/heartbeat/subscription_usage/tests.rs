@@ -44,13 +44,22 @@ async fn slow_probe_does_not_block_heartbeats_and_is_cancelled_with_the_loop() {
     };
     tokio::time::timeout(Duration::from_secs(5), async {
         let url = server.url("/api/webhooks/run/heartbeat");
-        let payload = json!({"runId": "test"});
+        let control = super::super::control_heartbeat_loop(
+            &http,
+            &url,
+            "test",
+            Duration::from_millis(10),
+            false,
+            probe,
+        );
         tokio::select! {
-            result = super::super::control_heartbeat_loop(&http, &url, &payload, Duration::from_millis(10), probe) => panic!("unexpected heartbeat result {result:?}"),
+            result = control => panic!("unexpected heartbeat result {result:?}"),
             () = next_tick.cancelled() => assert!(!stopped.is_cancelled()),
         }
         stopped.cancelled().await;
-    }).await.unwrap();
+    })
+    .await
+    .unwrap();
 }
 
 fn loopback(addr: SocketAddr) -> impl Connect + Clone {

@@ -84,12 +84,15 @@ function app() {
   return setupApp({ context, routes });
 }
 
-async function heartbeat(run: {
-  runId: string;
-  execution: { sandboxToken: string };
-}) {
+async function heartbeat(
+  run: {
+    runId: string;
+    execution: { sandboxToken: string };
+  },
+  supportsSubscriptionUsage = true,
+) {
   const response = await webhooks.requestAgentHeartbeat(
-    { runId: run.runId, supportsSubscriptionUsage: true },
+    { runId: run.runId, supportsSubscriptionUsage },
     { authorization: `Bearer ${run.execution.sandboxToken}` },
     [200],
   );
@@ -1367,6 +1370,40 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
     clearMockNow();
   });
 
+  it("skips the second heartbeat probe when AGY reported quota at startup", async () => {
+    const start = Date.UTC(2030, 7, 1);
+    mockNow(start);
+    const { actor, tokens } = await setupAntigravityRunEnvironment();
+    const accountId = await connectAntigravityAccount(actor, {
+      googleId: "agy-startup",
+      email: "startup@gmail.com",
+      failInitialCloudCode: true,
+    });
+    const run = await launchAntigravityRun(actor, tokens, "AGY startup");
+    await expect(heartbeat(run, false)).resolves.toStrictEqual({ ok: true });
+    mockNow(start + 1000);
+    await expect(
+      publishUsage(run.execution.firewallToken, {
+        accountId,
+        endpoint: "antigravity_quota_summary",
+        observedAtMs: now(),
+        httpStatus: 200,
+        responseBody: makeAntigravityQuotaSummaryJson({
+          remainingFraction: 0.65,
+          resetTime: new Date(start + 3_600_000).toISOString(),
+        }),
+      }),
+    ).resolves.toStrictEqual({ status: "published" });
+
+    mockNow(start + 60_000);
+    await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+    mockNow(start + 6 * 60_000);
+    await expect(heartbeat(run)).resolves.toStrictEqual({
+      ok: true,
+      fetchSubscriptionUsage: "antigravity",
+    });
+  });
+
   it(
     "handles both arrival orders, concurrent startup webhooks, and 403 cooldown preservation",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -1424,18 +1461,29 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
         tokens,
         "Antigravity run 1",
       );
+      const run2 = await launchAntigravityRun(
+        actor,
+        tokens,
+        "Antigravity run 2",
+      );
       expect(
         run1.execution.networkPolicies?.["model-provider:antigravity"],
       ).toMatchObject({
         allow: expect.arrayContaining(["antigravity:cloud-code"]),
       });
 
-      // Order A: load_code_assist arrives first (updates plan without marking quota fresh), then quota_summary.
+      // The first AGY heartbeat leaves the slot available. With no startup
+      // report, the next heartbeat can request quota a minute later.
+      await expect(heartbeat(run1, false)).resolves.toStrictEqual({ ok: true });
+      let t = start + 60_000;
+      mockNow(t);
       await expect(heartbeat(run1)).resolves.toStrictEqual({
         ok: true,
         fetchSubscriptionUsage: "antigravity",
       });
-      let t = start + 1000;
+
+      // Order A: load_code_assist arrives first (updates plan without marking quota fresh), then quota_summary.
+      t += 1000;
       mockNow(t);
       await expect(
         publishUsage(run1.execution.firewallToken, {
@@ -1487,12 +1535,6 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
         },
         subscriptionUsageCachedAt: new Date(t + 200).toISOString(),
       });
-
-      const run2 = await launchAntigravityRun(
-        actor,
-        tokens,
-        "Antigravity run 2",
-      );
 
       // Order B: quota_summary arrives with a newer timestamp first, then load_code_assist with an earlier
       // timestamp (but newer than prior metadataObservedAtMs) still updates planType independently.
