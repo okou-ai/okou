@@ -390,9 +390,8 @@ the native build.
 ```
 
 The computer viewer and the restricted Node host use one
-`libokou_node_android.so` per ABI. Gradle builds both ARM ABIs for Release and
-also x86 and x86_64 for Debug. The Android PR workflow shares the native
-outputs across its device shards. Keep the JVM verifier coordinate in
+`libokou_node_android.so` per ABI. Local Gradle builds compile both ARM ABIs for
+Release and also x86 and x86_64 for Debug. Keep the JVM verifier coordinate in
 `gradle/libs.versions.toml` aligned with `rustls-platform-verifier-android`
 in `crates/Cargo.lock` and pin the verifier's Maven archive in settings.
 The application context must reach both iroh DNS and rustls before opening
@@ -896,8 +895,20 @@ and ship their license under `assets/licenses`.
 `.github/workflows/android.yml` checks PRs, merge groups, main pushes and manual
 runs. Like Turbo and Crates, release-please PRs, queued release PRs and release
 commits skip Android validation after release-context detection succeeds. The
-production release job independently builds, signs and verifies its exact-target
-APK; it does not consume validation artifacts. Ordinary change selection includes
+release workflow builds, signs and verifies its APK at the resolved release
+target. It consumes only native artifacts from its own run.
+
+Android CI, Release Please and manual APK builds call
+[the Android Node workflow](../.github/workflows/android-node.yml) with the
+same commit used for APK assembly. Its read-only matrix prepares `arm64-v8a`,
+`armeabi-v7a`, `x86_64` and `x86` in parallel. Each job reuses its native
+library for matching inputs or builds it with the pinned NDK. Eligible builds
+use R2 sccache on a miss. Device shards, Release smoke and signed builds wait
+for the matrix and pass the merged directory to Gradle via `okouNodeJniDir`.
+Gradle checks all four libraries during variant configuration. Release APKs
+still contain only the two ARM variants.
+
+Ordinary change selection includes
 Android sources/docs, CI inputs, Web semantic colors, and shared font/color-evaluator
 assets. Three jobs run the Debug JVM suite. Separate Linux/KVM jobs run the
 three Debug device shards and the Release smoke tests. Device shard 2 retains
@@ -1103,9 +1114,10 @@ Use the APK and mapping from the same build. The command uses the R8 bundled
 with this checkout's AGP, rejects mismatches and preserves the original input.
 
 When the normal release PR is merged, `release-please.yml` creates the
-`android-vX.Y.Z` release. Its single `publish-android` job checks out the exact
-release target, builds an unsigned APK, signs and verifies it, and archives the
-versioned gzip mapping in the GitHub Release before publishing the update to R2.
+`android-vX.Y.Z` release. After the native matrix and cache credential resolver
+succeed, `publish-android` checks out the exact release target, builds an
+unsigned APK, signs and verifies it, and archives the versioned gzip mapping
+in the GitHub Release before publishing the update to R2.
 The archive step verifies GitHub's SHA-256 asset digest, accepts an identical
 existing map, and reads back uncertain uploads without repeating them. Missing
 or conflicting mappings block update discovery. The job then uploads
@@ -1115,15 +1127,15 @@ of this distribution path.
 
 For ad-hoc device testing of `main` without triggering a full release, run the
 manual `.github/workflows/android-release-apk.yml` workflow (`workflow_dispatch`
-on `main`). After resolving cache credentials, the build runs in a single
-`production`-approved job with read-only repository permissions. It reuses the
-same build, durable signing, shared Gradle cache and Sentry ProGuard mapping
-upload steps (indexed by the build's unique mapping UUID). It uploads only
-the verified signed APK and `.txt.gz` R8 mapping as separate unarchived 1-day
-Actions artifacts. It does not create tags or
-GitHub Releases, update R2, or post release notifications to Slack. Because
-`versionCode` counts commits along `main` and the updater compares
-`versionName`, a manual `main` APK upgrades cleanly over an older official
+on `main`). The native matrix runs alongside the cache credential resolver.
+APK assembly and signing run in a `production`-approved job with read-only
+repository permissions. This job reuses the release build, durable signing,
+Gradle dependency cache and Sentry ProGuard mapping upload steps (indexed by
+the build's unique mapping UUID). It uploads the verified signed APK and
+`.txt.gz` R8 mapping as separate unarchived 1-day Actions artifacts. It does
+not create tags or GitHub Releases, update R2, or post release notifications
+to Slack. Because `versionCode` counts commits along `main` and the updater
+compares `versionName`, a manual `main` APK upgrades cleanly over an older official
 install and seamlessly upgrades to the next official release.
 
 ### Crash reporting

@@ -512,8 +512,20 @@ jobs:
                   type: mrkdwn
                   text: "*Browser Extension* ❌ Publish failed\n📦 Version: `${{ needs.release-please.outputs.browser_extension_version }}`\n⏱️ `${{ steps.duration.outputs.text }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.release-please.outputs.browser_extension_tag }}|View Release>\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
 
+  android-node:
+    needs: release-please
+    if: ${{ needs.release-please.outputs.android_release_created == 'true' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/android-node.yml
+    with:
+      source_sha: ${{ needs.release-please.outputs.release_target }}
+    secrets:
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+
   publish-android:
-    needs: [release-please, resolve-r2-cache-credentials]
+    needs: [release-please, resolve-r2-cache-credentials, android-node]
     if: ${{ needs.release-please.outputs.android_release_created == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -585,8 +597,15 @@ jobs:
           export ANDROID_HOME="${ANDROID_HOME:-$HOME/.local/share/android-sdk}"
           echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
           bash android/scripts/setup-sdk.sh --accept-licenses
+      - name: Fetch native libraries built for this run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: node-jni-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/node-jni
       - name: Build unsigned Android APK
         env:
+          ORG_GRADLE_PROJECT_okouNodeJniDir: ${{ runner.temp }}/node-jni
           SENTRY_DSN_ANDROID: ${{ vars.SENTRY_DSN_ANDROID }}
           # Match the Android CI workflow's 4-worker Gradle heap; checkReleaseBuilds = false
           # keeps lintVital out of assembleRelease so R8 runs without lint contention.

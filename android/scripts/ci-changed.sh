@@ -24,6 +24,7 @@ while IFS= read -r -d '' path; do
     rust-toolchain.toml | crates/Cargo.toml | crates/Cargo.lock | crates/okou-node-android/* | \
       crates/okou-node/src/* | crates/okou-node/build.rs | crates/okou-node/Cargo.toml | \
       crates/ably-subscriber/src/* | crates/ably-subscriber/build.rs | crates/ably-subscriber/Cargo.toml) needed=true ;;
+    .github/workflows/android-node.yml | \
     android/* | .node-version | docs/android/* | AGENTS.md | docs/docs.md | docs/testing.md | .github/workflows/android.yml | .github/workflows/android-build-cache.yml | .github/workflows/android-release-apk.yml | .github/workflows/android-capture.yml | .github/workflows/release-please.yml | .github/scripts/artifacts/*okou-android-apk.sh | .github/scripts/release/*android*.py | .github/scripts/release/r2-cache-credentials.sh | .github/scripts/tests/release-r2-credential-mask-test.sh | .github/scripts/tests/android-* | .github/scripts/checks/changed-base-ref.sh | .github/scripts/checks/android_launcher.py | .github/scripts/checks/semgrep-results.py | .github/scripts/tests/semgrep-results-test.sh | ios/Okou/Resources/Fonts/* | ios/Okou/DesignSystem/Foundations/Lucide-LICENSE.txt | ios/Assets/AppIcon.svg | turbo/packages/api-contracts/src/contracts/* | turbo/packages/api-contracts/src/validators/* | turbo/packages/api-contracts/src/kotlin-bindings/*) needed=true ;;
   esac
   case "$path" in
