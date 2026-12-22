@@ -762,7 +762,14 @@ class ConnectorConversationModelTest {
     }
 
     @Test
-    fun refreshDuringBatchApplyWithHistoryReceiptKeepsApplyingUntilWriteFinishes() {
+    fun refreshDuringBatchApplyWithHistoryReceiptKeepsApplyingUntilWriteFinishes() =
+        refreshWithReceipt(gmailAlreadyAllowed = false)
+
+    @Test
+    fun receiptDuringLastWriteSkipsTheQueuedPermissionCheck() =
+        refreshWithReceipt(gmailAlreadyAllowed = true)
+
+    private fun refreshWithReceipt(gmailAlreadyAllowed: Boolean) {
         val id = "30000000-0000-4000-8000-000000000025"
         val history = chatHistory()
         val changes = MutableSharedFlow<ChatChanges>()
@@ -777,7 +784,12 @@ class ConnectorConversationModelTest {
             composer = unexpectedSendComposer(),
             invalidations = changes,
             history = history,
-            configureFixture = { it.holdFirstCalendarWrite(firstWrite, reply) },
+            configureFixture = {
+                it.holdFirstCalendarWrite(firstWrite, reply)
+                if (gmailAlreadyAllowed) {
+                    it.setFirewallGrant(gmailPermission.slug, gmailPermission.name, "allow")
+                }
+            },
         ) { fixture, env ->
             val ready = env.policy.activateReady(id, request)
             env.policy.confirmPolicy(id, ready, PermissionDuration.Hour)
@@ -788,6 +800,7 @@ class ConnectorConversationModelTest {
                 runCurrent()
                 assertEquals(Phase.Applying, env.policy.entries.value[id]?.phase)
                 assertEquals(Phase.Applying, env.policy.currentEntry(id)?.phase)
+                assertEquals(2, fixture.firewallReads.size)
             } finally {
                 reply.countDown()
             }
@@ -796,8 +809,18 @@ class ConnectorConversationModelTest {
             assertEquals(Phase.Applied, settled.phase)
             assertEquals(FollowupState.Revoked, settled.followup)
             assertTrue(settled.permissions.all { it.allowed == true })
-            assertEquals(2, fixture.firewallWrites.size)
-            assertEquals(2, fixture.firewallReads.size)
+            // Recheck the batch only if a second write still needs to be made.
+            val readsPerConnector = if (gmailAlreadyAllowed) 1 else 2
+            val expectedReads =
+                mapOf(
+                    calendarPermission.slug to readsPerConnector,
+                    gmailPermission.slug to readsPerConnector,
+                )
+            assertEquals(expectedReads, fixture.firewallReads.groupingBy { it }.eachCount())
+            changes.emit(ChatChanges(connectorPermissions = true))
+            runCurrent()
+            assertEquals(expectedReads, fixture.firewallReads.groupingBy { it }.eachCount())
+            assertEquals(if (gmailAlreadyAllowed) 1 else 2, fixture.firewallWrites.size)
         }
     }
 

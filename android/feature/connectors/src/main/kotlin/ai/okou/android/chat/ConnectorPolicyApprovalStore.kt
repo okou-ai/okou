@@ -484,6 +484,7 @@ internal constructor(
                             entry,
                             action.allow,
                             checkNotNull(effectiveDuration),
+                            watch,
                         )
                 }
                 val applied = entries.value.getValue(id)
@@ -540,6 +541,7 @@ internal constructor(
         review: Entry,
         allow: Boolean,
         duration: PermissionDuration,
+        watch: ConnectorReceiptWatch?,
     ) {
         val remaining = review.permissionsNeedingChange.toMutableSet()
         val groups = remaining.groupBy { it.slug }
@@ -587,7 +589,8 @@ internal constructor(
                     },
                 ),
             )
-            if (remaining.isEmpty() && review.request.prompt == null) return
+            val needsFollowup = review.request.prompt != null && watch?.outcome?.isReceipt != true
+            if (remaining.isEmpty() && !needsFollowup) return
             while (book.cards.takePending(id)) {
                 val checked = recheckPermissions(id)
                 if (checked.phase != Phase.Applying) return
