@@ -252,6 +252,37 @@ internal class ComposerFeedbackOwnerTest : ChatComposerModelTestFixture() {
     }
 
     @Test
+    fun rejectedTemplateOnlyFirstInputPreservesSelectionAndNewerEdits() =
+        check { service, store, create ->
+            val project = ComposerTarget(projectId = CHAT_PROJECT)
+            val remote = ServerDraftTarget()
+            val template =
+                """{"type":"template","titleSnapshot":"Brief","template":{"type":"custom","selection":{"userTemplateId":"$CHAT_PERSONAL"}}}"""
+            val original = draftDoc(template)
+            service.drafts[remote] = original
+            val model = openIdle(create, project)
+            assertTrue(model.canSend(project))
+            val release = service.gate()
+            service.firstWrite = {
+                release.await()
+                throw httpError(409, "CONFLICT")
+            }
+            model.send(project)
+            runCurrent()
+            val sent = service.firstInputs.single()
+            assertEquals("Select Brief custom template", sent.prompt)
+            assertEquals(wireMessage(checkNotNull(original.messageParts())), sent.userMessage)
+            model.edit(project, "Next")
+            release.complete(Unit)
+            advanceUntilIdle()
+            assertEquals("Brief\n\nNext", model.entry(project).text)
+            assertEquals(
+                draftDoc("""$template,{"type":"text","text":"\n\nNext"}"""),
+                store.journal().drafts.getValue(remote.key).draftDocument(),
+            )
+        }
+
+    @Test
     fun rejectedFirstInputWithQuoteMergesWithNewerEdits() = check { service, _, create ->
         val newChat = ComposerTarget()
         val release = service.gate()

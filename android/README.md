@@ -1394,8 +1394,10 @@ records. Existing formats 1/2 retain independent draft text and recovery identit
 Compatible legacy text is adopted silently when its own editor and server draft
 are empty. Failed server reads leave the draft untouched.
 
-The ordinary composer syncs text, uploaded files, inline Project mentions and
-inline Chat mentions without an attached run. Before saving the complete draft
+The ordinary composer syncs text, uploaded files, voice clips and editable quotes.
+The message and quote notes support inline references to Projects, Chats without
+an attached run, Computers, artifacts, workspace files and directories, skills
+and templates. Before saving the complete draft
 to the server, Android checks that every attachment has an upload reference
 and that the local journal has persisted the current draft.
 See [Draft persistence](design/features/composer.md#draft-persistence).

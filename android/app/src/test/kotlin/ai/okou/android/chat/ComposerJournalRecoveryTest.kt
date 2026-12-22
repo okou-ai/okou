@@ -401,6 +401,35 @@ class ComposerJournalRecoveryTest {
     }
 
     @Test
+    fun webReferencesSurviveQuoteEditsSyncAndReopeningTheJournal() = check { f ->
+        val path = "/api/chat-threads/$CHAT_PERSONAL/draft"
+        fun snapshot(suffix: String) =
+            Json.parseToJsonElement(
+                    """{"draftUserMessage":{"version":1,"parts":[
+                {"type":"artifact","artifactId":"$CHAT_EVENT","titleSnapshot":"Spec"},
+                {"type":"feedback","quote":"Check","note":[
+                    {"type":"workspace_skill","workspaceId":"$CHAT_PROJECT","name":"review","path":"review/SKILL.md","scope":"workspace"},
+                    {"type":"text","text":"$suffix"}
+                ]}
+            ]},"draftAttachments":null}""",
+                )
+                .jsonObject
+        f.api.drafts[path] = snapshot(" it")
+        val model = f.open()
+        val draft = checkNotNull(model.awaitSync(durable = true).draft(target))
+        assertEquals("Spec", draft.textGaps.first().text)
+        val block = draft.feedbackBlocks.single()
+        assertEquals("/review it", block.noteText)
+        model.editBlock(target, block.id, block.noteText + "!", block.noteMentions)
+        model.awaitSync(durable = true)
+        val expected = snapshot(" it!")
+        assertEquals(expected, f.api.drafts[path])
+        f.reopen()
+        assertEquals(expected, f.journal().drafts.getValue(target.key).draftDocument())
+        assertEquals(0, f.posts())
+    }
+
+    @Test
     fun forwardedRunDraftStaysCompleteWhileNativeCandidateIsDurable() = check { f ->
         val rich =
             Json.parseToJsonElement(

@@ -72,12 +72,12 @@ internal fun composerMentionSource(
     )
 
 internal data class MentionCandidate(
-    val target: ComposerMentionTarget,
+    val target: ComposerMentionTarget.Suggestion,
     val position: Int,
     val match: IntRange?,
 )
 
-private fun List<ComposerMentionTarget>.rankMentions(
+private fun List<ComposerMentionTarget.Suggestion>.rankMentions(
     needle: String,
     limit: Int,
 ): List<MentionCandidate> {

@@ -149,21 +149,7 @@ internal fun parseFeedbackPart(part: JsonObject): ComposerFeedbackBlock? {
     val noteText = buildString {
         for (item in noteArray) {
             val obj = item as? JsonObject ?: return null
-            when (obj["type"]) {
-                JsonPrimitive("text") -> {
-                    if (obj.keys != setOf("type", "text")) return null
-                    append(obj.stringField("text") ?: return null)
-                }
-                JsonPrimitive("remote_device"),
-                JsonPrimitive("chat_thread"),
-                JsonPrimitive("project") -> {
-                    val target = obj.mentionTarget() ?: return null
-                    val start = length
-                    append(target.displayToken())
-                    mentions.add(ComposerInlineMention(start, length, target))
-                }
-                else -> return null
-            }
+            if (!appendDraftInline(obj, mentions)) return null
         }
     }
     val hasEventId = "eventId" in part
@@ -501,7 +487,7 @@ internal fun EditableComposerDraft.withAppendedShareText(
         val mergedText =
             when {
                 sharedText.isEmpty() -> text
-                text.isBlankWebDraft() -> sharedText
+                text.isBlankWebDraft() && mentions.isEmpty() -> sharedText
                 else -> "$text\n\n$sharedText"
             }
         return copy(

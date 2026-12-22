@@ -132,10 +132,24 @@ Back, and returns.
   entry; on creation failure, keep follow-up edits with the restored draft.
 - **Indicators & sync:** Update list draft indicators on meaningful local edits
   (pending/queued sends do not count as drafts). Persist locally and sync
-  supported draft parts (text, inline Project/Chat/Computer mentions, editable quotes,
-  files, voice clips) silently with bounded retry; leave server drafts
+  text, inline references, editable quotes, uploaded files, and voice clips
+  silently with bounded retry. Leave server drafts
   containing unsupported parts untouched and pause sync for that draft while
   uneditable on Android.
+
+### References from another device
+
+Restore references in place in the message and in each quote note. Show
+artifacts and templates by their saved title, workspace files and folders as
+`@path`, and skills as `/name`. Use the [inline mention](#at-sign-mention-suggestions)
+highlight, selection and deletion behavior. A bound skill does not open workflow
+suggestions. Typing the same label as ordinary text does not select a resource.
+
+Keep each reference tied to its original item, including the skill's scope and
+the template's settings, through edits around it, reopening and failed sends.
+Opening a draft does not request access to those items. As on Web, omit retired
+video and avatar selections from editable drafts while keeping the surrounding
+content and sent history intact.
 
 ### System share into a new chat
 
@@ -342,5 +356,8 @@ hides inline Stop optimistically (`Couldn’t stop the task.` on failure).
 - Verify draft persistence, first-send handoff, system share into empty vs.
   non-empty drafts, reply forks, `Send to` chip exit/re-entry motion, and
   `/` / `@` suggestion popups and full-screen fallbacks.
+- Resume a mixed draft from another device in New Chat and existing chats.
+  Edit around same-title references, remove one in a quote note, and verify
+  the remaining selections after reopening and sending a reference alone.
 - Verify paste/drop/camera/picker attachment staging, skip-failed confirmation,
   pending bubble retry/reconciliation, and Queue skip / Stop error recovery.

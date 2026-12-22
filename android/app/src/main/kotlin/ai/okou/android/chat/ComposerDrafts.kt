@@ -108,6 +108,25 @@ internal fun ComposerDraft.editableContent(): EditableDraftContent? {
     return hydrateEditableDraftParts(parts, files)
 }
 
+/** A quote note has exactly the same inline content as the text on either side of it. */
+internal fun StringBuilder.appendDraftInline(
+    part: JsonObject,
+    mentions: MutableList<ComposerInlineMention>,
+): Boolean {
+    if (part.stringField("type") == "text") {
+        if (part.size != 2) return false
+        append(part.stringField("text") ?: return false)
+        return true
+    }
+    val target = part.mentionTarget() ?: return false
+    // Web omits retired video selections when restoring an editable document.
+    if (target is ComposerMentionTarget.Template && target.retired) return true
+    val start = length
+    append(target.displayToken())
+    mentions.add(ComposerInlineMention(start, length, target))
+    return true
+}
+
 private fun hydrateEditableDraftParts(
     parts: List<JsonObject>,
     files: List<ChatAttachmentReference>,
@@ -133,10 +152,6 @@ private fun hydrateEditableDraftParts(
 
     for (part in parts) {
         when (part["type"]) {
-            JsonPrimitive("text") -> {
-                if (part.keys != setOf("type", "text")) return null
-                currentText.append(part.stringField("text") ?: return null)
-            }
             JsonPrimitive("voice") -> {
                 val clips = part.voiceClipIds() ?: return null
                 if (voice.size + clips.size > MaxVoiceClips) return null
@@ -146,20 +161,12 @@ private fun hydrateEditableDraftParts(
                 val file = files.getOrNull(fileIndex++) ?: return null
                 if (part != file.draftPart()) return null
             }
-            JsonPrimitive("remote_device"),
-            JsonPrimitive("chat_thread"),
-            JsonPrimitive("project") -> {
-                val target = part.mentionTarget() ?: return null
-                val start = currentText.length
-                currentText.append(target.displayToken())
-                currentMentions.add(ComposerInlineMention(start, currentText.length, target))
-            }
             JsonPrimitive("feedback") -> {
                 val block = parseFeedbackPart(part) ?: return null
                 flushGap()
                 feedbackBlocks.add(block)
             }
-            else -> return null
+            else -> if (!currentText.appendDraftInline(part, currentMentions)) return null
         }
     }
     if (fileIndex != files.size) return null
@@ -272,17 +279,16 @@ internal fun handoffDraftContent(
             clips.addAll(ids.map(::voiceReference))
             return@mapNotNull null
         }
-        val target = part.mentionTarget()
-        if (target == null) {
-            if (part.stringField("type") == "text")
-                cursor += checkNotNull(part.stringField("text")).length
-            part
-        } else {
-            val label = target.displayToken()
-            mentions.add(ComposerInlineMention(cursor, cursor + label.length, target))
-            cursor += label.length
-            textDraftPart(label)
+        if (part.stringField("type") == "text") {
+            cursor += checkNotNull(part.stringField("text")).length
+            return@mapNotNull part
         }
+        val target = part.mentionTarget() ?: return@mapNotNull part
+        if (target is ComposerMentionTarget.Template && target.retired) return@mapNotNull null
+        val label = target.displayToken()
+        mentions.add(ComposerInlineMention(cursor, cursor + label.length, target))
+        cursor += label.length
+        textDraftPart(label)
     }
     return EditableDraftContent(layout.draftText(), ordinaryFiles + clips, layout, mentions)
 }

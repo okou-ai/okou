@@ -1692,13 +1692,8 @@ internal class ChatComposerOwner(
             }
         }
         val attachments = uploaded.filterNot { it.voice }.map { checkNotNull(it.reference) }
-        val hasPlainText = !entry.text.isBlankWebDraft()
-        val hasText =
-            hasPlainText ||
-                hasVoice ||
-                draft.mentions.isNotEmpty() ||
-                draft.hasFeedback ||
-                draft.hasStructuredContent
+        val hasBody = !entry.text.isBlankWebDraft() || draft.mentions.isNotEmpty()
+        val hasText = hasBody || hasVoice || draft.hasFeedback || draft.hasStructuredContent
         val structuredMessage =
             if (
                 hasVoice ||
@@ -1724,7 +1719,7 @@ internal class ChatComposerOwner(
                                     attachmentOnlyPrompt = AttachmentOnlyPrompt,
                                     hasVoice = hasVoice,
                                 )
-                            } else if (hasPlainText) composerPromptText(entry.text, draft.mentions)
+                            } else if (hasBody) composerPromptText(entry.text, draft.mentions)
                             else if (hasVoice) store.voicePrompt else AttachmentOnlyPrompt,
                         threadId = threadId,
                         clientEventId = eventId,
