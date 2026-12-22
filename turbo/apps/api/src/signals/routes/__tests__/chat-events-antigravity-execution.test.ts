@@ -67,10 +67,6 @@ const fixture = createChatEventsFixture(context);
 const firewall = createFirewallApi(context);
 const integrations = createBddIntegrationApi(context);
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
-const LOAD_CODE_ASSIST_URL =
-  /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:loadCodeAssist$/;
-const RETRIEVE_USER_QUOTA_SUMMARY_URL =
-  /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:retrieveUserQuotaSummary$/;
 
 const antigravityDeviceAuthApi = setupApp({
   context,
@@ -105,30 +101,6 @@ function mockGoogle() {
     }),
     http.get("https://www.googleapis.com/oauth2/v1/userinfo", () => {
       return HttpResponse.json({ id: "4242", email: "pilot@gmail.com" });
-    }),
-    http.post(LOAD_CODE_ASSIST_URL, () => {
-      return HttpResponse.json({
-        cloudaicompanionProject: "agy-project-1",
-        currentTier: { id: "standard-tier", name: "Standard" },
-        paidTier: { id: "g1-pro-tier", name: "Google AI Pro" },
-      });
-    }),
-    http.post(RETRIEVE_USER_QUOTA_SUMMARY_URL, () => {
-      return HttpResponse.json({
-        groups: [
-          {
-            displayName: "Gemini",
-            buckets: [
-              {
-                bucketId: "gemini-5h-primary",
-                window: "5h",
-                remainingFraction: 0.8,
-                resetTime: "2026-12-08T00:00:00Z",
-              },
-            ],
-          },
-        ],
-      });
     }),
   );
   return refreshes;

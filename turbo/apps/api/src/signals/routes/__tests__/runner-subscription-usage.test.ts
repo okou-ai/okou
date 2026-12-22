@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { antigravityDeviceAuthContract } from "@okouai/api-contracts/contracts/antigravity-device-auth";
+import { cronRefreshCodexTokensContract } from "@okouai/api-contracts/contracts/cron";
 import { featureSwitchesContract } from "@okouai/api-contracts/contracts/feature-switches";
 import {
   personalModelProviderAccountsByIdContract,
+  personalModelProvidersByTypeContract,
   personalModelProvidersMainContract,
 } from "@okouai/api-contracts/contracts/personal-model-providers";
 import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contracts/third-party-subscriptions";
@@ -20,12 +22,15 @@ import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { env, mockOptionalEnv } from "../../../lib/env";
+import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
-import { createDeferredPromise, settleIncludingAbort } from "../../utils";
+import { settleIncludingAbort } from "../../utils";
+import { cronRefreshCodexTokensRoutes } from "../cron-refresh-codex-tokens";
+import { meModelProvidersResetSubscriptionRoutes } from "../me-model-providers-reset-subscription";
+import { codexRefreshHandler } from "./helpers/codex-refresh";
 import { featureSwitchesRoutes } from "../feature-switches";
 import { antigravityDeviceAuthRoutes } from "../model-provider-device-auth";
 import { meModelProviderAccountRoutes } from "../me-model-provider-accounts";
@@ -39,6 +44,7 @@ import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import {
   createAuthDeviceApiActions,
   makeCodexAuthJson,
+  makeCodexJwt,
   mockCodexDeviceAuthProvider,
 } from "./helpers/api-bdd-auth-device";
 import { createChatCallbacksApi } from "./helpers/api-bdd-chat-callbacks";
@@ -72,6 +78,8 @@ const ANTIGRAVITY_QUOTA_SUMMARY_URL =
 
 const routes = Object.freeze([
   ...antigravityDeviceAuthRoutes,
+  ...cronRefreshCodexTokensRoutes,
+  ...meModelProvidersResetSubscriptionRoutes,
   ...featureSwitchesRoutes,
   ...meModelProvidersListRoutes,
   ...meThirdPartySubscriptionsListRoutes,
@@ -275,40 +283,32 @@ async function launchCodexRun(
   return { runId: launched.runId, execution };
 }
 
-function seedDirectCodexServer(start: number, expiryIso: string) {
-  let available = true;
-  server.use(
-    http.get(DIRECT_USAGE_URL, () => {
-      if (!available) {
-        return new HttpResponse(null, { status: 503 });
-      }
-      return HttpResponse.json({
-        plan_type: "team",
-        rate_limit: {
-          primary_window: {
-            used_percent: 10,
-            limit_window_seconds: FIVE_HOURS,
-            reset_at: Math.floor((start + 120_000) / 1000),
-          },
+function publishDetails(
+  token: string,
+  accountId: string,
+  observedAtMs: number,
+  expiry: string,
+) {
+  return publishUsage(token, {
+    accountId,
+    endpoint: "codex_reset_credits",
+    observedAtMs,
+    httpStatus: 200,
+    responseBody: JSON.stringify({
+      credits: [
+        {
+          status: "available",
+          expires_at: new Date(observedAtMs - 1000).toISOString(),
         },
-        credits: { unlimited: false, balance: "25.0" },
-        rate_limit_reset_credits: { available_count: 3 },
-      });
+        {
+          status: "used",
+          expires_at: new Date(observedAtMs + 1000).toISOString(),
+        },
+        { status: "available", expires_at: "2099-01-01T00:00:00Z" },
+        { status: "available", expires_at: expiry },
+      ],
     }),
-    http.get(DIRECT_DETAILS_URL, () => {
-      if (!available) {
-        return new HttpResponse(null, { status: 503 });
-      }
-      return HttpResponse.json({
-        credits: [{ status: "available", expires_at: expiryIso }],
-      });
-    }),
-  );
-  return {
-    disable: () => {
-      available = false;
-    },
-  };
+  });
 }
 
 describe("Passive MITM subscription usage webhook (Claude Code)", () => {
@@ -448,9 +448,13 @@ describe("Passive MITM subscription usage webhook (Claude Code)", () => {
       },
     });
     mockNow(start + FIVE_MINUTES_MS);
-    expect(
-      (await listSubscription(actor, accountId))?.subscriptionUsage,
-    ).toBeNull();
+    await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+      subscriptionUsageCachedAt: new Date(start).toISOString(),
+      subscriptionUsage: {
+        fiveHour: { remainingPercent: 100 },
+        weekly: { remainingPercent: 62.5 },
+      },
+    });
     expect(directReads).toBe(0);
   });
 
@@ -581,7 +585,554 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     clearMockNow();
   });
 
-  it("honors a host-observed Retry-After across heartbeats and automatic API reads", async () => {
+  it("merges concurrent Codex responses and expires the reported credit count without hiding quota", async () => {
+    const start = Date.UTC(2030, 6, 6);
+    mockNow(start);
+    const { actor, tokens } = await setupSubscriptionRunEnvironment();
+    const { providerId: accountId } = await createCodexAccount(
+      actor,
+      "ws-expiry",
+    );
+    const { execution, runId } = await launchCodexRun(
+      actor,
+      tokens,
+      "Observe both Codex responses",
+    );
+    const token = execution.firewallToken;
+    const expiry = new Date(start + 60_000).toISOString();
+    const summary = (count: number, observedAtMs = now()) => {
+      return publishUsage(token, {
+        accountId,
+        endpoint: "codex_usage",
+        observedAtMs,
+        httpStatus: 200,
+        responseBody: makeChatgptUsageJson({
+          baseMs: observedAtMs,
+          availableCount: count,
+          balance: 0,
+        }),
+      });
+    };
+    const results = await Promise.all([
+      summary(2),
+      publishDetails(token, accountId, start, expiry),
+    ]);
+    expect(
+      results.map((result) => {
+        return result.status;
+      }),
+    ).toStrictEqual(["published", "published"]);
+    await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+      subscriptionResetCredits: 2,
+      subscriptionResetCreditsNextExpiresAt: expiry,
+      subscriptionCredits: { balance: 0, unlimited: false },
+      subscriptionUsageCachedAt: new Date(start).toISOString(),
+    });
+    mockNow(start + 60_000);
+    const expired = await listSubscription(actor, accountId);
+    expect(expired?.subscriptionResetCredits).toBeUndefined();
+    expect(expired?.subscriptionResetCreditsNextExpiresAt).toBeNull();
+    expect(expired?.subscriptionUsage?.fiveHour?.usedPercent).toBe(45);
+    await expect(summary(1)).resolves.toStrictEqual({ status: "published" });
+    await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+      subscriptionResetCredits: 1,
+      subscriptionResetCreditsNextExpiresAt: null,
+    });
+    // The next pair can have the same capture time even when the summary
+    // reaches us first. Expiring the old date must not suppress the new one.
+    const nextExpiry = new Date(start + 61_000).toISOString();
+    await expect(
+      publishDetails(token, accountId, now(), nextExpiry),
+    ).resolves.toStrictEqual({ status: "published" });
+    await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+      subscriptionResetCredits: 1,
+      subscriptionResetCreditsNextExpiresAt: nextExpiry,
+    });
+    mockNow(start + 61_000);
+    // A later detail report alone cannot restore the now-expired count.
+    const laterExpiry = new Date(start + 3_600_000).toISOString();
+    await expect(
+      publishDetails(token, accountId, now(), laterExpiry),
+    ).resolves.toStrictEqual({ status: "published" });
+    const pendingSummary = await listSubscription(actor, accountId);
+    expect(pendingSummary?.subscriptionResetCredits).toBeUndefined();
+    expect(pendingSummary?.subscriptionResetCreditsNextExpiresAt).toBeNull();
+
+    // Details rolled over first. A summary from just before expiry still
+    // updates the quota, but cannot pair the old count with the new date.
+    const beforeExpiry = now() - 1;
+    await expect(summary(1, beforeExpiry)).resolves.toStrictEqual({
+      status: "published",
+    });
+    const delayed = await listSubscription(actor, accountId);
+    expect(delayed?.subscriptionUsageCachedAt).toBe(
+      new Date(beforeExpiry).toISOString(),
+    );
+    expect(delayed?.subscriptionResetCredits).toBeUndefined();
+    expect(delayed?.subscriptionResetCreditsNextExpiresAt).toBeNull();
+
+    await expect(summary(3)).resolves.toStrictEqual({ status: "published" });
+    await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+      subscriptionResetCredits: 3,
+      subscriptionResetCreditsNextExpiresAt: laterExpiry,
+    });
+    await expect(
+      publishUsage(token, {
+        accountId,
+        endpoint: "codex_reset_credits",
+        observedAtMs: now(),
+        httpStatus: 401,
+      }),
+    ).resolves.toStrictEqual({ status: "ignored" });
+    mockNow(start + 61_000 + FIVE_MINUTES_MS);
+    await expect(heartbeat({ runId, execution })).resolves.toStrictEqual({
+      ok: true,
+      fetchSubscriptionUsage: true,
+    });
+  });
+
+  it.each(["usage", "balance"])(
+    "keeps the latest Codex profile, quota and credits when %s arrives first",
+    async (first) => {
+      const start = Date.UTC(2030, 6, 8);
+      mockNow(start);
+      const { actor, tokens } = await setupSubscriptionRunEnvironment();
+      const { providerId: accountId } = await createCodexAccount(
+        actor,
+        "ws-profile",
+      );
+      const { execution } = await launchCodexRun(
+        actor,
+        tokens,
+        "Observe profile",
+      );
+      const token = execution.firewallToken;
+      const summary = (observedAtMs: number, responseBody: string) => {
+        return publishUsage(token, {
+          accountId,
+          endpoint: "codex_usage",
+          observedAtMs,
+          httpStatus: 200,
+          responseBody,
+        });
+      };
+
+      mockNow(start + 3000);
+      await summary(
+        now(),
+        JSON.stringify({ plan_type: "pro", workspace_name: "New workspace" }),
+      );
+      // The newer balance has no quota. Either order must preserve both.
+      const usage = () => {
+        return summary(
+          start + 1000,
+          makeChatgptUsageJson({
+            baseMs: start,
+            planType: "plus",
+            availableCount: 2,
+          }),
+        );
+      };
+      const balance = () => {
+        return summary(
+          start + 1500,
+          JSON.stringify({
+            plan_type: "plus",
+            credits: { unlimited: false, balance: "18.5" },
+            rate_limit_reset_credits: { available_count: 1 },
+          }),
+        );
+      };
+      const reports = first === "usage" ? [usage, balance] : [balance, usage];
+      for (const report of reports) {
+        await expect(report()).resolves.toStrictEqual({ status: "published" });
+      }
+      await expect(
+        summary(
+          start + 2000,
+          JSON.stringify({
+            plan_type: "plus",
+            workspace_name: "Old workspace",
+          }),
+        ),
+      ).resolves.toStrictEqual({ status: "ignored" });
+      await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+        planType: "pro",
+        workspaceName: "New workspace",
+        subscriptionUsageCachedAt: new Date(start + 1000).toISOString(),
+        subscriptionCredits: { balance: 18.5 },
+        subscriptionResetCredits: 1,
+      });
+
+      // The profile is newer than the expiry, but the count is older.
+      await publishDetails(
+        token,
+        accountId,
+        start,
+        new Date(start + 2000).toISOString(),
+      );
+      const expired = await listSubscription(actor, accountId);
+      expect(expired?.subscriptionResetCredits).toBeUndefined();
+      expect(expired?.subscriptionUsage?.fiveHour?.usedPercent).toBe(45);
+    },
+  );
+
+  it.each(["old", "new"])(
+    "retires the old count when %s credit details arrive first",
+    async (first) => {
+      const start = Date.UTC(2030, 6, 7);
+      mockNow(start);
+      const { actor, tokens } = await setupSubscriptionRunEnvironment();
+      const { providerId: accountId } = await createCodexAccount(
+        actor,
+        "ws-delayed-details",
+      );
+      const { execution } = await launchCodexRun(
+        actor,
+        tokens,
+        "Delayed details",
+      );
+      const token = execution.firewallToken;
+      const deadline = start + 1000;
+      const expiry = new Date(deadline).toISOString();
+      await publishUsage(token, {
+        accountId,
+        endpoint: "codex_usage",
+        observedAtMs: start,
+        httpStatus: 200,
+        responseBody: makeChatgptUsageJson({
+          baseMs: start,
+          availableCount: 2,
+        }),
+      });
+      mockNow(deadline);
+      const nextExpiry = new Date(deadline + 3_600_000).toISOString();
+      const oldDetails = () => {
+        return publishDetails(token, accountId, start, expiry);
+      };
+      const newDetails = () => {
+        return publishDetails(token, accountId, deadline, nextExpiry);
+      };
+      const reports =
+        first === "old" ? [oldDetails, newDetails] : [newDetails, oldDetails];
+      for (const report of reports) {
+        await report();
+      }
+      const expired = await listSubscription(actor, accountId);
+      expect(expired?.subscriptionResetCredits).toBeUndefined();
+      expect(expired?.subscriptionResetCreditsNextExpiresAt).toBeNull();
+      expect(expired?.subscriptionUsage?.fiveHour?.usedPercent).toBe(45);
+
+      // A credits-only summary can renew the count without changing the quota time.
+      await publishUsage(token, {
+        accountId,
+        endpoint: "codex_usage",
+        observedAtMs: deadline,
+        httpStatus: 200,
+        responseBody: JSON.stringify({
+          rate_limit_reset_credits: { available_count: 1 },
+        }),
+      });
+      await publishDetails(token, accountId, start + 1, expiry);
+      await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+        subscriptionResetCredits: 1,
+        subscriptionResetCreditsNextExpiresAt: nextExpiry,
+        subscriptionUsageCachedAt: new Date(start).toISOString(),
+      });
+    },
+  );
+
+  it.each(["account", "provider"])(
+    "invalidates usage but keeps the shared request interval after an ambiguous %s reset",
+    async (route) => {
+      const start = Date.UTC(2030, 6, 9);
+      mockNow(start);
+      const { actor, tokens } = await setupSubscriptionRunEnvironment();
+      const { providerId: accountId } = await createCodexAccount(
+        actor,
+        "ws-consume",
+      );
+      const run = await launchCodexRun(actor, tokens, "Publish before reset");
+      const grant = { ok: true, fetchSubscriptionUsage: true };
+      await expect(heartbeat(run)).resolves.toStrictEqual(grant);
+      const { execution } = run;
+      const expiry = new Date(now() + 3_600_000).toISOString();
+      await publishUsage(execution.firewallToken, {
+        accountId,
+        endpoint: "codex_usage",
+        observedAtMs: now(),
+        httpStatus: 200,
+        responseBody: makeChatgptUsageJson({ baseMs: now() }),
+      });
+      await publishDetails(execution.firewallToken, accountId, now(), expiry);
+      await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+        subscriptionResetCredits: 2,
+        subscriptionResetCreditsNextExpiresAt: expiry,
+      });
+      mockNow(start + 60_000);
+      server.use(
+        http.post(DIRECT_CONSUME_URL, () => {
+          return new HttpResponse(null, { status: 503 });
+        }),
+      );
+      const request = {
+        headers: userHeaders,
+        body: { idempotencyKey: randomUUID() },
+      };
+      const response =
+        route === "account"
+          ? await app()(
+              personalModelProviderAccountsByIdContract,
+            ).resetSubscriptionUsage({ ...request, params: { id: accountId } })
+          : await app()(
+              personalModelProvidersByTypeContract,
+            ).resetSubscriptionUsage({
+              ...request,
+              params: { type: "codex-oauth-token" },
+            });
+      expect(response.status).toBe(500);
+      const invalidated = await listSubscription(actor, accountId);
+      expect(invalidated).toMatchObject({
+        subscriptionResetCreditsNextExpiresAt: null,
+        subscriptionUsage: null,
+        subscriptionUsageCachedAt: null,
+        subscriptionNextResetAt: null,
+      });
+      expect(invalidated?.subscriptionResetCredits).toBeUndefined();
+
+      const other = await launchCodexRun(actor, tokens, "Run after reset");
+      mockNow(start + FIVE_MINUTES_MS - 1);
+      await expect(heartbeat(other)).resolves.toStrictEqual({ ok: true });
+      mockNow(start + FIVE_MINUTES_MS);
+      await expect(heartbeat(other)).resolves.toStrictEqual(grant);
+    },
+  );
+
+  it("honors Retry-After for automatic reads after a successful Codex reset", async () => {
+    const start = Date.UTC(2030, 6, 10);
+    mockNow(start);
+    const { actor, tokens } = await setupSubscriptionRunEnvironment();
+    const { providerId: accountId } = await createCodexAccount(
+      actor,
+      "ws-limited-reset",
+    );
+    const run = await launchCodexRun(actor, tokens, "Limited credit details");
+    const token = run.execution.firewallToken;
+    await publishUsage(token, {
+      accountId,
+      endpoint: "codex_usage",
+      observedAtMs: start,
+      httpStatus: 200,
+      responseBody: makeChatgptUsageJson({ baseMs: start, fiveHourUsed: 100 }),
+    });
+    await publishUsage(
+      token,
+      {
+        accountId,
+        endpoint: "codex_reset_credits",
+        observedAtMs: start,
+        httpStatus: 429,
+      },
+      "1800",
+    );
+    mockNow(start + 60_000);
+    server.use(
+      http.post(DIRECT_CONSUME_URL, () => {
+        return HttpResponse.json({ code: "reset" });
+      }),
+    );
+    mocks.clerk.session(actor.userId, actor.orgId, "org:admin");
+    await accept(
+      app()(personalModelProviderAccountsByIdContract).resetSubscriptionUsage({
+        headers: userHeaders,
+        params: { id: accountId },
+        body: { idempotencyKey: randomUUID() },
+      }),
+      [200],
+    );
+    await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
+    });
+    mockNow(start + 30 * 60_000 - 1);
+    await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+    mockNow(start + 30 * 60_000);
+    await expect(heartbeat(run)).resolves.toStrictEqual({
+      ok: true,
+      fetchSubscriptionUsage: true,
+    });
+  });
+
+  async function setupCodexRotation(expiresInSeconds: number) {
+    mockEnv("CRON_SECRET", "codex-cron-secret");
+    mockOptionalEnv("CODEX_OAUTH_CLIENT_ID", "codex-client-id");
+    const start = Date.UTC(2030, 6, 5);
+    mockNow(start);
+    const { actor, tokens } = await setupSubscriptionRunEnvironment();
+    const refreshToken = `rt_${randomUUID()}`;
+    const expSeconds = Math.floor(start / 1000) + expiresInSeconds;
+    const { providerId: accountId } = await runsApi.createPersonalModelProvider(
+      actor,
+      {
+        type: "codex-oauth-token",
+        authMethod: "auth_json",
+        secrets: {
+          CODEX_AUTH_JSON: makeCodexAuthJson({
+            accountId: "ws-rotate",
+            accessTokenExpiresAt: expSeconds,
+            refreshToken,
+          }),
+        },
+      },
+    );
+    const run = await launchCodexRun(actor, tokens, "Rotate the Codex token");
+    let calls = 0;
+    server.use(
+      codexRefreshHandler([refreshToken], () => {
+        calls += 1;
+        return calls === 1
+          ? new HttpResponse(null, { status: 503 })
+          : HttpResponse.json({
+              access_token: makeCodexJwt({ exp: expSeconds, jti: "rotated" }),
+              refresh_token: "rt_rotated",
+              expires_in: 7 * 24 * 3600,
+            });
+      }),
+    );
+    const refresh = async () => {
+      await accept(
+        app()(cronRefreshCodexTokensContract).refresh({
+          headers: { authorization: "Bearer codex-cron-secret" },
+        }),
+        [200],
+      );
+      return calls;
+    };
+    return { start, accountId, run, refresh };
+  }
+
+  it("ignores a delayed Codex 401 after a newer profile-only usage response", async () => {
+    const { start, accountId, run, refresh } = await setupCodexRotation(WEEK);
+    const token = run.execution.firewallToken;
+    mockNow(start + 2000);
+    await expect(
+      publishUsage(token, {
+        accountId,
+        endpoint: "codex_usage",
+        observedAtMs: now(),
+        httpStatus: 200,
+        responseBody: JSON.stringify({ plan_type: "pro" }),
+      }),
+    ).resolves.toStrictEqual({ status: "published" });
+    const delayed = await publishUsage(token, {
+      accountId,
+      endpoint: "codex_usage",
+      observedAtMs: start + 1000,
+      httpStatus: 401,
+    });
+    mockNow(start + FIVE_MINUTES_MS);
+    await expect(refresh()).resolves.toBe(0);
+    await expect(heartbeat(run)).resolves.toStrictEqual({
+      ok: true,
+      fetchSubscriptionUsage: true,
+    });
+    expect(delayed.status).toBe("ignored");
+  });
+
+  it("hands a host-observed 401 to scheduled token rotation and clears the cooldown only after recovery", async () => {
+    const { start, accountId, run, refresh } = await setupCodexRotation(WEEK);
+    await expect(refresh()).resolves.toBe(0);
+    await expect(
+      publishUsage(run.execution.firewallToken, {
+        accountId,
+        endpoint: "codex_usage",
+        observedAtMs: now(),
+        httpStatus: 401,
+      }),
+    ).resolves.toStrictEqual({ status: "auth_rejected" });
+    mockNow(start + FIVE_MINUTES_MS);
+    await expect(refresh()).resolves.toBe(1);
+    await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+    mockNow(start + 2 * FIVE_MINUTES_MS);
+    await expect(refresh()).resolves.toBe(2);
+    await expect(heartbeat(run)).resolves.toStrictEqual({
+      ok: true,
+      fetchSubscriptionUsage: true,
+    });
+  });
+
+  it.each([
+    { statuses: [429] },
+    { statuses: [401, 429] },
+    { statuses: [429, 401] },
+  ])(
+    "keeps Retry-After across scheduled Codex rotation after $statuses",
+    async ({ statuses }) => {
+      // This token enters the 24-hour rotation horizon at the first cron tick.
+      const { start, accountId, run, refresh } = await setupCodexRotation(
+        24 * 3600 + 300,
+      );
+      const grant = { ok: true, fetchSubscriptionUsage: true };
+      await expect(heartbeat(run)).resolves.toStrictEqual(grant);
+      for (const status of statuses) {
+        const report = await publishUsage(
+          run.execution.firewallToken,
+          {
+            accountId,
+            endpoint: status === 429 ? "codex_reset_credits" : "codex_usage",
+            observedAtMs: now(),
+            httpStatus: status,
+          },
+          status === 429 ? "1800" : undefined,
+        );
+        expect(report.status).toBe(
+          status === 429 ? "published" : "auth_rejected",
+        );
+      }
+      mockNow(start + FIVE_MINUTES_MS);
+      await expect(refresh()).resolves.toBe(1);
+      await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+      mockNow(start + 2 * FIVE_MINUTES_MS);
+      await expect(refresh()).resolves.toBe(2);
+      await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+      mockNow(start + 30 * 60_000 - 1);
+      await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+      mockNow(start + 30 * 60_000);
+      await expect(heartbeat(run)).resolves.toStrictEqual(grant);
+    },
+  );
+
+  it("honors a Retry-After that arrives just after Codex token rotation", async () => {
+    const { start, accountId, run, refresh } = await setupCodexRotation(
+      24 * 3600 + 300,
+    );
+    mockNow(start + FIVE_MINUTES_MS);
+    await expect(refresh()).resolves.toBe(1);
+    mockNow(start + 2 * FIVE_MINUTES_MS);
+    const observedAtMs = now() - 1000;
+    await expect(refresh()).resolves.toBe(2);
+    await publishUsage(
+      run.execution.firewallToken,
+      {
+        accountId,
+        endpoint: "codex_reset_credits",
+        observedAtMs,
+        httpStatus: 429,
+      },
+      "1800",
+    );
+
+    await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+    mockNow(observedAtMs + 30 * 60_000 - 1);
+    await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+    mockNow(observedAtMs + 30 * 60_000);
+    await expect(heartbeat(run)).resolves.toStrictEqual({
+      ok: true,
+      fetchSubscriptionUsage: true,
+    });
+  });
+
+  it("honors a host-observed Retry-After across heartbeats and snapshot reads", async () => {
     const start = Date.UTC(2030, 6, 2);
     mockNow(start);
     const { actor, tokens } = await setupSubscriptionRunEnvironment();
@@ -597,7 +1148,6 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     const other = await launchCodexRun(actor, tokens, "Overlapping CLI read");
     const grant = { ok: true, fetchSubscriptionUsage: true };
     await expect(heartbeat(run)).resolves.toStrictEqual(grant);
-    calls = 0;
 
     const report = async (retryAfter: string) => {
       const res = await publishUsage(
@@ -635,92 +1185,60 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     await expect(report("60")).resolves.toBe("ignored");
     await listSubscription(actor, account.providerId);
     expect(calls).toBe(0);
-    // A forced read may bypass the deadline. A 429 without a retry hint
-    // must not replace the remaining 25 minutes with the one-minute floor.
-    server.use(
-      http.get(DIRECT_USAGE_URL, () => {
-        calls += 1;
-        return new HttpResponse(null, { status: 429 });
-      }),
-    );
     await listSubscription(actor, account.providerId, true);
-    expect(calls).toBe(1);
+    expect(calls).toBe(0);
     mockNow(throttledAt + 30 * 60_000 - 1);
     await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
     await listSubscription(actor, account.providerId);
-    expect(calls).toBe(1);
+    expect(calls).toBe(0);
     mockNow(throttledAt + 30 * 60_000);
     await expect(heartbeat(run)).resolves.toStrictEqual(grant);
   });
 
-  it.each([
-    { manual: true, status: 429 },
-    { manual: true, status: 503 },
-    { manual: true, status: 200 },
-    { manual: false, status: 200 },
-  ])(
-    "only a successful manual read clears an overlapping host limit (manual=$manual, status=$status)",
-    async ({ manual, status }) => {
-      const start = Date.UTC(2030, 6, 2);
-      mockNow(start);
-      const { actor, tokens } = await setupSubscriptionRunEnvironment();
-      server.use(
-        http.get(DIRECT_USAGE_URL, () => {
-          return new HttpResponse(null, { status: 503 });
-        }),
-      );
-      const account = await createCodexAccount(actor, "ws-overlap");
-      const run = await launchCodexRun(
-        actor,
-        tokens,
-        "Overlapping quota reads",
-      );
-      const entered = createDeferredPromise<void>(context.signal);
-      const release = createDeferredPromise<void>(context.signal);
-      server.use(
-        http.get(DIRECT_USAGE_URL, async () => {
-          entered.resolve();
-          await release.promise;
-          return new HttpResponse(
-            status === 200 ? makeChatgptUsageJson({ baseMs: start }) : null,
-            { status },
-          );
-        }),
-      );
-      const read = listSubscription(actor, account.providerId, manual);
-      await entered.promise;
-      mockNow(start + 1000);
-      const report = await publishUsage(
-        run.execution.firewallToken,
-        {
-          accountId: account.providerId,
-          endpoint: "codex_usage",
-          observedAtMs: now(),
-          httpStatus: 429,
-        },
-        "1800",
-      );
-      release.resolve();
-      const result = await read;
-      expect(report.status).toBe("published");
-      if (status === 200) {
-        expect(result?.subscriptionUsage?.fiveHour?.usedPercent).toBe(45);
-      }
-      const due =
-        manual && status === 200
-          ? start + FIVE_MINUTES_MS
-          : start + 1000 + 30 * 60_000;
-      mockNow(due - 1);
-      await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
-      mockNow(due);
-      await expect(heartbeat(run)).resolves.toStrictEqual({
-        ok: true,
-        fetchSubscriptionUsage: true,
-      });
-    },
-  );
+  it("honors a delayed Codex details rate limit after a zero reset count", async () => {
+    const start = Date.UTC(2030, 6, 8);
+    mockNow(start);
+    const { actor, tokens } = await setupSubscriptionRunEnvironment();
+    const { providerId: accountId } = await createCodexAccount(
+      actor,
+      "ws-throttled-details",
+    );
+    const run = await launchCodexRun(actor, tokens, "Throttled details");
+    const token = run.execution.firewallToken;
+    const grant = { ok: true, fetchSubscriptionUsage: true };
+    await expect(heartbeat(run)).resolves.toStrictEqual(grant);
 
-  it("shares a failed refresh cooldown across concurrent runs and automatic API reads", async () => {
+    // The summary finished later, but its webhook arrived first.
+    const limitedAt = start + 1000;
+    mockNow(limitedAt + 5);
+    await publishUsage(token, {
+      accountId,
+      endpoint: "codex_usage",
+      observedAtMs: now(),
+      httpStatus: 200,
+      responseBody: makeChatgptUsageJson({ baseMs: now(), availableCount: 0 }),
+    });
+    await publishUsage(
+      token,
+      {
+        accountId,
+        endpoint: "codex_reset_credits",
+        observedAtMs: limitedAt,
+        httpStatus: 429,
+      },
+      "1800",
+    );
+    await expect(listSubscription(actor, accountId)).resolves.toMatchObject({
+      subscriptionResetCredits: 0,
+      subscriptionUsage: { fiveHour: { usedPercent: 45 } },
+    });
+    mockNow(limitedAt + 30 * 60_000 - 1);
+    await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+    mockNow(limitedAt + 30 * 60_000);
+    await expect(heartbeat(run)).resolves.toStrictEqual(grant);
+  });
+
+  it("shares a Guest cooldown across concurrent runs even if a request fails", async () => {
     const start = Date.UTC(2030, 6, 2);
     mockNow(start);
     const { actor, tokens } = await setupSubscriptionRunEnvironment();
@@ -734,7 +1252,6 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     const account = await createCodexAccount(actor, "ws-shared");
     const first = await launchCodexRun(actor, tokens, "Shared account first");
     const second = await launchCodexRun(actor, tokens, "Shared account second");
-    calls = 0;
     const results = await Promise.all([heartbeat(first), heartbeat(second)]);
     expect(results).toStrictEqual(
       expect.arrayContaining([
@@ -747,29 +1264,10 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     await listSubscription(actor, account.providerId);
     expect(calls).toBe(0);
     await listSubscription(actor, account.providerId, true);
-    expect(calls).toBe(1);
+    expect(calls).toBe(0);
     mockNow(start + FIVE_MINUTES_MS);
     await listSubscription(actor, account.providerId);
-    expect(calls).toBe(2);
-    await expect(heartbeat(second)).resolves.toStrictEqual({ ok: true });
-    // The automatic cooldown has expired, but a manual read can still own
-    // this account. A failed manual read does not take a new automatic slot.
-    mockNow(start + 2 * FIVE_MINUTES_MS);
-    const entered = createDeferredPromise<void>(context.signal);
-    const release = createDeferredPromise<void>(context.signal);
-    server.use(
-      http.get(DIRECT_USAGE_URL, async () => {
-        entered.resolve();
-        await release.promise;
-        return new HttpResponse(null, { status: 503 });
-      }),
-    );
-    const manual = listSubscription(actor, account.providerId, true);
-    await entered.promise;
-    const duringRead = await heartbeat(first);
-    release.resolve();
-    await manual;
-    expect(duringRead).toStrictEqual({ ok: true });
+    expect(calls).toBe(0);
     await expect(heartbeat(second)).resolves.toStrictEqual({
       ok: true,
       fetchSubscriptionUsage: true,
@@ -854,6 +1352,33 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
         }),
       ).resolves.toStrictEqual({ status: "ignored" });
 
+      await expect(
+        publishDetails(
+          execution.firewallToken,
+          accountB.id,
+          now(),
+          new Date(start + 60_000).toISOString(),
+        ),
+      ).resolves.toStrictEqual({ status: "ignored" });
+      await expect(
+        publishUsage(onB.execution.firewallToken, {
+          accountId: accountB.id,
+          endpoint: "codex_usage",
+          observedAtMs: now(),
+          httpStatus: 200,
+          responseBody: JSON.stringify({
+            credits: { unlimited: true },
+            rate_limit_reset_credits: { available_count: 2 },
+            rate_limit: {
+              primary_window: {
+                used_percent: 25,
+                limit_window_seconds: FIVE_HOURS,
+              },
+            },
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "published" });
+
       // Run bound to A publishes strictly to A.
       await expect(
         publishUsage(execution.firewallToken, {
@@ -868,6 +1393,22 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
           }),
         }),
       ).resolves.toStrictEqual({ status: "published" });
+
+      await expect(
+        listSubscription(actor, accountA.providerId, true),
+      ).resolves.toMatchObject({
+        isActive: false,
+        subscriptionCredits: { balance: 18.5, unlimited: false },
+      });
+      await expect(
+        listSubscription(actor, accountB.id, true),
+      ).resolves.toMatchObject({
+        isActive: true,
+        subscriptionCredits: { balance: null, unlimited: true },
+        subscriptionUsage: { fiveHour: { remainingPercent: 75 } },
+        subscriptionResetCredits: 2,
+        subscriptionResetCreditsNextExpiresAt: null,
+      });
 
       // After completion, even a newer observation for A is ignored.
       await webhooks.requestAgentComplete(
@@ -889,7 +1430,7 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
   );
 
   it(
-    "populates fresh cache passively across runs, falls back to direct reads after TTL, and enforces 401 cooldown",
+    "keeps observed usage across runs and cooldowns until each window resets",
     { timeout: TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const start = Date.UTC(2030, 6, 2, 10, 0, 0);
@@ -897,33 +1438,15 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       const { actor, tokens } = await setupSubscriptionRunEnvironment();
 
       let directCalls = 0;
-      let directSucceeds = false;
       server.use(
-        http.get(DIRECT_USAGE_URL, () => {
-          directCalls += 1;
-          if (!directSucceeds) {
-            return HttpResponse.json({}, { status: 500 });
-          }
-          return HttpResponse.json({
-            plan_type: "pro",
-            rate_limit: {
-              primary_window: {
-                used_percent: 22,
-                limit_window_seconds: FIVE_HOURS,
-                reset_at: Math.floor((now() + 3_600_000) / 1000),
-              },
-            },
-            credits: { unlimited: false, balance: "10.0" },
-            rate_limit_reset_credits: { available_count: 1 },
+        ...[DIRECT_USAGE_URL, DIRECT_DETAILS_URL].map((url) => {
+          return http.get(url, () => {
+            directCalls += 1;
+            return new HttpResponse(null, { status: 503 });
           });
         }),
-        http.get(DIRECT_DETAILS_URL, () => {
-          return HttpResponse.json({ credits: [] });
-        }),
       );
-
       const account = await createCodexAccount(actor, "ws-passive-push");
-      directCalls = 0;
 
       // Personal Codex runs carry subscriptionUsageIdentity.
       const run1 = await launchCodexRun(actor, tokens, "First Codex run");
@@ -962,13 +1485,17 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       expect(item?.subscriptionUsage?.fiveHour?.usedPercent).toBe(45);
       expect(item?.subscriptionResetCredits).toBe(2);
 
-      // After 5m TTL, a stale list read falls back directly to the upstream API.
       mockNow(start + FIVE_MINUTES_MS + 1000);
-      directSucceeds = true;
-      directCalls = 0;
-      const directAfterTtl = await listSubscription(actor, account.providerId);
-      expect(directCalls).toBe(1);
-      expect(directAfterTtl?.subscriptionUsage?.fiveHour?.usedPercent).toBe(22);
+      await expect(
+        listSubscription(actor, account.providerId, true),
+      ).resolves.toMatchObject({
+        subscriptionUsage: {
+          fiveHour: { usedPercent: 45 },
+          weekly: { usedPercent: 20 },
+        },
+        subscriptionUsageCachedAt: new Date(start).toISOString(),
+      });
+      expect(directCalls).toBe(0);
 
       // A short rate limit must not mask a subsequent credential rejection.
       mockNow(start + FIVE_MINUTES_MS + 1500);
@@ -1011,23 +1538,31 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
           ?.subscriptionResetCredits,
       ).toBe(4);
       mockNow(start + 2 * FIVE_MINUTES_MS + 3000);
-      directCalls = 0;
       const duringCooldown = await listSubscription(actor, account.providerId);
       await expect(heartbeat(run2)).resolves.toStrictEqual({ ok: true });
       expect(directCalls).toBe(0);
-      expect(duringCooldown?.subscriptionUsage).toBeNull();
+      expect(duringCooldown?.subscriptionUsage?.fiveHour?.usedPercent).toBe(45);
 
-      // After 60m cooldown expires, direct list reads resume.
-      directCalls = 0;
       mockNow(start + 70 * 60_000);
-      const directAfterCooldown = await listSubscription(
-        actor,
-        account.providerId,
-      );
-      expect(directCalls).toBe(1);
-      expect(
-        directAfterCooldown?.subscriptionUsage?.fiveHour?.usedPercent,
-      ).toBe(22);
+      await expect(heartbeat(run2)).resolves.toStrictEqual({
+        ok: true,
+        fetchSubscriptionUsage: true,
+      });
+      await expect(
+        listSubscription(actor, account.providerId),
+      ).resolves.toMatchObject({
+        subscriptionUsage: { fiveHour: null, weekly: { usedPercent: 20 } },
+        subscriptionUsageCachedAt: new Date(start).toISOString(),
+      });
+      mockNow(start + 3 * 24 * 3_600_000);
+      await expect(
+        listSubscription(actor, account.providerId),
+      ).resolves.toMatchObject({
+        subscriptionUsage: null,
+        subscriptionUsageCachedAt: null,
+        subscriptionNextResetAt: null,
+      });
+      expect(directCalls).toBe(0);
     },
   );
 
@@ -1040,22 +1575,12 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       const { actor, tokens } = await setupSubscriptionRunEnvironment();
 
       const initialExpiryIso = new Date(start + 7_200_000).toISOString();
-      const upstream = seedDirectCodexServer(start, initialExpiryIso);
       const account = await createCodexAccount(actor, "ws-host-validation");
-      await expect(
-        listSubscription(actor, account.providerId),
-      ).resolves.toMatchObject({
-        planType: "team",
-        subscriptionResetCredits: 3,
-        subscriptionResetCreditsNextExpiresAt: initialExpiryIso,
-      });
-
       const { execution } = await launchCodexRun(
         actor,
         tokens,
         "Validation run",
       );
-      upstream.disable();
 
       let t = start + 121_000;
       mockNow(t);
@@ -1113,7 +1638,21 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
         ).resolves.toStrictEqual({ status: "ignored" });
       }
 
-      // Valid 200 with available_count>0 updates windows/plan/credits and preserves expiry.
+      // Details may arrive first and must not advance the quota watermark.
+      await expect(
+        publishDetails(
+          execution.firewallToken,
+          account.providerId,
+          t,
+          initialExpiryIso,
+        ),
+      ).resolves.toStrictEqual({ status: "published" });
+      await expect(
+        listSubscription(actor, account.providerId),
+      ).resolves.toMatchObject({
+        subscriptionUsageCachedAt: null,
+        subscriptionResetCreditsNextExpiresAt: null,
+      });
       await expect(
         publishUsage(execution.firewallToken, {
           accountId: account.providerId,
@@ -1147,6 +1686,33 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
         subscriptionUsage: { fiveHour: { usedPercent: 65 } },
         subscriptionResetCredits: 2,
         subscriptionResetCreditsNextExpiresAt: initialExpiryIso,
+      });
+
+      await expect(
+        publishDetails(
+          execution.firewallToken,
+          account.providerId,
+          t - 1,
+          new Date(t + 2000).toISOString(),
+        ),
+      ).resolves.toStrictEqual({ status: "ignored" });
+      for (const responseBody of ["invalid", "{}", '{"credits":{}}']) {
+        await expect(
+          publishUsage(execution.firewallToken, {
+            accountId: account.providerId,
+            endpoint: "codex_reset_credits",
+            observedAtMs: t + 1,
+            httpStatus: 200,
+            responseBody,
+          }),
+        ).resolves.toStrictEqual({ status: "ignored" });
+      }
+      await expect(
+        listSubscription(actor, account.providerId),
+      ).resolves.toMatchObject({
+        subscriptionResetCredits: 2,
+        subscriptionResetCreditsNextExpiresAt: initialExpiryIso,
+        subscriptionUsageCachedAt: new Date(t).toISOString(),
       });
 
       // available_count === 0 clears stale expiry.
@@ -1203,7 +1769,6 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       const { actor, tokens } = await setupSubscriptionRunEnvironment();
 
       const futureExpiry = new Date(start + 7_200_000).toISOString();
-      const upstream = seedDirectCodexServer(start, futureExpiry);
       server.use(
         http.post(DIRECT_CONSUME_URL, () => {
           return HttpResponse.json({ code: "reset" });
@@ -1211,20 +1776,47 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       );
 
       const account = await createCodexAccount(actor, "ws-race-guards");
+      const { execution } = await launchCodexRun(
+        actor,
+        tokens,
+        "Race guards run",
+      );
+      // The summary can also arrive first.
+      await expect(
+        publishUsage(execution.firewallToken, {
+          accountId: account.providerId,
+          endpoint: "codex_usage",
+          observedAtMs: start,
+          httpStatus: 200,
+          responseBody: makeChatgptUsageJson({
+            baseMs: start,
+            balance: 25,
+            availableCount: 3,
+          }),
+        }),
+      ).resolves.toStrictEqual({ status: "published" });
+      await expect(
+        listSubscription(actor, account.providerId),
+      ).resolves.toMatchObject({
+        subscriptionResetCredits: 3,
+        subscriptionResetCreditsNextExpiresAt: null,
+      });
+      await expect(
+        publishDetails(
+          execution.firewallToken,
+          account.providerId,
+          start,
+          futureExpiry,
+        ),
+      ).resolves.toStrictEqual({ status: "published" });
       await expect(
         listSubscription(actor, account.providerId),
       ).resolves.toMatchObject({
         subscriptionCredits: { unlimited: false, balance: 25 },
         subscriptionResetCredits: 3,
         subscriptionResetCreditsNextExpiresAt: futureExpiry,
+        subscriptionUsageCachedAt: new Date(start).toISOString(),
       });
-
-      const { execution } = await launchCodexRun(
-        actor,
-        tokens,
-        "Race guards run",
-      );
-      upstream.disable();
 
       // 1. Metadata-only publish with credits + resetCredits > 0 updates both and keeps expiry.
       let t = start + 121_000;
@@ -1328,6 +1920,14 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
             fiveHourUsed: 95,
           }),
         }),
+      ).resolves.toStrictEqual({ status: "ignored" });
+      await expect(
+        publishDetails(
+          execution.firewallToken,
+          account.providerId,
+          beforeResetMs,
+          futureExpiry,
+        ),
       ).resolves.toStrictEqual({ status: "ignored" });
 
       // Post-reset observation succeeds.
@@ -1584,38 +2184,15 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
       const { actor, tokens } = await setupAntigravityRunEnvironment();
 
       let directCalls = 0;
-      let directSucceeds = false;
       const resetAt = new Date(start + 3 * 3_600_000).toISOString();
       server.use(
-        http.post(ANTIGRAVITY_LOAD_CODE_ASSIST_URL, () => {
-          directCalls += 1;
-          if (!directSucceeds) {
-            return HttpResponse.json({}, { status: 500 });
-          }
-          return HttpResponse.json({
-            cloudaicompanionProject: "agy-project-1",
-            paidTier: { id: "free-tier", name: "Free" },
-          });
-        }),
-        http.post(ANTIGRAVITY_QUOTA_SUMMARY_URL, () => {
-          directCalls += 1;
-          if (!directSucceeds) {
-            return HttpResponse.json({}, { status: 500 });
-          }
-          return HttpResponse.json({
-            groups: [
-              {
-                displayName: "Gemini",
-                buckets: [
-                  {
-                    bucketId: "gemini-5h-direct",
-                    window: "5h",
-                    remainingFraction: 0.25,
-                    resetTime: new Date(now() + 3_600_000).toISOString(),
-                  },
-                ],
-              },
-            ],
+        ...[
+          ANTIGRAVITY_LOAD_CODE_ASSIST_URL,
+          ANTIGRAVITY_QUOTA_SUMMARY_URL,
+        ].map((url) => {
+          return http.post(url, () => {
+            directCalls += 1;
+            return new HttpResponse(null, { status: 503 });
           });
         }),
       );
@@ -1624,7 +2201,6 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
         googleId: "agy-order-1",
         email: "order@gmail.com",
       });
-      directCalls = 0;
 
       // Personal Antigravity runs allow quota summary requests under antigravity:cloud-code.
       const run1 = await launchAntigravityRun(
@@ -1874,7 +2450,7 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
         }),
       ).resolves.toStrictEqual({ status: "ignored" });
 
-      // 200 load_code_assist during 60m 403 cooldown updates planType WITHOUT clearing usageRetryAfterMs or cached quota.
+      // A successful plan update keeps both the 403 cooldown and cached quota.
       t += 1000;
       mockNow(t);
       await expect(
@@ -1897,7 +2473,7 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
         subscriptionUsage: { fiveHour: { usedPercent: 20 } },
       });
 
-      // Even after 5m TTL, cooldown suppresses direct list reads.
+      // The collection cooldown does not hide the last measured quota.
       t += FIVE_MINUTES_MS + 10_000;
       mockNow(t);
       const staleDuringCooldown = await listSubscription(actor, accountId);
@@ -1905,7 +2481,7 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
       expect(directCalls).toBe(0);
       expect(staleDuringCooldown).toMatchObject({
         planType: "ultra",
-        subscriptionUsage: null,
+        subscriptionUsage: { fiveHour: { usedPercent: 20 } },
       });
 
       // A plan update must retain the fact that a 403 was already recorded.
@@ -1919,14 +2495,18 @@ describe("Passive MITM subscription usage webhook (Antigravity)", () => {
       ).resolves.toStrictEqual({ status: "ignored" });
       mockNow(authRetryAt - 1);
       await expect(heartbeat(run1)).resolves.toStrictEqual({ ok: true });
-      directSucceeds = true;
       mockNow(authRetryAt);
-      const directAfterCooldown = await listSubscription(actor, accountId);
-      expect(directCalls).toBe(2);
-      expect(directAfterCooldown).toMatchObject({
-        planType: "free",
-        subscriptionUsage: { fiveHour: { usedPercent: 75 } },
+      await expect(heartbeat(run1)).resolves.toStrictEqual({
+        ok: true,
+        fetchSubscriptionUsage: true,
       });
+      await expect(
+        listSubscription(actor, accountId, true),
+      ).resolves.toMatchObject({
+        planType: "ultra",
+        subscriptionUsage: { fiveHour: { usedPercent: 20 } },
+      });
+      expect(directCalls).toBe(0);
     },
   );
 

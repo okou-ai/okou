@@ -96,18 +96,22 @@ heading).
     Snackbar for browser launch failures and allow restarting expired
     authorization for each provider.
 - **Quota windows:** Determinate `4dp` Material 3 `LinearProgressIndicator`
-  (`Primary` fill / `SecondaryContainer` track) with tabular percentage and
-  renewal time in `bodyMedium` (single window full width; multiple windows in
-  two columns with an odd trailing window full-width, stacking vertically at
-  narrow width or large text). Show overall shorter + weekly windows (a zero
-  overall weekly window implies `0%` in shorter and model-scoped weekly
-  windows, while a zero model-scoped weekly window leaves overall windows
-  intact; model-scoped windows display `%1$s weekly quota`). Show
-  `Quota temporarily unavailable` when missing (reserving `0%` for confirmed
-  zero) and display provider credits using
+  (`Primary` fill / `SecondaryContainer` track) with tabular remaining percentage
+  (`%1$s left`) and renewal time in `bodyMedium`. Use full width for a single
+  window or an odd trailing window. In two columns, place the percentage
+  below the quota label so the two do not compete for width. Stack windows
+  vertically at narrow width or large text. When the overall weekly quota
+  reaches zero, show `0%` for shorter and model-scoped weekly windows too.
+  A zero model-scoped weekly quota leaves overall windows intact. Use
+  `%1$s weekly quota` for each model and `Quota temporarily unavailable`
+  for missing data. Show the last Run observation time once below measured
+  windows, before the separate credit and reset details. Settings
+  reads the latest snapshot, and each window drops out at its reset on the
+  next read. Display provider credits using
   [read-only detail cards](../shared/components.md#read-only-detail-cards).
 - **Usage resets:** For eligible healthy accounts with `>= 1` remaining reset
-  credit, show `Resets available`, aligned count, tabular expiration time
+  credit, separate the action area with an inset divider and show
+  `Resets available`, aligned count, tabular expiration time
   (`Error` Medium when `<= 24h` remain, `OnSurfaceVariant` beyond `24h` per
   [color exceptions](../shared/foundations.md#color-exceptions)), and a
   `TextButton` `Reset usage` inside the details region (both active and standby
@@ -168,8 +172,9 @@ Settings Overview, hide the row, and focus `Model accounts`).
   synchronization across account changes and cold start.
 - Verify Model accounts switching spinner, hidden-identity TalkBack labels,
   10-account limit state, authorization flows (`Try again` / `Restart sign-in`
-  on expiry/rejection), weekly quota propagation, `< 24h` reset expiry `Error`
-  highlight, and idempotent reset confirmation.
+  on expiry/rejection), paired and stacked remaining percentages, the quota
+  timestamp without credit details, weekly quota propagation, reset expiry
+  `Error` highlight at `<= 24h`, and idempotent reset confirmation.
 - Verify Model usage chart scrubbing/keyboard selection, `By model` highlight
   toggle, pause/return Snackbar clearing, empty states, and `320dp` / `200%`
   layout in light and dark themes.

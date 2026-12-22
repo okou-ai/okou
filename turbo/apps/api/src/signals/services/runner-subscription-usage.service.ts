@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import type {
   WebhookSubscriptionUsageRequest,
   WebhookSubscriptionUsageResponse,
@@ -13,29 +12,27 @@ import { now } from "../../lib/time";
 import type { FirewallAuth } from "../../types/auth";
 import { db$, writeDb$ } from "../external/db";
 import {
-  AntigravityCloudCodeForbiddenError,
   parseAntigravityCloudCodeForbiddenReason,
   parseAntigravityLoadCodeAssistJson,
   parseAntigravityQuotaSummaryJson,
 } from "./antigravity-usage.service";
 import { parseClaudeCodeUsageResponseJson } from "./claude-code-usage.service";
+import { parseCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 import { parseCodexUsageResponseJson } from "./codex-usage.service";
 import {
   activeUsageBackoff,
-  usageAuthBackoff,
+  usageAuthRetryAfterMs,
   usageRateLimitRetryAfterMs,
 } from "./subscription-usage-backoff";
 import { connectedPersonalAccounts } from "./model-provider-account.service";
 import {
-  SUBSCRIPTION_USAGE_CACHE_TTL_MS,
-  readInProgress,
-  storedSubscription,
   subscriptionCacheUpdate,
   type ObservedSubscription,
 } from "./subscription-usage-cache";
 
 const L = logger("runner-subscription-usage.service");
 
+const GUEST_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 const MAX_OBSERVATION_AGE_MS = 5 * 60 * 1000;
 const MAX_FUTURE_CLOCK_SKEW_MS = 60_000;
 // Bounded retry handles concurrent startup webhooks (e.g. repeated
@@ -53,12 +50,12 @@ const ENDPOINT_PROVIDER_TYPES: Readonly<
 > = {
   claude_code_usage: "claude-code-oauth-token",
   codex_usage: "codex-oauth-token",
+  codex_reset_credits: "codex-oauth-token",
   antigravity_load_code_assist: "antigravity",
   antigravity_quota_summary: "antigravity",
 };
 
 type AccountRow = typeof modelProviderAccounts.$inferSelect;
-type FreshnessScope = "quota" | "metadata" | "both";
 
 interface EligibleRunScope {
   readonly orgId: string;
@@ -84,7 +81,7 @@ export const claimRunSubscriptionUsage$ = command(
     const db = set(writeDb$);
     const cache = modelProviderAccounts.subscriptionUsageCache;
     const cachedAt = modelProviderAccounts.subscriptionUsageCachedAt;
-    const cutoff = nowMs - SUBSCRIPTION_USAGE_CACHE_TTL_MS;
+    const cutoff = nowMs - GUEST_REFRESH_INTERVAL_MS;
     const due = db
       .select({ id: modelProviderAccounts.id })
       .from(modelProviderAccounts)
@@ -96,7 +93,7 @@ export const claimRunSubscriptionUsage$ = command(
           or(isNull(cachedAt), lte(cachedAt, new Date(cutoff))),
           sql`coalesce((${cache}->>'lastUsageRequestAtMs')::bigint, 0) <= ${cutoff}`,
           sql`coalesce((${cache}->>'usageRetryAfterMs')::bigint, 0) <= ${nowMs}`,
-          sql`coalesce((${cache}->'pendingRead'->>'expiresAtMs')::bigint, 0) <= ${nowMs}`,
+          sql`coalesce((${cache}->>'usageAuthRetryAfterMs')::bigint, 0) <= ${nowMs}`,
         ),
       )
       .for("no key update", { skipLocked: true });
@@ -116,19 +113,16 @@ type ParsedUsageObservation =
   | {
       readonly kind: "published";
       readonly effectiveObservedAtMs: number;
-      readonly freshnessScope: FreshnessScope;
       readonly observed: ObservedSubscription;
     }
   | {
       readonly kind: "rate_limited";
-      readonly effectiveObservedAtMs: number;
-      readonly freshnessScope: FreshnessScope;
       readonly retryAfterMs: number;
     }
   | {
       readonly kind: "auth_rejected";
       readonly effectiveObservedAtMs: number;
-      readonly freshnessScope: FreshnessScope;
+      readonly checkMetadata: boolean;
       readonly clearTokenExpiresAt?: boolean;
       readonly warnLog?: {
         readonly message: string;
@@ -154,6 +148,7 @@ function parseAuthRejectedWebhook(
   effectiveObservedAtMs: number,
 ): ParsedUsageObservation | null {
   switch (body.endpoint) {
+    case "codex_reset_credits":
     case "claude_code_usage": {
       return null;
     }
@@ -164,7 +159,7 @@ function parseAuthRejectedWebhook(
       return {
         kind: "auth_rejected",
         effectiveObservedAtMs,
-        freshnessScope: "both",
+        checkMetadata: true,
         clearTokenExpiresAt: true,
       };
     }
@@ -174,17 +169,21 @@ function parseAuthRejectedWebhook(
         return null;
       }
       const isLoadCodeAssist = body.endpoint === "antigravity_load_code_assist";
-      const forbidden = new AntigravityCloudCodeForbiddenError(
-        isLoadCodeAssist ? "loadCodeAssist" : "retrieveUserQuotaSummary",
-        parseAntigravityCloudCodeForbiddenReason(body.responseBody),
-      );
       return {
         kind: "auth_rejected",
         effectiveObservedAtMs,
-        freshnessScope: isLoadCodeAssist ? "both" : "quota",
+        checkMetadata: isLoadCodeAssist,
         warnLog: {
           message: "antigravity cloud code returned 403 during sandbox run",
-          fields: forbidden.logFields,
+          fields: {
+            upstreamStatus: 403,
+            upstreamMethod: isLoadCodeAssist
+              ? "loadCodeAssist"
+              : "retrieveUserQuotaSummary",
+            upstreamReason: parseAntigravityCloudCodeForbiddenReason(
+              body.responseBody,
+            ),
+          },
         },
       };
     }
@@ -206,10 +205,29 @@ function parsePublishedWebhook(
       return {
         kind: "published",
         effectiveObservedAtMs,
-        freshnessScope: "quota",
         observed: {
           snapshot: {},
           usage,
+          startedAtMs: effectiveObservedAtMs,
+        },
+      };
+    }
+    case "codex_reset_credits": {
+      const expiry = parseCodexResetCreditExpiry(
+        responseBody,
+        effectiveObservedAtMs,
+      );
+      if (expiry === undefined) {
+        return null;
+      }
+      return {
+        kind: "published",
+        effectiveObservedAtMs,
+        observed: {
+          snapshot: {
+            subscriptionResetCreditsNextExpiresAt: expiry,
+          },
+          usage: undefined,
           startedAtMs: effectiveObservedAtMs,
         },
       };
@@ -226,7 +244,6 @@ function parsePublishedWebhook(
       return {
         kind: "published",
         effectiveObservedAtMs,
-        freshnessScope: "both",
         observed: {
           snapshot: {
             planType: parsed.planType,
@@ -247,7 +264,6 @@ function parsePublishedWebhook(
       return {
         kind: "published",
         effectiveObservedAtMs,
-        freshnessScope: "metadata",
         observed: {
           snapshot: {
             planType: parsed.planType,
@@ -265,7 +281,6 @@ function parsePublishedWebhook(
       return {
         kind: "published",
         effectiveObservedAtMs,
-        freshnessScope: "quota",
         observed: {
           snapshot: {},
           usage: parsed.subscriptionUsage,
@@ -285,12 +300,6 @@ function parseUsageWebhook(
   if (body.httpStatus === 429 && retryAfter) {
     return {
       kind: "rate_limited",
-      effectiveObservedAtMs,
-      freshnessScope:
-        body.endpoint === "antigravity_load_code_assist" ||
-        body.endpoint === "codex_usage"
-          ? "both"
-          : "quota",
       retryAfterMs: usageRateLimitRetryAfterMs(
         retryAfter,
         effectiveObservedAtMs,
@@ -388,55 +397,35 @@ const loadConnectedProviderAccount$ = command(
   },
 );
 
-function freshnessWatermarkMs(
-  scope: FreshnessScope,
-  quotaCachedAtMs: number,
-  metadataObservedAtMs: number,
-): number {
-  switch (scope) {
-    case "quota": {
-      return quotaCachedAtMs;
-    }
-    case "metadata": {
-      return metadataObservedAtMs;
-    }
-    case "both": {
-      return Math.max(quotaCachedAtMs, metadataObservedAtMs);
-    }
-  }
-}
-
 function shouldIgnoreRunObservation(
   account: AccountRow,
   parsed: ParsedUsageObservation,
   nowMs: number,
   backoff: ReturnType<typeof activeUsageBackoff>,
 ): boolean {
-  // A rate limit only extends the deadline. It leaves the active reader
-  // in charge of the quota and credentials.
-  if (parsed.kind !== "rate_limited" && readInProgress(account, nowMs)) {
-    return true;
+  // Retry-After belongs to the bound account. A reset or token rotation can
+  // invalidate older measurements and credentials while the 429 is in flight.
+  if (parsed.kind === "rate_limited") {
+    return parsed.retryAfterMs <= (backoff.usageRetryAfterMs ?? nowMs);
   }
-  // Ignore observations captured before the latest account mutation
-  // (reconnect, token rotation, Reset Credit invalidation, disconnect).
   if (parsed.effectiveObservedAtMs < account.updatedAt.getTime()) {
     return true;
   }
-  if (parsed.kind === "auth_rejected" && backoff.usageAuthRejected) {
-    return true;
+  if (parsed.kind === "published") {
+    // Each part of a partial report competes only with its own observation.
+    return false;
   }
-  if (
-    parsed.kind === "rate_limited" &&
-    parsed.retryAfterMs <= (backoff.usageRetryAfterMs ?? nowMs)
-  ) {
-    return true;
-  }
-  const watermarkMs = freshnessWatermarkMs(
-    parsed.freshnessScope,
+  // A profile-only Codex usage response also confirms the credential worked.
+  const metadata = parsed.checkMetadata ? account.subscriptionUsageCache : null;
+  const lastSuccess = Math.max(
     account.subscriptionUsageCachedAt?.getTime() ?? 0,
-    storedSubscription(account).snapshot?.metadataObservedAtMs ?? 0,
+    metadata?.metadataObservedAtMs ?? 0,
+    metadata?.profileObservedAtMs ?? 0,
   );
-  return watermarkMs > 0 && parsed.effectiveObservedAtMs <= watermarkMs;
+  return (
+    backoff.usageAuthRetryAfterMs !== undefined ||
+    parsed.effectiveObservedAtMs <= lastSuccess
+  );
 }
 
 function notifyPersistedUsageObservation(args: {
@@ -485,27 +474,21 @@ const persistUsageObservation$ = command(
       if (shouldIgnoreRunObservation(account, parsed, nowMs, backoff)) {
         return { status: "ignored" };
       }
-      const cacheUpdate =
-        parsed.kind === "rate_limited"
-          ? {
-              subscriptionUsageCache: {
-                ...account.subscriptionUsageCache,
-                ...backoff,
-                usageRetryAfterMs: parsed.retryAfterMs,
-              },
-            }
-          : subscriptionCacheUpdate({
-              account,
-              readId: randomUUID(),
-              nowMs,
-              observed:
-                parsed.kind === "published" ? parsed.observed : undefined,
-              backoff:
-                parsed.kind === "auth_rejected"
-                  ? usageAuthBackoff(nowMs)
-                  : backoff,
-            });
+      if (parsed.kind === "rate_limited") {
+        backoff.usageRetryAfterMs = parsed.retryAfterMs;
+      } else if (parsed.kind === "auth_rejected") {
+        backoff.usageAuthRetryAfterMs = usageAuthRetryAfterMs(nowMs);
+      }
+      const cacheUpdate = subscriptionCacheUpdate({
+        account,
+        nowMs,
+        observed: parsed.kind === "published" ? parsed.observed : undefined,
+        backoff,
+      });
 
+      if (!cacheUpdate) {
+        return { status: "ignored" };
+      }
       const [updated] = await set(writeDb$)
         .update(modelProviderAccounts)
         .set(

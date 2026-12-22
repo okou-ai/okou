@@ -499,7 +499,6 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
     });
     const expectedRefreshTokenA = `rt_${accountA}_synthetic_high_entropy`;
     const refreshAttempts: string[] = [];
-    const usageReads: string[] = [];
     server.use(
       codexRefreshHandler(
         [expectedRefreshTokenA, `rt_${accountB}_synthetic_high_entropy`],
@@ -519,19 +518,6 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
           );
         },
       ),
-      http.get("https://chatgpt.com/backend-api/wham/usage", ({ request }) => {
-        usageReads.push(request.headers.get("chatgpt-account-id") ?? "");
-        return HttpResponse.json({
-          plan_type: "plus",
-          rate_limit: {
-            primary_window: {
-              used_percent: 20,
-              limit_window_seconds: 18_000,
-              reset_after_seconds: 3600,
-            },
-          },
-        });
-      }),
     );
 
     await accept(
@@ -555,10 +541,9 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
         return provider.id === b.provider.id;
       });
       expect(listedB?.needsReconnect).toBeFalsy();
-      expect(listedB?.subscriptionUsage?.fiveHour?.usedPercent).toBe(20);
+      expect(listedB?.subscriptionUsage).toBeNull();
     }
     expect(refreshAttempts).toStrictEqual([expectedRefreshTokenA]);
-    expect(usageReads).toStrictEqual([accountB, accountB]);
     await support.deletePersonalModelProvider(user, "codex-oauth-token", [204]);
   });
 

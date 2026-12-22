@@ -4,33 +4,28 @@ import { thirdPartySubscriptionsMainContract } from "@okouai/api-contracts/contr
 
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
-import { queryOf } from "../context/request";
-import { refreshPersonalModelProviderSubscriptionUsage$ } from "../services/model-provider-subscription-usage.service";
+import { readPersonalSubscriptions$ } from "../services/model-provider-subscription-usage.service";
 import type { RouteEntry } from "../route-entry";
 
-const listAccounts$ = command(
-  async ({ get, set }, forceRefresh: boolean, signal: AbortSignal) => {
-    const auth = get(organizationAuthContext$);
-    return await set(
-      refreshPersonalModelProviderSubscriptionUsage$,
-      { orgId: auth.orgId, userId: auth.userId, forceRefresh },
-      signal,
-    );
-  },
-);
+const listAccounts$ = command(async ({ get, set }, signal: AbortSignal) => {
+  const auth = get(organizationAuthContext$);
+  return await set(
+    readPersonalSubscriptions$,
+    { orgId: auth.orgId, userId: auth.userId },
+    signal,
+  );
+});
 
-const listInner$ = command(async ({ get, set }, signal: AbortSignal) => {
-  const query = get(queryOf(personalModelProvidersMainContract.list));
+const listInner$ = command(async ({ set }, signal: AbortSignal) => {
   return {
     status: 200 as const,
-    body: await set(listAccounts$, query.refresh === "true", signal),
+    body: await set(listAccounts$, signal),
   };
 });
 
 const listSubscriptionsInner$ = command(
-  async ({ get, set }, signal: AbortSignal) => {
-    const query = get(queryOf(thirdPartySubscriptionsMainContract.list));
-    const result = await set(listAccounts$, query.refresh === "true", signal);
+  async ({ set }, signal: AbortSignal) => {
+    const result = await set(listAccounts$, signal);
     return {
       status: 200 as const,
       body: { subscriptions: result.modelProviders },

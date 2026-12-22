@@ -197,8 +197,31 @@ async fn guest_reads_match_the_shipped_cli_captures() {
     let expected = expected
         .replace("x86_64", "aarch64")
         .replace("amd64", "arm64");
-    let requests: Vec<Value> = serde_json::from_str(&expected).unwrap();
-    assert_eq!(*calls.lock().unwrap(), requests);
+    let mut requests: Vec<Value> = serde_json::from_str(&expected).unwrap();
+    let mut actual = calls.lock().unwrap();
+    // The two Codex reads can reach the server in either order.
+    for batch in [&mut requests, &mut *actual] {
+        batch.sort_by(|a, b| a["url"].as_str().cmp(&b["url"].as_str()));
+    }
+    assert_eq!(*actual, requests);
+}
+
+#[tokio::test]
+async fn codex_usage_succeeds_even_if_details_are_unavailable() {
+    let server = MockServer::start_async().await;
+    let usage = server.mock(|when, then| {
+        when.path("/backend-api/wham/usage");
+        then.status(200);
+    });
+    let details = server.mock(|when, then| {
+        when.path("/backend-api/wham/rate-limit-reset-credits");
+        then.status(503);
+    });
+    fetch_with_connector(Framework::Codex, loopback(*server.address()))
+        .await
+        .unwrap();
+    usage.assert_calls_async(1).await;
+    details.assert_calls_async(1).await;
 }
 
 #[tokio::test]

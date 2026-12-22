@@ -5550,10 +5550,12 @@
         "lowUsage": "Uso de assinaturas: menos de 20% restante",
         "modelWeeklyLimit": "Limite semanal de {{model}}",
         "resetTimeUnavailable": "Horário de redefinição indisponível",
+        "updated": "Atualizado em {{date}}",
         "usage": "Uso de {{provider}}",
         "usageRemaining": "{{provider}}: {{window}} restante",
         "usageUnavailable": "Uso indisponível",
-        "weeklyLimit": "Limite semanal"
+        "weeklyLimit": "Limite semanal",
+        "weeklyUsageUnavailable": "Uso semanal indisponível"
       },
       "switchAccount": "Trocar de conta",
       "userFallback": "Usuário"

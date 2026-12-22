@@ -322,6 +322,10 @@ private struct SubscriptionResetCardContent: View {
                 .okouSectionNote()
             } else if account.subscriptionResetSupported != true {
               Text("This subscription does not support usage resets.").okouSectionNote()
+            } else if account.subscriptionResetCredits == nil {
+              Text("Reset credits unavailable", tableName: "Subscriptions").okouSectionNote()
+            } else {
+              SubscriptionResetCreditExpiry(account: account).okouSectionNote()
             }
           }
           let meters = account.displayUsageWindows.filter { $0.window.remaining != nil }
@@ -337,6 +341,8 @@ private struct SubscriptionResetCardContent: View {
               }
             } header: {
               Text("Current usage").okouSectionHeader()
+            } footer: {
+              SubscriptionUsageUpdatedAt(account: account).okouSectionNote()
             }
           }
         } else if !loading && error == nil {
@@ -385,7 +391,10 @@ private struct SubscriptionResetCardContent: View {
     guard let account else { return String(localized: "Subscription unavailable") }
     if account.needsReconnect { return String(localized: "Reconnect required") }
     if account.subscriptionResetSupported != true { return String(localized: "Reset unsupported") }
-    if (account.subscriptionResetCredits ?? 0) == 0 {
+    guard let credits = account.subscriptionResetCredits else {
+      return String(localized: "Reset credits unavailable", table: "Subscriptions")
+    }
+    if credits == 0 {
       return String(localized: "No reset credits remaining")
     }
     return String(localized: "Review usage reset")

@@ -76,6 +76,9 @@
     <string name="settings_weekly_quota">주간 할당량</string>
     <string name="settings_model_weekly_quota">%1$s 주간 할당량</string>
     <string name="settings_quota_unavailable">할당량을 일시적으로 볼 수 없음</string>
+    <string name="settings_quota_remaining">%1$s 남음</string>
+    <string name="settings_quota_updated_today">오늘 %1$s에 업데이트됨</string>
+    <string name="settings_quota_updated">%1$s %2$s에 업데이트됨</string>
     <string name="settings_quota_resets_today">오늘 %1$s에 초기화</string>
     <string name="settings_quota_resets">%1$s %2$s에 초기화</string>
     <string name="settings_provider_credit_balance">%1$s 크레딧</string>

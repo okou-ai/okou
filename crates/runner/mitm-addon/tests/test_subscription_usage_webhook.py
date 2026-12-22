@@ -195,6 +195,22 @@ async def test_forwards_compact_json_response_body_with_firewall_token() -> None
     assert body["responseBody"] == json.dumps(payload, separators=(",", ":"))
 
 
+async def test_codex_credit_details_only_forward_the_exact_read() -> None:
+    url = "https://chatgpt.com/backend-api/wham/rate-limit-reset-credits"
+    payload = b'{"credits":[{"status":"available","expires_at":"2030-01-01T00:00:00Z"}]}'
+    sent = await _run_and_capture(_make_flow(url=url, content=payload))
+    assert len(sent) == 1
+    assert sent[0][2]["accountId"] == ACCOUNT_ID
+    assert sent[0][2]["endpoint"] == "codex_reset_credits"
+    assert sent[0][2]["responseBody"] == payload.decode()
+    for flow in (
+        _make_flow(url=url, method="POST"),
+        _make_flow(url=f"{url}/consume"),
+        _make_flow(url=url, status_code=401),
+    ):
+        assert await _run_and_capture(flow) == []
+
+
 async def test_claude_usage_only_forwards_bound_oauth_reads() -> None:
     firewall = "model-provider:claude-code-oauth-usage"
     provider = "claude-code-oauth-token"

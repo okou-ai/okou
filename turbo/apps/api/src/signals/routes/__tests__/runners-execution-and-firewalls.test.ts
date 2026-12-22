@@ -178,6 +178,7 @@ describe("Runner execution and builtin firewalls", () => {
                 "POST /codex/images/edits",
                 "GET /wham/accounts/check",
                 "GET /wham/usage",
+                "GET /wham/rate-limit-reset-credits",
               ],
             },
             {

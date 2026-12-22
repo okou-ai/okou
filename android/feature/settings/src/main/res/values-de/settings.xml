@@ -76,6 +76,9 @@
     <string name="settings_weekly_quota">Wochenkontingent</string>
     <string name="settings_model_weekly_quota">%1$s Wochenkontingent</string>
     <string name="settings_quota_unavailable">Kontingent vorübergehend nicht verfügbar</string>
+    <string name="settings_quota_remaining">%1$s übrig</string>
+    <string name="settings_quota_updated_today">Heute um %1$s aktualisiert</string>
+    <string name="settings_quota_updated">Am %1$s um %2$s aktualisiert</string>
     <string name="settings_quota_resets_today">Wird heute um %1$s zurückgesetzt</string>
     <string name="settings_quota_resets">Wird am %1$s um %2$s zurückgesetzt</string>
     <string name="settings_provider_credit_balance">%1$s-Guthaben</string>

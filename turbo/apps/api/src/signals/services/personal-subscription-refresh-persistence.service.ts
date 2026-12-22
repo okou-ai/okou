@@ -153,9 +153,9 @@ function encryptedSecretValuesSql(
   return sql.join(valueRows, sql`, `);
 }
 
-function clearedUsageReadStateSql() {
+function clearedUsageAuthBackoffSql() {
   const cache = modelProviderAccounts.subscriptionUsageCache;
-  return sql`CASE WHEN ${cache} IS NULL THEN NULL ELSE nullif(${cache} - ARRAY['pendingRead', 'usageRetryAfterMs', 'usageAuthRejected', 'resetCreditExpiryTrustedUntilMs', 'resetCreditExpiryRetryAfterMs']::text[], '{}'::jsonb) END`;
+  return sql`nullif(${cache} - 'usageAuthRetryAfterMs', '{}'::jsonb)`;
 }
 
 /**
@@ -174,9 +174,6 @@ export const persistPersonalSubscriptionRefresh$ = command(
       readonly clearReconnectState?: boolean;
       readonly tokenExpiresAt: Date;
       readonly secretWrites: readonly PersonalSubscriptionSecretWrite[];
-      // Strips the in-flight read, its backoff state and the read deadlines on
-      // rotation; omitted by Antigravity whose renewal runs inside a read.
-      readonly clearUsageReadState?: boolean;
       readonly featureSwitchContext: FeatureSwitchContext;
     },
     signal: AbortSignal,
@@ -219,8 +216,8 @@ export const persistPersonalSubscriptionRefresh$ = command(
           ...(args.clearReconnectState === true
             ? { needsReconnect: false, lastRefreshErrorCode: null }
             : {}),
-          ...(args.clearUsageReadState === true
-            ? { subscriptionUsageCache: clearedUsageReadStateSql() }
+          ...(args.type === "codex-oauth-token"
+            ? { subscriptionUsageCache: clearedUsageAuthBackoffSql() }
             : {}),
           updatedAt: nowDate(),
         })

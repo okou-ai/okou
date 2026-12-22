@@ -9,7 +9,6 @@ import { createRouteMocks } from "./route-test";
 
 export function createCodexRefreshFixture(context: TestContext) {
   const mocks = createRouteMocks(context);
-  const CODEX_USAGE_URL = "https://chatgpt.com/backend-api/wham/usage";
   const HOUR_MS = 60 * 60 * 1000;
   const DAY_MS = 24 * HOUR_MS;
   const BASE_TIME = Date.parse("2030-06-01T12:00:00Z");
@@ -105,7 +104,6 @@ export function createCodexRefreshFixture(context: TestContext) {
   }
 
   return {
-    CODEX_USAGE_URL,
     HOUR_MS,
     DAY_MS,
     BASE_TIME,

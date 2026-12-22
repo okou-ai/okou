@@ -76,6 +76,9 @@
     <string name="settings_weekly_quota">Quota hebdomadaire</string>
     <string name="settings_model_weekly_quota">Quota hebdomadaire %1$s</string>
     <string name="settings_quota_unavailable">Quota temporairement indisponible</string>
+    <string name="settings_quota_remaining">%1$s restants</string>
+    <string name="settings_quota_updated_today">Mis à jour aujourd’hui à %1$s</string>
+    <string name="settings_quota_updated">Mis à jour le %1$s à %2$s</string>
     <string name="settings_quota_resets_today">Réinitialisation aujourd’hui à %1$s</string>
     <string name="settings_quota_resets">Réinitialisation le %1$s à %2$s</string>
     <string name="settings_provider_credit_balance">Crédits %1$s</string>

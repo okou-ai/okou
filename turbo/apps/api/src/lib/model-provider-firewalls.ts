@@ -246,6 +246,7 @@ export const MODEL_PROVIDER_FIREWALL_CONFIGS = {
               "GET /wham/accounts/check",
               // Codex checks remaining quota before updating local memories.
               "GET /wham/usage",
+              "GET /wham/rate-limit-reset-credits",
             ],
           },
           {

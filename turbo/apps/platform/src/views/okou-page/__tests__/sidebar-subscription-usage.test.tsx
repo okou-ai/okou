@@ -47,6 +47,7 @@ function account(
     updatedAt: timestamp,
     accountEmail: "robin@example.org",
     subscriptionUsage: usage,
+    subscriptionUsageCachedAt: usage ? timestamp : null,
     ...extra,
   };
 }
@@ -86,6 +87,10 @@ test("Opening the subscription usage popover refreshes usage on every click with
   click(rail);
   const firstPanel = await screen.findByRole("dialog", { name: ordinary });
   await within(firstPanel).findByText("64% left");
+  expect(within(firstPanel).getByText(/^Updated at /)).toHaveAttribute(
+    "datetime",
+    timestamp,
+  );
 
   click(rail);
   await waitFor(() => {
@@ -440,7 +445,7 @@ test("ChatGPT shows its default account when an older account follows another pr
   );
 });
 
-test("A ChatGPT plan without a weekly window reports usage unavailable", async () => {
+test("A ChatGPT plan with only a short window reports missing weekly usage without a timestamp", async () => {
   context.mocks.data.personalModelProviders([
     account("ChatGPT", { weekly: null, fiveHour: quota(100, 720) }),
   ]);
@@ -448,7 +453,10 @@ test("A ChatGPT plan without a weekly window reports usage unavailable", async (
   const { rail, panel } = await preview(ordinary);
   expect(rail).toHaveAccessibleDescription("ChatGPT: —");
   const codex = within(panel).getByRole("region", { name: "ChatGPT usage" });
-  expect(within(codex).getByText("Usage unavailable")).toBeInTheDocument();
+  expect(
+    within(codex).getByText("Weekly usage unavailable"),
+  ).toBeInTheDocument();
+  expect(within(codex).queryByText(/^Updated at /)).toBeNull();
 });
 
 test.each(["hourly", "daily", "5-hour window"] as const)(

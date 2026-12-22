@@ -80,6 +80,9 @@
     <string name="settings_weekly_quota">Weekly quota</string>
     <string name="settings_model_weekly_quota">%1$s weekly quota</string>
     <string name="settings_quota_unavailable">Quota temporarily unavailable</string>
+    <string name="settings_quota_remaining">%1$s left</string>
+    <string name="settings_quota_updated_today">Updated today at %1$s</string>
+    <string name="settings_quota_updated">Updated %1$s at %2$s</string>
     <string name="settings_quota_resets_today">Resets today at %1$s</string>
     <string name="settings_quota_resets">Resets %1$s at %2$s</string>
     <string name="settings_provider_credit_balance">%1$s credits</string>

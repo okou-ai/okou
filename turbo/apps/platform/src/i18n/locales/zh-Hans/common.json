@@ -5466,10 +5466,12 @@
         "lowUsage": "订阅用量：剩余额度低于 20%",
         "modelWeeklyLimit": "{{model}} 每周额度",
         "resetTimeUnavailable": "重置时间不可用",
+        "updated": "更新于 {{date}}",
         "usage": "{{provider}}用量",
         "usageRemaining": "{{provider}}{{window}}剩余用量",
         "usageUnavailable": "暂无用量数据",
-        "weeklyLimit": "每周额度"
+        "weeklyLimit": "每周额度",
+        "weeklyUsageUnavailable": "暂无周额度数据"
       },
       "switchAccount": "切换账号",
       "userFallback": "用户"

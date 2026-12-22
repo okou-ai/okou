@@ -45,6 +45,7 @@ function summary(account: ModelProviderResponse) {
     plan: account.planType ?? null,
     needsReconnect: account.needsReconnect,
     usage: account.subscriptionUsage ?? null,
+    usageCachedAt: account.subscriptionUsageCachedAt ?? null,
     nextResetAt: account.subscriptionNextResetAt ?? null,
     resetSupported: account.subscriptionResetSupported ?? false,
     resetCredits: account.subscriptionResetCredits ?? null,
@@ -82,6 +83,9 @@ function printSubscription(account: ModelProviderResponse) {
   console.log(
     `  account: ${account.accountEmail ?? "unknown"}; workspace: ${account.workspaceName ?? "unknown"}; plan: ${account.planType ?? "unknown"}`,
   );
+  if (account.subscriptionUsageCachedAt) {
+    console.log(`  Usage updated at ${account.subscriptionUsageCachedAt}`);
+  }
   printWindow("5-hour", account.subscriptionUsage?.fiveHour);
   printWindow("Weekly", account.subscriptionUsage?.weekly);
   for (const window of account.subscriptionUsage?.modelWindows ?? []) {
@@ -106,7 +110,7 @@ function printSubscription(account: ModelProviderResponse) {
 const listCommand = new Command("list")
   .alias("ls")
   .description(
-    "List your connected Claude Code, Codex, and Google AI subscriptions and live usage",
+    "List your connected Claude Code, Codex, and Google AI subscriptions and last observed usage",
   )
   .option("--json", "Output structured JSON")
   .action(
@@ -149,7 +153,7 @@ const listCommand = new Command("list")
   );
 
 const showCommand = new Command("show")
-  .description("Read one personal subscription and its live usage")
+  .description("Read one personal subscription and its last observed usage")
   .argument("<subscription-id>", "Exact subscription ID", subscriptionId)
   .option("--json", "Output structured JSON")
   .action(

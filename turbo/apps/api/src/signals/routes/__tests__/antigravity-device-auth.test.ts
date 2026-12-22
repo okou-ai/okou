@@ -10,7 +10,7 @@ import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockOptionalEnv } from "../../../lib/env";
-import { mockNow, now } from "../../../lib/time";
+import { mockNow } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { antigravityDeviceAuthRoutes } from "../model-provider-device-auth";
@@ -63,7 +63,6 @@ interface GoogleReceipts {
   readonly exchanges: URLSearchParams[];
   readonly lookups: string[];
   readonly planLookups: string[];
-  readonly resetTime: string;
 }
 
 const GRANTED_SCOPES = Object.freeze([
@@ -73,8 +72,6 @@ const GRANTED_SCOPES = Object.freeze([
 
 const LOAD_CODE_ASSIST_URL =
   /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:loadCodeAssist$/;
-const RETRIEVE_USER_QUOTA_SUMMARY_URL =
-  /^https:\/\/daily-cloudcode-pa\.googleapis\.com\/v1internal:retrieveUserQuotaSummary$/;
 
 function googleAccount(
   email: string,
@@ -84,7 +81,6 @@ function googleAccount(
     exchanges: [],
     lookups: [],
     planLookups: [],
-    resetTime: new Date(now() + 3_600_000).toISOString(),
   };
   server.use(
     http.post(TOKEN_URL, async ({ request }) => {
@@ -105,23 +101,6 @@ function googleAccount(
       return HttpResponse.json({
         cloudaicompanionProject: "default-cloud-project",
         currentTier: { id: "free-tier", name: "Free" },
-      });
-    }),
-    http.post(RETRIEVE_USER_QUOTA_SUMMARY_URL, () => {
-      return HttpResponse.json({
-        groups: [
-          {
-            displayName: "Gemini",
-            buckets: [
-              {
-                bucketId: "gemini-5h",
-                window: "5h",
-                remainingFraction: 0.75,
-                resetTime: receipts.resetTime,
-              },
-            ],
-          },
-        ],
       });
     }),
   );
@@ -225,13 +204,11 @@ describe("Antigravity Google sign-in", () => {
       type: "antigravity",
       isActive: true,
       accountEmail: "member@gmail.com",
-      planType: "free",
-      subscriptionResetPeriod: "5-hour window",
-      subscriptionNextResetAt: receipts.resetTime,
+      planType: null,
+      subscriptionResetPeriod: null,
+      subscriptionNextResetAt: null,
     });
 
-    // Later plan and quota reads may refresh the token; the sign-in itself
-    // exchanges the pasted authorization code.
     const exchange = receipts.exchanges.find((candidate) => {
       return candidate.get("grant_type") === "authorization_code";
     });
@@ -259,12 +236,12 @@ describe("Antigravity Google sign-in", () => {
     expect(provider).toMatchObject({
       type: "antigravity",
       accountEmail: "member@gmail.com",
-      planType: "free",
-      subscriptionResetPeriod: "5-hour window",
-      subscriptionNextResetAt: receipts.resetTime,
+      planType: null,
+      subscriptionUsage: null,
+      subscriptionUsageCachedAt: null,
     });
     expect(JSON.stringify(listed.body)).not.toContain("google-refresh-token");
-    expect(receipts.planLookups).toStrictEqual(["Bearer google-access-token"]);
+    expect(receipts.planLookups).toStrictEqual([]);
     expect(
       receipts.exchanges.filter((candidate) => {
         return candidate.get("grant_type") === "refresh_token";
@@ -452,61 +429,20 @@ describe("Antigravity Google sign-in", () => {
     expect(receipts.exchanges).toHaveLength(0);
   });
 
-  it("finishes sign-in when the optional Cloud Code quota request stalls", async () => {
+  it("reconnects Google identities before a Run has reported plan or usage", async () => {
     configureClient();
     await optedInStaffMember();
-    const email = `member-${randomUUID()}@gmail.com`;
-    googleAccount(email);
-
-    const deadline = new AbortController();
-    const timeout = new DOMException(
-      "Cloud Code quota deadline",
-      "TimeoutError",
-    );
-    context.mocks.abortSignal.timeout.mockImplementation((milliseconds) => {
-      if (milliseconds !== 2000) {
-        return undefined;
-      }
-      context.mocks.abortSignal.timeout.mockReset();
-      return deadline.signal;
-    });
-    let quotaSignal: AbortSignal | undefined;
-    server.use(
-      http.post(RETRIEVE_USER_QUOTA_SUMMARY_URL, ({ request }) => {
-        quotaSignal = request.signal;
-        deadline.abort(timeout);
-        return HttpResponse.json({ groups: [] });
-      }),
-    );
-    await expect(completeGoogleSignIn()).resolves.toMatchObject({
-      accountEmail: email,
-      isActive: true,
-    });
-    expect(quotaSignal?.reason).toBe(timeout);
-  });
-
-  it("keeps the last known plan only for the same Google identity when Cloud Code is unavailable", async () => {
-    configureClient();
-    await optedInStaffMember();
-    const receipts = googleAccount(`member-${randomUUID()}@gmail.com`);
+    googleAccount(`member-${randomUUID()}@gmail.com`);
     const original = await completeGoogleSignIn();
-    const knownPlan = {
-      planType: "free",
-      subscriptionResetPeriod: "5-hour window",
-      subscriptionNextResetAt: receipts.resetTime,
+    const unmeasured = {
+      planType: null,
+      subscriptionResetPeriod: null,
+      subscriptionNextResetAt: null,
     };
-    expect(original).toMatchObject(knownPlan);
-    server.use(
-      http.post(LOAD_CODE_ASSIST_URL, () => {
-        return HttpResponse.json(
-          { error: "service_unavailable" },
-          { status: 500 },
-        );
-      }),
-    );
+    expect(original).toMatchObject(unmeasured);
     await expect(completeGoogleSignIn(original.id)).resolves.toMatchObject({
       id: original.id,
-      ...knownPlan,
+      ...unmeasured,
     });
 
     server.use(

@@ -5466,10 +5466,12 @@
         "lowUsage": "구독 사용량: 남은 한도 20% 미만",
         "modelWeeklyLimit": "{{model}} 주간 한도",
         "resetTimeUnavailable": "재설정 시간 사용 불가",
+        "updated": "업데이트됨 {{date}}",
         "usage": "{{provider}} 사용량",
         "usageRemaining": "{{provider}} {{window}} 남음",
         "usageUnavailable": "사용량 정보 없음",
-        "weeklyLimit": "주간 한도"
+        "weeklyLimit": "주간 한도",
+        "weeklyUsageUnavailable": "주간 사용량을 확인할 수 없습니다"
       },
       "switchAccount": "계정 전환",
       "userFallback": "사용자"

@@ -21,7 +21,6 @@ import { isDeepStrictEqual } from "node:util";
 import {
   SubscriptionCredentialDecryptionError,
   isPersonalSubscriptionProviderType,
-  matchingPersonalSubscriptionAccountCiphertexts,
   personalSubscriptionAccountCiphertextsReadPlan,
   personalSubscriptionAccountCiphertextsFromRows,
   personalSubscriptionCredentialValues,
@@ -4857,16 +4856,12 @@ const syncPersonalSubscriptionRuntimeBundles$ = command(
   },
 );
 
-interface ResolveCurrentPersonalSubscriptionBundleForApiArgs extends ModelProviderRuntimeSecretForApiArgs {
-  readonly prefetchedCiphertexts?: PersonalSubscriptionAccountCiphertexts | null;
-}
-
 /** Read stored token, account ID and ancillary credentials together.
  * Scheduled cron owns Codex token refresh; callers assume stored tokens are fresh. */
 export const resolveCurrentPersonalSubscriptionBundleForApi$ = command(
   async function resolveCurrentPersonalSubscriptionBundleForApi(
     { get },
-    args: ResolveCurrentPersonalSubscriptionBundleForApiArgs,
+    args: ModelProviderRuntimeSecretForApiArgs,
     signal: AbortSignal,
   ) {
     if (!args.metadata.sourceId) {
@@ -4884,16 +4879,7 @@ export const resolveCurrentPersonalSubscriptionBundleForApi$ = command(
       runId: args.runId,
       featureSwitchContext: args.featureSwitchContext,
     };
-    const bundle =
-      args.prefetchedCiphertexts !== undefined && !args.runId
-        ? await decryptPersonalSubscriptionBundle(
-            matchingPersonalSubscriptionAccountCiphertexts(
-              args.prefetchedCiphertexts,
-              bundleArgs,
-            ),
-            bundleArgs,
-          )
-        : await readPersonalSubscriptionBundle(get(db$), bundleArgs);
+    const bundle = await readPersonalSubscriptionBundle(get(db$), bundleArgs);
     signal.throwIfAborted();
     if (
       bundle &&

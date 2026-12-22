@@ -33,7 +33,6 @@ private struct PersonalSubscriptionsContent: View {
   }
   private var readError: String? { $groups.error.map(ChatRequestFailure.message(for:)) }
 
-  @Environment(\.locale) private var locale
   @State private var showsAuth = false
   @State private var disconnecting: PersonalSubscription?
   @State private var resetting: PersonalSubscription?
@@ -163,24 +162,7 @@ private struct PersonalSubscriptionsContent: View {
         }
       }
       if !account.needsReconnect {
-        let meters = account.displayUsageWindows.filter { $0.window.remaining != nil }
-        if meters.isEmpty {
-          VStack(alignment: .leading, spacing: OkouSpace.two) {
-            Text("Usage unavailable").foregroundStyle(OkouColor.mutedForeground)
-            if let reset = account.subscriptionNextResetAt, reset > .now {
-              Text(OkouUsageMeter.resetText(reset))
-                .font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
-            }
-          }
-        } else {
-          ForEach(meters) { usage in
-            if let remaining = usage.window.remaining {
-              OkouUsageMeter(
-                title: usageTitle(for: usage.kind), remaining: remaining,
-                resetsAt: usage.window.resetAt)
-            }
-          }
-        }
+        usageRows(for: account)
       }
       if type == .codex, let credits = account.subscriptionResetCredits, credits > 0,
         !account.needsReconnect
@@ -188,8 +170,15 @@ private struct PersonalSubscriptionsContent: View {
         Button {
           resetting = account
         } label: {
-          OkouValueRow(value: Text("\(credits) left").monospacedDigit()) {
-            Text("Reset usage").foregroundStyle(OkouColor.foreground)
+          let remaining = Text("\(credits) left").monospacedDigit()
+          ViewThatFits(in: .horizontal) {
+            OkouValueRow(value: remaining) {
+              Text("Reset usage").foregroundStyle(OkouColor.foreground)
+            }
+            VStack(alignment: .leading, spacing: OkouSpace.two) {
+              Text("Reset usage").foregroundStyle(OkouColor.foreground)
+              remaining.foregroundStyle(OkouColor.trailingValue)
+            }
           }
         }
       }
@@ -202,20 +191,41 @@ private struct PersonalSubscriptionsContent: View {
         .okouSectionHeader()
       }
     } footer: {
-      Group {
-        if account.needsReconnect {
-          Text("Okou can't read usage or run tasks with this account until you sign in again.")
-        } else if type == .codex, let expiry = account.subscriptionResetCreditsNextExpiresAt,
-          expiry > Date(), (account.subscriptionResetCredits ?? 0) > 0
-        {
-          Text(
-            "Credits expire \(expiry.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale)))"
-          )
-        }
+      if account.needsReconnect {
+        Text("Okou can't read usage or run tasks with this account until you sign in again.")
+          .okouSectionNote()
+      } else if type == .codex {
+        SubscriptionResetCreditExpiry(account: account).okouSectionNote()
       }
-      .okouSectionNote()
     }
     .listSectionSpacing(showsProvider ? .default : .compact)
+  }
+
+  @ViewBuilder
+  private func usageRows(for account: PersonalSubscription) -> some View {
+    let meters = account.displayUsageWindows.filter { $0.window.remaining != nil }
+    if meters.isEmpty {
+      VStack(alignment: .leading, spacing: OkouSpace.two) {
+        Text("Usage unavailable").foregroundStyle(OkouColor.mutedForeground)
+        if let reset = account.subscriptionNextResetAt, reset > .now {
+          Text(OkouUsageMeter.resetText(reset))
+            .font(.okou(.caption)).foregroundStyle(OkouColor.mutedForeground)
+        }
+      }
+    } else {
+      ForEach(meters) { usage in
+        if let remaining = usage.window.remaining {
+          VStack(alignment: .leading, spacing: OkouSpace.xs) {
+            OkouUsageMeter(
+              title: usageTitle(for: usage.kind), remaining: remaining,
+              resetsAt: usage.window.resetAt)
+            if usage.id == meters.last?.id {
+              SubscriptionUsageUpdatedAt(account: account).okouSectionNote()
+            }
+          }
+        }
+      }
+    }
   }
 
   private func usageTitle(for kind: PersonalSubscription.UsageWindowKind) -> LocalizedStringKey {
@@ -421,5 +431,32 @@ private struct SubscriptionAuthorizationContent: View {
     }
     .presentationDetents([.medium, .large])
     .onDisappear { store.cancelAuth() }
+  }
+}
+
+struct SubscriptionResetCreditExpiry: View {
+  let account: PersonalSubscription
+  @Environment(\.locale) private var locale
+
+  var body: some View {
+    if (account.subscriptionResetCredits ?? 0) > 0,
+      let expiry = account.subscriptionResetCreditsNextExpiresAt, expiry > .now
+    {
+      Text(
+        "Credits expire \(expiry.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale)))"
+      )
+    }
+  }
+}
+
+struct SubscriptionUsageUpdatedAt: View {
+  let account: PersonalSubscription
+  @Environment(\.locale) private var locale
+
+  var body: some View {
+    if let observedAt = account.subscriptionUsageCachedAt {
+      let style = Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale)
+      Text("Updated at \(observedAt.formatted(style))", tableName: "Subscriptions")
+    }
   }
 }

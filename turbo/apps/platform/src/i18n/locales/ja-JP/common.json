@@ -5466,10 +5466,12 @@
         "lowUsage": "サブスクリプションの使用状況：残り20%未満",
         "modelWeeklyLimit": "{{model}} 週間上限",
         "resetTimeUnavailable": "リセット時間は利用不可",
+        "updated": "{{date}} に更新",
         "usage": "{{provider}}の使用量",
         "usageRemaining": "{{provider}} {{window}} 残り",
         "usageUnavailable": "使用状況を取得できません",
-        "weeklyLimit": "週間上限"
+        "weeklyLimit": "週間上限",
+        "weeklyUsageUnavailable": "週間使用量のデータがありません"
       },
       "switchAccount": "アカウントを切り替える",
       "userFallback": "ユーザー"

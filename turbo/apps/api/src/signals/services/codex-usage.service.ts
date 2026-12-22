@@ -1,7 +1,6 @@
 import {
   onRejection,
   safeJsonParse,
-  settle,
   startUntrackedBestEffortCleanup,
 } from "../utils";
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
@@ -16,26 +15,16 @@ import {
   type infer as zInfer,
 } from "zod";
 
-import { now } from "../../lib/time";
-import {
-  readCodexResetCreditExpiry,
-  type CodexResetCreditExpiryRead,
-} from "./codex-reset-credit-expiry.service";
-import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contracts/model-provider-account";
 import type {
   SubscriptionCreditsMetadata,
   SubscriptionUsageMetadata,
   SubscriptionUsageWindowMetadata,
 } from "./model-provider-subscription-usage.types";
-import { extractCodexAccountEmailFromIdToken } from "./codex-auth-json-parser";
 import {
   CODEX_RESET_CREDITS_CONSUME_URL,
-  CODEX_USAGE_URL,
   codexCliHeaders,
 } from "./subscription-usage-cli-requests";
 import {
-  codexResetWindow,
-  codexWindowPeriod,
   FIVE_HOUR_SECONDS,
   providerUsageWindow,
   selectLiveWindow,
@@ -109,19 +98,6 @@ type RateLimitWindow = zInfer<typeof rateLimitWindowSchema>;
 type CodexNamedMetadata = zInfer<typeof namedMetadataSchema>;
 type CodexUsageResponse = zInfer<typeof codexUsageResponseSchema>;
 
-interface CodexUsageMetadata {
-  readonly accountEmail: string | null;
-  readonly planType: string | null;
-  readonly workspaceName: string | null;
-  readonly subscriptionResetPeriod: string | null;
-  readonly subscriptionNextResetAt: Date | null;
-  readonly subscriptionUsage: SubscriptionUsageMetadata | null;
-  readonly subscriptionCredits: SubscriptionCreditsMetadata | null;
-  readonly subscriptionResetCredits: number | null;
-  readonly subscriptionResetCreditsNextExpiresAt: Date | null;
-  readonly resetCreditExpiry: CodexResetCreditExpiryRead;
-}
-
 export type CodexRateLimitResetCreditOutcome =
   "reset" | "nothingToReset" | "noCredit" | "alreadyRedeemed";
 
@@ -137,36 +113,6 @@ function subscriptionCreditsFromUsage(
     balance: balance.success ? balance.data : null,
     unlimited: status.data.unlimited,
   };
-}
-
-/**
- * Typed error thrown when the ChatGPT usage GET answers with a non-2xx status.
- * It carries the HTTP status so best-effort callers can tell an upstream outage
- * apart from an authentication rejection without parsing the message, and
- * without matching an unrelated error that happens to expose a status. Matches
- * the project pattern (Error with `name`-tagged narrowing) from
- * `codex-auth-json-parser.ts`. Not exported — callers narrow via the
- * `isCodexUsageRequestError` type guard.
- */
-interface CodexUsageRequestError extends Error {
-  readonly name: "CodexUsageRequestError";
-  readonly status: number;
-  readonly retryAfter: string | null;
-}
-
-function createCodexUsageRequestError(
-  status: number,
-  retryAfter: string | null,
-): CodexUsageRequestError {
-  const err = new Error(`Codex usage request failed with status ${status}`);
-  err.name = "CodexUsageRequestError";
-  return Object.assign(err, { status, retryAfter }) as CodexUsageRequestError;
-}
-
-export function isCodexUsageRequestError(
-  v: unknown,
-): v is CodexUsageRequestError {
-  return v instanceof Error && v.name === "CodexUsageRequestError";
 }
 
 function nonEmptyString(value: string | null | undefined): string | null {
@@ -270,8 +216,6 @@ function parseCodexWindow(
 interface ParsedCodexUsageResponse {
   readonly planType: string | null;
   readonly workspaceName: string | null;
-  readonly subscriptionResetPeriod: string | null;
-  readonly subscriptionNextResetAt: Date | null;
   readonly subscriptionUsage: SubscriptionUsageMetadata | null;
   readonly subscriptionCredits: SubscriptionCreditsMetadata | null;
   readonly subscriptionResetCredits: number | null;
@@ -329,15 +273,9 @@ function extractCodexUsageFields(
     secondary,
     windowReferenceMs,
   );
-  const resetWindow = codexResetWindow(
-    subscriptionUsage?.fiveHour ?? null,
-    subscriptionUsage?.weekly ?? null,
-  );
   return {
     planType: normalizePlanType(data.plan_type),
     workspaceName: workspaceNameFromUsage(data),
-    subscriptionResetPeriod: codexWindowPeriod(resetWindow?.windowSeconds),
-    subscriptionNextResetAt: resetWindow?.resetAt ?? null,
     subscriptionUsage,
     subscriptionCredits: subscriptionCreditsFromUsage(data.credits),
     subscriptionResetCredits:
@@ -363,77 +301,6 @@ export function parseCodexUsageResponseJson(
     fields.subscriptionCredits !== null ||
     fields.subscriptionResetCredits !== null;
   return hasUsableData ? fields : null;
-}
-
-export async function fetchCodexUsageMetadata(
-  args: {
-    readonly accessToken: string;
-    readonly accountId: string;
-    readonly idToken?: string | null;
-    /** The account's stored snapshot; null while an account is connecting. */
-    readonly usageCache: ModelProviderSubscriptionUsageCache | null;
-  },
-  signal: AbortSignal,
-): Promise<CodexUsageMetadata> {
-  const startedAtMs = now();
-  const detailsWaiter = new AbortController();
-  const detailsSignal = AbortSignal.any([signal, detailsWaiter.signal]);
-  const [{ response, receivedAtMs }, resetCreditExpiry] = await Promise.all([
-    (async () => {
-      const acceptedResponse = await settle(
-        accept(
-          fetch(CODEX_USAGE_URL, {
-            method: "GET",
-            signal,
-            headers: codexCliHeaders({
-              accessToken: args.accessToken,
-              accountId: args.accountId,
-            }),
-          }),
-          [200],
-        ),
-        signal,
-      );
-      if (!acceptedResponse.ok) {
-        const error = acceptedResponse.error;
-        if (error instanceof HttpStatusError) {
-          const retryAfter = error.response.headers.get("retry-after");
-          if (error.response.body) {
-            startUntrackedBestEffortCleanup(error.response.body.cancel());
-          }
-          throw createCodexUsageRequestError(error.status, retryAfter);
-        }
-        throw error;
-      }
-      // Relative resets belong to the usage response. Credit details and
-      // response body reads can finish after a quota window has reset.
-      return { response: acceptedResponse.value, receivedAtMs: now() };
-    })(),
-    readCodexResetCreditExpiry(args, args.usageCache, detailsSignal),
-  ]).finally(() => {
-    detailsWaiter.abort(new Error("Codex usage metadata read settled"));
-  });
-
-  const parsed = codexUsageResponseSchema.safeParse(await response.json());
-  if (!parsed.success) {
-    throw new Error("Codex usage response shape unrecognized");
-  }
-
-  signal.throwIfAborted();
-  const { nextExpiresAt } = resetCreditExpiry;
-  const fields = extractCodexUsageFields(
-    parsed.data,
-    receivedAtMs,
-    startedAtMs,
-  );
-  return {
-    accountEmail: extractCodexAccountEmailFromIdToken(args.idToken),
-    ...fields,
-    // The usage body can arrive after the date has passed.
-    subscriptionResetCreditsNextExpiresAt:
-      nextExpiresAt && nextExpiresAt.getTime() > now() ? nextExpiresAt : null,
-    resetCreditExpiry,
-  };
 }
 
 function codexResetCreditOutcome(
@@ -472,7 +339,6 @@ export async function consumeCodexRateLimitResetCredit(
         headers: codexCliHeaders({
           accessToken: args.accessToken,
           accountId: args.accountId,
-          jsonBody: true,
         }),
         body: JSON.stringify({
           redeem_request_id: args.idempotencyKey,

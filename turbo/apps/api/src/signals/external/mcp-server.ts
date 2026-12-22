@@ -697,7 +697,7 @@ function registerSubscriptionTools(
       name: "list_subscriptions",
       requiredScopes: ["okou:subscription:read"],
       description:
-        "List your connected personal third-party subscriptions (such as Claude Code and Codex) with live usage windows, provider credits, reset credits, and reset cadence using GET /api/me/3rd-party-subscriptions. Upstream quota fields are omitted when unsupported or null when a live read is unavailable.",
+        "List your connected personal third-party subscriptions (such as Claude Code and Codex) with the latest observed usage windows, provider credits, reset credits, and reset cadence using GET /api/me/3rd-party-subscriptions. Usage comes from Runs. Quota fields can be absent or null before the first observation or after a window resets.",
       inputSchema: emptyInput,
       outputSchema: thirdPartySubscriptionsMainContract.list.responses[200],
       annotations: readAnnotations,

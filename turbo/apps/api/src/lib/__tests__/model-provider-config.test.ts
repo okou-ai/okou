@@ -314,6 +314,7 @@ describe("codex-oauth-token codex provider", () => {
     ["POST", "/backend-api/codex/images/edits"],
     ["GET", "/backend-api/wham/accounts/check"],
     ["GET", "/backend-api/wham/usage"],
+    ["GET", "/backend-api/wham/rate-limit-reset-credits"],
   ] as const)("authorizes Codex runtime request %s %s", (method, path) => {
     expect(decideCodex(method, path)).toMatchObject({
       kind: "allow",
@@ -329,6 +330,8 @@ describe("codex-oauth-token codex provider", () => {
     ["POST", "/backend-api/codex/analytics-events/events"],
     ["POST", "/backend-api/wham/accounts/check"],
     ["GET", "/backend-api/wham/settings/user"],
+    ["POST", "/backend-api/wham/rate-limit-reset-credits"],
+    ["GET", "/backend-api/wham/rate-limit-reset-credits/extra"],
     ["POST", "/backend-api/wham/rate-limit-reset-credits/consume"],
     ["POST", "/backend-api/codex/models"],
     ["GET", "/backend-api/codex/images/generations"],

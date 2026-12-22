@@ -5,23 +5,27 @@ import {
   Popover,
   PopoverContent,
   PopoverTrigger,
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
   cn,
 } from "@okouai/ui";
 import { useGet } from "ccstate-react";
 import { useTranslation } from "react-i18next";
 
+import { formatCompactChatTimestamp } from "../../../../i18n/format.ts";
 import {
   subscriptionUsageDisplayWindows,
   type SubscriptionUsageDisplayWindow,
 } from "../../../../lib/subscription-usage-windows.ts";
 import {
+  mediumDateTimeFormat$,
+  monthDayTimeFormat$,
   numberFormat$,
+  timeFormat$,
   zonedDateTimeFormat$,
 } from "../../../../signals/locale-formatters.ts";
-import { formatSubscriptionUsageReset } from "../../subscription-usage-format.ts";
+import {
+  formatCodexResetCreditExpiry,
+  formatSubscriptionUsageReset,
+} from "../../subscription-usage-format.ts";
 
 type SubscriptionUsage = NonNullable<
   ModelProviderResponse["subscriptionUsage"]
@@ -105,6 +109,81 @@ function usageTone(remainingPercent: number | null) {
   };
 }
 
+export function SubscriptionUsageUpdatedAt({
+  timestamp,
+  compact = false,
+}: {
+  readonly compact?: boolean;
+  readonly timestamp: string | null | undefined;
+}) {
+  const { t } = useTranslation();
+  const format = useGet(zonedDateTimeFormat$);
+  const time = useGet(timeFormat$);
+  const monthDay = useGet(monthDayTimeFormat$);
+  const monthDayYear = useGet(mediumDateTimeFormat$);
+  if (!timestamp) {
+    return null;
+  }
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) {
+    return null;
+  }
+  const updated = (value: string) => {
+    return t(
+      ($) => {
+        return $.settings.accountMenu.subscriptions.updated;
+      },
+      { date: value },
+    );
+  };
+  const full = updated(format.format(date));
+  return (
+    <time
+      dateTime={timestamp}
+      aria-label={compact ? full : undefined}
+      className="text-xs tabular-nums text-muted-foreground"
+    >
+      {compact
+        ? updated(
+            formatCompactChatTimestamp(timestamp, {
+              time,
+              monthDay,
+              monthDayYear,
+            }),
+          )
+        : full}
+    </time>
+  );
+}
+
+export function SubscriptionResetCreditExpiry({
+  account,
+}: {
+  readonly account: ModelProviderResponse;
+}) {
+  const { t } = useTranslation();
+  const dateFormat = useGet(zonedDateTimeFormat$);
+  const numberFormat = useGet(numberFormat$);
+  const expiry =
+    account.type === "codex-oauth-token" &&
+    (account.subscriptionResetCredits ?? 0) > 0
+      ? formatCodexResetCreditExpiry(
+          account.subscriptionResetCreditsNextExpiresAt,
+          numberFormat,
+        )
+      : null;
+  return expiry ? (
+    <div className="text-xs text-muted-foreground">
+      {t(
+        ($) => {
+          return $.chat.subscriptionReset.expiresAt;
+        },
+        { time: dateFormat.format(expiry.date) },
+      )}
+    </div>
+  ) : null;
+}
+
 export function SubscriptionUsageRings({
   className,
   identity,
@@ -116,8 +195,7 @@ export function SubscriptionUsageRings({
   readonly showUnknown?: boolean;
   readonly identity: string;
   readonly usage: SubscriptionUsage | null | undefined;
-  /** A card can expose full account details in a click/keyboard/touch popover. Settings retains its existing tooltips. */
-  readonly details?: ReactNode;
+  readonly details: ReactNode;
 }) {
   const knownWindows = subscriptionUsageDisplayWindows(usage);
   const windows =
@@ -160,7 +238,7 @@ function SubscriptionUsageRing({
 }: {
   readonly identity: string;
   readonly item: SubscriptionUsageDisplayWindow;
-  readonly details?: ReactNode;
+  readonly details: ReactNode;
 }) {
   const { t } = useTranslation();
   const { window } = item;
@@ -199,81 +277,51 @@ function SubscriptionUsageRing({
     },
     { provider: identity, window: label },
   );
-  const graphic = (
-    <SubscriptionUsageRingGraphic
-      shortLabel={shortLabel}
-      remaining={remaining}
-      tone={tone}
-    />
-  );
-  const content = (
-    <SubscriptionUsageWindowDetails
-      label={label}
-      remaining={remaining}
-      window={window}
-      tone={tone}
-    />
-  );
-  if (details !== undefined) {
-    return (
-      <Popover>
-        <PopoverTrigger
-          render={
-            <Button
-              variant="quiet"
-              size="icon-2xs"
-              aria-label={ariaLabel}
-              className="size-7 shrink-0 rounded-full p-0 hover:bg-state-hover [&_svg]:size-7"
-            />
-          }
-        >
-          <span
-            role="progressbar"
-            aria-label={ariaLabel}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={remaining ?? undefined}
-            className="relative flex size-7 items-center justify-center"
-          >
-            {graphic}
-          </span>
-        </PopoverTrigger>
-        <PopoverContent
-          side="bottom"
-          align="end"
-          className="w-80 max-w-[calc(100vw-2rem)] space-y-3"
-        >
-          {content}
-          {details}
-        </PopoverContent>
-      </Popover>
-    );
-  }
   return (
-    <Tooltip>
-      <TooltipTrigger
+    <Popover>
+      <PopoverTrigger
+        openOnHover
+        delay={240}
+        closeDelay={180}
         render={
-          <span
-            tabIndex={0}
-            role="progressbar"
+          <Button
+            variant="quiet"
+            size="icon-xs"
             aria-label={ariaLabel}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={remaining ?? undefined}
-            className="relative flex h-7 w-7 shrink-0 cursor-default items-center justify-center rounded-full outline-none transition-colors hover:bg-state-hover focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            {graphic}
-          </span>
+            className="shrink-0 rounded-full p-0 pointer-coarse:size-9 [&_svg]:size-7"
+          />
         }
-      />
-      <TooltipContent
-        side="bottom"
-        sideOffset={8}
-        className="min-w-48 border shadow-md bg-popover! text-popover-foreground!"
       >
-        {content}
-      </TooltipContent>
-    </Tooltip>
+        <span
+          role="progressbar"
+          aria-label={ariaLabel}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={remaining ?? undefined}
+          className="relative flex size-7 items-center justify-center"
+        >
+          <SubscriptionUsageRingGraphic
+            shortLabel={shortLabel}
+            remaining={remaining}
+            tone={tone}
+          />
+        </span>
+      </PopoverTrigger>
+      <PopoverContent
+        aria-label={ariaLabel}
+        side="bottom"
+        align="end"
+        className="max-h-[var(--available-height)] w-80 max-w-[var(--available-width)] space-y-2 overflow-y-auto overscroll-contain text-sm wrap-anywhere"
+      >
+        <SubscriptionUsageWindowDetails
+          label={label}
+          remaining={remaining}
+          window={window}
+          tone={tone}
+        />
+        {details}
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -371,7 +419,7 @@ function SubscriptionUsageResetTooltip({
   const { t } = useTranslation();
   if (reset === null) {
     return (
-      <div className="mt-1 text-[10px] text-muted-foreground">
+      <div className="mt-1 text-xs text-muted-foreground">
         {t(($) => {
           return $.settings.accountMenu.subscriptions.resetTimeUnavailable;
         })}
@@ -380,7 +428,7 @@ function SubscriptionUsageResetTooltip({
   }
   if ("fallbackText" in reset) {
     return (
-      <div className="mt-1 text-[10px] text-muted-foreground">
+      <div className="mt-1 text-xs text-muted-foreground">
         {reset.fallbackText}
       </div>
     );
@@ -390,9 +438,7 @@ function SubscriptionUsageResetTooltip({
       <div className="text-xs font-medium text-foreground">
         {reset.tooltipTitle}
       </div>
-      <div className="text-[10px] text-muted-foreground">
-        {reset.absoluteText}
-      </div>
+      <div className="text-xs text-muted-foreground">{reset.absoluteText}</div>
     </div>
   );
 }

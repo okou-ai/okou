@@ -80,23 +80,17 @@ where
                 ),
             )
             .body(Full::default())?,
-        Framework::Codex => Request::get("https://chatgpt.com/backend-api/wham/usage")
-            .header("accept", "*/*")
-            .header(
-                "authorization",
-                format!("Bearer {}", placeholders::CHATGPT_ACCESS_TOKEN),
-            )
-            .header("chatgpt-account-id", placeholders::CHATGPT_ACCOUNT_ID)
-            .header(
-                "user-agent",
-                format!(
-                    "vm0-guest-agent/{} (Ubuntu 24.4.0; {}) unknown (vm0-guest-agent; {})",
-                    env!("CODEX_CLI_VERSION"),
-                    std::env::consts::ARCH,
-                    env!("CARGO_PKG_VERSION")
-                ),
-            )
-            .body(Full::default())?,
+        Framework::Codex => {
+            let usage = codex_request("https://chatgpt.com/backend-api/wham/usage")?;
+            let details =
+                codex_request("https://chatgpt.com/backend-api/wham/rate-limit-reset-credits")?;
+            // As in Codex, details are optional. The host reports each response independently.
+            let (result, _) = tokio::join!(
+                send(usage),
+                tokio::time::timeout(Duration::from_secs(5), send(details))
+            );
+            return result.map(|_| ());
+        }
         Framework::Antigravity => {
             let load = agy_request(AGY_LOAD, json!({"metadata":{"ideType":"ANTIGRAVITY"}}))?;
             let response: Map<String, Value> = serde_json::from_slice(&send(load).await?)?;
@@ -110,6 +104,26 @@ where
     };
     send(request).await?;
     Ok(())
+}
+
+fn codex_request(url: &'static str) -> ProbeResult<Request<Full<Bytes>>> {
+    Ok(Request::get(url)
+        .header("accept", "*/*")
+        .header(
+            "authorization",
+            format!("Bearer {}", placeholders::CHATGPT_ACCESS_TOKEN),
+        )
+        .header("chatgpt-account-id", placeholders::CHATGPT_ACCOUNT_ID)
+        .header(
+            "user-agent",
+            format!(
+                "vm0-guest-agent/{} (Ubuntu 24.4.0; {}) unknown (vm0-guest-agent; {})",
+                env!("CODEX_CLI_VERSION"),
+                std::env::consts::ARCH,
+                env!("CARGO_PKG_VERSION")
+            ),
+        )
+        .body(Full::default())?)
 }
 
 fn agy_request(url: &'static str, body: Value) -> ProbeResult<Request<Full<Bytes>>> {

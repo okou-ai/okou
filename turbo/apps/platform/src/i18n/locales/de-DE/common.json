@@ -5495,10 +5495,12 @@
         "lowUsage": "Abonnementnutzung: weniger als 20 % verbleibend",
         "modelWeeklyLimit": "{{model}} Wochenlimit",
         "resetTimeUnavailable": "Rücksetzzeit nicht verfügbar",
+        "updated": "Aktualisiert {{date}}",
         "usage": "{{provider}} Nutzung",
         "usageRemaining": "{{provider}} {{window}} übrig",
         "usageUnavailable": "Nutzungsdaten nicht verfügbar",
-        "weeklyLimit": "Wochenlimit"
+        "weeklyLimit": "Wochenlimit",
+        "weeklyUsageUnavailable": "Wöchentliche Nutzung nicht verfügbar"
       },
       "switchAccount": "Konto wechseln",
       "userFallback": "Benutzer"

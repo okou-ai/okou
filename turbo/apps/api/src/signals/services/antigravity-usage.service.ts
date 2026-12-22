@@ -1,4 +1,3 @@
-import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import {
   array,
   boolean,
@@ -6,42 +5,24 @@ import {
   number,
   object,
   string,
-  union,
   enum as zEnum,
   type infer as zInfer,
   unknown as zUnknown,
 } from "zod";
 
 import { logger } from "../../lib/log";
-import { now } from "../../lib/time";
-import {
-  onRejection,
-  readBoundedResponseText,
-  safeJsonParse,
-  settleIncludingAbort,
-  startUntrackedBestEffortCleanup,
-} from "../utils";
+import { safeJsonParse } from "../utils";
 import type {
   SubscriptionUsageMetadata,
   SubscriptionUsageWindowMetadata,
 } from "./model-provider-subscription-usage.types";
 import {
-  ANTIGRAVITY_CLOUD_CODE_BASE_URL,
-  antigravityCloudCodeHeaders,
-} from "./subscription-usage-cli-requests";
-import {
   FIVE_HOUR_SECONDS,
-  fixedWindowReset,
   selectLiveWindow,
   WEEK_SECONDS,
 } from "./subscription-usage-windows";
 
 const L = logger("antigravity-usage.service");
-
-const FORBIDDEN_BODY_MAX_BYTES = 16 * 1024;
-const FORBIDDEN_BODY_TIMEOUT_MS = 250;
-
-type CloudCodeMethod = "loadCodeAssist" | "retrieveUserQuotaSummary";
 
 // Upstream messages, metadata, and unknown reason values can contain account
 // data. Only allowlisted reason codes may reach the warning.
@@ -95,44 +76,6 @@ export function parseAntigravityCloudCodeForbiddenReason(
   return undefined;
 }
 
-export class AntigravityCloudCodeForbiddenError extends Error {
-  readonly #method: CloudCodeMethod;
-  readonly #reason: CloudCodeReason | undefined;
-
-  constructor(method: CloudCodeMethod, reason: CloudCodeReason | undefined) {
-    super("Unexpected upstream HTTP status: 403");
-    this.name = "AntigravityCloudCodeForbiddenError";
-    this.#method = method;
-    this.#reason = reason;
-  }
-
-  get logFields() {
-    return {
-      upstreamStatus: 403,
-      upstreamMethod: this.#method,
-      upstreamReason: this.#reason,
-    };
-  }
-}
-
-async function readCloudCodeForbiddenReason(
-  response: Response,
-  signal: AbortSignal,
-): Promise<CloudCodeReason | undefined> {
-  const readSignal = AbortSignal.any([
-    signal,
-    AbortSignal.timeout(FORBIDDEN_BODY_TIMEOUT_MS),
-  ]);
-  // Keep the observed 403 if the optional error body fails to arrive in time.
-  const body = await settleIncludingAbort(
-    readBoundedResponseText(response, FORBIDDEN_BODY_MAX_BYTES, readSignal),
-  );
-  if (!body.ok || body.value.kind !== "text") {
-    return undefined;
-  }
-  return parseAntigravityCloudCodeForbiddenReason(body.value.text);
-}
-
 const FIVE_HOUR_WINDOW_PATTERN =
   /^(?:5\s*h(?:ours?|rs?)?|five[\s_-]*hour|session|18000s)$/;
 const WEEKLY_WINDOW_PATTERN =
@@ -148,10 +91,6 @@ const tierSchema = object({
 }).nullish();
 
 const loadCodeAssistSchema = object({
-  cloudaicompanionProject: union([
-    string(),
-    object({ id: string().optional() }),
-  ]).nullish(),
   currentTier: tierSchema,
   paidTier: tierSchema,
   ineligibleTiers: array(zUnknown()).nullish(),
@@ -188,55 +127,6 @@ type QuotaWindowKind = "fiveHour" | "weekly";
 interface CandidateBucket {
   readonly fraction: number | null;
   readonly resetAt: Date | null;
-}
-
-type AntigravitySubscriptionMetadata =
-  | {
-      readonly ineligible: true;
-    }
-  | {
-      readonly ineligible?: never;
-      readonly planType?: string | null;
-      readonly subscriptionResetPeriod?: string | null;
-      readonly subscriptionNextResetAt?: Date | null;
-      readonly subscriptionUsage?: SubscriptionUsageMetadata | null;
-    };
-
-async function postCloudCode(
-  args: {
-    readonly accessToken: string;
-    readonly method: CloudCodeMethod;
-    readonly body: unknown;
-  },
-  signal: AbortSignal,
-): Promise<unknown> {
-  const request = accept(
-    fetch(`${ANTIGRAVITY_CLOUD_CODE_BASE_URL}/v1internal:${args.method}`, {
-      method: "POST",
-      headers: antigravityCloudCodeHeaders(args.accessToken),
-      body: JSON.stringify(args.body),
-      signal,
-    }),
-    [200, 403],
-  );
-  const response = await onRejection(request, (error) => {
-    if (error instanceof HttpStatusError && error.response.body) {
-      startUntrackedBestEffortCleanup(error.response.body.cancel());
-    }
-  });
-  if (response.status === 403) {
-    throw new AntigravityCloudCodeForbiddenError(
-      args.method,
-      await readCloudCodeForbiddenReason(response, signal),
-    );
-  }
-  return await response.json();
-}
-
-function projectId(response: LoadCodeAssistResponse): string | undefined {
-  const project = response.cloudaicompanionProject;
-  const id = typeof project === "string" ? project : project?.id;
-  return id?.trim() || undefined;
 }
 
 function hasActiveTier(tier: LoadCodeAssistResponse["currentTier"]): boolean {
@@ -464,64 +354,5 @@ export function parseAntigravityQuotaSummaryJson(
   return {
     ok: true,
     subscriptionUsage: usageFromQuotaSummary(parsed.data, nowMs),
-  };
-}
-
-/**
- * Read the member's Google AI plan and Gemini 5-hour/weekly quota windows.
- * The quota summary request needs the Cloud Code project returned by
- * loadCodeAssist.
- */
-export async function fetchAntigravitySubscriptionMetadata(
-  args: {
-    readonly accessToken: string;
-  },
-  signal: AbortSignal,
-): Promise<AntigravitySubscriptionMetadata | undefined> {
-  const loaded = loadCodeAssistSchema.safeParse(
-    await postCloudCode(
-      {
-        accessToken: args.accessToken,
-        method: "loadCodeAssist",
-        body: { metadata: { ideType: "ANTIGRAVITY" } },
-      },
-      signal,
-    ),
-  );
-  signal.throwIfAborted();
-  if (!loaded.success) {
-    throw new Error("Google AI loadCodeAssist response shape unrecognized");
-  }
-  if (!isAntigravityAccountEligible(loaded.data)) {
-    return { ineligible: true };
-  }
-  const project = projectId(loaded.data);
-  const quotaSummary = await postCloudCode(
-    {
-      accessToken: args.accessToken,
-      method: "retrieveUserQuotaSummary",
-      body: project ? { project } : {},
-    },
-    signal,
-  );
-  signal.throwIfAborted();
-  const summary = quotaSummarySchema.safeParse(quotaSummary);
-  if (!summary.success) {
-    throw new Error(
-      "Google AI retrieveUserQuotaSummary response shape unrecognized",
-    );
-  }
-  const planType = planTypeFromTiers(loaded.data);
-  const subscriptionUsage = usageFromQuotaSummary(summary.data, now());
-  if (!planType && !subscriptionUsage) {
-    return undefined;
-  }
-  return {
-    ...(planType ? { planType } : {}),
-    ...fixedWindowReset(
-      subscriptionUsage?.fiveHour?.resetAt,
-      subscriptionUsage?.weekly?.resetAt,
-    ),
-    ...(subscriptionUsage ? { subscriptionUsage } : {}),
   };
 }

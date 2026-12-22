@@ -690,6 +690,72 @@ test("personal-providers-tab-013 submitting the code adds the Pro identity and b
   ).toHaveAttribute("aria-valuenow", "76");
 });
 
+test("Models shows the observation beside the account and opens exact quota and credit times without resetting", async () => {
+  mockNow(new Date(march), context.signal);
+  const member = personalAccount("ChatGPT", 1, {
+    subscriptionUsage: {
+      fiveHour: { ...usageWindow(72, 18_000), resetAt: "2026-03-21T15:00:00Z" },
+      weekly: usageWindow(46, 604_800),
+    },
+    subscriptionUsageCachedAt: march,
+    subscriptionResetCredits: 3,
+    subscriptionResetCreditsNextExpiresAt: expiry,
+  });
+  context.mocks.data.personalModelProviders([member]);
+  await models();
+  const group = await providerGroup("ChatGPT (Codex)");
+  const row = within(await group.findByTestId("oauth-account-" + member.id));
+  const stamp = row.getByText(/^Updated at /u);
+  expect(stamp).toHaveAttribute("datetime", march);
+  expect(stamp).not.toHaveTextContent("2026");
+  expect(row.getByText("3 resets left")).toBeVisible();
+  const user = userEvent.setup();
+  await user.click(row.getByLabelText(/5h remaining/u, { selector: "button" }));
+  const panel = await screen.findByRole("dialog", { name: /5h remaining/u });
+  expect(within(panel).getByText("72% left")).toBeVisible();
+  expect(within(panel).getByText(/^Updated at .*2026/u)).toHaveAttribute(
+    "datetime",
+    march,
+  );
+  expect(within(panel).getByText(/^Credits expire:.*Apr.*2026/u)).toBeVisible();
+  await user.keyboard("{Escape}");
+  await waitFor(() => {
+    expect(panel).not.toBeInTheDocument();
+  });
+  expect(
+    row.getByLabelText("3 resets left", { selector: "button" }),
+  ).toBeEnabled();
+});
+
+test("Models distinguishes an older quota with unknown resets from an account with no resets", async () => {
+  mockNow(new Date(march), context.signal);
+  const unknown = personalAccount("ChatGPT", 1, {
+    subscriptionUsage: { fiveHour: usageWindow(40, 18_000), weekly: null },
+    subscriptionUsageCachedAt: "2026-03-19T12:00:00Z",
+    subscriptionResetCredits: null,
+  });
+  const empty = personalAccount("ChatGPT", 2, {
+    subscriptionResetCredits: 0,
+    subscriptionUsage: null,
+  });
+  context.mocks.data.personalModelProviders([unknown, empty]);
+  await models();
+  const group = await providerGroup("ChatGPT (Codex)");
+  const row = within(await group.findByTestId("oauth-account-" + unknown.id));
+  expect(row.getByText(/^Updated at .*Mar/u)).toBeVisible();
+  expect(row.getByText("Resets —")).toBeVisible();
+  const other = within(group.getByTestId("oauth-account-" + empty.id));
+  expect(other.queryByText(/^Updated at /u)).toBeNull();
+  expect(other.queryByText(/resets/iu)).toBeNull();
+
+  click(row.getByLabelText(/5h remaining/u, { selector: "button" }));
+  const details = within(
+    await screen.findByRole("dialog", { name: /5h remaining/u }),
+  );
+  expect(details.getByText("40% left")).toBeVisible();
+  expect(details.queryByText(/^Credits expire:/u)).toBeNull();
+});
+
 test("ChatGPT fallback usage in Models omits rings for hourly and daily resets while preserving five-hour and weekly resets", async () => {
   mockNow(new Date(march), context.signal);
   const resetAt = "2026-03-22T00:00:00Z";
@@ -746,7 +812,7 @@ test("ChatGPT fallback usage in Models omits rings for hourly and daily resets w
   ).toBeNull();
 });
 
-test("Claude model-scoped weekly ring renders compact initial and tooltip details in Models settings", async () => {
+test("Claude model-scoped weekly ring renders compact initial and keyboard-accessible details in Models settings", async () => {
   mockNow(new Date(march), context.signal);
   const resetAt = "2026-03-26T09:00:00Z";
   const claude = personalAccount("Claude", 1, {
@@ -782,7 +848,8 @@ test("Claude model-scoped weekly ring renders compact initial and tooltip detail
   expect(fableRing).toHaveAttribute("aria-valuenow", "35");
   expect(fableRing).toHaveTextContent("F");
 
-  fableRing.focus();
+  row.getByLabelText(/Fable weekly remaining/u, { selector: "button" }).focus();
+  await userEvent.setup().keyboard("{Enter}");
   await expect(screen.findByText("Fable weekly")).resolves.toBeInTheDocument();
   await expect(screen.findByText("35% left")).resolves.toBeInTheDocument();
 });
@@ -819,7 +886,7 @@ test("Exhausted overall Claude weekly quota clamps both 5h and model-scoped ring
   expect(weekRing).toHaveAttribute("aria-valuenow", "0");
   expect(fableRing).toHaveAttribute("aria-valuenow", "0");
 
-  fableRing.focus();
+  await userEvent.setup().hover(fableRing);
   await expect(screen.findByText("Fable weekly")).resolves.toBeInTheDocument();
   await expect(screen.findByText("0% left")).resolves.toBeInTheDocument();
 });

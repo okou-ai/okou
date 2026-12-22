@@ -31,6 +31,7 @@ export interface AccountMenuSubscriptionUsageRow {
   readonly type: ModelProviderType;
   readonly label: string;
   readonly usage: AccountMenuSubscriptionUsage | null;
+  readonly usageCachedAt?: string | null;
   readonly credits?: ModelProviderResponse["subscriptionCredits"];
   readonly resetCredits?: number | null;
   readonly resetCreditsNextExpiresAt?: string | null;
@@ -197,6 +198,7 @@ export function accountMenuSubscriptionUsageRows(
         type: definition.type,
         label: plan ? `${definition.label} ${plan}` : definition.label,
         usage,
+        usageCachedAt: provider.subscriptionUsageCachedAt,
         ...(credits === undefined ? {} : { credits }),
         ...(provider.type !== "codex-oauth-token" ||
         provider.subscriptionResetCredits === undefined

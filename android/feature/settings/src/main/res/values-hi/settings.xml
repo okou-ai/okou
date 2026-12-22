@@ -76,6 +76,9 @@
     <string name="settings_weekly_quota">साप्ताहिक कोटा</string>
     <string name="settings_model_weekly_quota">%1$s साप्ताहिक कोटा</string>
     <string name="settings_quota_unavailable">कोटा अभी उपलब्ध नहीं है</string>
+    <string name="settings_quota_remaining">%1$s शेष</string>
+    <string name="settings_quota_updated_today">आज %1$s बजे अपडेट किया गया</string>
+    <string name="settings_quota_updated">%1$s को %2$s बजे अपडेट किया गया</string>
     <string name="settings_quota_resets_today">आज %1$s बजे रीसेट होगा</string>
     <string name="settings_quota_resets">%1$s को %2$s बजे रीसेट होगा</string>
     <string name="settings_provider_credit_balance">%1$s क्रेडिट</string>

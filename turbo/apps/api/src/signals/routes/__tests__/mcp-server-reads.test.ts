@@ -1494,34 +1494,6 @@ describe("thin MCP Web adapters", () => {
     f: Awaited<ReturnType<typeof mcpSubscriptionFixture>>,
   ) {
     const accountId = `mcp-sub-${randomUUID()}`;
-    server.use(
-      http.get("https://chatgpt.com/backend-api/wham/usage", ({ request }) => {
-        if (request.headers.get("chatgpt-account-id") !== accountId) {
-          return new HttpResponse(null, { status: 401 });
-        }
-        return HttpResponse.json({
-          plan_type: "pro",
-          credits: {
-            has_credits: true,
-            unlimited: false,
-            balance: "1250.5000",
-          },
-          rate_limit: {
-            primary_window: {
-              limit_window_seconds: 18_000,
-              reset_at: 1_893_441_600,
-              used_percent: 25,
-            },
-            secondary_window: {
-              limit_window_seconds: 604_800,
-              reset_at: 1_893_456_000,
-              used_percent: 40,
-            },
-          },
-          rate_limit_reset_credits: { available_count: 3 },
-        });
-      }),
-    );
     mockCodexDeviceAuthProvider({
       accountId,
       workspaceName: "MCP Codex Workspace",
@@ -1544,7 +1516,7 @@ describe("thin MCP Web adapters", () => {
     return completed.body.provider.id;
   }
 
-  it("pf-243 (1/4) lists a connected personal subscription with live quota details and no secrets", async () => {
+  it("pf-243 (1/4) lists a connected personal subscription before its first Run without disclosing secrets", async () => {
     const f = await mcpSubscriptionFixture();
     const subscriptionId = await connectMcpSubscription(f);
 
@@ -1565,23 +1537,10 @@ describe("thin MCP Web adapters", () => {
         id: subscriptionId,
         type: "codex-oauth-token",
         isActive: true,
-        subscriptionCredits: { balance: 1250.5, unlimited: false },
+        subscriptionCredits: null,
         subscriptionResetSupported: true,
-        subscriptionResetCredits: 3,
-        subscriptionUsage: {
-          fiveHour: {
-            usedPercent: 25,
-            remainingPercent: 75,
-            resetAt: "2029-12-31T20:00:00.000Z",
-            windowSeconds: 18_000,
-          },
-          weekly: {
-            usedPercent: 40,
-            remainingPercent: 60,
-            resetAt: "2030-01-01T00:00:00.000Z",
-            windowSeconds: 604_800,
-          },
-        },
+        subscriptionUsage: null,
+        subscriptionUsageCachedAt: null,
       }),
     ]);
     for (const account of parsed.subscriptions) {
