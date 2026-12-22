@@ -35,10 +35,17 @@ struct ComputerMux: Sendable {
     process.standardError = FileHandle.nullDevice
     try Task.checkCancellation()
     try process.run()
-    defer { try? input.fileHandleForWriting.close() }
+    // The mux watches stdin for EOF. Termination is also needed during dialing,
+    // before it starts watching the lifetime pipe.
+    let lifetime = input.fileHandleForWriting
+    let stopLock = NSLock()
     let stop: @Sendable () -> Void = {
-      if process.isRunning { process.terminate() }
+      stopLock.withLock {
+        try? lifetime.close()
+        if process.isRunning { process.terminate() }
+      }
     }
+    defer { stopLock.withLock { try? lifetime.close() } }
     try await withTaskCancellationHandler {
       let ready = try await Self.setup(abort: stop) {
         let handle = output.fileHandleForReading
@@ -124,16 +131,25 @@ extension ComputerChannel {
         try Task.checkCancellation()
         guard (1...65_536).contains(payload.count) else { throw ComputerFailure.unsupported }
         let header = withUnsafeBytes(of: UInt32(payload.count).bigEndian) { Data($0) }
-        try await blockingIO { try handle.write(contentsOf: header + payload) }
+        try await blockingIO(handle) { try handle.write(contentsOf: header + payload) }
       })
   }
 }
 
-private func blockingIO<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
-  try await withCheckedThrowingContinuation { continuation in
-    DispatchQueue.global(qos: .userInitiated).async {
-      continuation.resume(with: Result { try work() })
+private func blockingIO<T: Sendable>(
+  _ socket: FileHandle, _ work: @escaping @Sendable () throws -> T
+) async throws -> T {
+  try await withTaskCancellationHandler {
+    try Task.checkCancellation()
+    return try await withCheckedThrowingContinuation { continuation in
+      DispatchQueue.global(qos: .userInitiated).async {
+        continuation.resume(with: Result { try work() })
+      }
     }
+  } onCancel: {
+    // Wake a blocked read or write without waiting for the child to exit.
+    // FileHandle keeps the descriptor alive until the I/O finishes.
+    _ = shutdown(socket.fileDescriptor, Int32(SHUT_RDWR))
   }
 }
 
@@ -145,7 +161,7 @@ private actor MuxReader {
 
   private func exact(_ count: Int) async throws -> Data {
     let file = handle
-    return try await blockingIO {
+    return try await blockingIO(file) {
       var result = Data()
       while result.count < count {
         guard let part = try file.read(upToCount: count - result.count), !part.isEmpty else {
@@ -164,7 +180,6 @@ private actor MuxReader {
   func read(_ count: Int) async throws -> Data {
     var result = Data()
     while result.count < count {
-      try Task.checkCancellation()
       if available == 0 {
         available = try await integer()
         guard (1...65_536).contains(available) else { throw ComputerFailure.disconnected }

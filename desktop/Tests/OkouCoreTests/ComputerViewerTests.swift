@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import XCTest
 
@@ -76,6 +77,28 @@ final class ComputerViewerTests: XCTestCase {
       _ = try await channel.read(1)
       XCTFail("FIN must end the session")
     } catch ComputerFailure.disconnected {}
+  }
+
+  func testCancelledMuxReadShutsDownTheStreamBeforeTheHelperExits() async throws {
+    var pair: [Int32] = [-1, -1]
+    guard socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0 else {
+      return XCTFail("Could not create a test socket pair")
+    }
+    let local = FileHandle(fileDescriptor: pair[0], closeOnDealloc: true)
+    let remote = FileHandle(fileDescriptor: pair[1], closeOnDealloc: true)
+    try remote.write(contentsOf: Data([0, 0, 0, 1]))
+    let channel = try await ComputerChannel.muxStream(local)
+    let pending = Task { try await channel.read(1) }
+    pending.cancel()
+    do {
+      _ = try await pending.value
+      XCTFail("A cancelled stream must stop reading")
+    } catch is CancellationError {}
+    // The remote end observes EOF while the viewer still retains its handle.
+    var byte: UInt8 = 0
+    let count = recv(remote.fileDescriptor, &byte, 1, Int32(MSG_DONTWAIT))
+    XCTAssertEqual(count, 0)
+    XCTAssertGreaterThanOrEqual(local.fileDescriptor, 0)
   }
 
   func testMismatchedWelcomeCannotRequestAStreamGrant() async throws {
@@ -200,7 +223,11 @@ final class ComputerViewerTests: XCTestCase {
     let input = viewer(wire)
     _ = try input.configure(catalog(1, 0, 1))
     input.present()
+    input.key(0xffeb, down: true)
+    await input.flush()
     input.select(2)
+    // Losing keyboard focus must not reorder the release past SELECT.
+    input.release()
     input.present()
     XCTAssertFalse(input.controlling)
     input.shortcut(.spotlight)
@@ -215,6 +242,10 @@ final class ComputerViewerTests: XCTestCase {
     await input.flush()
     let result = await wire.output
     XCTAssertEqual(
-      result, [Data([6, 0, 0, 0, 1]), Data([4, 0, 0, 0, 2]), Data([6, 0, 0, 0, 2])])
+      result,
+      [
+        Data([6, 0, 0, 0, 1]), Data([2, 1, 0, 0, 255, 235]), Data([2, 0, 0, 0, 255, 235]),
+        Data([4, 0, 0, 0, 2]), Data([6, 0, 0, 0, 2]),
+      ])
   }
 }

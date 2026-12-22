@@ -63,9 +63,12 @@ public final class ComputerInput {
   /// Drop queued gestures, but release anything that could already be on the host.
   public func release() {
     pending.removeAll {
-      if case .command = $0 { return false }
-      return true
+      switch $0 {
+      case .command, .release: false
+      default: true
+      }
     }
+    if case .release = pending.last { return }
     enqueue(.release)
   }
 
