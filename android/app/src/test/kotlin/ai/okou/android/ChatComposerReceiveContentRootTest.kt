@@ -786,7 +786,8 @@ internal class ComposerTextControllerTest {
             val bound = model.uiState.value.inlineContent(target)
             assertEquals(listOf(ComposerInlineMention(0, 6, topic)), bound.mentions)
 
-            controller.applyEdit(bound.replaceSelection(TextRange(6, 0), "@Topic"))
+            editor.select(TextRange(6, 0))
+            controller.applyEdit(checkNotNull(controller.snapshot()).replaceSelection("@Topic"))
             assertEquals(text, editor.text)
             assertEquals(TextRange(6), editor.selection)
             assertEquals(ComposerInlineContent(text), model.uiState.value.inlineContent(target))
