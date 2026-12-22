@@ -27,8 +27,6 @@
     <string name="settings_appearance_group">Tampilan</string>
     <string name="settings_region">Wilayah</string>
     <string name="settings_account_security">Akun dan keamanan</string>
-    <string name="settings_account_email">Email</string>
-    <string name="settings_account_web">Kelola akun di web</string>
     <string name="settings_model_accounts">Akun model</string>
     <string name="settings_accounts_scope">Pilih akun langganan yang Anda gunakan di “%1$s”.</string>
     <string name="settings_accounts_scope_empty">Akun model di “%1$s”</string>

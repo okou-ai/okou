@@ -46,7 +46,7 @@
     <string name="updates_permission">O Android precisa da sua permissão para instalar esta atualização. Permita que o Okou instale aplicativos nas Configurações e volte para instalar.</string>
     <string name="updates_open_settings">Abrir Configurações</string>
     <string name="settings_sign_out_title">Sair?</string>
-    <string name="settings_sign_out_body">Para voltar a usar o Okou neste dispositivo, entre novamente. Os rascunhos permanecem nesta conta.</string>
+    <string name="settings_sign_out_body">Você sairá apenas da conta atual neste dispositivo. Os rascunhos permanecem nesta conta.</string>
     <string name="composer_skip_attachments_title">Ignorar anexos que não foram carregados?</string>
     <string name="composer_skip_attachments_edit">Voltar à edição</string>
     <string name="composer_skip_attachments_send">Continuar o envio</string>

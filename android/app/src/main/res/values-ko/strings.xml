@@ -46,7 +46,7 @@
     <string name="updates_permission">Android에서 업데이트 설치 권한이 필요합니다. 설정에서 Okou의 앱 설치를 허용한 후 돌아와 주세요.</string>
     <string name="updates_open_settings">설정 열기</string>
     <string name="settings_sign_out_title">로그아웃할까요?</string>
-    <string name="settings_sign_out_body">이 기기에서 Okou를 다시 사용하려면 로그인하세요. 초안은 이 계정에 보관됩니다.</string>
+    <string name="settings_sign_out_body">이 기기에서 현재 계정만 로그아웃됩니다. 초안은 이 계정에 보관됩니다.</string>
     <string name="composer_skip_attachments_title">업로드하지 못한 첨부 파일을 건너뛸까요?</string>
     <string name="composer_skip_attachments_edit">편집으로 돌아가기</string>
     <string name="composer_skip_attachments_send">계속 보내기</string>

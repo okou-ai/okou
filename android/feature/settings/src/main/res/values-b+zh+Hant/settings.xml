@@ -27,8 +27,6 @@
     <string name="settings_appearance_group">外觀</string>
     <string name="settings_region">地區</string>
     <string name="settings_account_security">帳號與安全</string>
-    <string name="settings_account_email">電子郵件</string>
-    <string name="settings_account_web">在 Web 管理帳號</string>
     <string name="settings_model_accounts">模型帳號</string>
     <string name="settings_accounts_scope">選擇你在「%1$s」使用的訂閱帳號。</string>
     <string name="settings_accounts_scope_empty">「%1$s」的模型帳號</string>

@@ -27,8 +27,6 @@
     <string name="settings_appearance_group">Apariencia</string>
     <string name="settings_region">Región</string>
     <string name="settings_account_security">Cuenta y seguridad</string>
-    <string name="settings_account_email">Correo electrónico</string>
-    <string name="settings_account_web">Gestionar cuenta en la web</string>
     <string name="settings_model_accounts">Cuentas de modelos</string>
     <string name="settings_accounts_scope">Elige las cuentas de suscripción que usas en «%1$s».</string>
     <string name="settings_accounts_scope_empty">Cuentas de modelos en «%1$s»</string>

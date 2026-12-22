@@ -7,6 +7,7 @@ import ai.okou.android.artifacts.PreviewTarget
 import ai.okou.android.artifacts.attachmentPreviewId
 import ai.okou.android.artifacts.parsePreviewTarget
 import ai.okou.android.artifacts.rememberArtifactSaveLauncher
+import ai.okou.android.auth.SessionStage
 import ai.okou.android.chat.AssistantRecoveryModel
 import ai.okou.android.chat.ChatAttachmentPicker
 import ai.okou.android.chat.ChatAttachmentReference
@@ -448,7 +449,10 @@ internal class WorkspaceState(
     var listWidth by mutableStateOf<Int?>(null)
     var windowWidthDp by mutableIntStateOf(0)
     var windowHeightDp by mutableIntStateOf(0)
-    var workspaceReady by mutableStateOf(false)
+    var sessionStage by mutableStateOf(SessionStage.LoadingWorkspace)
+    val workspaceReady: Boolean
+        get() = sessionStage == SessionStage.Ready
+
     var hasPendingNotification by mutableStateOf(false)
     var draftHandoff by mutableStateOf<WorkflowDraftHandoff?>(null)
     var selection by
@@ -755,7 +759,7 @@ internal fun rememberWorkspaceState(
     attachmentPicker: ChatAttachmentPicker?,
     updateToolbarAction: UpdateToolbarAction?,
     initialTarget: WorkspaceTarget,
-    workspaceReady: Boolean,
+    sessionStage: SessionStage,
     hasPendingNotification: Boolean,
     workflowDirectoryReadAnnouncements: PaneReadAnnouncements?,
     workflowDetailReadAnnouncements: PaneReadAnnouncements?,
@@ -916,7 +920,7 @@ internal fun rememberWorkspaceState(
     state.listWidth = listWidth
     state.windowWidthDp = window.width
     state.windowHeightDp = window.height
-    state.workspaceReady = workspaceReady
+    state.sessionStage = sessionStage
     state.hasPendingNotification = hasPendingNotification
     state.draftHandoff = draftHandoff
     state.connectorEditorCreating = connectorEditorCreating

@@ -1,6 +1,7 @@
 package ai.okou.android
 
 import ai.okou.android.artifacts.ArtifactPreviewMode
+import ai.okou.android.auth.SessionStage
 import ai.okou.android.chat.ConversationCardOverlayHost
 import ai.okou.android.chat.ConversationCodeVisit
 import ai.okou.android.chat.ConversationContent
@@ -19,18 +20,23 @@ import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.settings.OpenSourceLicenseDetail
 import ai.okou.android.settings.OpenSourceLicensesList
 import ai.okou.android.settings.OpenSourceLicensesReadStatus
+import ai.okou.android.settings.SettingsPlaceholder
 import ai.okou.android.state.SettingsDestination
 import ai.okou.android.state.WorkspaceTarget
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
@@ -39,6 +45,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -113,6 +120,10 @@ internal fun WorkspaceSettingsScreenHost(
         ) -> Unit,
 ) {
     val onBack = { state.actions.back(backStep) }
+    if (destination == SettingsDestination.Account) {
+        AccountSettingsPage(state, onBack)
+        return
+    }
     val visit = retainLivePageContent(state.licensesVisit != null, state.licensesVisit)
     val selectedLicense = visit?.detail
     val scroll =
@@ -161,6 +172,47 @@ internal fun WorkspaceSettingsScreenHost(
                         state.actions::openUsageChat,
                     )
                 }
+        }
+    }
+}
+
+@Composable
+private fun AccountSettingsPage(state: WorkspaceState, onBack: () -> Unit) {
+    // Clerk owns its toolbar and cannot disable editing or account switching during startup.
+    val stage = state.sessionStage
+    if (stage == SessionStage.Ready) {
+        AccountProfilePage {
+            if (state.navigation.settings == SettingsDestination.Account) onBack()
+        }
+        return
+    }
+    Column(Modifier.fillMaxSize()) {
+        WorkspaceSettingsTopBar(SettingsDestination.Account, null, state, onBack) {}
+        SettingsPage(rememberScrollState()) { viewport ->
+            if (stage == SessionStage.Unavailable) {
+                ContentReadFailure(
+                    UiR.string.chat_list_first_load_failed,
+                    Modifier.fillMaxWidth().heightIn(min = viewport),
+                )
+            } else {
+                SettingsPlaceholder(
+                    loadingLabel = stringResource(R.string.auth_preparing_workspace),
+                    visible = rememberPreparationSkeleton(preparing = true),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountProfilePage(onDismiss: () -> Unit) {
+    val app = LocalContext.current.applicationContext as OkouApplication
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Clerk 1.5's profile root does not scroll. Allow room for its avatar, actions and
+        // scaled labels while keeping a finite viewport for the SDK's scrollable subpages.
+        val minimum = 440.dp + 200.dp * LocalDensity.current.fontScale
+        Box(Modifier.verticalScroll(rememberScrollState()).height(maxOf(maxHeight, minimum))) {
+            app.accountProfile(onDismiss)
         }
     }
 }

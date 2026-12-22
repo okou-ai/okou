@@ -6,6 +6,7 @@ import ai.okou.android.api.retryAfter
 import android.content.Context
 import com.clerk.api.Clerk
 import com.clerk.api.ClerkConfigurationOptions
+import com.clerk.api.network.model.client.Client
 import com.clerk.api.network.model.error.ClerkErrorResponse
 import com.clerk.api.network.serialization.ClerkResult
 import com.clerk.api.organizations.Organization
@@ -78,7 +79,7 @@ class ClerkAuthentication(
                 Clerk.initializationError,
                 setupFailed,
             ) { initialized, client, complete, error, failed ->
-                val session = client?.sessions?.firstOrNull { it.id == client.lastActiveSessionId }
+                val session = client?.currentSession
                 val user = session?.user
                 AuthenticationState(
                     initialized = initialized,
@@ -166,11 +167,7 @@ class ClerkAuthentication(
         val client = Clerk.refreshClient().required()
         currentCoroutineContext().ensureActive()
         requireSession(expected)
-        val refreshed =
-            requireSession(
-                expected,
-                client.sessions.firstOrNull { it.id == client.lastActiveSessionId },
-            )
+        val refreshed = requireSession(expected, client.currentSession)
         if (expected.active && refreshed.status != Session.SessionStatus.ACTIVE) {
             throw ApiFailure.Unauthenticated()
         }
@@ -326,17 +323,37 @@ class ClerkAuthentication(
         return token
     }
 
-    override suspend fun signOut() {
-        val sessionId = state.value.session?.sessionId
-        val result = Clerk.auth.signOut()
+    override suspend fun signOut(expected: NativeSession) {
+        val result = signOutClerkSession(expected, Clerk.clientFlow.value, Clerk.auth::signOut)
         cachedInvitations.clear()
         // Clerk can clear its local session even when remote revocation reports an error.
         // Wait for that change to reach the app before returning the operation result.
-        if (sessionId != null && Clerk.session?.id != sessionId) {
-            state.first { it.session?.sessionId != sessionId }
+        if (Clerk.session?.id != expected.sessionId) {
+            state.first { it.session?.sessionId != expected.sessionId }
         }
         result.required()
     }
+}
+
+private val Client.currentSession: Session?
+    get() = sessions.firstOrNull { it.id == lastActiveSessionId }
+
+internal suspend fun signOutClerkSession(
+    expected: NativeSession,
+    client: Client?,
+    signOut: suspend (String) -> ClerkResult<Unit, ClerkErrorResponse>,
+): ClerkResult<Unit, ClerkErrorResponse> {
+    // Clerk signs out the whole client if only one signed-in session remains. Check the live
+    // client after push cleanup so a stale request cannot sign out a replacement account.
+    val current = client?.currentSession
+    if (
+        current?.id != expected.sessionId ||
+            current.user?.id != expected.userId ||
+            (current.status != Session.SessionStatus.ACTIVE &&
+                current.status != Session.SessionStatus.PENDING)
+    )
+        throw ApiFailure.Unauthenticated()
+    return signOut(expected.sessionId)
 }
 
 suspend fun awaitClerkWorkspaceSelection(
