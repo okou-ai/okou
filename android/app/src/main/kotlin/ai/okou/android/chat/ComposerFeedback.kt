@@ -544,31 +544,11 @@ internal fun EditableComposerDraft.mergeRejectedWith(
 ): EditableComposerDraft {
     if (!currentDraft.hasContent) return this
     if (!hasFeedback && !currentDraft.hasFeedback) {
-        val separator = if (text.isNotEmpty() && currentDraft.text.isNotEmpty()) "\n\n" else ""
-        val joined = inlineContent.append(currentDraft.inlineContent, separator)
+        val joined = inlineContent.append(currentDraft.inlineContent, "\n\n")
         return copy(
             text = joined.text,
             attachments = (attachments + currentDraft.attachments).distinctBy { it.key },
-            structuredParts =
-                if (structuredParts == null && currentDraft.structuredParts == null) null
-                else
-                    buildList {
-                        addAll(
-                            structuredParts
-                                ?: listOfNotNull(
-                                    text.takeIf { it.isNotEmpty() }?.let(::textDraftPart),
-                                ),
-                        )
-                        if (separator.isNotEmpty()) add(textDraftPart(separator))
-                        addAll(
-                            currentDraft.structuredParts
-                                ?: listOfNotNull(
-                                    currentDraft.text
-                                        .takeIf { it.isNotEmpty() }
-                                        ?.let(::textDraftPart),
-                                ),
-                        )
-                    },
+            structuredParts = joined.structuredParts,
             mentions = joined.mentions,
         )
     }

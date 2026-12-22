@@ -115,13 +115,13 @@ internal class VoiceInput(
         val currentEditor = activeEditor()
         currentEditor.synchronize()
         val state = model.uiState.value
-        val mentions = currentEditor.committedContent(state, target).mentions
+        val content = currentEditor.committedContent(state, target)
         val entry = state.entry(target)
         val voiceKey = entry.voiceKey(state.draftKey(target))
         return VoiceEditorSnapshot(
             currentEditor.blockId,
-            ComposerInlineContent(currentEditor.editor.text, mentions),
-            snapMentionSelection(currentEditor.editor.selection, null, mentions),
+            content.copy(text = currentEditor.editor.text),
+            snapMentionSelection(currentEditor.editor.selection, null, content.mentions),
             entry.sendDestination.takeIf { voiceKey == "new:" },
             voiceKey,
         )

@@ -3,6 +3,7 @@ package ai.okou.android.chat
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.text.input.TextFieldBuffer
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.forEachChangeReversed
 import androidx.compose.ui.text.TextRange
 
 private const val RESERVED_MENTIONS_PER_TYPE = 3
@@ -118,12 +119,14 @@ private fun List<ComposerMentionTarget.Suggestion>.rankMentions(
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-internal fun applyMentionInputTransform(
+internal fun applyComposerInputTransform(
     buffer: TextFieldBuffer,
     previousComposition: TextRange?,
-    mentions: List<ComposerInlineMention>,
-): List<ComposerInlineMention> {
-    if (mentions.isEmpty() || buffer.changes.changeCount == 0) return mentions
+    content: ComposerInlineContent,
+): ComposerInlineContent {
+    val mentions = content.mentions
+    if (mentions.isEmpty() && content.structuredParts == null)
+        return ComposerInlineContent(buffer.toString())
     if (buffer.changes.changeCount == 1 && previousComposition == null) {
         val originalRange = buffer.changes.getOriginalRange(0)
         val newRange = buffer.changes.getRange(0)
@@ -142,20 +145,22 @@ internal fun applyMentionInputTransform(
                 buffer.replace(backspaced.start, start, "")
             }
             buffer.selection = TextRange(backspaced.start)
-            return mentions.afterTextEdit(backspaced.start, backspaced.end, 0)
         }
     }
+    val text = buffer.toString()
     var remaining = mentions
-    val orderedChanges =
-        (0 until buffer.changes.changeCount)
-            .map { index ->
-                buffer.changes.getOriginalRange(index) to buffer.changes.getRange(index)
-            }
-            .sortedByDescending { it.first.min }
-    for ((originalRange, newRange) in orderedChanges) {
+    var parts = content.structuredParts
+    // Work from the end so earlier offsets still address the original text and bindings.
+    buffer.changes.forEachChangeReversed { newRange, originalRange ->
         remaining = remaining.afterTextEdit(originalRange.min, originalRange.max, newRange.length)
+        parts =
+            parts?.replaceDraftRange(
+                originalRange.min,
+                originalRange.max,
+                text.substring(newRange.min, newRange.max),
+            )
     }
-    return remaining
+    return ComposerInlineContent(text, remaining, parts)
 }
 
 // A tap and a character key can land at the same offset inside a mention. Only the

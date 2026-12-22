@@ -181,6 +181,7 @@ internal fun ComposerMentionTarget.messagePart() =
 internal data class ComposerInlineContent(
     val text: String = "",
     val mentions: List<ComposerInlineMention> = emptyList(),
+    val structuredParts: List<JsonObject>? = null,
 ) {
     val hasContent: Boolean
         get() = mentions.isNotEmpty() || !text.isBlankWebDraft()
@@ -194,6 +195,7 @@ internal data class ComposerInlineContent(
         ComposerInlineContent(
             text.replaceRange(start, end, replacement),
             mentions.afterTextEdit(start, end, replacement.length),
+            structuredParts?.replaceDraftRange(start, end, replacement),
         )
 
     fun startsWithCommand(command: String): Boolean {
@@ -219,20 +221,28 @@ internal data class ComposerInlineContent(
         return null
     }
 
+    private fun textRuns() =
+        structuredParts ?: listOfNotNull(text.takeIf { it.isNotEmpty() }?.let(::textDraftPart))
+
     fun append(other: ComposerInlineContent, separator: String): ComposerInlineContent {
-        if (text.isEmpty()) return other
-        if (other.text.isEmpty()) return this
-        val offset = text.length + separator.length
+        if (text.isEmpty() && structuredParts == null) return other
+        if (other.text.isEmpty() && other.structuredParts == null) return this
+        val gap = if (text.isEmpty() || other.text.isEmpty()) "" else separator
+        val offset = text.length + gap.length
         return ComposerInlineContent(
-            text + separator + other.text,
+            text + gap + other.text,
             mentions + other.mentions.map { it.shiftedBy(offset) },
+            if (structuredParts == null && other.structuredParts == null) null
+            else
+                buildList {
+                    addAll(textRuns())
+                    if (gap.isNotEmpty()) add(textDraftPart(gap))
+                    addAll(other.textRuns())
+                },
         )
     }
 
-    fun parts(
-        trimEdges: Boolean = false,
-        structuredParts: List<JsonObject>? = null,
-    ): List<JsonObject> {
+    fun parts(trimEdges: Boolean = false): List<JsonObject> {
         val spans = normalizeMentions(text, mentions)
         if (spans.isEmpty()) {
             val plain = if (trimEdges) text.trimWebWhitespace() else text
@@ -281,10 +291,10 @@ internal fun composerMessageParts(
     attachments: List<ChatAttachmentReference> = emptyList(),
     structuredParts: List<JsonObject>? = null,
 ): List<JsonObject> {
-    val inline = ComposerInlineContent(text, mentions)
+    val inline = ComposerInlineContent(text, mentions, structuredParts)
     // A whitespace-only title is meaningful when it is bound to a resource.
-    val body = if (inline.hasContent) inline else ComposerInlineContent()
-    val parts = body.parts(structuredParts = structuredParts)
+    val body = if (inline.hasContent) inline else inline.copy(text = "")
+    val parts = body.parts()
     if (attachments.isEmpty() && structuredParts == null) return parts
     val (clips, files) = attachments.partition { it.voice }
     return buildList {

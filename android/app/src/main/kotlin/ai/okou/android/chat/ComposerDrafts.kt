@@ -28,14 +28,15 @@ data class EditableComposerDraft(
 )
 
 internal val EditableComposerDraft.inlineContent: ComposerInlineContent
-    get() = ComposerInlineContent(text, mentions)
+    get() = ComposerInlineContent(text, mentions, structuredParts)
 
 internal fun EditableComposerDraft.editedText(content: ComposerInlineContent) =
     copy(
         text = content.text,
         dirty = true,
         revision = revision + 1,
-        structuredParts = structuredParts?.replaceDraftText(content.text),
+        structuredParts =
+            content.structuredParts ?: structuredParts?.replaceDraftText(content.text),
         mentions = content.mentions,
     )
 
@@ -79,7 +80,7 @@ internal data class EditableDraftContent(
     val textGaps: List<ComposerTextGap> = emptyList(),
 ) {
     val inlineContent: ComposerInlineContent
-        get() = ComposerInlineContent(text, mentions)
+        get() = ComposerInlineContent(text, mentions, structuredParts)
 
     val hasContent: Boolean
         get() =
@@ -330,23 +331,35 @@ internal fun List<JsonObject>.replaceDraftText(edited: String): List<JsonObject>
     if (original == edited) return this
     val prefix = original.commonPrefixWith(edited).length
     val suffix = original.drop(prefix).commonSuffixWith(edited.drop(prefix)).length
-    val end = original.length - suffix
-    val insertion = edited.substring(prefix, edited.length - suffix)
+    return replaceDraftRange(
+        prefix,
+        original.length - suffix,
+        edited.substring(prefix, edited.length - suffix),
+    )
+}
+
+// A handoff can have a quote or forwarded chat between identical labels. Apply the
+// editor's range to the text runs so the remaining reference stays on its own side.
+internal fun List<JsonObject>.replaceDraftRange(
+    start: Int,
+    end: Int,
+    insertion: String,
+): List<JsonObject> {
+    val lastText = indexOfLast { it.stringField("type") == "text" }
     var inserted = false
     var offset = 0
-    // Keep every unchanged text span next to its original references. Replace only the edit.
     return buildList {
-        for (part in this@replaceDraftText) {
+        for ((index, part) in this@replaceDraftRange.withIndex()) {
             if (part.stringField("type") != "text") {
                 add(part)
                 continue
             }
             val previous = checkNotNull(part.stringField("text"))
-            val start = offset
+            val runStart = offset
             offset += previous.length
-            val insertHere = !inserted && (prefix < offset || offset == original.length)
-            val before = previous.take((prefix - start).coerceIn(0, previous.length))
-            val after = previous.drop((end - start).coerceIn(0, previous.length))
+            val insertHere = !inserted && (start < offset || index == lastText)
+            val before = previous.take((start - runStart).coerceIn(0, previous.length))
+            val after = previous.drop((end - runStart).coerceIn(0, previous.length))
             val updated = if (insertHere) before + insertion + after else before + after
             if (insertHere) inserted = true
             if (updated.isNotEmpty()) add(if (updated == previous) part else textDraftPart(updated))

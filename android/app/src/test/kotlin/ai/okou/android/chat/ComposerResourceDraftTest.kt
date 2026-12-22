@@ -161,6 +161,29 @@ internal class ComposerResourceDraftTest {
     }
 
     @Test
+    fun editingMatchingLabelsInAHandoffKeepsTheOtherReferenceOnItsSideOfTheQuote() {
+        val context = """{"type":"additional_info","text":"Suggestion context"}"""
+        val quote = """{"type":"feedback","quote":"Review","note":[$skill]}"""
+        val other = artifact.replace(id, workspace)
+        val original = document("$context,$artifact,$quote,$other")
+        val draft =
+            EditableComposerDraft().refreshed(checkNotNull(original.structuredContent()), null)
+        val expected = listOf("$context,$quote,$other", "$context,$artifact,$quote")
+        for ((index, item) in draft.mentions.withIndex()) {
+            val selection = TextRange(item.start, item.end)
+            val edited =
+                draft.editedText(draft.inlineContent.replaceSelection(selection, "").content)
+            val saved = edited.draftDocument()
+            assertEquals(document(expected[index]), saved)
+            val reopened = edited.refreshed(checkNotNull(saved.structuredContent()), null)
+            assertEquals(
+                saved["draftUserMessage"],
+                Json.encodeToJsonElement(wireMessage(reopened.sendMessageParts())),
+            )
+        }
+    }
+
+    @Test
     fun deletingOneOfTwoIdenticalTitlesKeepsOnlyTheOtherCatalogId() {
         val other = artifact.replace(id, workspace)
         val draft = document("$artifact,$other").restore()

@@ -54,6 +54,6 @@ internal fun ComposerInlineContent.insertConversationFollowup(prompt: String): C
         return ComposerTextEdit(this, TextRange(start, start + prompt.length))
     }
     val separator = if (text.isEmpty() || text.endsWith('\n')) "" else "\n"
-    val result = copy(text = text + separator + prompt)
+    val result = replaceRange(text.length, text.length, separator + prompt)
     return ComposerTextEdit(result, TextRange(result.text.length))
 }

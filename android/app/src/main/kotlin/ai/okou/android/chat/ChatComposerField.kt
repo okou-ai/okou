@@ -234,15 +234,11 @@ internal class ComposerTextController(
                 return@InputTransformation
             }
             if (this.changes.changeCount == 0) return@InputTransformation
-            val baseMentions = pendingContent()?.mentions ?: committedMentions(model.uiState.value)
-            val nextMentions = applyMentionInputTransform(this, editor.composition, baseMentions)
-            pending =
-                PendingEdit(
-                    ComposerInlineContent(toString(), nextMentions),
-                    editor.externalRevision,
-                )
+            val base = pendingContent() ?: committedContent(model.uiState.value)
+            val next = applyComposerInputTransform(this, editor.composition, base)
+            pending = PendingEdit(next, editor.externalRevision)
             editRevision++
-            if (nextMentions != baseMentions) liveMentionsRevision++
+            if (next.mentions != base.mentions) liveMentionsRevision++
         }
 
     fun applyEdit(edit: ComposerTextEdit, destination: ComposerTarget = target) {
