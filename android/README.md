@@ -397,6 +397,13 @@ in `crates/Cargo.lock` and pin the verifier's Maven archive in settings.
 The application context must reach both iroh DNS and rustls before opening
 endpoints. Keep viewer identities, streams and network callbacks session scoped.
 
+Android uses iroh's bundled WebPKI roots for relay TLS. The platform verifier
+is still needed for other native clients, including Ably. To test relay TLS,
+use a staged relay-only session with a publicly trusted certificate that has
+an HTTP CRL distribution point and no OCSP responder. Keep cleartext traffic
+blocked. Confirm the viewer receives the first frame over the relay, then
+check that a relay with a mismatched certificate name fails to connect.
+
 From the repository root, run
 `cargo test --locked --profile local --manifest-path crates/Cargo.toml -p okou-node-android`
 for local V3 and relay fixtures. On a connected test device, run
