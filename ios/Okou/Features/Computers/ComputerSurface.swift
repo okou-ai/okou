@@ -219,7 +219,7 @@ final class ComputerStream: Identifiable {
   private let resume: String
   private let watching: Bool
   private var terminal: ComputerTerminal?
-  private var desktop: ComputerDesktopInput?
+  private(set) var desktop: ComputerDesktopInput?
   private var closed = false
   private var opening: Task<Void, Never>?
 
@@ -407,13 +407,14 @@ final class ComputerStream: Identifiable {
   #if DEBUG || STAGING
     private func preview() async throws {
       let format = DesktopFormat(width: 112, height: 64, codec: 1, pixelScroll: true)
+      guard let viewport else { throw CancellationError() }
+      _ = try enable(format, write: ComputerPicturePreview.input(on: viewport))
       while !closed {
         for frame in ComputerPicturePreview.frames {
           try Task.checkCancellation()
           guard let bytes = Data(base64Encoded: frame) else {
             throw ComputerConnectionFailure.invalidVideo
           }
-          if desktop == nil { _ = try enable(format, write: { _ in }) }
           try await display(format, data: bytes, key: true)
           try await Task.sleep(for: .milliseconds(700))
         }
@@ -429,10 +430,13 @@ final class ComputerStream: Identifiable {
     await desktop.flush()
   }
 
+  var acceptsInput: Bool {
+    guard let view = input.view else { return false }
+    return isActive(view) && !pip.starting && !pip.retainsViewer
+  }
+
   fileprivate func send(_ action: String, value: String, delta: CGSize) {
-    guard !closed, let view = input.view, isActive(view), !pip.starting, !pip.retainsViewer else {
-      return
-    }
+    guard acceptsInput else { return }
     if let terminal {
       terminal.send(action, value)
       return
@@ -446,8 +450,6 @@ final class ComputerStream: Identifiable {
     case "zoom": viewport?.toggleZoom()
     case "move": viewport?.move(delta)
     case "click": desktop.click(secondary: value == "right")
-    case "key": desktop.key(value)
-    case "text": desktop.text(value)
     default: break
     }
   }

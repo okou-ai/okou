@@ -313,6 +313,23 @@
         }
       }
     },
+    "Arrow keys": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "方向键"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "方向鍵"
+          }
+        }
+      }
+    },
     "Ask every time": {
       "extractionState": "manual",
       "localizations": {
@@ -326,6 +343,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "每次先問我"
+          }
+        }
+      }
+    },
+    "Backspace": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退格"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "退格"
           }
         }
       }
@@ -1274,6 +1308,57 @@
         }
       }
     },
+    "Letter keys": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字母键"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "字母鍵"
+          }
+        }
+      }
+    },
+    "Lock modifier": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "锁定修饰键"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "鎖定輔助鍵"
+          }
+        }
+      }
+    },
+    "Locked": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已锁定"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已鎖定"
+          }
+        }
+      }
+    },
     "Manage computer": {
       "extractionState": "manual",
       "localizations": {
@@ -1338,6 +1423,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "新建終端"
+          }
+        }
+      }
+    },
+    "Next key": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下次生效"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下次生效"
           }
         }
       }
@@ -1637,6 +1739,23 @@
         }
       }
     },
+    "Release all modifiers": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松开全部修饰键"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "放開所有輔助鍵"
+          }
+        }
+      }
+    },
     "Remove a computer before connecting another.": {
       "extractionState": "manual",
       "localizations": {
@@ -1650,6 +1769,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "請先移除一臺電腦，再連線新的電腦。"
+          }
+        }
+      }
+    },
+    "Return": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "换行"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "換行"
           }
         }
       }
@@ -1769,6 +1905,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "滑動移動指標，輕點單擊，長按右鍵。"
+          }
+        }
+      }
+    },
+    "Space": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空格"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空白鍵"
           }
         }
       }
