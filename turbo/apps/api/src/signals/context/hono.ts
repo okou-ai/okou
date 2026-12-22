@@ -31,6 +31,10 @@ const innerHonoContext$ = state<Context>({} as Context);
 const innerRoute$ = state<AppRoute | null>(null);
 const innerApiStartTime$ = state<number | null>(null);
 
+export const startApiInvocation$ = command(({ set }, startedAt: number) => {
+  set(innerApiStartTime$, startedAt);
+});
+
 export const setArtifactUploadLog$ = command(
   async (
     { get, set },

@@ -51,7 +51,7 @@ import {
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { builtinConnectorsRoutes } from "../connectors";
@@ -276,7 +276,7 @@ function createRunTracker() {
     );
     context.mocks.ably.publish.mockResolvedValue(undefined);
     const errors: unknown[] = [];
-    const initialFlush = await settleIncludingAbort(flushWaitUntilForTest);
+    const initialFlush = await settleIncludingAbort(flushApiTasksForTest);
     if (!initialFlush.ok) {
       errors.push(initialFlush.error);
     }
@@ -323,7 +323,7 @@ function createRunTracker() {
         errors.push(completed.error);
       }
     }
-    const finalFlush = await settleIncludingAbort(flushWaitUntilForTest);
+    const finalFlush = await settleIncludingAbort(flushApiTasksForTest);
     if (!finalFlush.ok) {
       errors.push(finalFlush.error);
     }
@@ -455,7 +455,7 @@ async function provisionOrg(actor: ApiTestUser): Promise<void> {
     data: { id: actor.orgId, created_by: actor.userId, created_at: now() },
   });
   await accept(webhooksClerkApi.post({ body: "{}", extraHeaders: {} }), [200]);
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 }
 
 async function addPersonalClaudeProvider(actor: ApiTestUser): Promise<void> {
@@ -585,7 +585,7 @@ async function setupNativeRunMember(
       }),
       [201],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const execution = runner.nextAccepted(beforeCount);
     const trackedEntry = tracker.track(
       sender,
@@ -631,7 +631,7 @@ async function setupNativeRunMember(
       }),
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     launched.trackedEntry.done = true;
   }
 
@@ -671,7 +671,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       first.trackedEntry.done = true;
 
       // Another Runner in the same group heartbeats with no admittable profiles.
@@ -1168,7 +1168,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       first.trackedEntry.done = true;
 
       const completedFirst = await setup.readRunOutcome(
@@ -1431,7 +1431,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(completeRes.status).toBe(200);
       launched.trackedEntry.done = true;
 
@@ -1484,7 +1484,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       first.trackedEntry.done = true;
 
       const continued = await setup.launchChatRun({
@@ -1505,7 +1505,7 @@ describe("CHAIN-RUN: entitled run lifecycle through runner and sandbox webhooks"
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       continued.trackedEntry.done = true;
 
       const [firstAfter, continuedAfter] = await Promise.all([

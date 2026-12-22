@@ -21,7 +21,7 @@ import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__te
 import { mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
@@ -207,7 +207,7 @@ async function setupCalendarAutomation(
     }),
     [201],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   return {
     actor,
     provider,
@@ -280,7 +280,7 @@ describe("POST /api/webhooks/google-calendar", () => {
       [201],
     );
     expect(updated.body.chatThreadId).toBe(chatThreadId);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const workflows = createWorkflowsBddApi(context);
     const deliver = async (messageNumber: string, change: CalendarEvent) => {
       provider.incremental = [change];
@@ -288,7 +288,7 @@ describe("POST /api/webhooks/google-calendar", () => {
         notify(provider.channel(), { messageNumber }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       return result.body.dispatched;
     };
     const meeting = { id: randomUUID(), etag: '"1"', status: "confirmed" };
@@ -391,7 +391,7 @@ describe("POST /api/webhooks/google-calendar", () => {
         }),
         [201],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const [firstWatch] = provider.watches;
       if (!firstWatch) {
         throw new Error("Expected initial Calendar watch on default account");
@@ -406,7 +406,7 @@ describe("POST /api/webhooks/google-calendar", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(denied.body).toMatchObject({
         connectionId: first.connectionId,
         allowed: false,
@@ -429,7 +429,7 @@ describe("POST /api/webhooks/google-calendar", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(deleted.body.deletedConnectionId).toBe(second.connectionId);
 
       const policies = await accept(
@@ -476,7 +476,7 @@ describe("POST /api/webhooks/google-calendar", () => {
         }),
         [201],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const second = await addCalendarAccount(authenticate, "second");
 
       const [firstWatch] = provider.watches;
@@ -493,7 +493,7 @@ describe("POST /api/webhooks/google-calendar", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(deletedFirst.body).toMatchObject({
         deletedConnectionId: first.connectionId,
         promotedDefaultConnectionId: second.connectionId,
@@ -524,7 +524,7 @@ describe("POST /api/webhooks/google-calendar", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(deletedSecond.body).toMatchObject({
         deletedConnectionId: second.connectionId,
         promotedDefaultConnectionId: null,
@@ -580,7 +580,7 @@ describe("Google Workspace Events subscription lifecycle", () => {
       }),
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const pushed = await accept(pushMeetTranscript(subscriptionName), [200]);
 
@@ -724,7 +724,7 @@ async function addCalendarAccount(
     oauthStarted.body.authorizationUrl,
     `code-${label}-${randomUUID()}`,
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   const listed = await accept(
     connectorAccountsApi.connections({
       headers: authenticate(),
@@ -795,7 +795,7 @@ async function setupFastCalendarAutomation() {
     }),
     [201],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   return { actor, provider, automationId: created.body.id, authenticate };
 }
 
@@ -1006,7 +1006,7 @@ async function setupMeetAutomation(
     }),
     [201],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 
   return {
     provider,

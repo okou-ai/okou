@@ -2,7 +2,7 @@ import type { ApiTestUser } from "./api-bdd";
 import { onTestFinished } from "vitest";
 import type { TestContext } from "../../../../__tests__/test-context";
 import { settleIncludingAbort } from "../../../utils";
-import { flushWaitUntilForTest } from "../../../context/wait-until";
+import { flushApiTasksForTest } from "../../../../__tests__/api-task-host";
 import { mockOptionalEnv } from "../../../../lib/env";
 import { createChatEventsFixture } from "./chat-events-fixture";
 import { captureConnectorExternalState } from "./public-connector-actor";
@@ -66,7 +66,7 @@ export async function publicChatActor(
         await fixture.chat.deleteThread(actor, threadId);
       }
       if (waitingThreads.size > 0) {
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
       }
       await options.beforeRuns?.(actor);
     },

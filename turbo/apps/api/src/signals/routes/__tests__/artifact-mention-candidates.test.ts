@@ -13,7 +13,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { joinAll } from "../../utils";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { artifactMentionCandidatesRoutes } from "../artifact-mention-candidates";
@@ -367,7 +367,7 @@ describe("Project artifact mention candidates", () => {
     await move(actor, later.threadId, currentProject.id);
     const site = `notice-${randomUUID().slice(0, 8)}`;
     async function expectSourceChatNotification() {
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const catalogChanges = publications.splice(0).filter(({ name }) => {
         return name.startsWith(chatArtifactCatalogChangedEvent(""));
       });

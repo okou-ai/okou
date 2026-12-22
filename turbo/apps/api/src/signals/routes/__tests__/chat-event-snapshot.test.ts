@@ -4,7 +4,7 @@ import { chatEventRowSchema } from "@okouai/api-contracts/contracts/chat-event-r
 import { describe, expect, it } from "vitest";
 
 import { accept, testContext } from "../../../__tests__/test-context";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createChatEventSnapshotFixture } from "./helpers/chat-event-snapshot-fixture";
 
 const context = testContext();
@@ -35,7 +35,7 @@ async function threadWithFeedbackPrompts() {
     },
   });
   await sendAuto(owner, { prompt: "second prompt", threadId, model: null });
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   return { owner, elsewhere, feedback, threadId };
 }
 

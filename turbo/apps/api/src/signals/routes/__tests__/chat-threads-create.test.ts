@@ -17,7 +17,7 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { chatThreadGetRoutes } from "../chat-threads-get";
@@ -446,7 +446,7 @@ describe("POST /api/chat-threads", () => {
         [400],
       );
 
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       context.mocks.ably.channelGet.mockClear();
       context.mocks.ably.publish.mockClear();
       const reselected = await accept(
@@ -460,7 +460,7 @@ describe("POST /api/chat-threads", () => {
         target: openaiTarget,
         connectionId: memberConnectionId,
       });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(
         channelsPublishedTo(
           context.mocks,

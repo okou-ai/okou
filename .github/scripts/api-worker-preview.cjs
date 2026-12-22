@@ -524,6 +524,18 @@ async function prepareTaskWorkflow(cf, root, api, ref, cron) {
     (existing.script_name !== name || existing.class_name !== className)
   )
     throw new Error("Unexpected API task Workflow owner");
+  // Only target the verified private owner. On first installation the
+  // schedule is created after the API and recovers any outstanding rows.
+  if (existing) {
+    api.workflows = [
+      {
+        binding: "API_TASKS",
+        name: workflow,
+        class_name: className,
+        script_name: name,
+      },
+    ];
+  }
   return {
     name,
     account_id: api.account_id,

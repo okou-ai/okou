@@ -36,7 +36,7 @@ import {
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { mockNow, now, nowDate, withMockNowForTest } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { connectorAccountRoutes } from "../connector-accounts";
@@ -304,7 +304,7 @@ function createFirewallRunHarness(
     context.mocks.ably.publish.mockResolvedValue(undefined);
     const cleaned = await withMockNowForTest(lastClockMs, async () => {
       return await settleIncludingAbort(async () => {
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
         const active = trackedRuns.filter((entry) => {
           return !entry.done;
         });
@@ -334,7 +334,7 @@ function createFirewallRunHarness(
             entry.done = true;
           }
         }
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
       });
     });
     mockOptionalEnv("RUNNER_DEFAULT_GROUP", previousGroup);
@@ -381,7 +381,7 @@ function createFirewallRunHarness(
       data: { id: orgId, created_by: actor.userId, created_at: now() },
     });
     await accept(clerkWebhookApi.post({ body: "{}", extraHeaders: {} }), [200]);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const tasks: Promise<unknown>[] = [
       accept(
@@ -608,7 +608,7 @@ function createFirewallRunHarness(
       }),
       [201],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const runId = acceptedOrder[before];
     if (!runId) {
       throw new Error("Expected direct Runner dispatch");
@@ -862,7 +862,7 @@ describe("FW-3: billable firewall lease", () => {
       },
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   }
 
   async function billableAuth<S extends 200 | 402>(
@@ -905,7 +905,7 @@ describe("FW-3: billable firewall lease", () => {
       [200],
     );
     launched.trackedEntry.done = true;
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   }
 
   it(
@@ -2185,14 +2185,14 @@ describe("FW-9: Codex model provider firewall", () => {
         harness.actor,
         providerId,
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const realtimeCountAfterDelete = channelsPublishedTo(
         context.mocks,
         "runModelsChanged",
       ).length;
 
       const resolved = await fw.requestFirewallAuth(headers, body, [200]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(resolved.body).toMatchObject({
         headers: { Authorization: expect.stringMatching(/^Bearer /) },
         refreshedConnectors: [],
@@ -2509,7 +2509,7 @@ describe("webhooks-agent-firewall-auth.bdd", () => {
         [200],
       );
       launched.trackedEntry.done = true;
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const [runAfterComplete, rejectedAuth] = await Promise.all([
         runs.readThreadRunOutcome(actor, launched.threadId, launched.runId),
@@ -2569,7 +2569,7 @@ describe("webhooks-agent-firewall-auth.bdd", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const [runAfterCancel, rejectedAuth] = await Promise.all([
         runs.readThreadRunOutcome(actor, launched.threadId, launched.runId),

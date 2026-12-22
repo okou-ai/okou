@@ -1,3 +1,4 @@
+import type { ApiContinuation } from "../../lib/api-continuation";
 import { findBrandGuide } from "@okouai/core/brand-guide-templates";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -115,7 +116,7 @@ import {
 import { now, nowDate } from "../../lib/time";
 import type { AuthContext } from "../../types/auth";
 import type { ProjectFirstInputDestination } from "@okouai/api-contracts/contracts/chat-event-send";
-import { requestIO, waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import { publishThreadListChanged$ } from "../external/realtime";
 import {
   bestEffort,
@@ -157,7 +158,7 @@ import {
   chatEventReplacementInsertSql,
   type NewChatEvent,
 } from "./chat-event.service";
-import type { ChatInputEnqueueCommit } from "./chat-input-enqueue-observation";
+
 import {
   capturedModelReplacement,
   resolveChatInputModelSelection$,
@@ -2033,7 +2034,11 @@ const appendNormalSendInput$ = command(
     if (row.createdAt === null || row.seqId === null) {
       throw new Error("Normal chat input publication is incomplete");
     }
-    const enqueueCommit = { eventId: row.id, committedAt: now() };
+    const enqueueCommit = {
+      eventId: row.id,
+      committedAt: now(),
+      requestReceivedAt: requestInput.requestReceivedAt,
+    };
     const publishedLease = publishedNormalSendLease({
       row: { ...row, id: row.id, createdAt: row.createdAt },
       claimId,
@@ -2052,27 +2057,22 @@ const appendNormalSendInput$ = command(
   },
 );
 
+type CommittedSend = Extract<ApiContinuation, { kind: "normal-send" }>;
 const normalSendThreadTouch$ = command(
-  async (
-    { set },
-    args: NormalSendArgs,
-    thread: SendThread,
-    touchedAt: Date,
-    signal: AbortSignal,
-  ): Promise<void> => {
-    if (thread.kind === "new" || args.skipThreadSortTouch) {
+  async ({ set }, args: CommittedSend, signal: AbortSignal): Promise<void> => {
+    if (!args.touch) {
       return;
     }
     const startedAt = performance.now();
     const result = await settleIncludingAbort(
       set(
         touchChatThreadLastMessageAtIndependently$,
-        thread.threadId,
+        args.chatThreadId,
         {
           userId: args.userId,
           orgId: args.orgId,
-          touchedAt,
-          eventId: args.body.chatThreadSortEventId,
+          touchedAt: args.touchedAt,
+          eventId: args.sortEventId,
         },
         signal,
       ),
@@ -2080,47 +2080,33 @@ const normalSendThreadTouch$ = command(
     signal.throwIfAborted();
     reportChatEventSideEffect(
       "thread_touch",
-      thread.threadId,
+      args.chatThreadId,
       startedAt,
       result,
     );
   },
 );
-const publishEnqueuedNormalSend$ = command(
-  async (
-    { set },
-    input: {
-      readonly args: NormalSendArgs;
-      readonly thread: SendThread;
-      readonly touchedAt: Date;
-      readonly syncThroughSeqId?: number;
-      readonly enqueueCommit?: ChatInputEnqueueCommit;
-      readonly publishedLease?: PublishedChatThreadLease;
-      readonly context: AgentRunContextSignals;
-      readonly requestInput: EnqueuedChatInputFacts;
-    },
-    signal: AbortSignal,
-  ): Promise<void> => {
-    const {
-      args,
-      thread,
-      touchedAt,
-      syncThroughSeqId,
-      enqueueCommit,
-      publishedLease,
-      context,
-      requestInput,
-    } = input;
+export const publishEnqueuedNormalSend$ = command(
+  async ({ set }, input: CommittedSend, signal: AbortSignal): Promise<void> => {
+    const { syncThroughSeqId, enqueueCommit } = input;
+    // Only lease identity crosses requests. Re-read the head and permissions
+    // from the database rather than serializing a caller's execution graph.
+    const publishedLease = input.lease
+      ? {
+          ...input.lease,
+          orgId: input.orgId,
+          userId: input.userId,
+          chatThreadId: input.chatThreadId,
+        }
+      : undefined;
     const picked = await settle(
       set(
         pickEnqueuedChatThread$,
         {
-          orgId: args.orgId,
-          chatThreadId: thread.threadId,
+          orgId: input.orgId,
+          chatThreadId: input.chatThreadId,
           ...(enqueueCommit ? { enqueueCommit } : {}),
           ...(publishedLease ? { publishedLease } : {}),
-          context,
-          requestInput,
         },
         signal,
       ),
@@ -2133,37 +2119,37 @@ const publishEnqueuedNormalSend$ = command(
       picked.ok &&
       (picked.value.kind === "launched" || picked.value.kind === "org-full");
     if (!claimed) {
-      waitUntil(
-        "notify_pending_input",
-        set(notifyRunningChatRunOfPendingInput$, thread.threadId, signal),
+      await bestEffort(
+        set(notifyRunningChatRunOfPendingInput$, input.chatThreadId, signal),
+        signal,
       );
     }
-    await set(normalSendThreadTouch$, args, thread, touchedAt, signal);
+    await set(normalSendThreadTouch$, input, signal);
     signal.throwIfAborted();
     await set(
       publishChatThreadMessageCreated$,
       {
-        userId: args.userId,
-        orgId: args.orgId,
-        threadId: thread.threadId,
+        userId: input.userId,
+        orgId: input.orgId,
+        threadId: input.chatThreadId,
         ...(syncThroughSeqId !== undefined ? { syncThroughSeqId } : {}),
       },
       signal,
     );
     signal.throwIfAborted();
     await set(publishThreadListChanged$, {
-      userId: args.userId,
-      orgId: args.orgId,
+      userId: input.userId,
+      orgId: input.orgId,
     });
     signal.throwIfAborted();
-    if (args.body.clientEventId !== undefined) {
+    if (input.clientEventId !== undefined) {
       await bestEffort(
         set(
           notifyBrowserUserActionCallback$,
           {
-            userId: args.userId,
-            threadId: thread.threadId,
-            eventId: args.body.clientEventId,
+            userId: input.userId,
+            threadId: input.chatThreadId,
+            eventId: input.clientEventId,
           },
           signal,
         ),
@@ -2696,23 +2682,26 @@ const publishPreparedNormalSend$ = command(
       committed;
     // Schedule before observing abort; touch, realtime and the running-run
     // notice follow this pick's outcome.
-    waitUntil(
-      "publish_enqueued_chat",
-      set(
-        publishEnqueuedNormalSend$,
-        {
-          args,
-          thread,
-          touchedAt: createdAt,
-          syncThroughSeqId,
-          ...(enqueueCommit ? { enqueueCommit } : {}),
-          ...(publishedLease ? { publishedLease } : {}),
-          context,
-          requestInput,
-        },
-        signal,
-      ),
-    );
+    requestIO().enqueue({
+      kind: "normal-send",
+      orgId: args.orgId,
+      userId: args.userId,
+      chatThreadId: thread.threadId,
+      eventId: requestInput.id,
+      touch: thread.kind !== "new" && !args.skipThreadSortTouch,
+      touchedAt: createdAt,
+      sortEventId: args.body.chatThreadSortEventId,
+      clientEventId: args.body.clientEventId,
+      syncThroughSeqId,
+      enqueueCommit,
+      lease: publishedLease
+        ? {
+            claimId: publishedLease.claimId,
+            queuedAt: publishedLease.queuedAt,
+            claimExpiresAt: publishedLease.claimExpiresAt,
+          }
+        : undefined,
+    });
     return { createdAt };
   },
 );
@@ -3320,11 +3309,8 @@ const handleInterruptSend$ = command(
     }
     if (shouldDispatchCancelSideEffects(cancelResult)) {
       const backgroundSignal = new AbortController().signal;
-      waitUntil(
-        "dispatch_cancel_side_effects",
-        bestEffort(
-          set(dispatchCancelSideEffects$, cancelResult, backgroundSignal),
-        ),
+      await bestEffort(
+        set(dispatchCancelSideEffects$, cancelResult, backgroundSignal),
       );
     }
     return response;

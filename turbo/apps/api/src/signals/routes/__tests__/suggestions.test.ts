@@ -13,7 +13,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { feedRoutes } from "../feed";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import {
@@ -127,7 +127,7 @@ describe("Agent suggestions", () => {
         mockNow(options.restoreClockAt);
       }
       await fixture.completeChatRunOk(launched.runId, sandboxHeaders);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     });
     return {
       actor,

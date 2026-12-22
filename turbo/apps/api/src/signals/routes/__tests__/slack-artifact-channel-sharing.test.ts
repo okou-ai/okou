@@ -15,7 +15,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { env } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { artifactAccessRoutes } from "../artifact-access";
 import { artifactFavoritesRoutes } from "../artifact-favorites";
 import { artifactReferenceRoutes } from "../artifact-references";
@@ -277,7 +277,7 @@ async function workspace() {
       return new HttpResponse("ok");
     }),
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   context.mocks.slack.chat.postEphemeral.mockClear();
   context.mocks.slack.chat.unfurl.mockClear();
   memberReads.length = 0;
@@ -373,7 +373,7 @@ async function workspace() {
       user,
       links: [{ url, domain: new URL(url).hostname }],
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   }
 
   function promptActions(index = -1) {
@@ -438,7 +438,7 @@ async function workspace() {
       response_url: RESPONSE_URL,
       actions: [{ action_id: action, value: token }],
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     return body;
   }
 
@@ -566,7 +566,7 @@ describe("Slack artifact channel sharing", () => {
       ...linkShared,
       source: "composer",
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(context.mocks.slack.chat.postEphemeral).not.toHaveBeenCalled();
   });
 
@@ -736,7 +736,7 @@ describe("Slack artifact channel sharing", () => {
       }),
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     w.emails.length = 0;
     await w.postLink(file.url);
     expect(context.mocks.slack.chat.postEphemeral).not.toHaveBeenCalled();
@@ -993,7 +993,7 @@ describe("Slack artifact channel sharing", () => {
         return { url, domain: new URL(url).hostname };
       }),
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     expect(context.mocks.slack.chat.unfurl).not.toHaveBeenCalled();
     expect(context.mocks.slack.chat.postEphemeral).toHaveBeenCalledTimes(1);

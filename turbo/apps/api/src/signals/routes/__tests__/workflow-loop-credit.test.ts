@@ -16,7 +16,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
 import { clearMockNow, mockNow } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { cronExecuteWorkflowAutomationsRoutes } from "../cron-execute-workflow-automations";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { createBddApi } from "./helpers/api-bdd";
@@ -113,7 +113,7 @@ async function setupSchedule(
   };
 
   async function nextExecution() {
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const execution = await runs.nextReceivedExecution(group);
     dispatchedRunId = execution.runId;
     return execution;
@@ -313,7 +313,7 @@ test(
       { authorization: `Bearer ${execution.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect((await read()).body).toMatchObject({
       lastRunAt: third,
       lastOccurrence: { triggeredAt: third, status: "completed" },
@@ -358,7 +358,7 @@ test(
     const execution = await nextExecution();
     mockNow(Date.parse(triggeredAt));
     await tick();
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect((await read()).body).toMatchObject({
       lastRunAt: startedAt,
       lastOccurrence: { triggeredAt, status: "queued" },
@@ -369,7 +369,7 @@ test(
       { authorization: `Bearer ${execution.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect((await read()).body).toMatchObject({
       lastRunAt: startedAt,
       lastOccurrence: { triggeredAt, status: "insufficient_credits" },
@@ -413,7 +413,7 @@ test(
       { authorization: `Bearer ${execution.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect((await read()).body).toMatchObject({
       lastRunAt: triggeredAt,
       lastOccurrence: { triggeredAt, status: "failed" },
@@ -471,7 +471,7 @@ async function recurringSchedule(schedule: WorkflowSchedule) {
       }),
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   }
   async function nextRun() {
     const execution = await runs.nextReceivedExecution(owner.runnerGroup);
@@ -482,7 +482,7 @@ async function recurringSchedule(schedule: WorkflowSchedule) {
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     };
   }
   return {

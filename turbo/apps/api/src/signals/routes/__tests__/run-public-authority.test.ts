@@ -10,7 +10,7 @@ import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__
 import { env } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { orgLogoRoutes } from "../org-logo";
 import { orgMembersRoutes } from "../org-members";
 import { orgReadRoutes } from "../org-read";
@@ -56,7 +56,7 @@ async function finish(execution: RunnerExecutionInput, cancelled = false) {
     { authorization: `Bearer ${execution.sandboxToken}` },
     [200],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 }
 
 test(

@@ -16,7 +16,7 @@ import {
 import { mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { webhooksGoogleFormsRoutes } from "../webhooks-google-forms";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
@@ -236,7 +236,7 @@ function formsProvider(time: number) {
       }),
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     return result.body;
   }
   function watchFor(name: string) {
@@ -301,7 +301,7 @@ async function ownerForms() {
       }),
       [201],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     return {
       id: created.body.id,
       workflowId,
@@ -475,7 +475,7 @@ test(
       automations.disable({ headers: session(flow.actor), params }),
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const disabledTime = "2026-08-05T10:15:00.123456Z";
     flow.responses.push(
       formResponse(
@@ -488,7 +488,7 @@ test(
       automations.enable({ headers: session(flow.actor), params }),
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const restored = flow.watchFor("primary");
     expect(restored).not.toBe(previous);
     expect(flow.stopped.has(previous)).toBeTruthy();
@@ -619,7 +619,7 @@ test(
       }),
       [201],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const watchId = provider.watchFor("primary");
 
     mockNow(new Date(realNowMs + 2 * 3_600_000));
@@ -645,7 +645,7 @@ test(
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(response.body).toStrictEqual({
         success: true,
         watchStates: 1,
@@ -678,6 +678,6 @@ test(
       }),
       [204],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   },
 );

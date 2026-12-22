@@ -6,15 +6,12 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import type { RouteEntry } from "../route-entry";
 import {
-  executeOnboardingRecommendationWork$,
-  ONBOARDING_RECOMMENDATION_WORK_TIMEOUT_MS,
   onboardingRecommendationStatus,
   startOnboardingRecommendation$,
 } from "../services/onboarding-recommendation.service";
-import { awaitWithSignal } from "../utils";
 
 const startBody$ = bodyResultOf(onboardingRecommendationContract.start);
 const getParams$ = pathParamsOf(onboardingRecommendationContract.get);
@@ -38,18 +35,7 @@ const start$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal,
   );
   signal.throwIfAborted();
-  const workSignal = AbortSignal.timeout(
-    ONBOARDING_RECOMMENDATION_WORK_TIMEOUT_MS,
-  );
-  const work = set(
-    executeOnboardingRecommendationWork$,
-    { jobId: result.jobId },
-    workSignal,
-  );
-  waitUntil(
-    "execute_onboarding_recommendations",
-    awaitWithSignal(work, workSignal),
-  );
+  requestIO().enqueue({ kind: "onboarding", jobId: result.jobId });
   return { status: 202 as const, body: result };
 });
 

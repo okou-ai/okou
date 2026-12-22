@@ -10,7 +10,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { integrationsSlackReadRoutes } from "../integrations-slack-read";
 import { integrationsSlackRoutes } from "../integrations-slack";
 import { integrationsSlackMessageRoutes } from "../integrations-slack-message";
@@ -211,7 +211,7 @@ async function sourceRun(privateChat = false, ownInstallation = false) {
       ts: threadTs,
       text: `<@${workspace.botUserId}> Read the source history and report`,
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const dispatched = await createRunsApi(context).nextReceivedExecution(
       owner.runnerGroup,
     );
@@ -473,7 +473,7 @@ test("steers a Slack reply into the running conversation with its channel and ro
     thread_ts: source.threadTs,
     text: `<@${source.workspace.botUserId}> ${text}`,
   });
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   const runs = createRunsApi(context);
   const { input } = await runs.nextSteerableInput(sandboxToken, runId);
   if (!input) {

@@ -17,7 +17,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { discordGatewayRoutes } from "../discord-gateway";
 import { integrationsDiscordMessageRoutes } from "../integrations-discord-message";
 import { integrationsDiscordReadRoutes } from "../integrations-discord-read";
@@ -156,7 +156,7 @@ async function completeDiscordRun(
     { authorization: `Bearer ${execution.sandboxToken}` },
     [200],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 }
 
 function store(
@@ -445,7 +445,7 @@ async function completeInLockedThread(moderator: boolean) {
     headers,
     [200],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   const threadId = executionEnvironment(execution).OKOU_CHAT_THREAD_ID;
   if (!threadId) {
     throw new Error("Missing thread ID in execution");
@@ -804,7 +804,7 @@ async function modelDefaultInbox() {
       headers,
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   }
   return { ...inbox, setDefaultModel, finish };
 }
@@ -973,7 +973,7 @@ test(
       { authorization: `Bearer ${next.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     expect(sent.body.threadId).toBe(threadId);
     expect(
@@ -1086,7 +1086,7 @@ test(
       { authorization: `Bearer ${next.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     expect(threadIdOf(next)).toBe(threadId);
     expect(next).toMatchObject({ continueSession: false });
@@ -1162,7 +1162,7 @@ test(
       firstHeaders,
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const newDmChannelId = uniqueDiscordSnowflake();
     inbox.provider.channels.delete(oldDmChannelId);
@@ -1206,7 +1206,7 @@ test(
       completion: {},
     };
     await callbacks.requestAgentComplete(completionBody, secondHeaders, [200]);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     expect(inbox.provider.sentMessages).toStrictEqual([
       expect.objectContaining({

@@ -32,7 +32,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
@@ -203,7 +203,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
       context.mocks.ably.publish.mockResolvedValue(undefined);
       const result = await settleIncludingAbort(() => {
         return withMockNowForTest(clockTime, async () => {
-          await flushWaitUntilForTest();
+          await flushApiTasksForTest();
           if (activeRun && !completed) {
             const target = activeRun;
             const cancel = await accept(
@@ -225,7 +225,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
                 }),
                 [200],
               );
-              await flushWaitUntilForTest();
+              await flushApiTasksForTest();
             }
           }
         });
@@ -327,7 +327,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
       }),
       [201],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const events = await listThreadEvents(actor, sent.body.threadId);
     const runId = userMessages(events).find((message) => {
       return message.revokesEventId === clientEventId;
@@ -512,7 +512,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
             }),
             [200],
           );
-          await flushWaitUntilForTest();
+          await flushApiTasksForTest();
 
           expect(failedFirstPublish).toBeTruthy();
           expect(publishedTopics).toContain(messageTopic);
@@ -628,7 +628,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
             }),
             [200],
           );
-          await flushWaitUntilForTest();
+          await flushApiTasksForTest();
 
           expect(
             eventBackedContents(
@@ -640,7 +640,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
           ).toStrictEqual(["Codex follow-up note"]);
 
           await cancelRun(actor, launched.runId);
-          await flushWaitUntilForTest();
+          await flushApiTasksForTest();
           const cancelledRun = await runs.readThreadRunOutcome(
             actor,
             launched.threadId,
@@ -724,7 +724,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
           };
           await accept(webhookEventsClient.send(request), [200]);
           await accept(webhookEventsClient.send(request), [200]);
-          await flushWaitUntilForTest();
+          await flushApiTasksForTest();
 
           const outputs = eventBackedContents(
             await listThreadEvents(actor, threadId),
@@ -822,7 +822,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
               lastSequence: 3,
             });
           }
-          await flushWaitUntilForTest();
+          await flushApiTasksForTest();
 
           const outputs = eventBackedContents(
             await listThreadEvents(actor, launched.threadId),
@@ -885,7 +885,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
             }),
             [200],
           );
-          await flushWaitUntilForTest();
+          await flushApiTasksForTest();
 
           const outputsAfterComplete = eventBackedContents(
             await listThreadEvents(actor, launched.threadId),
@@ -912,7 +912,7 @@ describe("run-lifecycle-chat-events.bdd", () => {
             }),
             [200],
           );
-          await flushWaitUntilForTest();
+          await flushApiTasksForTest();
 
           const outputsAfterLate = eventBackedContents(
             await listThreadEvents(actor, launched.threadId),

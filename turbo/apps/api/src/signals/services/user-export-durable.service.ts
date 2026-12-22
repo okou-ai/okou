@@ -1320,7 +1320,7 @@ const finishUserExportAttempt$ = command(
   },
 );
 
-/** Cron is the durable wakeup; request waitUntil only reduces initial latency. */
+/** Cron scans the durable export queue. */
 export const executeDurableUserExportWork$ = command(
   async (
     { set },

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { customConnectorOAuth2Routes } from "../custom-connectors-oauth2";
 import {
   createAgentPhoneBddApi,
@@ -42,7 +42,7 @@ async function connectSlackUser(
   slackUserId: string,
 ) {
   await integrations.connectSlackUser(admin, { workspaceId, slackUserId });
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 }
 
 describe("Get Started task events", () => {
@@ -153,7 +153,7 @@ describe("Get Started task events", () => {
         code: `code-${randomUUID()}`,
       });
     expect(callback.body.status).toBe("success");
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     // The durable consumer owns invalidations, including on redelivery.
     expect(
@@ -192,7 +192,7 @@ describe("Get Started task events", () => {
       admin,
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     // The durable consumer owns invalidations, including on redelivery.
     expect(
@@ -213,7 +213,7 @@ describe("Get Started task events", () => {
     const { teamId } = await integrations.installSlackWorkspace(admin, {
       installerSlackUserId: slackUserId,
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const afterAuthorization = await taskProgress(context, admin, "slack");
 
     await connectSlackUser(admin, teamId, slackUserId);

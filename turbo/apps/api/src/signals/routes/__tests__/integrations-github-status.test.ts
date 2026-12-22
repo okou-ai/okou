@@ -16,7 +16,7 @@ import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { createApp } from "../../../app-factory";
 import { mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { githubOauthRoutes } from "../github-oauth";
 import { integrationsGithubRoutes } from "../integrations-github";
 import { webhooksGithubRoutes } from "../webhooks-github";
@@ -301,7 +301,7 @@ function createGithubTestHarness() {
       },
       body,
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     return response;
   }
 

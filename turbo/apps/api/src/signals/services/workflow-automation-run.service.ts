@@ -11,13 +11,10 @@ import { command } from "ccstate";
 import { db$, writeDb$ } from "../external/db";
 
 import { safeSync, settle, settleIncludingAbort } from "../utils";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import { ApiDispatchTimingCollector } from "./api-dispatch-timing.service";
 import type { ChatInputEnqueueCommit } from "./chat-input-enqueue-observation";
-import {
-  pickEnqueuedChatThread$,
-  notifyRunningChatRunOfPendingInput$,
-} from "./chat-thread-queue-drain.service";
+import { pickEnqueuedChatThread$ } from "./chat-thread-queue-drain.service";
 import {
   persistedWorkflowAutomationEventPayload,
   workflowAutomationDisplayMessage,
@@ -668,23 +665,13 @@ export const runWorkflowAutomationNow$ = command(
       return { kind: "skipped" };
     }
     if (enqueued) {
-      waitUntil(
-        "publish_enqueued_workflow_input",
-        set(
-          publishEnqueuedWorkflowInput$,
-          {
-            orgId: automation.orgId,
-            userId: automation.ownerUserId,
-            chatThreadId,
-            ...(enqueueCommit ? { enqueueCommit } : {}),
-          },
-          signal,
-        ),
-      );
-      waitUntil(
-        "notify_pending_input",
-        set(notifyRunningChatRunOfPendingInput$, chatThreadId, signal),
-      );
+      requestIO().enqueue({
+        kind: "workflow-input",
+        orgId: automation.orgId,
+        userId: automation.ownerUserId,
+        chatThreadId,
+        enqueueCommit,
+      });
     }
     return workflowEnqueueResult(claimsRecurringSchedule, enqueued);
   },

@@ -36,7 +36,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { chatEventsRoutes } from "../chat-events";
@@ -239,7 +239,7 @@ function prepareRunEnvironment() {
           }),
         );
       }
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     });
     mockOptionalEnv("RUNNER_DEFAULT_GROUP", previousRunnerGroup);
     if (!result.ok) {
@@ -326,7 +326,7 @@ function prepareRunEnvironment() {
       );
     }
     await completeRunOk(started);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   }
 
   return { actor, awaitBootstrap, startRun, completeRunOk, selectOnThread };
@@ -419,7 +419,7 @@ describe("Chat events connectors", () => {
       });
 
       await completeRunOk(firstRun);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       expect(
         context.mocks.ably.publish.mock.calls.filter((call) => {

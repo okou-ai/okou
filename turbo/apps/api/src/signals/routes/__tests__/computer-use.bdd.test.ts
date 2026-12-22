@@ -13,7 +13,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -117,7 +117,7 @@ async function createRunLauncher(testCtx: TestContext, actor: ApiTestUser) {
       { authorization: `Bearer ${toCancel.sandboxToken}` },
       [200, 400],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     if (restoreRealClock) {
       clearMockNow();
     } else {
@@ -146,7 +146,7 @@ async function createRunLauncher(testCtx: TestContext, actor: ApiTestUser) {
       if (sent.status !== 201) {
         throw new Error("Expected an accepted chat send");
       }
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const dispatches = runs.receivedDispatches(runnerGroup);
       const dispatch = dispatches.at(-1);
       const token = dispatch?.executionContext.platformEnvironment.OKOU_TOKEN;

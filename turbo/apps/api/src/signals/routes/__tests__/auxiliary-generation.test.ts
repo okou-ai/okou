@@ -2,7 +2,7 @@ import type { UserMessageInputPart } from "@okouai/api-contracts/contracts/chat-
 import { mcpSendChatMessageOutputSchema } from "@okouai/api-contracts/contracts/mcp-chat-tools";
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { sanitizeArtifactFilename } from "../../../lib/file-url";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createDeferredPromise } from "../../utils";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
@@ -215,7 +215,7 @@ describe("auxiliary generation outcomes", () => {
         throw new Error("Expected chat send to be accepted");
       }
 
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const events = await readThreadLifecycleEvents(
         fixture,
@@ -273,7 +273,7 @@ describe("auxiliary generation outcomes", () => {
       );
 
       releaseTitle.resolve("Stale generated title");
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const events = await readThreadLifecycleEvents(
         fixture,
@@ -307,7 +307,7 @@ describe("auxiliary generation outcomes", () => {
         throw new Error("Expected chat send to be accepted");
       }
 
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const events = await readThreadLifecycleEvents(
         fixture,
@@ -348,7 +348,7 @@ describe("auxiliary generation outcomes", () => {
         throw new Error("Expected chat send to be accepted");
       }
 
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const events = await readThreadLifecycleEvents(
         fixture,
@@ -389,7 +389,7 @@ describe("auxiliary generation outcomes", () => {
         throw new Error("Expected chat send to be accepted");
       }
 
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const events = await readThreadLifecycleEvents(
         fixture,
@@ -424,7 +424,7 @@ describe("auxiliary generation outcomes", () => {
         }),
         fixture.api.configureRunnerGroup(),
       ]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const member = await createBuiltInChatMember(fixture, {
         actor: owner,
@@ -515,7 +515,7 @@ describe("auxiliary generation outcomes", () => {
         });
       });
 
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const events = await readThreadLifecycleEvents(fixture, member.actor);
       expect(renamedTitles(events)).toStrictEqual([
@@ -719,7 +719,7 @@ describe("auxiliary generation outcomes", () => {
     if (sent.status !== 201) {
       throw new Error("Expected chat send to be accepted");
     }
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const events = await readThreadLifecycleEvents(
       fixture,
       member.actor,
@@ -898,7 +898,7 @@ describe("auxiliary generation outcomes", () => {
       return sent.body.threadId;
     });
 
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const events = await readThreadLifecycleEvents(
       fixture,

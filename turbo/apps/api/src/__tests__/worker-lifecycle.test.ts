@@ -56,8 +56,8 @@ test("worker-lifecycle-001 serves DB-backed foreground writes through response E
   const metadataBody: unknown = await metadata.json();
   await denied.arrayBuffer();
   const settled = await Promise.allSettled([
-    ...host.background,
-    ...anonymous.background,
+    ...host.workflows,
+    ...anonymous.workflows,
   ]);
 
   expect(created.status).toBe(201);
@@ -161,7 +161,10 @@ test("worker-lifecycle-009 persists the terminal chat event when the Guest disco
   const run = await member.launchChatRun({ prompt: "Finish this turn" });
   const client = new AbortController();
   const started = createDeferredPromise<void>(context.signal);
-  const host = workerHost({ onFirstTask: started.resolve });
+  const host = workerHost({
+    onFirstTask: started.resolve,
+    withholdWakes: true,
+  });
   const response = host.request("/api/webhooks/run/complete", {
     method: "POST",
     signal: client.signal,
@@ -172,10 +175,18 @@ test("worker-lifecycle-009 persists the terminal chat event when the Guest disco
     body: JSON.stringify({ runId: run.runId, exitCode: 0, completion: {} }),
   });
 
-  // A disconnected caller leaves only the work retained by the Worker host.
+  // Disconnect as the private Workflow is woken. Drop the wake and let a fresh host consume the receipt.
   await started.promise;
   client.abort();
-  await Promise.all(host.background);
+  expect(host.workflows).toHaveLength(0);
+  expect(host.workflowKeys.length).toBeGreaterThan(0);
+  const recovery = workerHost();
+  for (const id of host.workflowKeys) {
+    await expect(recovery.tasks.consumeContinuation(id)).resolves.toBe(
+      "completed",
+    );
+    await expect(recovery.tasks.consumeContinuation(id)).resolves.toBe("idle");
+  }
   const rows = await createChatFilesBddApi(context).listThreadEventRows(
     member.actor,
     run.threadId,
@@ -210,7 +221,7 @@ test("worker-lifecycle-010 concurrent completion retries return the same committ
   );
   await Promise.all(
     hosts.flatMap((host) => {
-      return host.background;
+      return host.workflows;
     }),
   );
   run.trackedEntry.done = true;
@@ -232,9 +243,9 @@ test("worker-lifecycle-010 concurrent completion retries return the same committ
 test("worker-lifecycle-008 dispatches only due jobs and reports a failure without retrying its sibling", async () => {
   const host = workerHost();
   const paths: string[] = [];
-  const work: Promise<unknown>[] = [];
+  const successes: string[] = [];
   let retry = true;
-  worker.scheduled(
+  const tick = worker.scheduled(
     {
       cron: "*/5 * * * *",
       scheduledTime: now(),
@@ -244,9 +255,6 @@ test("worker-lifecycle-008 dispatches only due jobs and reports a failure withou
     },
     { HYPERDRIVE: localHyperdrive() },
     {
-      waitUntil(task) {
-        work.push(task);
-      },
       exports: {
         default: {
           async fetch(input, init) {
@@ -256,27 +264,29 @@ test("worker-lifecycle-008 dispatches only due jobs and reports a failure withou
             if (path === "/api/cron/process-get-started-tasks") {
               return new Response(null, { status: 503 });
             }
-            return await host.request(path, {
+            const response = await host.request(path, {
               method: request.method,
               headers: request.headers,
             });
+            if (response.ok) {
+              successes.push(path);
+            }
+            return response;
           },
         },
       },
     },
   );
-  const results = await Promise.allSettled(work);
+  await expect(tick).rejects.toMatchObject({
+    errors: [
+      new Error("Cron /api/cron/process-get-started-tasks returned HTTP 503"),
+    ],
+  });
   expect(paths.sort()).toStrictEqual([
     "/api/cron/process-get-started-tasks",
     "/api/cron/prune-memory-versions",
   ]);
-  expect(results).toContainEqual({ status: "fulfilled", value: undefined });
-  expect(results).toContainEqual({
-    status: "rejected",
-    reason: new Error(
-      "Cron /api/cron/process-get-started-tasks returned HTTP 503",
-    ),
-  });
+  expect(successes).toStrictEqual(["/api/cron/prune-memory-versions"]);
   expect(retry).toBeFalsy();
 });
 
@@ -295,6 +305,7 @@ test("the task RPC survives a lost wakeup and admits one monitor per UTC occurre
   ).resolves.toStrictEqual({
     outcome: "duplicate",
     workflowProgress: true,
+    continuations: true,
   });
   await expect(next.tasks.admitMonitor(scheduledTime)).resolves.toBe(
     "duplicate",
@@ -317,7 +328,7 @@ test("the task RPC survives a lost wakeup and admits one monitor per UTC occurre
   await expect(
     replay.tasks.consumeMonitor(scheduledTime + 60_000),
   ).resolves.toBe("completed");
-  expect(producer.background).toHaveLength(0);
-  expect(next.background).toHaveLength(0);
-  expect(replay.background).toHaveLength(0);
+  expect(producer.workflows).toHaveLength(0);
+  expect(next.workflows).toHaveLength(0);
+  expect(replay.workflows).toHaveLength(0);
 });

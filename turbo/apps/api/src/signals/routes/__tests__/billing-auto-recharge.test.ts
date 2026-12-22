@@ -8,7 +8,7 @@ import {
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { billingAutoRechargeRoutes } from "../billing-auto-recharge";
 import { billingStatusRoutes } from "../billing-status";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -161,7 +161,7 @@ async function deliverAutoRechargePaid(args: {
     },
     [200],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 }
 
 describe("GET /api/billing/auto-recharge", () => {

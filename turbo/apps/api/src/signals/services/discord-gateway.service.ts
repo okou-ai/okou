@@ -26,10 +26,10 @@ import { verifyTimestampedHmacHex } from "../../lib/signed-token";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { request$ } from "../context/hono";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import { writeDb$ } from "../external/db";
-import { safeJsonParse, tapError } from "../utils";
-import { processCanonicalDiscordIngress$ } from "./canonical-discord-ingress-processor.service";
+import { bestEffort, safeJsonParse, tapError } from "../utils";
+
 import {
   admitCanonicalDiscordChatEvent$,
   discordMessageReceiptDigest,
@@ -151,8 +151,7 @@ const handleDiscordMessage$ = command(
       result.kind === "connected" ? "not-connected" : result.kind;
     signal.throwIfAborted();
     if (!selection) {
-      waitUntil(
-        "send_discord_admission_notice",
+      await bestEffort(
         tapError(
           set(
             sendDiscordAdmissionNotice$,
@@ -169,6 +168,7 @@ const handleDiscordMessage$ = command(
           },
         ),
       );
+      signal.throwIfAborted();
       return ignored("unbound-disabled-or-dm-selection-required");
     }
     if (message.author.id === selection.botUserId) {
@@ -193,25 +193,7 @@ const handleDiscordMessage$ = command(
     }
 
     if (ingress.status !== "processed" && ingress.status !== "terminal") {
-      // This bounded owner may outlive the HTTP request. The durable ingress
-      // sweep resumes any unfinished attempt after the deadline or a crash.
-      const processingSignal = AbortSignal.timeout(60_000);
-      waitUntil(
-        "process_discord_ingress",
-        tapError(
-          set(
-            processCanonicalDiscordIngress$,
-            { ingressId: ingress.id, admittedBinding: selection },
-            processingSignal,
-          ),
-          (error) => {
-            L.warn("Discord ingress processing deferred to recovery", {
-              ingressId: ingress.id,
-              error,
-            });
-          },
-        ),
-      );
+      requestIO().enqueue({ kind: "discord-ingress", ingressId: ingress.id });
     }
     return Response.json({
       ok: true,

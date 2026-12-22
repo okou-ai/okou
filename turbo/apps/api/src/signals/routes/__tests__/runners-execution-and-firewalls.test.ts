@@ -21,7 +21,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { API_TEST_CONNECTOR_ENTRIES } from "../../../test-fixtures/connector-catalog";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { runnersRoutes } from "../runners";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { mockClaudeCodeTokenEndpoint } from "./helpers/api-bdd-auth-device";
@@ -369,7 +369,7 @@ describe("Runner execution and builtin firewalls", () => {
           );
         });
         expect(completeResponse.status).toBe(200);
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
 
         const third = await dispatchChatRun({
           actor,
@@ -432,7 +432,7 @@ describe("Runner execution and builtin firewalls", () => {
         expect(cancelResponse.status).toBe(200);
 
         held.release();
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
 
         expect(
           runsApi.receivedDispatches(runnerGroup).some((dispatch) => {
@@ -491,7 +491,7 @@ describe("Runner execution and builtin firewalls", () => {
           );
         });
         expect(waitingSend.status).toBe(201);
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
 
         const recallSend = await owner.run(() => {
           return fixture.chat.requestSendEvent(
@@ -505,7 +505,7 @@ describe("Runner execution and builtin firewalls", () => {
           );
         });
         expect(recallSend.status).toBe(201);
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
 
         await owner.run(() => {
           return completePublicClaudeRun(

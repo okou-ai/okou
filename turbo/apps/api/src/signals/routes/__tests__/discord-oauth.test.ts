@@ -15,7 +15,7 @@ import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__
 import { env, mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { cronProcessUserExportsRoutes } from "../cron-process-user-exports";
 import { discordOauthRoutes } from "../discord-oauth";
 import { integrationsDiscordRoutes } from "../integrations-discord";
@@ -1407,7 +1407,7 @@ describe("Discord product OAuth", () => {
         exportsApi.post({ headers: SESSION, body: undefined }),
         [202],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       mockEnv("CRON_SECRET", "test-cron-secret");
       await accept(
         exportCronApi.process({
@@ -1415,7 +1415,7 @@ describe("Discord product OAuth", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       signIn(owner);
       const status = await accept(exportsApi.get({ headers: SESSION }), [200]);

@@ -14,7 +14,7 @@ import {
   revokeDeletedWorkflowAutomationInputs$,
 } from "./workflow-automation-queue-revocation.service";
 import type { LiveGenerationTemplate } from "../../lib/generation-template-prompt";
-import { requestIO } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import { captureTemplateUsage$ } from "./template-usage-telemetry";
 import { writeDb$ } from "../external/db";
 import { dispatchCompleteSideEffects$ } from "./agent-run-lifecycle.service";
@@ -766,12 +766,13 @@ export function createThreadClaimRunObjects(
       signal: AbortSignal,
     ) => {
       const apiStartTime = head.apiStartTime;
-      const committedAt = get(chatInputEnqueueCommits$).get(head.id);
+      const receipt = get(chatInputEnqueueCommits$).get(head.id);
+      const committedAt = receipt?.committedAt;
       if (committedAt !== undefined) {
         const requestReceivedAt =
           requestInput?.id === head.id
             ? requestInput.requestReceivedAt
-            : undefined;
+            : receipt?.requestReceivedAt;
         if (requestReceivedAt !== undefined) {
           timing.recordDuration(
             "api_dispatch_request_received_to_enqueue_commit",
@@ -857,9 +858,12 @@ export function createThreadClaimRunObjects(
   // carries no API start time, so those rows are not emitted for it.
   const runnerApiStartTime$ = computed(async (get) => {
     const event = await get(pickedEvent$);
-    return event && requestInput?.id === event.id
+    if (!event) {
+      return undefined;
+    }
+    return requestInput?.id === event.id
       ? requestInput.requestReceivedAt
-      : undefined;
+      : get(chatInputEnqueueCommits$).get(event.id)?.requestReceivedAt;
   });
   const head$ = computed(async (get) => {
     const event = await get(pickedEvent$);

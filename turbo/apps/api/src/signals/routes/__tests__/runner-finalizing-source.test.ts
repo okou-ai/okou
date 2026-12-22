@@ -26,7 +26,7 @@ import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
@@ -217,7 +217,7 @@ function createRunTracker() {
     initRuntimeMocks();
     context.mocks.ably.publish.mockResolvedValue(undefined);
     const errors: unknown[] = [];
-    const initialFlush = await settleIncludingAbort(flushWaitUntilForTest);
+    const initialFlush = await settleIncludingAbort(flushApiTasksForTest);
     if (!initialFlush.ok) {
       errors.push(initialFlush.error);
     }
@@ -264,7 +264,7 @@ function createRunTracker() {
         errors.push(completed.error);
       }
     }
-    const finalFlush = await settleIncludingAbort(flushWaitUntilForTest);
+    const finalFlush = await settleIncludingAbort(flushApiTasksForTest);
     if (!finalFlush.ok) {
       errors.push(finalFlush.error);
     }
@@ -490,7 +490,7 @@ async function setupTerminalPredecessor(
         webhooksClerkApi.post({ body: "{}", extraHeaders: {} }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     })(),
     accept(
       personalModelProvidersApi.upsert({
@@ -528,7 +528,7 @@ async function setupTerminalPredecessor(
       }),
       [201],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const dispatch = registry.latestAcceptedDispatch(beforeCount);
     const runId = dispatch.envelope.executionContext.runId;
     const trackedEntry = tracker.track(
@@ -603,7 +603,7 @@ async function setupTerminalPredecessor(
     }),
     [200],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   predecessor.trackedEntry.done = true;
 
   async function readRunStatus(threadId: string, runId: string) {

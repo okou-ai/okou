@@ -25,7 +25,7 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { slackEventsRoutes } from "../slack-events";
 import { userPreferencesRoutes } from "../user-preferences";
 import { browserUserActionRoutes } from "../browser-user-actions";
@@ -1440,6 +1440,6 @@ test(
       { authorization: `Bearer ${sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   },
 );

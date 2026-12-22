@@ -11,7 +11,7 @@ import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__
 import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { integrationsTelegramRoutes } from "../integrations-telegram";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -130,7 +130,7 @@ test(
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     });
     const execution = await runs.nextReceivedExecution(runnerGroup);
     owner.rememberExecution(execution.runId, execution.sandboxToken);

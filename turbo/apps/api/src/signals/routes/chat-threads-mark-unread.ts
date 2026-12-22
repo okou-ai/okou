@@ -3,7 +3,7 @@ import { synchronizeUserPushBadge$ } from "../services/push-notifications.servic
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { writeDb$ } from "../external/db";
 import { chatThreadOrganizationPredicate } from "../services/chat-thread-organization.service";
-import { requestIO } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import { command } from "ccstate";
 import { and, eq, sql } from "drizzle-orm";
 import { chatThreadMarkUnreadContract } from "@okouai/api-contracts/contracts/chat-threads";

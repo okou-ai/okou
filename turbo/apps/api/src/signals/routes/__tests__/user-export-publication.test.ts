@@ -8,7 +8,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { mockNow } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { cronProcessUserExportsRoutes } from "../cron-process-user-exports";
 import { userExportRoutes } from "../user-export";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -116,7 +116,7 @@ async function ownerExport(options: {
         accept(exportsApi.post({ headers, body: undefined }), [202]),
       ])
     : [await accept(exportsApi.post({ headers, body: undefined }), [202])];
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   mockEnv("CRON_SECRET", "test-cron-secret");
   await accept(
     exportCronApi.process({
@@ -124,7 +124,7 @@ async function ownerExport(options: {
     }),
     [200],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   return {
     owner,
     peer,
@@ -250,7 +250,7 @@ test("ops-logs.bdd-002 admits one active export and keeps its status private to 
     [202],
   );
   const active = await accept(exportsApi.get({ headers }), [200]);
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   const peerStatus = await accept(
     exportsApi.get({ headers: signIn(peer) }),
     [200],
@@ -280,5 +280,5 @@ test("ops-logs.bdd-002 admits one active export and keeps its status private to 
     }),
     [200],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 });

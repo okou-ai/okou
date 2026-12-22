@@ -3,7 +3,7 @@ import { expect, onTestFinished } from "vitest";
 import { apiTestStripeCustomerId } from "../../../../__tests__/mocks";
 import type { TestContext } from "../../../../__tests__/test-context";
 import { now } from "../../../../lib/time";
-import { flushWaitUntilForTest } from "../../../context/wait-until";
+import { flushApiTasksForTest } from "../../../../__tests__/api-task-host";
 import type { ApiTestUser } from "./api-bdd";
 import { createRunsApi } from "./api-bdd-runs";
 import { createWebhookCallbackApi } from "./api-bdd-webhooks";
@@ -79,7 +79,7 @@ export function publicPlanLifecycle(
       },
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   });
   return {
     async update(
@@ -107,7 +107,7 @@ export function publicPlanLifecycle(
           },
           [200],
         );
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
         subscriptionId = `sub_plan_${randomUUID()}`;
         created = false;
       }
@@ -157,7 +157,7 @@ export function publicPlanLifecycle(
         [200],
       );
       canceled = status === "canceled";
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       await expect(
         createRunsApi(context).readBillingStatus(actor),
       ).resolves.toMatchObject({

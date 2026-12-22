@@ -15,7 +15,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -121,7 +121,7 @@ async function completeClaudeRun(runId: string): Promise<void> {
     { authorization: `Bearer ${execution.sandboxToken}` },
     [200],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 }
 
 function registerRunCleanup(
@@ -129,7 +129,7 @@ function registerRunCleanup(
   runnerGroup: () => string,
 ) {
   onTestFinished(async () => {
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const cleanedRunIds = new Set<string>();
     for (let round = 0; round < 5; round++) {
       const dispatches = runsApi.receivedDispatches(runnerGroup());
@@ -154,7 +154,7 @@ function registerRunCleanup(
               { authorization: `Bearer ${sandboxToken}` },
               [200],
             );
-            await flushWaitUntilForTest();
+            await flushApiTasksForTest();
             cleanedAny = true;
           }
           cleanedRunIds.add(runId);
@@ -224,7 +224,7 @@ describe("workflow execution distribution", () => {
         [200],
       );
       held.release();
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       asUser(admin);
       const firstEvents = await workflowsBdd.readThreadEvents(threadId);
@@ -324,7 +324,7 @@ describe("workflow execution distribution", () => {
         "Updated personal Instructions",
       );
       held.release();
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const firstEvents = await workflowsBdd.readThreadEvents(threadId);
       const firstRunId = firstEvents.find((event) => {
@@ -471,7 +471,7 @@ describe("workflow execution distribution", () => {
         }),
         [201],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const threadId = firstTrigger.body.chatThreadId;
 
       const eventsAfterShadowed = await workflowsBdd.readThreadEvents(threadId);
@@ -504,7 +504,7 @@ describe("workflow execution distribution", () => {
         }),
         [201],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(secondTrigger.body.chatThreadId).toBe(threadId);
 
       const eventsAfterSecond = await workflowsBdd.readThreadEvents(threadId);
@@ -528,7 +528,7 @@ describe("workflow execution distribution", () => {
         }),
         [201],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(thirdTrigger.body.chatThreadId).toBe(threadId);
 
       const renamedSlug = slug("bound-renamed");
@@ -610,7 +610,7 @@ describe("workflow execution distribution", () => {
         },
         [201],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       await accept(
         workflowDetailApi.delete({

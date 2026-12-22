@@ -9,7 +9,7 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockNow, now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatThreadRoutes } from "../chat-threads";
 import { iosNotificationsRoutes } from "../ios-notifications";
 import { createBddApi, type ApiTestUserOptions } from "./helpers/api-bdd";
@@ -99,7 +99,7 @@ async function readState() {
             { authorization: `Bearer ${execution.sandboxToken}` },
             [200],
           );
-          await flushWaitUntilForTest();
+          await flushApiTasksForTest();
         });
       }
       return { runId: sent.runId, threadId: sent.threadId, finish };
@@ -233,7 +233,7 @@ test(
       unreadCount: 1,
       removeIdentifiers: [],
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const beforeArchive = apns.requests.length;
     await chat.requestSetThreadArchived(
       owned.actor,
@@ -247,7 +247,7 @@ test(
       true,
       [204],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(apns.requests.slice(beforeArchive)).toContainEqual(
       expect.objectContaining({
         payload: expect.objectContaining({
@@ -280,7 +280,7 @@ test(
       false,
       [204],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(apns.requests.slice(beforeRestore)).toContainEqual(
       expect.objectContaining({
         payload: expect.objectContaining({
@@ -530,7 +530,7 @@ test(
     }
     const beforeUnread = apns.requests.length;
     await chat.markThreadUnread(owner.actor, original.threadId);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expectBadge(beforeUnread, phone.deviceToken, 0);
     expectBadge(beforeUnread, tablet.deviceToken, 1);
 
@@ -541,7 +541,7 @@ test(
 
     const beforeRead = apns.requests.length;
     await chat.markThreadRead(owner.actor, another.threadId);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expectBadge(beforeRead, phone.deviceToken, 0);
     expectBadge(beforeRead, tablet.deviceToken, 1);
     await expect(

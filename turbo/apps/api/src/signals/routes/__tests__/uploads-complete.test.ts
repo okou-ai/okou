@@ -7,7 +7,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { buildArtifactKey, buildArtifactKeyV2 } from "../../../lib/file-url";
 import { now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -496,7 +496,7 @@ describe("POST /api/uploads/complete", () => {
       },
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const response = await accept(
       uploadsClient(actor).complete({

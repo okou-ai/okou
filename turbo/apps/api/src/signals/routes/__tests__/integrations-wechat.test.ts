@@ -16,7 +16,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { env, mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { integrationsWechatRoutes } from "../integrations-wechat";
 import { integrationsWechatMessagesRoutes } from "../integrations-wechat-messages";
@@ -314,7 +314,7 @@ async function connectByQr(
   };
   const polled = await poll(actor, id);
   expect(polled.body).toStrictEqual({ status: "connected" });
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   const start = tencent.starts.at(-1);
   if (!start) {
     throw new Error("No receiver started");
@@ -444,7 +444,7 @@ describe("WeChat QR owner binding", () => {
     await expect(
       poll(member, attempt.body.id, "123456"),
     ).resolves.toMatchObject({ body: { status: "connected" } });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(tencent.verifyCodes).toStrictEqual([null, "123456"]);
     expect(tencent.starts).toHaveLength(1);
 
@@ -483,7 +483,7 @@ describe("WeChat QR owner binding", () => {
     await expect(poll(member, second)).resolves.toMatchObject({
       body: { status: "connected" },
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   });
 
   it("integrations-wechat-025 cancellation prevents late confirmation and does not start a receiver", async () => {
@@ -525,7 +525,7 @@ describe("WeChat QR owner binding", () => {
     await expect(poll(owner, id)).resolves.toMatchObject({
       body: { status: "connected" },
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(tencent.starts).toHaveLength(1);
   });
 
@@ -584,7 +584,7 @@ describe("WeChat QR owner binding", () => {
       status: 200,
       body: { status: "connected" },
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(tencent.starts).toHaveLength(1);
     await expect(status(member)).resolves.toMatchObject({
       status: "active",
@@ -826,7 +826,7 @@ describe("WeChat system notices", () => {
       return confirmed(scanner);
     };
     const polled = await poll(second, id);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     expect(polled.status).toBe(200);
     expect(tencent.starts).toHaveLength(startsBefore + 1);
@@ -846,7 +846,7 @@ describe("WeChat system notices", () => {
       return confirmed(`other-scanner-${member.userId}`);
     };
     const polled = await poll(member, id);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     expect(polled.status).toBe(200);
     expect(tencent.starts.at(-1)?.connectionId).not.toBe(first.connectionId);
@@ -939,7 +939,7 @@ describe("WeChat reconnect links", () => {
       accept(wechatApi().reconnect({ headers, body: { token } }), [204, 409]),
       accept(wechatApi().reconnect({ headers, body: { token } }), [204, 409]),
     ]);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(
       results
         .map((result) => {
@@ -1054,7 +1054,7 @@ describe("WeChat reconnect links", () => {
       }),
       [204],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   });
 });
 

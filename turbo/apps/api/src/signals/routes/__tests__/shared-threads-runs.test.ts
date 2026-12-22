@@ -33,7 +33,7 @@ import {
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { mockStripeClient } from "../../external/stripe-client";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { artifactDownloadRoutes } from "../artifact-downloads";
@@ -429,7 +429,7 @@ async function setupProRunMember(options?: {
         }),
       );
     }
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   });
 
   const tracker: ActiveRunTracker = {
@@ -523,7 +523,7 @@ async function sendPromptAndWaitForRun(
     }),
     [201],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   if (args.readEventId === false) {
     const newEntry = [...tracker.dispatchedRuns.entries()].find(([runId]) => {
       return !seenRunIds.has(runId);
@@ -685,7 +685,7 @@ async function turnWithDelayedConfirmation() {
         runner,
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     },
     async share(eventIds = ids) {
       const created = await accept(

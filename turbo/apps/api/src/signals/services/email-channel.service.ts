@@ -24,15 +24,12 @@ import { now, nowDate } from "../../lib/time";
 import { plainTextFromHtml } from "../../lib/email-markdown";
 import { writeDb$ } from "../external/db";
 import { clerk$, type ClerkUser } from "../external/clerk";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import { completeOnboarding$ } from "./onboarding.service";
 import { createEnsureIntegrationChatThreadRoute } from "./integration-chat-thread-publication";
 import { createUserMessageDocument } from "./chat-user-message.service";
 import { resolveAndEnqueueIntegrationChatInput$ } from "./integration-chat-queue.service";
-import {
-  pickEnqueuedChatThread$,
-  notifyRunningChatRunOfPendingInput$,
-} from "./chat-thread-queue-drain.service";
+
 import { sendEmailText$ } from "./email-channel-delivery.service";
 import {
   connectedOAuthMailConnectorCondition,
@@ -422,18 +419,11 @@ export const processEmailChannelMessage$ = command(
         .set({ text: "", attachmentIds: [], attachmentNames: [] })
         .where(eq(emailChannelMessages.id, message.id));
       signal.throwIfAborted();
-      waitUntil(
-        "pick_enqueued_thread",
-        set(
-          pickEnqueuedChatThread$,
-          { orgId: link.orgId, chatThreadId: route.chatThreadId },
-          signal,
-        ),
-      );
-      waitUntil(
-        "notify_pending_input",
-        set(notifyRunningChatRunOfPendingInput$, route.chatThreadId, signal),
-      );
+      requestIO().enqueue({
+        kind: "pick-thread",
+        orgId: link.orgId,
+        chatThreadId: route.chatThreadId,
+      });
     }
   },
 );

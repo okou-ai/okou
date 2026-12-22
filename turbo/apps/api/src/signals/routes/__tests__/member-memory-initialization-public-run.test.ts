@@ -8,7 +8,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { nowDate } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { userPreferencesRoutes } from "../user-preferences";
 import type { ApiTestUser, ApiTestUserOptions } from "./helpers/api-bdd";
 import { createFirewallApi } from "./helpers/api-bdd-firewall";
@@ -87,7 +87,7 @@ async function emptyMemory(owner: Owner, prompt: string) {
     started.headers,
     [200],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   return {
     storageId: started.memory.storageId,
     versionId: started.memory.versionId,
@@ -205,7 +205,7 @@ test(
           },
           [200],
         );
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
       }
       await deliverMembership();
       await expect(readPreferences(actor)).resolves.toMatchObject({

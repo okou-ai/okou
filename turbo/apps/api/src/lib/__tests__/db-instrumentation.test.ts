@@ -145,7 +145,6 @@ describe("db-instrumentation", () => {
             throw new Error("Unexpected database access");
           },
           observeHttp() {},
-          waitUntil() {},
           traceQuery(_name, execute) {
             return execute({
               setAttributes(values) {

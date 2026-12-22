@@ -6,7 +6,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { buildArtifactKey } from "../../../lib/file-url";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { uploadsCompleteRoutes } from "../uploads-complete";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -197,7 +197,7 @@ describe("POST /api/uploads/complete public run", () => {
         sandboxHeaders,
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const completedRunFileId = randomUUID();
       const deletedThreadFileId = randomUUID();

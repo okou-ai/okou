@@ -10,7 +10,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { chatThreadRoutes } from "../chat-threads";
 import { feishuConnectRoutes } from "../feishu-connect";
@@ -120,7 +120,7 @@ async function runHostBrandedDelivery(platform: FeishuPlatform) {
       },
       randomUUID(),
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const received = await runs.nextReceivedExecution(owner.runnerGroup);
     owner.rememberExecution(received.runId, received.sandboxToken);
     return received;
@@ -157,7 +157,7 @@ async function runHostBrandedDelivery(platform: FeishuPlatform) {
     sandboxHeaders,
     [200],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 
   const matchingReply = sentBodies.find((entry) => {
     return entry.content.includes(answer);
@@ -238,7 +238,7 @@ describe("Feishu and Lark branding and shared conversation public runs", () => {
         },
         randomUUID(),
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const threadEvents = await accept(
         threadsApi.events({

@@ -8,7 +8,7 @@ import { randomUUID } from "node:crypto";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { feedRoutes } from "../feed";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
 import { proactiveSuggestionsRoutes } from "../proactive-preferences";
@@ -203,7 +203,7 @@ describe("My Okou proactive settings", () => {
       }),
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     await createStore().set(
       seedOrgMembership$,

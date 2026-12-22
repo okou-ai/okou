@@ -9,7 +9,7 @@ import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { env, mockEnv, mockOptionalEnv } from "../../../../lib/env";
 import { server } from "../../../../mocks/server";
-import { flushWaitUntilForTest } from "../../../context/wait-until";
+import { flushApiTasksForTest } from "../../../../__tests__/api-task-host";
 import { teamsConnectRoutes } from "../../teams-connect";
 import { createBddApi, type ApiTestUser } from "./api-bdd";
 import { createRunsApi } from "./api-bdd-runs";
@@ -127,7 +127,7 @@ export function createPublicTeamsDispatchFixture(context: TestContext) {
   const owner = createFixtureOperationOwner(async () => {
     for (const fixture of owned) {
       configureExternalMocks(fixture);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const runIds = new Set(fixture.sandboxTokens.keys());
       const queue = await runs.readRunQueue(fixture.actor);
       for (const task of queue.body.runningTasks) {
@@ -150,9 +150,9 @@ export function createPublicTeamsDispatchFixture(context: TestContext) {
           );
         }
       }
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       await removeTeamsForTest(context.signal, fixture.installation);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       await deleteFeatureSwitchesForUser(context, {
         userId: fixture.actor.userId,
         orgId: fixture.installation.orgId,
@@ -187,7 +187,7 @@ export function createPublicTeamsDispatchFixture(context: TestContext) {
         data: { id: fixture.installation.orgId },
       });
       await webhooks.requestClerkWebhook("{}", {}, [200]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       // Clerk deletion stops active work without purging UUID-owned resources.
     }
   });
@@ -243,7 +243,7 @@ export function createPublicTeamsDispatchFixture(context: TestContext) {
       await connectTeamsAccountForTest(context, installation, {
         displayName: "Teams User",
       });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       return fixture;
     },
     async status(fixture: OwnedTeamsDispatch) {
@@ -345,7 +345,7 @@ export function createPublicTeamsDispatchFixture(context: TestContext) {
         },
         connectUrl: `https://app.okou.test/settings/teams?${connectParameters.toString()}`,
       });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     },
   };
 }

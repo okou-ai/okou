@@ -33,7 +33,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
@@ -140,7 +140,7 @@ describe("chat-thread-queue-pick", () => {
       data: { id: actor.orgId, created_by: actor.userId, created_at: now() },
     });
     await accept(webhookClerkClient.post({ body: "{}" }), [200]);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   }
 
   async function listEventsFast(
@@ -210,7 +210,7 @@ describe("chat-thread-queue-pick", () => {
       restoreRuntime?.();
       context.mocks.ably.publish.mockResolvedValue(undefined);
       const result = await settleIncludingAbort(async () => {
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
         for (const task of beforeRunCleanup) {
           await task();
         }
@@ -236,7 +236,7 @@ describe("chat-thread-queue-pick", () => {
         for (const [runId, sandboxToken] of trackedRuns) {
           await stopTrackedRun(runId, sandboxToken);
         }
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
         if (runnerGroup) {
           for (const dispatch of runsApi.unobservedDispatches(runnerGroup)) {
             const extraRunId = dispatch.executionContext.runId;
@@ -246,7 +246,7 @@ describe("chat-thread-queue-pick", () => {
               dispatch.executionContext.sandboxToken,
             );
           }
-          await flushWaitUntilForTest();
+          await flushApiTasksForTest();
         }
       });
       restoreBaseline();
@@ -272,7 +272,7 @@ describe("chat-thread-queue-pick", () => {
         readonly clientEventId?: string;
       }): Promise<{ readonly runId: string; readonly threadId: string }> {
         const sent = await sendPromptFast(actor, body);
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
         const events = await listEventsFast(actor, sent.threadId);
         const runId = userMessages(events).find((message) => {
           return (
@@ -301,7 +301,7 @@ describe("chat-thread-queue-pick", () => {
         }>;
       }> {
         const sent = await sendPromptFast(actor, body);
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
         const events = await listEventsFast(actor, sent.threadId);
         expect(
           userMessages(events).filter((message) => {
@@ -315,7 +315,7 @@ describe("chat-thread-queue-pick", () => {
           threadId: sent.threadId,
           clientEventId: sent.clientEventId,
           launchedRun: async () => {
-            await flushWaitUntilForTest();
+            await flushApiTasksForTest();
             const updated = await listEventsFast(actor, sent.threadId);
             const runId = userMessages(updated).find((message) => {
               return (
@@ -358,7 +358,7 @@ describe("chat-thread-queue-pick", () => {
           [200],
         );
         trackedRuns.delete(target.runId);
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
       },
       async failRun(
         runId: string,
@@ -373,7 +373,7 @@ describe("chat-thread-queue-pick", () => {
           [200],
         );
         trackedRuns.delete(runId);
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
       },
       readRunOutcome(threadId: string, runId: string) {
         return runsApi.readThreadRunOutcome(actor, threadId, runId);
@@ -386,7 +386,7 @@ describe("chat-thread-queue-pick", () => {
           }),
           [200],
         );
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
         return response;
       },
       listEvents(threadId: string) {
@@ -403,7 +403,7 @@ describe("chat-thread-queue-pick", () => {
           }),
           [201],
         );
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
         return response;
       },
       updateThreadModel(
@@ -529,7 +529,7 @@ describe("chat-thread-queue-pick", () => {
         prompt: followUpPrompt,
         clientEventId: followUpClientEventId,
       });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(followUpSend.status).toBe(201);
 
       const beforeComplete = await envActor.listEvents(active.threadId);
@@ -687,7 +687,7 @@ describe("chat-thread-queue-pick", () => {
         prompt: secondPrompt,
         clientEventId: secondClientEventId,
       });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       await envActor.completeRunOk(blocker, blockerExec);
 
@@ -813,7 +813,7 @@ describe("chat-thread-queue-pick", () => {
         prompt: laterPrompt,
         clientEventId: laterClientEventId,
       });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(laterSend.status).toBe(201);
 
       envActor.onBeforeRunCleanup(async () => {

@@ -13,7 +13,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatThreadActivitySummaryRoutes } from "../chat-threads-activity-summary";
 import { runnerCancellationRoutes } from "../runner-cancellation";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
@@ -135,7 +135,7 @@ async function acknowledge(execution: RunnerExecutionInput) {
     { authorization: `Bearer ${execution.sandboxToken}` },
     [200],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 }
 
 async function assertActiveRuns(actor: ApiTestUser, expected: number) {
@@ -196,7 +196,7 @@ test(
       { authorization: `Bearer ${execution.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     await assertActiveRuns(actor, 1);
     const threadId = executionEnvironment(execution).OKOU_CHAT_THREAD_ID;
     if (!threadId) {
@@ -260,7 +260,7 @@ async function clerkDelivery() {
       }),
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     return receipt.body;
   };
 }
@@ -333,7 +333,7 @@ test(
       { authorization: `Bearer ${execution.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     await assertActiveRuns(actor, 0);
     await runs.requestCancelRun(actor, execution.runId, [404]);
     await expect(readMode(owned, execution)).resolves.toStrictEqual(
@@ -433,7 +433,7 @@ test(
       { authorization: `Bearer ${other.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     await expect(
       runs.readThreadRunOutcome(peer, otherThreadId, other.runId),
     ).resolves.toMatchObject({

@@ -9,9 +9,10 @@ import { command, computed } from "ccstate";
 import { logger } from "../../lib/log";
 import { apiStartTime$, authorization$, setResHeader$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import type { RouteEntry } from "../route-entry";
-import { dispatchRunCallbacks$ } from "../services/agent-run-callback.service";
+import { operationKey } from "../services/api-continuation-input";
+import { consumeContinuation } from "../services/api-continuation.service";
 import { dispatchCompleteSideEffects$ } from "../services/agent-run-lifecycle.service";
 import { scheduleReleasedSlotPicks$ } from "../services/pick-chat-run.service";
 import {
@@ -20,7 +21,7 @@ import {
 } from "../services/agent-webhook-complete.service";
 import { createRunPhaseCallback } from "../services/run-phase-callback.service";
 import { warmCommittedMemoryPeers$ } from "../services/runner-memory-warm.service";
-import { settle, settleIncludingAbort, tapError } from "../utils";
+import { bestEffort, settleIncludingAbort, tapError } from "../utils";
 import {
   getSandboxAuthForRun,
   unauthorizedRunMismatch,
@@ -72,21 +73,15 @@ const completeAgentRunRoute$ = command(
       return unauthorizedRunMismatch;
     }
 
-    // The marker and slot release now commit together. Keep the request
-    // alive for post-commit delivery until those effects have durable owners.
-    const work = (async () => {
-      const result = await set(
-        authorized.completion.complete$,
-        { auth: authorized.auth, body: bodyResult.data },
-        signal,
-      );
-      if (result.status === 200) {
-        await set(dispatchCompletion$, result, signal);
-      }
-      return { status: result.status, body: result.body };
-    })();
-    waitUntil("complete_run", settleIncludingAbort(work));
-    return work;
+    const result = await set(
+      authorized.completion.complete$,
+      { auth: authorized.auth, body: bodyResult.data },
+      signal,
+    );
+    if (result.status === 200) {
+      await set(dispatchCompletion$, result, signal);
+    }
+    return { status: result.status, body: result.body };
   },
 );
 
@@ -112,56 +107,31 @@ const dispatchCompletion$ = command(
           )
         : undefined;
 
-      // Delivery failures are logged, never retried: the completion is still
-      // acknowledged so the runner does not resend it.
-      const chatCallback = await settle(
-        set(
-          dispatchRunCallbacks$,
-          {
-            runId: result.sideEffects.runId,
-            status: result.sideEffects.status,
-            settleWorkflowAutomation: false,
-            ...(result.sideEffects.runSnapshot
-              ? { runSnapshot: result.sideEffects.runSnapshot }
-              : {}),
-          },
-          signal,
-        ),
-      );
-      signal.throwIfAborted();
-      if (!chatCallback.ok) {
-        L.error("Terminal chat callback dispatch threw", {
-          runId: result.sideEffects.runId,
-          error: chatCallback.error,
+      // The terminal marker, slot release and both obligations committed
+      // together. Start promptly while connected. A disconnected request
+      // leaves any unclaimed work for the scheduled Workflow scan.
+      const { runId } = result.sideEffects;
+      for (const kind of [
+        "terminal-delivery",
+        "terminal-settlement",
+      ] as const) {
+        const outcome = await settleIncludingAbort(() => {
+          return consumeContinuation(
+            AbortSignal.timeout(90_000),
+            operationKey(kind, runId),
+            requestIO().wake,
+          );
         });
+        signal.throwIfAborted();
+        if (!outcome.ok || outcome.value === "failed") {
+          L.error("Terminal task requires reconciliation", { runId, kind });
+        }
       }
-
-      // Keep delivery ahead of the next queued turn in this thread.
-      set(scheduleReleasedSlotPicks$, result.releasedSlots, signal);
-
-      const backgroundSignal = new AbortController().signal;
-      waitUntil(
-        "dispatch_complete_side_effects",
-        tapError(
-          set(
-            dispatchCompleteSideEffects$,
-            { ...result.sideEffects, skipChatCallback: true },
-            backgroundSignal,
-          ),
-          (error) => {
-            L.error("dispatchCompleteSideEffects failed", {
-              runId: result.sideEffects?.runId,
-              error,
-            });
-          },
-        ),
-      );
 
       // The archive query starts as soon as we call set(). Give the terminal
       // chat callback and released-slot picks first access to the pool.
       if (firstSuccessfulCompletion && result.memoryWarmSource) {
-        waitUntil(
-          "warm_memory_peers",
+        requestIO().hint(
           set(warmCommittedMemoryPeers$, result.memoryWarmSource, signal),
         );
       }
@@ -169,8 +139,7 @@ const dispatchCompletion$ = command(
     } else {
       set(scheduleReleasedSlotPicks$, result.releasedSlots, signal);
       if (result.sideEffects) {
-        waitUntil(
-          "dispatch_complete_side_effects",
+        await bestEffort(
           tapError(
             set(dispatchCompleteSideEffects$, result.sideEffects, signal),
             (error) => {

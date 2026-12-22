@@ -32,7 +32,7 @@ import { webhooksAgentEventsRoutes } from "../../webhooks-agent-events";
 import { webhooksAgentHealthUsageRoutes } from "../../webhooks-agent-health-usage";
 import { webhooksAgentStorageRoutes } from "../../webhooks-agent-storage";
 import { webhooksBuiltInGenerationRoutes } from "../../webhooks-built-in-generations";
-import { flushWaitUntilForTest } from "../../../context/wait-until";
+import { flushApiTasksForTest } from "../../../../__tests__/api-task-host";
 import { webhooksClerkRoutes } from "../../webhooks-clerk";
 import { webhooksGithubRoutes } from "../../webhooks-github";
 import { webhooksStripeRoutes } from "../../webhooks-stripe";
@@ -611,5 +611,5 @@ export async function deliverOrganizationCreated(
     },
   });
   await webhooks.requestClerkWebhook("{}", {}, [200]);
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 }

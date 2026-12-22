@@ -170,7 +170,7 @@ export const pickEnqueuedChatThread$ = command(
     const receipt = input.enqueueCommit;
     if (receipt) {
       set(chatInputEnqueueCommits$, (previous) => {
-        return new Map(previous).set(receipt.eventId, receipt.committedAt);
+        return new Map(previous).set(receipt.eventId, receipt);
       });
     }
     const { result } = await set(pickChatThread$, input, signal);

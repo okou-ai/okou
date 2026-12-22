@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { UserMessageInputDocument } from "@okouai/api-contracts/contracts/chat-threads";
 import { describe, expect, it } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { manualHttpCustomConnectorCreateBody } from "./helpers/api-bdd-connectors";
 import { installArtifactStorageHttp } from "./helpers/artifact-storage-http";
 import { createChatConnectorAccessApi } from "./helpers/chat-connector-access";
@@ -48,7 +48,7 @@ async function completeRunWithReply(
   await completeChatRunOk(runId, sandboxHeaders, {
     lastEventSequence: 0,
   });
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 }
 
 describe("chat enqueue preparation receipts", () => {
@@ -111,7 +111,7 @@ describe("chat enqueue preparation receipts", () => {
       cancelled.runId,
       cancelledExecution.sandboxHeaders,
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const followUp = await sendChatRun(actor, {
       threadId: thread.id,
@@ -156,7 +156,7 @@ describe("chat enqueue preparation receipts", () => {
       cancelled.runId,
       cancelledExecution.sandboxHeaders,
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const completed = await sendChatRun(actor, {
       threadId: thread.id,
@@ -181,7 +181,7 @@ describe("chat enqueue preparation receipts", () => {
       failedExecution.sandboxHeaders,
       "Sandbox failed after boundary",
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const followUp = await sendChatRun(actor, {
       threadId: thread.id,

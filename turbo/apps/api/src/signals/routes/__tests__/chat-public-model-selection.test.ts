@@ -8,7 +8,7 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { meModelProvidersDeleteRoutes } from "../me-model-providers-delete";
 import { orgOpenrouterPresetRoutes } from "../org-openrouter-preset";
 import type { ApiTestUser } from "./helpers/api-bdd";
@@ -45,7 +45,7 @@ async function finish(input: RunnerExecutionInput) {
     { authorization: `Bearer ${input.sandboxToken}` },
     [200],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 }
 
 test(
@@ -126,7 +126,7 @@ test(
       { authorization: `Bearer ${execution.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     await expect(
       chat.readThreadMetadata(actor, thread.id),
     ).resolves.toMatchObject({ selectedModel: "auto" });

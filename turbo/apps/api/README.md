@@ -86,6 +86,31 @@ retries and failures by kind, especially `refresh-get-started-progress`.
 Before rolling back to a consumer that skips a kind, drain its backlog or
 retain a compatible consumer. Never replay a payment to resend a refresh.
 
+## API task delivery
+
+Migration `1827` adds nullable `encrypted_input` to `api_tasks`. Deploy the
+migration before either consumer. The API persists a versioned, encrypted
+input and erases it on final settlement. The private Workflow receives only
+an opaque task key. The public API has no endpoint for invoking a task.
+The API binds `API_TASKS` only to the verified Workflow in its environment.
+Node and isolated previews without that binding execute the consumer inline.
+
+The completion statement admits delivery and settlement with the terminal
+marker and slot release. The connected handler can claim both immediately.
+The same primary-key and lease checks protect the scheduled recovery path.
+The scheduled Workflow scans up to four additional due rows each minute.
+Scheduling of the existing Cron jobs is unchanged. The scheduled handler awaits
+all due jobs and reports failures without retrying successful siblings.
+
+Check `api.task` outcomes, failed counts, retry counts and oldest pending age by
+kind. A claim expires in 120 seconds. Replay-safe tasks allow three attempts.
+For single-attempt kinds, including external delivery, settlement and generation,
+reconcile uncertain outcomes with the provider before any manual action.
+Never publish payloads or task keys in logs. On rollback, stop new admissions,
+keep compatible consumers and their encryption key available until the queue
+drains, and retain the schema and completion receipts. Verify the private
+binding and the next scheduled scan before reopening admissions.
+
 ## FCM authentication on Workers
 
 Workers use a Cloudflare `GCP_MTLS` certificate binding to exchange an X.509

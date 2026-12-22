@@ -27,7 +27,7 @@ import {
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { connectorAccountRoutes } from "../connector-accounts";
@@ -246,7 +246,7 @@ function prepareCatalogRunEnv(options?: {
         orgCreatedPromise,
         proEntitlementPromise,
       ]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const activeRuns = trackedRuns.filter((tracked) => {
         return !tracked.done;
       });
@@ -287,7 +287,7 @@ function prepareCatalogRunEnv(options?: {
           );
         }
       }
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     });
     mockOptionalEnv("RUNNER_DEFAULT_GROUP", previousRunnerGroup);
     clearMockNow();
@@ -338,7 +338,7 @@ function prepareCatalogRunEnv(options?: {
     threadId: string,
   ): Promise<StartedCatalogRun> {
     const runnerGroup = await awaitBootstrap();
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const execution = await runsApi.nextReceivedExecution(runnerGroup);
     const tracked: TrackedCatalogRun = {
       runId: execution.runId,
@@ -381,7 +381,7 @@ function prepareCatalogRunEnv(options?: {
       [200],
     );
     started.tracked.done = true;
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   }
 
   return {

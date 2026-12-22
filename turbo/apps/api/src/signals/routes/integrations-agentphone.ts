@@ -47,7 +47,6 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, queryOf } from "../context/request";
 import { request$ } from "../context/hono";
-import { waitUntil } from "../context/wait-until";
 import { db$, writeDb$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
 import {
@@ -81,7 +80,7 @@ import {
   type AgentPhoneUserLink,
 } from "../services/agentphone-shared.service";
 import { isWhatsappSupportedHandle } from "../services/whatsapp-config";
-import { safeJsonParse, settle, tapError } from "../utils";
+import { bestEffort, safeJsonParse, settle, tapError } from "../utils";
 import { integrationsAgentPhoneGroupRoutes } from "./integrations-agentphone-groups";
 
 interface AgentPhoneConfig {
@@ -1593,8 +1592,7 @@ const webhook$ = command(async ({ get, set }, signal: AbortSignal) => {
     return okText();
   }
 
-  waitUntil(
-    "handle_agentphone_message",
+  await bestEffort(
     tapError(
       set(handleAgentPhoneMessage$, { event, userLink, apiStartTime }, signal),
       (error) => {
@@ -1602,6 +1600,7 @@ const webhook$ = command(async ({ get, set }, signal: AbortSignal) => {
       },
     ),
   );
+  signal.throwIfAborted();
 
   return okText();
 });

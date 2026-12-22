@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
 import { mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import {
   createChatEventsFixture,
@@ -56,7 +56,7 @@ describe("CHAT-02: composer image model", () => {
     await completeChatRunOk(first.runId, {
       authorization: `Bearer ${firstExecution.sandboxToken}`,
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const picked = await waiting.launchedRun();
     const execution = await api.executionInput(picked.runId);
     expect(execution.continueSession).toBeTruthy();

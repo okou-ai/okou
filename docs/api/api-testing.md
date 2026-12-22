@@ -428,12 +428,18 @@ account, and Runner compatibility behavior. They do not assert SQL counts or tex
 loggers, or corrupt database entries and constraints to test infrastructure
 failure recovery.
 
+Use `flushApiTasksForTest()` from `src/__tests__/api-task-host.ts` before
+asserting a Workflow outcome. It drains the test host's real database-backed
+consumers, including nested tasks, and surfaces rejections. Foreground
+assertions need no drain. Test interruption by withholding the wake and
+invoking the private consumer from a fresh Worker host.
+
 Cases in one file execute serially. `setupApp` selects the current case's database
 without an async-local scope or a database `aroundEach` wrapper. `testContext`
 registers final disposal before user cleanup callbacks. Foreground work is
 aborted before API-based cleanup, which receives a live signal. Final disposal
 runs after those callbacks, aborts cleanup work, drains tracked detached and
-`waitUntil` work, and closes the isolated database, including initialization that
+Workflow work, and closes the isolated database, including initialization that
 was still pending when a case failed. Background work must remain tracked and
 finish within its case; database selection does not identify untracked work
 that leaks into a later case. Production services, routes, and SQL remain
@@ -516,7 +522,7 @@ Production modules may export `*ForTest(s)` symbols only when they are listed in
 (`api/test-control-allowlist`). The allowed kinds are boundary controls that
 never construct business state:
 
-- tracked `waitUntil` flushing and detached-error ownership hooks;
+- detached-error ownership hooks;
 - scoped application-clock control;
 - external client mocks such as the KMS client;
 - the delegation limit `updateMaxAutonomyBudgetForTest$`.

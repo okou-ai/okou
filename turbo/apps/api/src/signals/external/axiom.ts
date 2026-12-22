@@ -7,7 +7,7 @@ import { env, optionalEnv } from "../../lib/env";
 import { logger, writeNativeTelemetry } from "../../lib/log";
 import { currentRequestRuntime } from "../../lib/request-runtime";
 import { singleton } from "../../lib/singleton";
-import { requestIO } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import {
   awaitWithSignal,
   settleIncludingAbort,

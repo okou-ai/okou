@@ -29,7 +29,7 @@ import {
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { updateMaxAutonomyBudgetForTest$ } from "../../autonomy-budget-limit";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { authMeRoutes } from "../auth-me";
 import { chatEventsRoutes } from "../chat-events";
@@ -205,7 +205,7 @@ describe("CHAT-02: shared user message queue", () => {
       restoreRuntime?.();
       context.mocks.ably.publish.mockResolvedValue(undefined);
       const result = await settleIncludingAbort(async () => {
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
         const headers = authHeaders(actor);
         if (pendingRecalls.length > 0) {
           await Promise.all(
@@ -239,7 +239,7 @@ describe("CHAT-02: shared user message queue", () => {
             }),
           );
         }
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
       });
       restoreBaseline();
       if (!result.ok) {
@@ -400,7 +400,7 @@ describe("CHAT-02: shared user message queue", () => {
           [200],
         );
         activeRunIds.delete(target.runId);
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
       },
       async cancelRun(runId: string) {
         const response = await accept(
@@ -410,7 +410,7 @@ describe("CHAT-02: shared user message queue", () => {
           }),
           [200],
         );
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
         return response;
       },
       async deliverCancelledCompletion(
@@ -425,7 +425,7 @@ describe("CHAT-02: shared user message queue", () => {
           [200],
         );
         activeRunIds.delete(runId);
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
       },
       recallEvent(threadId: string, revokesEventId: string) {
         return accept(
@@ -473,7 +473,7 @@ describe("CHAT-02: shared user message queue", () => {
         ? [accept(authMeClient.me({ headers: authHeaders(actor) }), [200])]
         : []),
     ]);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     harness.captureRuntime(group);
     return harness;
   }
@@ -584,7 +584,7 @@ describe("CHAT-02: shared user message queue", () => {
         userMessage: structuredMessage,
         clientEventId,
       });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const afterSendMs = now();
 
       const beforeRetry = await envActor.readRows(targetThreadId);
@@ -820,7 +820,7 @@ describe("CHAT-02: shared user message queue", () => {
         prompt: "Human follow-up forwarded after source rename.",
       });
       envActor.recallOnCleanup(forwardTargetId, humanForward.clientEventId);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const [queuedPageBeforeFree, immediatePage, forwardPage] =
         await Promise.all([
@@ -945,7 +945,7 @@ describe("CHAT-02: shared user message queue", () => {
       expect(blockedSend.status).toBe(201);
       expect(blockedSend.threadId).toBe(blockedThreadId);
 
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const blockedPage = await envActor.readRows(blockedThreadId);
       const rejectedEvents = blockedPage.events.filter((event) => {

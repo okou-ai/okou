@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { Buffer } from "node:buffer";
-import { createHash, generateKeyPairSync } from "node:crypto";
+import { createHash, generateKeyPairSync, randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -1048,10 +1048,9 @@ test("the deployed APNs transport rejects HTTP callers without contacting Apple"
   assert.deepEqual(requests, []);
 });
 
-test("a scheduled Workflow admits the UTC occurrence and bounds recovery work per wake", async (t) => {
+async function createTaskWorkflowRuntime(name, expectedId) {
   const bundle = await bundleTaskWorkflow(apiRoot);
-  const name = "api-task-pilot";
-  const runtime = new Miniflare(
+  return new Miniflare(
     convertV4MiniflareOptions({
       cf: false,
       telemetry: { enabled: false },
@@ -1095,7 +1094,9 @@ test("a scheduled Workflow admits the UTC occurrence and bounds recovery work pe
             import { WorkerEntrypoint } from "cloudflare:workers";
             let pending = 0;
             let progress = 0;
-            export default { fetch() { return Response.json({ progress }); } };
+            let recovered = 0;
+            const direct = new Set();
+            export default { fetch() { return Response.json({ progress, recovered, direct: direct.size }); } };
             export class ApiTaskRunner extends WorkerEntrypoint {
               admitMonitor(time, capabilities) {
                 // A pre-upgrade API returns a scalar and has no progress RPC.
@@ -1103,7 +1104,17 @@ test("a scheduled Workflow admits the UTC occurrence and bounds recovery work pe
                 if (time !== 1_800_000_000_000) throw new Error("Wrong occurrence");
                 if (!capabilities) throw new Error("Missing capability check");
                 pending += 5;
-                return { outcome: "admitted", workflowProgress: true };
+                return { outcome: "admitted", workflowProgress: true, continuations: true };
+              }
+              consumeContinuation(key) {
+                if (key === undefined) {
+                  recovered++;
+                  return "completed";
+                }
+                if (key !== ${JSON.stringify(expectedId)}) throw new Error("Expected only the opaque key");
+                if (direct.has(key)) return "idle";
+                direct.add(key);
+                return "completed";
               }
               consumeWorkflowProgress() {
                 progress++;
@@ -1123,6 +1134,12 @@ test("a scheduled Workflow admits the UTC occurrence and bounds recovery work pe
       ],
     }),
   );
+}
+
+test("a scheduled Workflow admits the UTC occurrence and bounds recovery work per wake", async (t) => {
+  const name = "api-task-pilot";
+  const taskId = randomUUID();
+  const runtime = await createTaskWorkflowRuntime(name, taskId);
   t.after(() => {
     return runtime.dispose();
   });
@@ -1148,12 +1165,28 @@ test("a scheduled Workflow admits the UTC occurrence and bounds recovery work pe
   async function progressBatches() {
     return (await api.fetch("https://fixture.test/")).json();
   }
-  assert.deepEqual(await progressBatches(), { progress: 4 });
+  assert.deepEqual(await progressBatches(), {
+    progress: 4,
+    recovered: 4,
+    direct: 0,
+  });
   assert.deepEqual(await run({}), ["completed"]);
   assert.deepEqual(await run({}), []);
   assert.deepEqual(
     await run({ schedule: { ...schedule, scheduledTime: 1_800_000_060_000 } }),
     [],
   );
-  assert.deepEqual(await progressBatches(), { progress: 4 });
+  assert.deepEqual(await progressBatches(), {
+    progress: 4,
+    recovered: 4,
+    direct: 0,
+  });
+  const wake = { apiTask: taskId };
+  assert.equal(await run(wake), "completed");
+  assert.equal(await run(wake), "idle");
+  assert.deepEqual(await progressBatches(), {
+    progress: 4,
+    recovered: 4,
+    direct: 1,
+  });
 });

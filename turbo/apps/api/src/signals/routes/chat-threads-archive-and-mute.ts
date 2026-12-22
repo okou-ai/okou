@@ -7,7 +7,7 @@ import {
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { pathParamsOf, queryOf } from "../context/request";
-import { requestIO } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import {
   publishChatIndicatorsChangedSafely$,
   publishThreadListChanged$,

@@ -85,7 +85,7 @@ import {
 const L = logger("onboarding-recommendation.service");
 const JOB_KIND = "onboarding-recommendation";
 const JOB_HANDLER_VERSION = 1;
-// Cloudflare gives waitUntil 30s. Reserve 5s for settlement and leave 5s of headroom.
+// Keep provider generation within the recommendation lease and reserve time for settlement.
 const JOB_ATTEMPT_TIMEOUT_MS = 20_000;
 export const ONBOARDING_RECOMMENDATION_WORK_TIMEOUT_MS =
   JOB_ATTEMPT_TIMEOUT_MS + 5000;
@@ -957,7 +957,7 @@ export function onboardingRecommendationStatus(args: {
   );
 }
 
-/** Executed directly from POST waitUntil; failed or expired jobs fall back to preset prompts. */
+/** The Workflow resumes the committed job. Failed or expired jobs use preset prompts. */
 export const executeOnboardingRecommendationWork$ = command(
   async (
     { set },

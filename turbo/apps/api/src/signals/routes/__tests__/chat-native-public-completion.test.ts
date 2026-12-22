@@ -6,7 +6,7 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { meModelProvidersDeleteRoutes } from "../me-model-providers-delete";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
 import { createBddIntegrationApi } from "./helpers/api-bdd-integrations";
@@ -78,7 +78,7 @@ async function verifyAcceptedCompletion(framework: "claude-code" | "codex") {
       })
     ).body,
   ).toStrictEqual(completed);
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   const persisted = await runs.readThreadRunOutcome(
     actor,
     first.threadId,
@@ -117,11 +117,11 @@ async function verifySuccessor(framework: "claude-code" | "codex") {
   const { actor, start } = await scene(framework);
   const first = await start("Start the engineering notes");
   expect((await complete(first.execution)).body).toStrictEqual(completed);
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   const second = await start("Add the deployment steps", first.threadId);
   expect(second.execution.continueSession).toBeTruthy();
   expect((await complete(second.execution)).body).toStrictEqual(completed);
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   expect(
     (await runs.readThreadRunOutcome(actor, first.threadId, second.runId))
       .status,
@@ -129,7 +129,7 @@ async function verifySuccessor(framework: "claude-code" | "codex") {
   expect((await complete(first.execution)).body).toStrictEqual(completed);
   const next = await start("List the owners", first.threadId);
   await complete(next.execution);
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   return next.execution.continueSession;
 }
 
@@ -205,7 +205,7 @@ test(
       [201],
     );
     expect(sent.status).toBe(201);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const metadata = await chat.requestReadThreadMetadata(
       actor,
       target.id,
@@ -297,7 +297,7 @@ test(
         )
       ).body,
     ).toMatchObject({ status: "failed" });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const next = await start("Finish the checklist", first.threadId);
     expect(next.execution.prompt).toContain("# Incomplete Rounds Context");
     expect(next.execution.prompt).toContain(firstText);
@@ -308,6 +308,6 @@ test(
       execution.appendSystemPrompt,
     );
     expect((await complete(next.execution)).body).toStrictEqual(completed);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   },
 );

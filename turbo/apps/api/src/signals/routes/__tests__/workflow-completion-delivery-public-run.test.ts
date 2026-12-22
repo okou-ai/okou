@@ -11,7 +11,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { computeHmacSignature } from "../../../lib/webhook-signature/hmac";
 import { now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { webhooksWorkflowAutomationsRoutes } from "../webhooks-workflow-automations";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
@@ -41,7 +41,7 @@ const webhook = setupApp({
 })(webhookWorkflowAutomationContract);
 
 async function progressNotifications() {
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   return channelsPublishedTo(context.mocks, GET_STARTED_REWARDS_CHANGED_EVENT);
 }
 
@@ -55,7 +55,7 @@ function session(actor: ApiTestUser) {
 }
 
 async function launchedInput(actor: ApiTestUser, threadId: string) {
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   session(actor);
   const events = await workflows.readThreadEvents(threadId);
   const prompt = events.find((event) => {
@@ -179,7 +179,7 @@ test(
       [204],
     );
     expect(deleted.status).toBe(204);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     await expect(
       runs.readThreadRunOutcome(member, threadId, runId),
     ).resolves.toMatchObject({

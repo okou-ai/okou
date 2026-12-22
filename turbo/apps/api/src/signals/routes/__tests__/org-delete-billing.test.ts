@@ -6,7 +6,7 @@ import { expect, test } from "vitest";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { integrationsSlackRoutes } from "../integrations-slack";
 import { orgDeleteRoutes } from "../org-delete";
 import { createBddApi } from "./helpers/api-bdd";
@@ -237,7 +237,7 @@ async function adminWorkspace() {
         [200],
       );
     }
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     return { customerId, subscription };
   }
 
@@ -509,7 +509,7 @@ test("org-delete-billing-001 cancels and proportionally refunds every live organ
       },
     ],
   });
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   const plan = stripeSubscription({ id: planId, customer: customerId });
   const usagePack = stripeSubscription({ customer: customerId });
   const archived = stripeSubscription({

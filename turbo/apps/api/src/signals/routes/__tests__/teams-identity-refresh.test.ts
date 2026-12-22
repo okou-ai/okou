@@ -4,7 +4,7 @@ import { object, string, tuple } from "zod";
 
 import { testContext } from "../../../__tests__/test-context";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { connectTeamsAccountForTest } from "./helpers/teams-account";
 import {
   postTeamsActivityForTest,
@@ -111,7 +111,7 @@ describe("Teams identity refresh through signed personal messages", () => {
         }),
       });
       expect(response.ok).toBeTruthy();
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     };
 
     await sendConnect("original", {

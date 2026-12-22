@@ -3,7 +3,7 @@ import { iosPushRegistrationsContract } from "@okouai/api-contracts/contracts/io
 import { describe, expect, it } from "vitest";
 import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { iosPushRegistrationsRoutes } from "../ios-push-registrations";
 import { captureAblyPublications } from "./helpers/ably-publications";
 import { createBddApi } from "./helpers/api-bdd";
@@ -190,13 +190,13 @@ describe("native iOS push registration", () => {
     );
 
     await chat.requestSetThreadArchived(actor, thread.id, true, [204]);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(apns.requests).toHaveLength(0);
     expect(context.mocks.clerk.sessions.getSession).toHaveBeenCalledTimes(3);
 
     authenticateIosSession(context, actor.userId, actor.orgId);
     await chat.requestSetThreadArchived(actor, thread.id, false, [204]);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(apns.requests).toHaveLength(1);
     expect(apns.requests[0]?.path).toBe(`/3/device/${device.deviceToken}`);
     expect(apns.requests[0]?.payload).toStrictEqual({ aps: { badge: 0 } });
@@ -228,7 +228,7 @@ describe("native iOS push registration", () => {
 
     for (const archived of [true, false, true, false, true, false]) {
       await chat.requestSetThreadArchived(actor, thread.id, archived, [204]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     }
     expect(apns.requests).toHaveLength(6);
     for (const request of apns.requests) {
@@ -239,7 +239,7 @@ describe("native iOS push registration", () => {
 
     const beforeArchive = publications.length;
     await chat.requestSetThreadArchived(actor, thread.id, true, [204]);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(apns.requests).toHaveLength(6);
     expect(publications.slice(beforeArchive)).toContainEqual({
       channel: `user-org:${actor.userId}:${actor.orgId}`,

@@ -6,7 +6,7 @@ import { expect, test } from "vitest";
 import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 import { testContext } from "../../../__tests__/test-context";
 import { now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import {
   createConnectorBddApi,
   mockBase44OAuthProvider,
@@ -123,7 +123,7 @@ test("pays for a completed connector without counting the financial receipt as a
     [200],
   );
   expect(result.body).toMatchObject({ status: "complete" });
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   await expect(
     taskProgress(context, w.admin, "connector"),
   ).resolves.toMatchObject({
@@ -547,7 +547,7 @@ test.each(["amount", "line"] as const)(
     };
     webhooks.verifyNextClerkWebhook(removed);
     await webhooks.requestClerkWebhook(JSON.stringify(removed), {}, [200]);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     expect(refunds).toMatchObject([
       {

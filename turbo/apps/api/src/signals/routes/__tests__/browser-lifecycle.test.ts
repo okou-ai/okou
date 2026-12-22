@@ -20,7 +20,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { clearMockNow, mockNow, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createDeferredPromise } from "../../utils";
 import { browserRoutes } from "../browser";
 import { browserUserActionRoutes } from "../browser-user-actions";
@@ -1459,7 +1459,7 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
       findWindowTarget(provider, windowB.primaryWindowId).url =
         "https://travel.example.test/saved";
       await closeBrowser(chatB);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const previewB = await browserFixtures.view(chatB);
       mockNow(START + 11 * MINUTE);
@@ -1515,9 +1515,9 @@ describe("shared Browser lifecycle, reclaim, recovery, and native input", () => 
       await upload.held;
       upload.release();
       const firstClose = await firstClosing;
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const secondClose = await closeBrowser(chat);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const read = await browserFixtures.view(chat);
       const finalRead = await browserFixtures.view(chat);
 

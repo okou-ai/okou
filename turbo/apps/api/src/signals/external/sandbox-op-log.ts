@@ -5,7 +5,7 @@ import { logger, writeNativeTelemetry } from "../../lib/log";
 import { currentRequestRuntime } from "../../lib/request-runtime";
 import { singleton } from "../../lib/singleton";
 import { nowDate } from "../../lib/time";
-import { requestIO } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import { safeSync, tapError } from "../utils";
 
 interface AxiomIngestClient {

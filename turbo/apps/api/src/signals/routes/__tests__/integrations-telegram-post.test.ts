@@ -19,7 +19,7 @@ import {
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { integrationsTelegramRoutes } from "../integrations-telegram";
 import { integrationsTelegramLinkRoutes } from "../integrations-telegram-link";
@@ -202,7 +202,7 @@ describe("POST /api/telegram/webhook/:telegramBotId", () => {
       }),
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     expect(sent).toHaveLength(1);
     const [reply] = sent;
@@ -257,7 +257,7 @@ describe("POST /api/telegram/webhook/:telegramBotId", () => {
       }),
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(sent).toHaveLength(0);
 
     mockEnv("APP_URL", APP_URL);
@@ -292,7 +292,7 @@ describe("POST /api/telegram/webhook/:telegramBotId", () => {
       }),
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     expect(sent).toHaveLength(1);
     const [reply] = sent;
@@ -344,7 +344,7 @@ describe("POST /api/telegram/webhook/:telegramBotId", () => {
       }),
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     expect(sent).toHaveLength(1);
     const [connectMessage] = sent;
@@ -410,7 +410,7 @@ describe("POST /api/telegram/webhook/:telegramBotId", () => {
       }),
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(linked.body).toStrictEqual({
       telegramUserId: String(senderId),
       botUsername: "official_okou_bot",
@@ -557,7 +557,7 @@ async function linkOfficialTelegramForActor(
     }),
     [200],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 }
 
 async function postOfficialTelegramWebhook(
@@ -579,7 +579,7 @@ async function postOfficialTelegramWebhook(
     }),
     [200],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 }
 
 function telegramMentionEntities(text: string) {
@@ -716,7 +716,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
             { authorization: `Bearer ${execution.sandboxToken}` },
             [200],
           );
-          await flushWaitUntilForTest();
+          await flushApiTasksForTest();
         });
       }
       activeRuns.clear();
@@ -759,7 +759,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
         headers,
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       activeRuns.delete(execution.runId);
     }
 
@@ -865,7 +865,7 @@ describe("POST /api/telegram/webhook/:telegramBotId runs", () => {
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(duplicate.status).toBe(200);
       expect(envActor.sent).toHaveLength(1);
     },

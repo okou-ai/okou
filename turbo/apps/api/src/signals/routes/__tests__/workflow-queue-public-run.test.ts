@@ -17,7 +17,7 @@ import {
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { computeHmacSignature } from "../../../lib/webhook-signature/hmac";
 import { now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
 import { webhooksWorkflowAutomationsRoutes } from "../webhooks-workflow-automations";
 import { workflowAutomationsRoutes } from "../workflow-automations";
@@ -91,7 +91,7 @@ async function cleanupDispatchedRuns(
   actor: ApiTestUser,
   runnerGroup: string,
 ): Promise<void> {
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   const cleanedRunIds = new Set<string>();
   for (let round = 0; round < 6; round++) {
     const dispatches = runsApi.receivedDispatches(runnerGroup);
@@ -112,7 +112,7 @@ async function cleanupDispatchedRuns(
           { authorization: `Bearer ${sandboxToken}` },
           [200],
         );
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
         cleanedAny = true;
       }
       cleanedRunIds.add(runId);
@@ -226,14 +226,14 @@ async function setupWebhookAutomation(
       sandboxHeaders,
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   }
 
   const firstBody =
     options.initialRawBody ?? JSON.stringify({ event: "initial", id: 1 });
   const firstWebhook = await postSignedWebhook(firstBody);
   expect(firstWebhook).toStrictEqual({ success: true, duplicate: false });
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 
   const initialEvents = await workflowsBdd.readThreadEvents(threadId);
   const firstRunId = launchedPromptEvents(initialEvents)[0]?.runId;
@@ -270,7 +270,7 @@ describe("workflow queue public run", () => {
       ]);
       expect(secondHook).toStrictEqual({ success: true, duplicate: false });
       expect(thirdHook).toStrictEqual({ success: true, duplicate: false });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const afterQueue = await workflowsBdd.readThreadEvents(setup.threadId);
       const pendingBefore = pendingAutomationEvents(afterQueue);
@@ -328,7 +328,7 @@ describe("workflow queue public run", () => {
 
       const queuedHook = await setup.postSignedWebhook(secondRaw, 1);
       expect(queuedHook).toStrictEqual({ success: true, duplicate: false });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const beforeDrain = await workflowsBdd.readThreadEvents(setup.threadId);
       const pendingEvents = pendingAutomationEvents(beforeDrain);
@@ -416,7 +416,7 @@ describe("workflow queue public run", () => {
         1,
       );
       expect(queuedHook).toStrictEqual({ success: true, duplicate: false });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       mockEnv("CONCURRENT_RUN_LIMIT_CAP", 1);
       await setup.completeRun(setup.firstRunId);

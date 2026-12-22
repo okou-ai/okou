@@ -6,7 +6,7 @@ import { discordChatThreadRoutes } from "@okouai/db/schema/discord-chat-thread-r
 
 import { logger } from "../../lib/log";
 import { now, nowDate } from "../../lib/time";
-import { requestIO } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import { db$, writeDb$ } from "../external/db";
 import { discordClient } from "../external/discord-client";
 import { storeProviderResponse$ } from "../external/provider-response-cache";
