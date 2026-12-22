@@ -23,6 +23,6 @@ Neither credentials nor the identity list belong in logs or repository files.
 
 The job supplies `STRIPE_SECRET_KEY`, `CLERK_SECRET_KEY`, `DATABASE_URL`,
 `MODE` and `REVIEWED_PLAN_SHA256`. Verification failures exit nonzero.
-Run the local regression suite with Python 3, psycopg2 and PostgreSQL from
+Run the local regression suite with Python 3, Requests, psycopg2 and PostgreSQL from
 the repository root using
 `pg_virtualenv -t python3 ops/stripe-customer-bindings/test_bindings.py`.

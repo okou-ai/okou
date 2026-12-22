@@ -41,7 +41,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends python3-psycopg2 postgresql
+          sudo apt-get install -y --no-install-recommends python3-psycopg2 python3-requests postgresql
           pg_virtualenv -t /usr/bin/python3 ops/stripe-customer-bindings/test_bindings.py
           npm install -g neonctl@2.15.0
       - name: Resolve the production writer

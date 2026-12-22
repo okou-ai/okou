@@ -1,16 +1,16 @@
 """One-time publication of existing live Stripe IDs. See README.md for recovery."""
 
 import hashlib
-import http.client
 import json
 import os
 import sys
 import time
 from collections import defaultdict
 from contextlib import closing
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlsplit
 
 import psycopg2
+import requests
 
 # The creation interval is only a locator. The verified org/customer pairs,
 # including already published pairs, must match the independent receipt exactly.
@@ -35,20 +35,21 @@ def digest(pairs):
 
 def page(host, path, key, params):
     for attempt in range(4):
-        with closing(http.client.HTTPSConnection(host, timeout=20)) as conn:
-            conn.request(
-                "GET",
-                path + "?" + urlencode(params),
-                headers={
-                    "Authorization": "Bearer " + key,
-                    "User-Agent": "Okou billing reconciliation",
-                },
-            )
-            response = conn.getresponse()
-            if response.status == 200:
-                return json.load(response)
-            if response.status != 429 and response.status < 500:
-                raise Stopped(f"{host} read failed (HTTP {response.status})")
+        with requests.get(
+            "https://" + host + path,
+            params=params,
+            headers={
+                "Authorization": "Bearer " + key,
+                "User-Agent": "Okou billing reconciliation",
+            },
+            timeout=20,
+            verify=True,
+            allow_redirects=False,
+        ) as response:
+            if response.status_code == 200:
+                return response.json()
+            if response.status_code != 429 and response.status_code < 500:
+                raise Stopped(f"{host} read failed (HTTP {response.status_code})")
         time.sleep(2**attempt)
     raise Stopped(f"{host} reads exhausted")
 
@@ -229,7 +230,7 @@ if __name__ == "__main__":
         sys.exit(str(error))
     except (
         psycopg2.Error,
-        http.client.HTTPException,
+        requests.RequestException,
         OSError,
         ValueError,
         LookupError,
