@@ -1,4 +1,0 @@
-// Only the device used by this capture. Build the real library from this checkout.
-gradle.projectsEvaluated { build ->
-    build.rootProject.project(':app').tasks.named('buildDebugNode').get().abis.set(['x86_64'])
-}
