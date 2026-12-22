@@ -1,4 +1,62 @@
 import SwiftUI
+import UIKit
+
+@MainActor
+protocol ComputerKeyActions: AnyObject {
+  var showsModifiers: Bool { get }
+  var arrows: Bool { get }
+  var modifiers: [DesktopModifier: DesktopModifier.Hold] { get }
+
+  func toggleArrows()
+  func tap(_ key: DesktopModifier)
+  func lock(_ key: DesktopModifier)
+  func release()
+  func shortcut(_ key: String)
+}
+
+/// Keep the native responder, input method and keyboard until the user
+/// explicitly requests navigation. Both viewers host the same accessory.
+final class ComputerKeyBar: UIInputView {
+  init(keys: any ComputerKeyActions, responder: UIResponder, setPanel: @escaping (UIView?) -> Void) {
+    let height = OkouControl.largeHeight + OkouSpace.sm
+    super.init(frame: CGRect(x: 0, y: 0, width: 0, height: height), inputViewStyle: .keyboard)
+    autoresizingMask = .flexibleWidth
+    overrideUserInterfaceStyle = .dark
+    backgroundColor = UIColor(OkouColor.background)
+    let content = UIHostingConfiguration { [weak self, weak responder] in
+      ComputerKeys(
+        keys: keys,
+        close: { _ = responder?.resignFirstResponder() },
+        showPanel: { show in
+          guard let self, let responder, responder.isFirstResponder, let window = self.window
+          else { return }
+          setPanel(show ? self.navigation(keys, in: window) : nil)
+          responder.reloadInputViews()
+        })
+    }
+    .margins(.all, 0)
+    .makeContentView()
+    content.frame = bounds
+    content.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    addSubview(content)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) { nil }
+
+  private func navigation(_ keys: any ComputerKeyActions, in window: UIWindow) -> UIView {
+    let edge = convert(bounds, to: window as any UICoordinateSpace).maxY
+    let height = max(OkouControl.minimumTarget * 5, window.bounds.maxY - edge)
+    let content = UIHostingConfiguration { ComputerKeyPanel(keys: keys) }
+      .margins(.all, 0)
+      .makeContentView()
+    content.frame = CGRect(x: 0, y: 0, width: bounds.width, height: height)
+    content.autoresizingMask = .flexibleWidth
+    content.overrideUserInterfaceStyle = .dark
+    content.backgroundColor = UIColor(OkouColor.background)
+    return content
+  }
+}
 
 extension DesktopModifier {
   var glyph: String {
@@ -20,86 +78,96 @@ extension DesktopModifier {
   }
 }
 
-struct ComputerKeys: View {
-  let keys: ComputerKeyInput
+private struct ComputerKeys: View {
+  let keys: any ComputerKeyActions
   let close: () -> Void
   let showPanel: (Bool) -> Void
 
   var body: some View {
-    HStack(spacing: 0) {
-      GeometryReader { proxy in
+    GeometryReader { proxy in
+      // On narrower screens keep dismissal reachable without shrinking the touch targets.
+      let count: CGFloat = keys.showsModifiers ? 8 : 7
+      let width = max(OkouControl.minimumTarget, (proxy.size.width - OkouSpace.sm) / count)
+      HStack(spacing: 0) {
         ScrollView(.horizontal, showsIndicators: false) {
           HStack(spacing: 0) {
-            key("Esc", "Escape")
-            key("Tab", "Tab")
-            if keys.isMac {
+            key("escape", "Esc", "Escape", width)
+            key("arrow.right.to.line", "Tab", "Tab", width)
+            if keys.showsModifiers {
               ForEach(DesktopModifier.allCases, id: \.self) { modifier in
-                modifierKey(modifier)
+                modifierKey(modifier, width: width)
               }
               Button(action: keys.toggleArrows) {
-                Group {
-                  if keys.arrows {
-                    Text(verbatim: "ABC")
-                  } else {
-                    Text(verbatim: "↔").overlay { Text(verbatim: "↕") }.font(.okou(.title2))
-                  }
-                }
-                .keycap()
+                symbol("arrow.up.and.down.and.arrow.left.and.right")
+                  .keycap(width, selected: keys.arrows)
               }
               .accessibilityLabel(
                 keys.arrows ? computerText("Letter keys") : computerText("Arrow keys"))
+              .accessibilityAddTraits(keys.arrows ? .isSelected : [])
             } else {
-              key("←", "ArrowLeft")
-              key("↑", "ArrowUp")
-              key("↓", "ArrowDown")
-              key("→", "ArrowRight")
+              key("arrow.left", "←", "ArrowLeft", width)
+              key("arrow.up", "↑", "ArrowUp", width)
+              key("arrow.down", "↓", "ArrowDown", width)
+              key("arrow.right", "→", "ArrowRight", width)
             }
           }
-          .frame(minWidth: proxy.size.width)
         }
         .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        Button(action: close) {
+          symbol("keyboard.chevron.compact.down").keycap(width)
+        }
+        .accessibilityLabel(computerText("Hide keyboard"))
       }
-      Button(action: close) {
-        OkouIcon("chevron-down", size: OkouIconSize.standard)
-          .frame(width: OkouControl.minimumTarget, height: OkouControl.minimumTarget)
-          .contentShape(Rectangle())
+      .padding(.horizontal, OkouSpace.xs)
+      .background(OkouColor.accent, in: Capsule())
+      .overlay {
+        Capsule().strokeBorder(OkouColor.nestedFill, lineWidth: OkouSpace.one)
+          .allowsHitTesting(false)
       }
-      .accessibilityLabel(computerText("Hide keyboard"))
     }
-    .font(.okou(.subheadline).weight(.medium))
-    .padding(.horizontal, OkouSpace.xs)
-    .foregroundStyle(OkouColor.foreground)
+    .frame(height: OkouControl.largeHeight)
+    .padding(.horizontal, OkouSpace.sm)
+    .padding(.bottom, OkouSpace.sm)
     .buttonStyle(.plain)
-    .lineLimit(1)
     .onChange(of: keys.arrows) { _, show in showPanel(show) }
   }
 
-  private func key(_ label: String, _ code: String) -> some View {
+  private func symbol(_ name: String) -> some View {
+    Image(systemName: name)
+      .font(.system(size: OkouIconSize.toolbarMark, weight: .medium))
+      .accessibilityHidden(true)
+  }
+
+  private func key(_ image: String, _ label: String, _ code: String, _ width: CGFloat) -> some View {
     Button {
       keys.shortcut(code)
     } label: {
-      Text(verbatim: label).keycap()
+      symbol(image).keycap(width)
     }
+    .accessibilityLabel(Text(verbatim: label))
   }
 
-  private func modifierKey(_ key: DesktopModifier) -> some View {
-    let state = keys.desktop.modifiers[key]
+  private func modifierKey(_ key: DesktopModifier, width: CGFloat) -> some View {
+    let state = keys.modifiers[key]
     let locked = state == .locked
     let value = locked ? computerText("Locked") : state == .once ? computerText("Next key") : ""
     return Button {
       keys.tap(key)
     } label: {
-      Text(verbatim: key.glyph)
-        .font(.okou(.title2))
-        .foregroundStyle(locked ? OkouColor.primaryForeground : OkouColor.foreground)
-        .keycap(locked ? OkouColor.primary : OkouColor.nestedFill)
-        .overlay(alignment: .bottom) {
-          if state == .once {
-            Capsule().fill(OkouColor.primary)
-              .frame(width: OkouSpace.lg, height: OkouSpace.three)
-              .padding(.bottom, OkouSpace.xs)
-          }
-        }
+      symbol(key.name.lowercased())
+        .keycap(width, selected: locked, armed: state == .once)
+    }
+    .overlay(alignment: .top) {
+      if locked {
+        OkouIcon("lock", size: OkouIconSize.runningBadge)
+          .foregroundStyle(OkouColor.primaryForeground)
+          .frame(width: OkouIconSize.badge, height: OkouIconSize.badge)
+          .background(OkouColor.primary, in: Circle())
+          .overlay { Circle().stroke(OkouColor.accent, lineWidth: OkouSpace.one) }
+          .offset(x: OkouSpace.md, y: OkouSpace.six)
+          .allowsHitTesting(false)
+          .accessibilityHidden(true)
+      }
     }
     .accessibilityLabel(Text(verbatim: key.name))
     .accessibilityValue(value)
@@ -109,31 +177,36 @@ struct ComputerKeys: View {
         Button(computerText("Lock modifier")) { keys.lock(key) }
       }
     }
-    // Keep the badge separate from the accessible, tappable key.
-    .overlay(alignment: .topTrailing) {
-      if locked {
-        OkouIcon("lock", size: OkouIconSize.runningBadge)
-          .foregroundStyle(OkouColor.primaryForeground)
-          .padding(.trailing, OkouSpace.xs).padding(.top, OkouSpace.two)
-          .allowsHitTesting(false)
-      }
-    }
   }
 }
 
 extension View {
-  fileprivate func keycap(_ fill: Color = OkouColor.nestedFill) -> some View {
-    frame(minWidth: OkouControl.minimumTarget - OkouSpace.xs, maxWidth: .infinity)
-      .frame(height: OkouControl.minimumTarget)
-      .background(fill, in: RoundedRectangle(cornerRadius: OkouRadius.small))
-      .padding(.horizontal, OkouSpace.two)
+  fileprivate func keycap(
+    _ width: CGFloat, selected: Bool = false, armed: Bool = false
+  ) -> some View {
+    let size = OkouControl.inlineActionHeight
+    return self
+      .foregroundStyle(
+        selected ? OkouColor.primaryForeground : armed ? OkouColor.primary : OkouColor.foreground
+      )
+      .offset(y: armed ? -OkouSpace.two : 0)
+      .frame(width: size, height: size)
+      .background(selected ? OkouColor.primary : OkouColor.card, in: Circle())
+      .overlay(alignment: .bottom) {
+        if armed {
+          Capsule().fill(OkouColor.primary)
+            .frame(width: OkouSpace.lg, height: OkouSpace.three)
+            .padding(.bottom, OkouSpace.xs)
+        }
+      }
+      .frame(width: width, height: OkouControl.largeHeight)
       .contentShape(Rectangle())
   }
 }
 
 /// Navigation is the only surface that replaces the system keyboard.
-struct ComputerKeyPanel: View {
-  let keys: ComputerKeyInput
+private struct ComputerKeyPanel: View {
+  let keys: any ComputerKeyActions
 
   var body: some View {
     VStack(spacing: 0) {
@@ -144,7 +217,10 @@ struct ComputerKeyPanel: View {
       }
       HStack(spacing: 0) {
         key("←", "ArrowLeft")
-        button("ABC", action: keys.toggleArrows)
+        Button(action: keys.toggleArrows) {
+          Image(systemName: "keyboard").panelKey()
+        }
+        .accessibilityLabel(computerText("Letter keys"))
         key("→", "ArrowRight")
       }
       HStack(spacing: 0) {
@@ -152,7 +228,7 @@ struct ComputerKeyPanel: View {
         key("↓", "ArrowDown")
         key("PgDn", "PageDown")
       }
-      if !keys.desktop.modifiers.isEmpty {
+      if !keys.modifiers.isEmpty {
         Button {
           keys.release()
         } label: {
@@ -178,7 +254,7 @@ struct ComputerKeyPanel: View {
 
   @ViewBuilder
   private func status(_ state: DesktopModifier.Hold, _ title: String) -> some View {
-    let selected = DesktopModifier.allCases.filter { keys.desktop.modifiers[$0] == state }
+    let selected = DesktopModifier.allCases.filter { keys.modifiers[$0] == state }
     if !selected.isEmpty {
       Text(verbatim: selected.map(\.glyph).joined())
       Text(verbatim: title)
@@ -186,16 +262,17 @@ struct ComputerKeyPanel: View {
   }
 
   private func key(_ title: String, _ code: String? = nil) -> some View {
-    button(title) { keys.shortcut(code ?? title) }
-  }
-
-  private func button(_ title: String, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-      Text(verbatim: title)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(OkouColor.accent, in: RoundedRectangle(cornerRadius: OkouRadius.small))
-        .padding(OkouSpace.two)
-        .contentShape(Rectangle())
+    Button { keys.shortcut(code ?? title) } label: {
+      Text(verbatim: title).panelKey()
     }
+  }
+}
+
+extension View {
+  fileprivate func panelKey() -> some View {
+    frame(maxWidth: .infinity, maxHeight: .infinity)
+      .background(OkouColor.accent, in: RoundedRectangle(cornerRadius: OkouRadius.control))
+      .padding(OkouSpace.two)
+      .contentShape(Rectangle())
   }
 }
