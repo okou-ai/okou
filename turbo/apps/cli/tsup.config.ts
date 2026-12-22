@@ -80,6 +80,7 @@ export default defineConfig({
   // Resolve packages from the CLI's node_modules when bundling workspace deps
   // (e.g. @okouai/core imports zod, which lives in apps/cli/node_modules)
   esbuildOptions(options) {
+    options.sourcesContent = false;
     options.nodePaths = [resolve("node_modules")];
   },
   // Inject version and default Sentry DSN from package.json/env at build time
