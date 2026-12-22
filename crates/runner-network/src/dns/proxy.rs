@@ -279,6 +279,9 @@ fn dnsmasq_args(port: u16, interface_pattern: &str) -> Vec<String> {
         "dnsmasq".into(),
         // Debug mode handles TCP inline, blocking UDP until the client closes.
         "--keep-in-foreground".into(),
+        // The host config can override even explicit user/group options.
+        // dnsmasq 2.91 still reads it with an empty --conf-file=.
+        "--conf-file=/dev/null".into(),
         "--pid-file=".into(),
         // Preserve the previous credentials. Changing uid/gid would clear
         // the parent-death signal installed by unshare --kill-child.

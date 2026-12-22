@@ -26,6 +26,7 @@ fn dnsmasq_args_preserve_port_upstream_and_logging_config() {
             "--",
             "dnsmasq",
             "--keep-in-foreground",
+            "--conf-file=/dev/null",
             "--pid-file=",
             "--user=",
             "--group=",
