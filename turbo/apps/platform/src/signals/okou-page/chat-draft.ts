@@ -169,6 +169,9 @@ function inferUploadContentType(file: Pick<File, "name" | "type">): string {
     : "application/octet-stream";
 }
 
+// Fibonacci backoff in 500 ms units, with one delay per retry.
+const UPLOAD_RETRY_DELAYS_MS = [500, 1000, 1500, 2500] as const;
+
 async function uploadPart(
   uploadUrl: string,
   body: Blob,
@@ -200,22 +203,23 @@ async function uploadPart(
         context.onProgress?.(body.size);
         return true;
       }
+      const nextIntervalMs = UPLOAD_RETRY_DELAYS_MS.at(attempts - 1);
       if (result.status === "rejected") {
-        if (isAbortError(result.reason) || attempts >= 5) {
+        if (isAbortError(result.reason) || nextIntervalMs === undefined) {
           throw result.reason;
         }
-        return false;
+        return { nextIntervalMs };
       }
       const status = result.value.response_status;
       if (
-        attempts >= 5 ||
+        nextIntervalMs === undefined ||
         !(status === 408 || status === 429 || status >= 500)
       ) {
         throw new StorageUploadError(result.value);
       }
-      return false;
+      return { nextIntervalMs };
     },
-    500,
+    0,
     signal,
   );
 }

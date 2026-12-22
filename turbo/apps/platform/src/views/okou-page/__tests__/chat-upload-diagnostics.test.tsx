@@ -50,17 +50,22 @@ async function attach() {
       new File([new Uint8Array(size)], filename, { type: "video/mp4" }),
     );
 }
-test("chat-upload-diagnostics-002 a failed video transfer can retry into a removable attachment", async () => {
+test("chat-upload-diagnostics-002 a video upload can recover on the last attempt after network and HTTP errors", async () => {
   const telemetry = storage();
   const retry = context.mocks.deferred<void>();
-  let recovered = false;
+  const failures = [
+    HttpResponse.error(),
+    new HttpResponse(null, { status: 408 }),
+    new HttpResponse(null, { status: 429 }),
+    new HttpResponse(null, { status: 503 }),
+  ];
   context.mocks.http.put("https://upload.example.org/*", async () => {
-    if (recovered) {
-      await retry.promise;
-      return new HttpResponse(null, { status: 200 });
+    const failure = failures.shift();
+    if (failure) {
+      return failure;
     }
-    recovered = true;
-    return HttpResponse.error();
+    await retry.promise;
+    return new HttpResponse(null, { status: 200 });
   });
   await attach();
   await expect(
