@@ -286,12 +286,25 @@ async function verifyTabGroups(send, t) {
       assert.equal(unconfirmed.result.ready, false);
       assert.equal(unconfirmed.result.tab, null);
       assert.equal(tabs.size, before + 2);
+      // A source can navigate while Chrome commits its child. Relisting the
+      // tabs must not associate that child with a new document.
+      const getFrame = chrome.webNavigation.getFrame;
+      failed = false;
+      chrome.webNavigation.getFrame = async (target) => {
+        if (target.tabId !== source.id)
+          chrome.tabs.onUpdated.emit(source.id, { status: "loading" });
+        return getFrame(target);
+      };
+      assert.ok((await request()).error);
+      args.tab = (await send("tabs")).tabs.find((item) => item.busy).id;
+      assert.deepEqual((await status()).opened, []);
+      assert.equal(tabs.size, before + 3);
       chrome.scripting.executeScript = async () => {
         chrome.tabs.onUpdated.emit(source.id, { status: "loading" });
         return [{ documentId: "page-90", result: { backgroundUrl: url } }];
       };
       assert.ok((await request()).error);
-      assert.equal(tabs.size, before + 2);
+      assert.equal(tabs.size, before + 3);
       await send("release", "source");
     },
   );

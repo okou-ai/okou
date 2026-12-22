@@ -150,7 +150,14 @@ async function openBackground(b, url, guard, reference) {
     !reference || sourceId === reference,
     "Tab changed. Check the source again.",
   );
-  return createTab(source.windowId, url, guard, b);
+  function checkSource() {
+    guard();
+    check(
+      handles.get(b.tabId)?.id === sourceId,
+      "Source changed while opening. Inspect the tabs before continuing.",
+    );
+  }
+  return createTab(source.windowId, url, checkSource, b);
 }
 
 function context(run, current, pin) {
