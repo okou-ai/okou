@@ -1001,40 +1001,31 @@ from the repository root with GNU tar and zstd for offline transfer tests.
 
 ### Gradle Build Cache
 
-[Android Build Cache](../.github/workflows/android-build-cache.yml) runs on
-`main` pushes that change compilation inputs or the workflow itself. It has
-its own queue so unrelated pushes cannot replace a pending refresh. Two jobs
-start with empty task stores and can restore the verified dependency seed.
+[Android](../.github/workflows/android.yml) shares per-entry Gradle Build Cache
+artifacts across `build`, `lint`, `build-test`, `instrumentation`, and
+`release-smoke` in the development R2 bucket at
+`android-gradle-dependencies/gradle-cache-v1/<gradle-key>` under the existing
+14-day lifecycle prefix.
 
-| Snapshot  | Compiled together                        | Validation readers                                             |
-| --------- | ---------------------------------------- | -------------------------------------------------------------- |
-| `debug`   | App, JVM tests and device tests          | `build`, `lint`, all `build-test` and `instrumentation` shards |
-| `release` | App with the Release smoke configuration | `release-smoke`                                                |
+`android/scripts/r2-ci-cache.py` runs under the same trust boundary as
+`setup-r2-sccache` (trusted same-repo non-Dependabot PRs, `merge_group`, and
+`main`) and writes entries immutably with `If-None-Match: *`.
+`start-gradle-proxy` runs a localhost-only (`127.0.0.1`) HTTP/1.1 SigV4 proxy
+in a dedicated step that holds the R2 credentials and exports
+`OKOU_GRADLE_REMOTE_CACHE_URL` and `OKOU_GRADLE_REMOTE_CACHE_PUSH=true` to
+subsequent steps so Gradle and test subprocesses never receive R2 credentials.
+`android/settings.gradle.kts` enables Gradle's native `HttpBuildCache` when
+`OKOU_GRADLE_REMOTE_CACHE_URL` is set, and `stop-gradle-proxy` logs hit, miss,
+put, short-circuit, and error counters at job end.
 
-Each job uploads the hash-named files from `caches/build-cache-1` to the
-development bucket under
-`android-gradle-dependencies/build-v1/<snapshot>/<os>-<arch>/<wrapper-hash>/<archive-sha256>.tar.zst`.
-After both compiles and uploads succeed, the workflow saves both SHA-256
-values in one main-scoped Actions cache entry (`android-gradle-build-v2-...`).
-Publication fails if a lookup cannot find this attempt's exact entry.
-An older rerun skips publication if a newer pair exists. Publication is
-independent of `ci-gate-android` and can precede a test failure.
+With `OKOU_ANDROID_CI_BUILD_CACHE`, Gradle caches Kotlin and Java compilation,
+KSP, per-module `lintAnalyze*` tasks, and cacheable artifact transforms.
+`lintReport*`, tests, formatting checks, and packaging still run on each runner.
+Capture, signing, and local builds do not set `OKOU_GRADLE_REMOTE_CACHE_URL`
+and never read or write the shared task cache.
 
-Android validation reads these snapshots on all eligible events, including
-main pushes. The helper verifies each archive against its trusted digest
-before extraction. The 14-day lifecycle, 256 MiB compressed limit and 512 MiB
-expanded limit apply per snapshot. An absent, invalid or unavailable snapshot
-leaves Gradle to compile normally. Dependency and task misses are independent.
-
-With `OKOU_ANDROID_CI_BUILD_CACHE`, Gradle matches its own input keys for
-Kotlin and Java compilation, KSP and cacheable artifact transforms. Tests,
-lint and packaging still run. Capture, signing and local builds do not
-consume the shared task snapshots.
-
-Check for `FROM-CACHE` on `:app:compileDebugKotlin`,
-`:app:compileDebugUnitTestKotlin`, `:app:compileDebugAndroidTestKotlin` and
-`:app:compileReleaseKotlin` on matching inputs. Compare test reports, total
-runner minutes including both producers, and gate P50/P90 on similar changes.
+Run `python3 -I android/scripts/r2-ci-cache.test.py` from the repository root
+for offline proxy and SigV4 tests.
 
 To check reuse across version bumps, run the following twice from `android/`
 in a clean checkout with complete Git history. Change only `version.txt` to
