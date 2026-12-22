@@ -85,8 +85,8 @@ struct ComputerSessionView: View {
     // Each native surface follows its keyboard layout guide. Keep the outer stack still.
     .ignoresSafeArea(.keyboard, edges: .bottom)
     .background {
-      if mode == .desktop, keyboard, sessionState.canType {
-        ComputerKeyboard(input: input, close: hideKeyboard)
+      if mode == .desktop, keyboard, sessionState.canType, let desktop = stream.desktop {
+        ComputerKeyboard(stream: stream, desktop: desktop, close: hideKeyboard)
           .id(stream.id)
           .allowsHitTesting(false)
       }

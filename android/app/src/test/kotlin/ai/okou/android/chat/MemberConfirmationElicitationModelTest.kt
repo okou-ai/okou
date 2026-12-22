@@ -224,7 +224,7 @@ class MemberConfirmationElicitationModelTest {
             assertEquals(MemberConfirmationState.LoadFailed, card().memberConfirmation)
 
             backend.onRead = { _, _ -> throw ApiFailure.Http(401, null, null, null) }
-            model.loadMemberConfirmation(request)
+            model.onChatChanges(ChatChanges(resync = true))
             runCurrent()
             assertEquals(1, sessionFailures.size)
             assertEquals(MemberConfirmationState.Unloaded, card().memberConfirmation)
@@ -237,7 +237,7 @@ class MemberConfirmationElicitationModelTest {
                     MemberConfirmationSource.Provider,
                 )
             }
-            model.loadMemberConfirmation(request)
+            model.onChatChanges(ChatChanges(resync = true))
             runCurrent()
             val pending = card().memberConfirmation as MemberConfirmationState.Pending
             assertEquals(loaded, pending.payload)

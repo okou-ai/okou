@@ -1,0 +1,135 @@
+# Remote sessions
+
+Directory browsing, Okou Cloud Computers, setup, device management, and System
+usage live in [Computers](computers.md).
+
+## Entry and session chrome
+
+Below the identity header in [Computer detail](computers.md#computer-detail),
+place a filled `Remote desktop` button (`desktop_windows`) and an outlined
+`Remote terminal` button (`terminal`), using a filled button when only one mode
+is available and wrapping actions as needed. Show only modes advertised by a
+connection on a computer supporting interactive service sessions. Enable each
+owned mode only for a matching online connection; for a shared computer, confirm
+reachability and membership on open. Personal sessions leave Agent access
+unchanged.
+
+Open one full-window viewer over the current detail (including on wide tablets).
+Verify the current workspace when required and authorize only the selected
+operation. Show `Connecting…` until the host responds. Use the small Material 3
+`TopAppBar` with Back, mode title, computer name and status, and a More menu for
+the other available mode and desktop tools. Switching modes releases the
+previous connection. Keep the screen private in system previews.
+
+## Remote desktop
+
+Keep `Connecting…` visible while the host waits for screen-sharing permission
+(up to 90 seconds); Back cancels the attempt. Fit the display without distorting
+its aspect ratio. Support pinch-to-zoom, panning the enlarged display, and
+`Fit to screen` reset.
+
+- **Pointer & touchpad:** A single tap on the display targets that pixel. In
+  portrait, offer a separate touchpad for relative movement, tap for left-click,
+  long press for right-click, and two-finger scrolling (continuing drags across
+  direction reversals and retaining fractional movement during slow scrolls).
+  Two-finger gestures on the display or touchpad never click, even if both
+  fingers lift before zooming or scrolling begins.
+- **Window, keyboard & control mode:** Expose the display to accessibility
+  services as `Remote desktop`. Prioritize the display in short windows and
+  keep zoomed bounds valid across window or keyboard resizes. Offer keyboard
+  input and fullscreen; send committed text before subsequent keys such as
+  Enter without forwarding IME composition. Start in control: `View only` stops
+  remote input while preserving local zoom; `Take control` re-enables input.
+
+### Desktop tools
+
+Keep the same More menu for desktop-only computers, opening each tool in a
+private [shared adaptive panel](../shared/components.md#menus-panels-and-confirmation-dialogs)
+above the viewer (Back returns to the same desktop):
+
+- **Displays:** Let owners and sharing recipients switch between authorized
+  displays on the same stream (including in view-only mode) whenever more than
+  one display is available; in fullscreen, also expose a display button beside
+  `Exit fullscreen`. Use single-choice rows showing display number, primary
+  marker, and logical size. Check the latest choice while switching, ignore
+  repeated taps on it, allow changing choice before the host replies, and keep
+  progress visible until the new picture arrives. Refresh choices as displays
+  change (keeping the current view when another display changes; closing the
+  picker if the active display becomes the sole display without auto-reopening
+  on reconnect; covering the old picture, stopping input, and letting the
+  member pick from any remaining displays—or showing `Waiting for a display…`
+  when none remain—if the active display disappears). Fit each new capture,
+  discard stale gestures, preserve control/view-only mode, and resume input
+  only after the first new picture.
+- **Resolution:** Single-choice rows for `Auto`, `1080p` (default), `1440p`,
+  and `4K` where decoding is supported. Changing the capture ceiling starts a
+  new stream while retaining view-only mode and leaving the host display
+  unchanged.
+- **Connection statistics:** Show actual image size and codec, rendered frames
+  per second, desktop upload and download rates, selected connection path
+  (`Direct` or `Relay`), and round-trip time, sampling once per second while
+  visible and excluding clipboard transfers.
+- **Clipboard:** Available during control once the host confirms support for
+  the current desktop (hidden when unsupported; actions disabled while locked
+  and resumed on unlock). Read the phone clipboard only on explicit send
+  (supporting one plain text item up to `1 MiB`, PNG up to `16 MiB`, or file up
+  to `64 MiB` within host limits, skipping sensitive items). Confirm the host
+  write before reporting success even if the computer clipboard changes mid-
+  upload; never type or paste automatically. For a new computer copy, display
+  its type or filename before copying to the phone, fetch file bytes only on
+  request, use system copy feedback when available, and keep transfer actions
+  in place when an offer changes. Dismissing a pending transfer cancels only
+  the clipboard helper; offer `Try again` if the helper stops responding, and
+  discard earlier offers on change, lock, view-only, interruption, or reconnect.
+
+## Remote terminal
+
+Create a shell when none exists on first entry, attach directly when only one
+shell exists, or present the shared adaptive `Terminal sessions` panel when
+multiple shells exist. On refresh, preserve the relative order of surviving
+shells, update titles, and append new shells, using the same name or numbered
+fallback (`Terminal N`) in both the picker and the end confirmation. Prefer the
+last host-confirmed shell on reconnect.
+
+- Expose shell switching, `New terminal`, and `End terminal` in the panel.
+  Confirm `End terminal` via the shared confirmation dialog explaining that
+  running commands stop for everyone. Back only closes the viewer.
+- Show `View only` until the host confirms control, offering `Take control`,
+  native IME, hardware keys, and a scrollable shortcut strip (honoring the
+  shell's cursor key mode and consuming Ctrl like physical keys). Only the
+  controller sends input or size changes.
+- If the previous shell exits during a switch or creation, wait for the host's
+  reply before offering another choice or enabling input. Send accepted
+  keystrokes in order before a shell switch, discard queued input if control is
+  revoked, and keep the host grid aligned with the latest local size across
+  rapid keyboard show/hide cycles.
+
+## Recovery and Back
+
+Disconnect the active session on pause (even if resumed before the next frame)
+and clear live output on interruption. Offer explicit `Reconnect` on
+interruption with fresh access checks (per
+[interactive session reconnect rules](../shared/state-and-feedback.md#automatic-retries))
+and never replay input. Explain denial, offline, or unsupported hosts in the
+viewer; show the same access-denied message for a missing or no-longer-shared
+connection without disclosing whether the computer exists. Retire the viewer on
+loss of workspace access, device removal, or leaving detail.
+
+System Back dismisses the keyboard, open tool panel, or fullscreen mode before
+closing the viewer and restoring detail; the app bar Back button also dismisses
+a visible keyboard first while keeping the session connected. An interruption
+exits fullscreen mode, and with the keyboard hidden a single Back from the
+recovery screen returns to computer detail.
+
+## Verification
+
+- Verify per-connection mode availability, owner vs. shared access checks,
+  reverification, mode switching, revocation, and explicit `Reconnect` without
+  stale frames or replayed input.
+- Verify desktop zoom/pan/pointer accuracy, portrait touchpad gestures,
+  multi-display switching (including fullscreen picker, rapid switch, and
+  display removal/reconnect), resolution changes, live connection statistics,
+  and clipboard privacy/cancellation/retry.
+- Verify terminal creation, attach, takeover, switching, confirmed termination,
+  shortcut strip, Back precedence, and IME/landscape/split-screen/`200%` font
+  behavior.

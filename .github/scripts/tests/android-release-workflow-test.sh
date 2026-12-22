@@ -1287,11 +1287,13 @@ fi
         'scripts/capture.test.py',
         'scripts/check-saved-state.test.py',
         'scripts/check-compose-effects.test.py',
+        'scripts/check-design-docs.test.py',
         'scripts/check-module-layers.test.py',
         'scripts/check-jvm-test-counts.test.py',
         'scripts/generate-open-source-licenses.test.py',
         'scripts/check-saved-state.py',
         'scripts/check-compose-effects.py',
+        'scripts/check-design-docs.py',
         'scripts/check-module-layers.py',
         '../.github/scripts/checks/android_launcher.py ..',
     }, invoked

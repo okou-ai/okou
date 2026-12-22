@@ -11,6 +11,7 @@ import {
 } from "@okouai/api-contracts/contracts/github-oauth";
 import { connectorGrantScopes } from "@okouai/connectors/connector-auth-method";
 import {
+  GITHUB_REST_HEADERS,
   exchangeGitHubCode,
   fetchGitHubUserInfo,
 } from "@okouai/connectors/auth-providers/connectors/github/oauth";
@@ -430,9 +431,8 @@ async function githubInstallationAdmin(
         `https://api.github.com/user/memberships/orgs?state=active&per_page=100&page=${page}`,
         {
           headers: {
+            ...GITHUB_REST_HEADERS,
             Authorization: `Bearer ${args.accessToken}`,
-            Accept: "application/vnd.github+json",
-            "X-GitHub-Api-Version": "2022-11-28",
           },
           signal,
         },

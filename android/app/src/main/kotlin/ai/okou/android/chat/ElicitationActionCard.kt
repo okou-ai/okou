@@ -77,7 +77,7 @@ internal fun ElicitationActionCard(
             ConversationActionText(payload.message)
         }
         if (payload == null) {
-            MemberConfirmationStatus(request, model, state)
+            MemberConfirmationStatus(request, state)
             return@ConversationActionCard
         }
         if (approval != null && showInput) {
@@ -255,19 +255,12 @@ private fun GrantDuration(
 @Composable
 private fun MemberConfirmationStatus(
     request: ElicitationActionRequest,
-    model: ElicitationActionModel,
     state: ElicitationCardState,
 ) {
     if (state.entry.isReceipt) {
         ElicitationStatus(state.entry)
     } else if (state.memberConfirmation == MemberConfirmationState.LoadFailed) {
         ConversationActionNote(ActionStatusNote(R.string.elicitation_load_failed))
-        ConversationActionButtons {
-            OkouActionButton(
-                label = stringResource(UiR.string.okou_retry),
-                onClick = { model.loadMemberConfirmation(request) },
-            )
-        }
     } else {
         ConversationActionSkeleton(
             readScope = request.receiptKey,

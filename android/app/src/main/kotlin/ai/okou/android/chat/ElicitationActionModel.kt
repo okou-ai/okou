@@ -209,8 +209,8 @@ internal constructor(
         if (retired || !changes.resync) return
         for (key in cards.visibleKeys) {
             val settled = reconcileRecorded(key)
-            if (!settled && !key.member && effectiveEntry(key) != FollowupState.Sending) {
-                refreshStatus(key)
+            if (!settled && effectiveEntry(key) != FollowupState.Sending) {
+                if (key.member) loadMemberConfirmation(key) else refreshStatus(key)
             }
         }
     }
@@ -343,7 +343,7 @@ internal constructor(
         val key = request.receiptKey
         if (cards.activate(key)) {
             if (reconcileRecorded(key) || effectiveEntry(key) == FollowupState.Sending) return
-            if (key.member) loadMemberConfirmation(request) else refreshStatus(key)
+            if (key.member) loadMemberConfirmation(key) else refreshStatus(key)
         }
     }
 
@@ -406,9 +406,8 @@ internal constructor(
         }
     }
 
-    internal fun loadMemberConfirmation(request: ElicitationActionRequest) {
-        if (retired || !request.payload.requiresMemberConfirmation) return
-        val key = request.receiptKey
+    private fun loadMemberConfirmation(key: ElicitationReceiptKey) {
+        if (retired || !key.member) return
         if (reconcileRecorded(key)) return
         when (state.value.memberConfirmations[key]) {
             is MemberConfirmationState.Loading,

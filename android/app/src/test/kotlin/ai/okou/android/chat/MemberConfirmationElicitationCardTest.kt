@@ -353,15 +353,16 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
     }
 
     @Test
-    fun loadFailureUsesSupportingColorAndAllowsRetry() {
+    fun loadFailureUsesSupportingColorAndRecoversOnResyncWithoutManualRetry() {
         backend.onRead = { _, _ -> throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0L) }
-        render { ElicitationActionCard(request) }
+        val cards = render { ElicitationActionCard(request) }
 
         await("Couldn’t load this request.")
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
         compose
             .onNode(hasText("Couldn’t load this request.") and inCard, useUnmergedTree = true)
             .assertTextColor(colors.onSurfaceVariant)
+        compose.onNodeWithText("Try again").assertDoesNotExist()
 
         backend.onRead = { _, _ ->
             MemberConfirmationForm.Pending(
@@ -370,7 +371,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
                 source = MemberConfirmationSource.Provider,
             )
         }
-        compose.onNodeWithText("Try again").assertIsEnabled().performClick()
+        compose.runOnIdle { cards.onChatChanges(ChatChanges(resync = true)) }
         await("Share file?")
         compose.onNodeWithText("Submit").assertIsDisplayed().assertIsEnabled()
     }
