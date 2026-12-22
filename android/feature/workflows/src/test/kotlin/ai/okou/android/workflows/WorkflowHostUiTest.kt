@@ -18,9 +18,15 @@ import android.app.TimePickerDialog
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelProvider
@@ -78,27 +84,73 @@ internal fun testWorkflowDetail(
 class WorkflowHostUiTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
+    private val gmailRule =
+        WorkflowAutomationVariant3(
+            id = "rule-1",
+            ownerUserId = "user-1",
+            enabled = true,
+            chatThreadId = null,
+            nextRunAt = null,
+            lastRunAt = null,
+            official = null,
+            kind = WorkflowAutomationVariant3Kind.EVENT,
+            eventType = WorkflowAutomationVariant3EventType.GMAIL_NEW_MESSAGE,
+            eventConfig =
+                WorkflowAutomationVariant3EventConfig(
+                    provider = WorkflowAutomationVariant3EventConfigProvider.GMAIL,
+                    event = WorkflowAutomationVariant3EventConfigEvent.NEW_MESSAGE,
+                ),
+            schedule = JsonNull,
+            scheduleSummary = JsonNull,
+        )
+
+    @Test
+    fun touchReturnCompletesWithoutFocusingTheConnectionOrItsFallback() {
+        val touch =
+            object : InputModeManager {
+                override val inputMode = InputMode.Touch
+
+                override fun requestInputMode(inputMode: InputMode) = inputMode == this.inputMode
+            }
+        val pending = mutableStateOf(true)
+        val connected = mutableStateOf(false)
+        compose.setContent {
+            CompositionLocalProvider(LocalInputModeManager provides touch) {
+                OkouTheme {
+                    WorkflowRuleRow(
+                        rule = gmailRule,
+                        namedSource = null,
+                        state =
+                            WorkflowState()
+                                .copy(
+                                    connections =
+                                        if (connected.value) setOf("gmail") else emptySet(),
+                                ),
+                        actionsEnabled = true,
+                        timezone = "UTC",
+                        onEdit = { _, _ -> },
+                        restoreEditorFocus = false,
+                        onEditorFocusRestored = {},
+                        onToggle = {},
+                        onViewConnection = { _, _ -> },
+                        restoreConnectionFocus = pending.value,
+                        onConnectionFocusRestored = { pending.value = false },
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("View connections").assertIsNotFocused()
+        compose.runOnIdle {
+            assertFalse(pending.value)
+            connected.value = true
+            pending.value = true
+        }
+        compose.onNodeWithTag("workflow_toggle_rule-1").assertIsNotFocused()
+        compose.runOnIdle { assertFalse(pending.value) }
+    }
+
     @Test
     fun workflowDetailHostRetiresConnectionNoticeOnScopeExitAndResetsSnackbarOnAnnouncementsChange() {
-        val gmailRule =
-            WorkflowAutomationVariant3(
-                id = "rule-1",
-                ownerUserId = "user-1",
-                enabled = true,
-                chatThreadId = null,
-                nextRunAt = null,
-                lastRunAt = null,
-                official = null,
-                kind = WorkflowAutomationVariant3Kind.EVENT,
-                eventType = WorkflowAutomationVariant3EventType.GMAIL_NEW_MESSAGE,
-                eventConfig =
-                    WorkflowAutomationVariant3EventConfig(
-                        provider = WorkflowAutomationVariant3EventConfigProvider.GMAIL,
-                        event = WorkflowAutomationVariant3EventConfigEvent.NEW_MESSAGE,
-                    ),
-                schedule = JsonNull,
-                scheduleSummary = JsonNull,
-            )
         val detail =
             testWorkflowDetail(
                 description = "Check releases",

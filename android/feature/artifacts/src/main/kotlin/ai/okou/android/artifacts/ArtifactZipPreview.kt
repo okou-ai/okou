@@ -8,6 +8,7 @@ import ai.okou.android.WorkspaceToolDirectoryMedia
 import ai.okou.android.core.media.R as MediaR
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.feature.artifacts.R
+import ai.okou.android.restoreFocusIfKeyboard
 import android.text.format.Formatter
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
@@ -34,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -137,6 +139,7 @@ fun ArtifactZipArchiveBody(
     find: PreviewFindController? = null,
 ) {
     val interactiveActive = active && LocalDestinationInteractive.current
+    val inputMode = LocalInputModeManager.current
     val currentOnReturnFocusConsumed by rememberUpdatedState(onReturnFocusConsumed)
     val flatIndexByKey =
         remember(index) { index.entries.withIndex().associate { (i, entry) -> entry.key to i } }
@@ -263,7 +266,7 @@ fun ArtifactZipArchiveBody(
                             if (active && filterSettled && returnFocusKey == entry.key) {
                                 LaunchedWhenInteractive(entry.key) {
                                     bringIntoView.bringIntoView()
-                                    focusRequester.requestFocus()
+                                    focusRequester.restoreFocusIfKeyboard(inputMode)
                                     currentOnReturnFocusConsumed()
                                 }
                             }

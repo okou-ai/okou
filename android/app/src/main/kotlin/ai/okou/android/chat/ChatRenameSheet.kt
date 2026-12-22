@@ -11,6 +11,7 @@ import ai.okou.android.SettingsSheet
 import ai.okou.android.SettingsSheetScroll
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.normalizedRenameName
+import ai.okou.android.restoreFocusIfKeyboard
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,6 +23,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -84,11 +86,17 @@ internal fun RenameListItemSheet(
     val label = stringResource(labelRes)
     val saveLabel = stringResource(UiR.string.instructions_save)
     val savingLabel = stringResource(UiR.string.settings_saving)
+    fun submit() {
+        if (!form.canSave) return
+        val submittedName = if (projectName) editor.field.submitProjectName() else name
+        submittedName?.let(save)?.let { editor.submitted = it }
+    }
     SettingsSheet(
         title = stringResource(titleRes),
         onDismiss = dismiss,
         actionSpacing = OkouFormLayout.GroupGap,
-        scroll = if (projectName) SettingsSheetScroll.Panel else SettingsSheetScroll.Body,
+        pinActions = true,
+        animateSize = true,
         fullScreenInShortWindow = true,
         dismissible = !saving,
         actions = {
@@ -96,10 +104,7 @@ internal fun RenameListItemSheet(
                 cancelLabel = stringResource(UiR.string.settings_cancel),
                 confirmLabel = if (saving) savingLabel else saveLabel,
                 cancel = dismiss,
-                confirm = {
-                    val submittedName = if (projectName) editor.field.submitProjectName() else name
-                    submittedName?.let(save)?.let { editor.submitted = it }
-                },
+                confirm = ::submit,
                 confirmEnabled = form.canSave,
                 cancelEnabled = !saving,
                 confirmLayoutLabels = listOf(saveLabel, savingLabel),
@@ -116,6 +121,8 @@ internal fun RenameListItemSheet(
             projectName = projectName,
             notice = notice,
             noticeIsError = notice == UiR.string.chat_rename_save_failed,
+            submit = ::submit,
+            saveFailure = stringResource(UiR.string.chat_rename_save_failed),
         )
     }
 }
@@ -218,7 +225,8 @@ private fun WorkspaceNameFormBody(
     projectName: Boolean,
     @StringRes notice: Int?,
     noticeIsError: Boolean,
-    submit: (() -> Unit)? = null,
+    submit: () -> Unit,
+    saveFailure: String? = null,
     inputTransformation: InputTransformation? = null,
 ) {
     val requiredMessage = stringResource(UiR.string.okou_name_required)
@@ -240,7 +248,7 @@ private fun WorkspaceNameFormBody(
         showLabel = projectName,
         message = validationMessage ?: notice?.let { stringResource(it) },
         hasError = validationMessage != null || noticeIsError,
-        supportReferences = listOfNotNull(requiredMessage, lengthMessage),
+        supportReferences = listOfNotNull(requiredMessage, lengthMessage, saveFailure),
         submit = submit,
         inputTransformation = inputTransformation,
     )
@@ -257,8 +265,9 @@ internal fun RestoreRenameOriginFocus(
     focus: FocusRequester,
     onFinished: (WorkspaceRenameTarget) -> Unit,
 ) {
+    val inputMode = LocalInputModeManager.current
     LaunchedWhenInteractive(request) {
-        focus.requestFocus()
+        focus.restoreFocusIfKeyboard(inputMode)
         onFinished(request)
     }
 }

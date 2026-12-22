@@ -4,6 +4,9 @@ import ai.okou.android.CopyFeedbackNotice
 import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.LocalPagerSettled
+import ai.okou.android.OkouActionSurface
+import ai.okou.android.OkouActionTreatment
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.chat.ConversationHtmlViewport
 import ai.okou.android.chat.ConversationTextAction
 import ai.okou.android.chat.LocalHtmlViewport
@@ -27,7 +30,6 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -37,7 +39,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -50,7 +51,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.foundation.verticalScroll
@@ -58,7 +58,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -347,7 +346,8 @@ fun ArtifactPreview(
         afterHeader =
             browserUrl?.let { url ->
                 {
-                    OutlinedButton(
+                    OkouActionSurface(
+                        treatment = OkouActionTreatment.Outline,
                         onClick = {
                             if (active) {
                                 browserFocus.launch(
@@ -930,11 +930,7 @@ fun PreviewLoading(
                 }
                 .testTag("artifact_preview_loading")
         } else Modifier
-    Spacer(
-        modifier
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh, RoundedCornerShape(8.dp))
-            .then(accessibility),
-    )
+    OkouSkeletonBlock(modifier.then(accessibility))
 }
 
 @Composable
@@ -964,7 +960,8 @@ fun PreviewStatus(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (onOpenWith != null) {
-                    OutlinedButton(
+                    OkouActionSurface(
+                        treatment = OkouActionTreatment.Outline,
                         onClick = { if (openWithFocusable) onOpenWith() },
                         enabled = openWithEnabled,
                         modifier =

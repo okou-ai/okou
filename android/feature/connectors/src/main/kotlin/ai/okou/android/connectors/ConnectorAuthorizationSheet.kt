@@ -105,6 +105,9 @@ fun ConnectorRenameSheet(
         }
     val saveLabel = stringResource(UiR.string.instructions_save)
     val savingLabel = stringResource(UiR.string.settings_saving)
+    fun submit() {
+        if (form.canSave) save(form.name)
+    }
     SettingsSheet(
         stringResource(R.string.connector_rename_title),
         cancel,
@@ -124,7 +127,7 @@ fun ConnectorRenameSheet(
                 cancelLabel = stringResource(UiR.string.settings_cancel),
                 confirmLabel = if (saving) savingLabel else saveLabel,
                 cancel = cancel,
-                confirm = { save(form.name) },
+                confirm = ::submit,
                 confirmEnabled = form.canSave,
                 modifier = Modifier.padding(top = OkouFormLayout.ActionGap),
                 cancelEnabled = action?.busy != true,
@@ -144,6 +147,7 @@ fun ConnectorRenameSheet(
             message = message,
             hasError = message != null,
             supportReferences = listOf(required, tooLong, saveFailureMessage),
+            submit = ::submit,
             modifier = Modifier.testTag("connector-input"),
         )
     }

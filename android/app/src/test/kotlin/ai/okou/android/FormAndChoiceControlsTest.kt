@@ -99,6 +99,7 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
@@ -293,8 +294,11 @@ internal class FormAndChoiceControlsTest : ComposeRuleFixture {
                     val input = tag("connector-input")
                     val save = text("Save")
                     save.assertIsNotEnabled()
+                    input.performImeAction()
+                    save.assertIsNotEnabled()
                     input.performTextReplacement("Submitted calendar")
-                    save.assertIsEnabled().performClick()
+                    save.assertIsEnabled()
+                    input.performImeAction()
                     compose.waitUntil(10_000) { fixture.renameRequests.get() == 1 }
                     text("Saving…").assertIsNotEnabled()
                     input.performTextReplacement("工作日历")

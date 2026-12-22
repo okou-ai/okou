@@ -4,6 +4,7 @@ import ai.okou.android.LocalOkouDarkMode
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.SettingsDetailRow
 import ai.okou.android.SettingsGroup
 import ai.okou.android.SettingsSheet
@@ -847,7 +848,6 @@ private fun CreditUsageBreakdownSheet(
 
 @Composable
 private fun CreditUsageSkeleton(visible: Boolean) {
-    val blockColor = MaterialTheme.colorScheme.surfaceContainerHigh
     val loadingLabel = stringResource(R.string.settings_refreshing_credit_usage)
     val semantics =
         if (visible) Modifier.semantics { contentDescription = loadingLabel } else Modifier
@@ -859,21 +859,9 @@ private fun CreditUsageSkeleton(visible: Boolean) {
                 Modifier.fillMaxWidth().padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(
-                    Modifier.width(96.dp)
-                        .height(12.dp)
-                        .background(blockColor, RoundedCornerShape(6.dp)),
-                )
-                Box(
-                    Modifier.width(128.dp)
-                        .height(24.dp)
-                        .background(blockColor, RoundedCornerShape(8.dp)),
-                )
-                Box(
-                    Modifier.width(84.dp)
-                        .height(12.dp)
-                        .background(blockColor, RoundedCornerShape(6.dp)),
-                )
+                OkouSkeletonBlock(Modifier.width(96.dp).height(12.dp), cornerRadius = 6.dp)
+                OkouSkeletonBlock(Modifier.width(128.dp).height(24.dp))
+                OkouSkeletonBlock(Modifier.width(84.dp).height(12.dp), cornerRadius = 6.dp)
             }
             repeat(3) {
                 HorizontalDivider()
@@ -882,22 +870,18 @@ private fun CreditUsageSkeleton(visible: Boolean) {
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(
-                        Modifier.size(40.dp).background(blockColor, RoundedCornerShape(12.dp)),
-                    )
+                    OkouSkeletonBlock(Modifier.size(40.dp), cornerRadius = 12.dp)
                     Column(
                         Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Box(
-                            Modifier.fillMaxWidth(0.7f)
-                                .height(14.dp)
-                                .background(blockColor, RoundedCornerShape(7.dp)),
+                        OkouSkeletonBlock(
+                            Modifier.fillMaxWidth(0.7f).height(14.dp),
+                            cornerRadius = 7.dp,
                         )
-                        Box(
-                            Modifier.fillMaxWidth(0.45f)
-                                .height(6.dp)
-                                .background(blockColor, RoundedCornerShape(999.dp)),
+                        OkouSkeletonBlock(
+                            Modifier.fillMaxWidth(0.45f).height(6.dp),
+                            cornerRadius = 3.dp,
                         )
                     }
                 }

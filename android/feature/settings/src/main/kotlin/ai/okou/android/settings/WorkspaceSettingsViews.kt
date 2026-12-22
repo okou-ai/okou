@@ -9,6 +9,7 @@ import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
+import ai.okou.android.OkouSkeletonBlock
 import ai.okou.android.PackagedBuildCommit
 import ai.okou.android.PaneFeedback
 import ai.okou.android.PaneFeedbackError
@@ -38,7 +39,6 @@ import android.icu.util.Calendar
 import android.icu.util.TimeZone as IcuTimeZone
 import androidx.activity.compose.LocalActivity
 import androidx.annotation.StringRes
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -125,18 +125,22 @@ fun WorkspaceSettingsProgress(
     }
     if (destination == SettingsDestination.ModelUsage) {
         val state by model.modelUsage.state.collectAsStateWithLifecycle()
-        ContentReadProgress(
-            R.string.settings_refreshing_model_usage,
-            visible = state.data.refreshing,
-        )
+        key(model, destination) {
+            ContentReadProgress(
+                R.string.settings_refreshing_model_usage,
+                visible = state.data.refreshing,
+            )
+        }
         return
     }
     if (destination == SettingsDestination.CreditUsage) {
         val state by model.creditUsage.state.collectAsStateWithLifecycle()
-        ContentReadProgress(
-            R.string.settings_refreshing_credit_usage,
-            visible = state.activeRefreshing,
-        )
+        key(model, destination) {
+            ContentReadProgress(
+                R.string.settings_refreshing_credit_usage,
+                visible = state.activeRefreshing,
+            )
+        }
         return
     }
     if (
@@ -585,14 +589,7 @@ fun SettingsPlaceholder(
                 }
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     for (width in listOf(144.dp, 94.dp)) {
-                        Box(
-                            Modifier.width(width)
-                                .height(14.dp)
-                                .background(
-                                    MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    RoundedCornerShape(8.dp),
-                                ),
-                        )
+                        OkouSkeletonBlock(Modifier.width(width).height(14.dp))
                     }
                 }
             }

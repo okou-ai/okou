@@ -110,8 +110,13 @@ private val LocalSettingsCardWidth = compositionLocalOf<Dp?> { null }
 @Composable
 fun ProvideDetailsCardWidth(content: @Composable () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        CompositionLocalProvider(LocalSettingsCardWidth provides maxWidth, content = content)
+        ProvideDetailsCardWidth(maxWidth, content)
     }
+}
+
+@Composable
+internal fun ProvideDetailsCardWidth(width: Dp, content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalSettingsCardWidth provides width, content = content)
 }
 
 @Composable

@@ -683,11 +683,13 @@ fun OkouFormFooter(
     statusLabels: List<Int>,
     status: @Composable () -> Unit,
     modifier: Modifier = Modifier,
+    reserveStatusSpace: Boolean = false,
     actions: (@Composable () -> Unit)? = null,
 ) {
     val statusHeight = okouFormFooterStatusHeight()
     BoxWithConstraints(modifier.fillMaxWidth()) {
-        val pinned = constraints.hasBoundedHeight
+        // Full-pane controls are measured in a scroll container even when pinned on screen.
+        val pinned = constraints.hasBoundedHeight || reserveStatusSpace
         Column(verticalArrangement = Arrangement.spacedBy(OkouFormLayout.ActionGap)) {
             Box(
                 if (pinned) Modifier.fillMaxWidth().heightIn(max = statusHeight)

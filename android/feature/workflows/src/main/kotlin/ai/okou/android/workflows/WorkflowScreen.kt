@@ -14,6 +14,7 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouNavDisplay
+import ai.okou.android.OkouStatusBadge
 import ai.okou.android.PaneFeedbackError
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.SegmentedRowPosition
@@ -35,6 +36,7 @@ import ai.okou.android.feature.workflows.R
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.restoreDirectoryFocus
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.WorkflowConnectorVisit
@@ -67,7 +69,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -473,7 +474,7 @@ private fun WorkflowCatalogHeaderRow(
             onCreateFocusRestored,
         )
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -645,10 +646,7 @@ fun WorkflowCatalogBody(
     LaunchedWhenInteractive(restoreCreateFocus, hideCatalogHeader, canNavigate) {
         if (!restoreCreateFocus) return@LaunchedWhenInteractive
         if (hideCatalogHeader) {
-            if (
-                canNavigate &&
-                    (inputMode.inputMode != InputMode.Keyboard || fallbackFocus.requestFocus())
-            ) {
+            if (canNavigate && fallbackFocus.restoreFocusIfKeyboard(inputMode)) {
                 onCreateFocusRestored()
             }
         } else {
@@ -821,7 +819,7 @@ fun WorkflowCatalogBody(
                                         onClearQuery,
                                         { next ->
                                             onScope(next)
-                                            filterFocus.requestFocus()
+                                            filterFocus.restoreFocusIfKeyboard(inputMode)
                                         },
                                         enabled = inputEnabled,
                                         viewportHeight = viewport,
@@ -1030,7 +1028,7 @@ private fun WorkflowRow(
                 }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(listOfNotNull(scope, trigger).joinToString(" · "))
-                status?.let { WorkflowStatus(it.first, it.second, LocalContentColor.current) }
+                status?.let { OkouStatusBadge(it.first, it.second, LocalContentColor.current) }
             }
         }
     }
@@ -1424,11 +1422,7 @@ internal fun rememberWorkflowReturnFocus(
     val input = LocalInputModeManager.current
     val focus = remember(input) { WorkflowActionFocus(input) }
     LaunchedWhenInteractive(restoreFocus, enabled) {
-        if (
-            restoreFocus &&
-                enabled &&
-                (input.inputMode != InputMode.Keyboard || focus.requester.requestFocus())
-        ) {
+        if (restoreFocus && enabled && focus.requester.restoreFocusIfKeyboard(input)) {
             onFocusRestored()
         }
     }
@@ -1531,25 +1525,6 @@ internal fun WorkflowReadFailureContent(modifier: Modifier) {
 @Composable
 internal fun WorkflowNotice(label: Int, padding: PaddingValues = PaddingValues(vertical = 4.dp)) {
     ContentReadFeedback(label, Modifier.padding(padding))
-}
-
-@Composable
-internal fun WorkflowStatus(
-    label: String,
-    color: Color,
-    textColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(7.dp).background(color, CircleShape))
-        Text(
-            label,
-            style = MaterialTheme.typography.bodySmall,
-            color = textColor,
-        )
-    }
 }
 
 @Composable internal fun workflowBodyStyle() = MaterialTheme.typography.bodyLarge

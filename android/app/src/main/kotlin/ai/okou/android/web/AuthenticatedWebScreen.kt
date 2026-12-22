@@ -6,7 +6,6 @@ import ai.okou.android.LaunchedWhenInteractive
 import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.OkouActionButton
 import ai.okou.android.R
-import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspaceFeedbackHost
 import ai.okou.android.WorkspaceMenu
@@ -15,6 +14,7 @@ import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.openMailLink
 import ai.okou.android.openWebLink
 import ai.okou.android.rememberDestinationResumed
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.showFeedbackFailure
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
@@ -66,6 +66,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -132,6 +133,7 @@ internal fun AuthenticatedWebScreen(
         }
     var menuOpen by remember { mutableStateOf(false) }
     var restoreMenuFocus by remember { mutableStateOf(false) }
+    val inputMode = LocalInputModeManager.current
     val menuFocus = remember { FocusRequester() }
 
     val fileChooserState = remember { PendingFileChooserState() }
@@ -163,7 +165,7 @@ internal fun AuthenticatedWebScreen(
     LaunchedWhenInteractive(menuOpen, restoreMenuFocus) {
         if (!menuOpen && restoreMenuFocus) {
             restoreMenuFocus = false
-            menuFocus.requestFocus()
+            menuFocus.restoreFocusIfKeyboard(inputMode)
         }
     }
 
@@ -178,22 +180,20 @@ internal fun AuthenticatedWebScreen(
             backLabel = stringResource(UiR.string.updates_close),
             actions = {
                 Box {
-                    WithButtonFocusOutline(colors.onSurface) {
-                        IconButton(
-                            onClick = { menuOpen = true },
-                            modifier =
-                                Modifier.focusRequester(menuFocus)
-                                    .testTag("authenticated-web-more-actions"),
-                            colors =
-                                IconButtonDefaults.iconButtonColors(
-                                    contentColor = colors.onSurface,
-                                ),
-                        ) {
-                            Icon(
-                                painterResource(UiR.drawable.okou_ic_more_horiz),
-                                stringResource(UiR.string.chat_more_actions),
-                            )
-                        }
+                    IconButton(
+                        onClick = { menuOpen = true },
+                        modifier =
+                            Modifier.focusRequester(menuFocus)
+                                .testTag("authenticated-web-more-actions"),
+                        colors =
+                            IconButtonDefaults.iconButtonColors(
+                                contentColor = colors.onSurface,
+                            ),
+                    ) {
+                        Icon(
+                            painterResource(UiR.drawable.okou_ic_more_horiz),
+                            stringResource(UiR.string.chat_more_actions),
+                        )
                     }
                     fun closeMenu(restoreFocus: Boolean) {
                         menuOpen = false

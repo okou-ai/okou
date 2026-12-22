@@ -10,6 +10,7 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouCircularProgressIndicator
 import ai.okou.android.OkouConfirmationDialog
 import ai.okou.android.OkouFormActions
+import ai.okou.android.OkouFormFooter
 import ai.okou.android.OkouFormLabel
 import ai.okou.android.OkouFormLayout
 import ai.okou.android.OkouOutlinedSecureTextField
@@ -335,7 +336,6 @@ internal fun CustomConnectorEditorScreen(
                             )
                         },
                         supportingText = displayNameValidation.errorMessage,
-                        reserveSupportingSpace = false,
                         isError = displayNameValidation.errorMessage != null,
                         inputTransformation = displayNameValidation.inputTransformation,
                     )
@@ -377,7 +377,6 @@ internal fun CustomConnectorEditorScreen(
                                 supportingText =
                                     prefixError
                                         ?: stringResource(R.string.connector_custom_prefixes_help),
-                                reserveSupportingSpace = true,
                                 isError = prefixError != null,
                                 inputTransformation = prefixesValidation.inputTransformation,
                                 keyboardOptions =
@@ -424,7 +423,6 @@ internal fun CustomConnectorEditorScreen(
                                     )
                                 },
                                 supportingText = mcpEndpointValidation.errorMessage,
-                                reserveSupportingSpace = false,
                                 isError = mcpEndpointValidation.errorMessage != null,
                                 inputTransformation = mcpEndpointValidation.inputTransformation,
                                 keyboardOptions =
@@ -513,22 +511,31 @@ internal fun CustomConnectorEditorScreen(
             },
             controls = {
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-                Column(
-                    Modifier.fillMaxWidth().padding(horizontal = inset, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(OkouFormLayout.ActionGap),
-                ) {
-                    Box(Modifier.fillMaxWidth().okouAnimateContentSize()) {
+                OkouFormFooter(
+                    modifier = Modifier.padding(horizontal = inset, vertical = 12.dp),
+                    reserveStatusSpace = true,
+                    statusLabels =
+                        listOf(
+                            R.string.connector_custom_edit_forbidden,
+                            R.string.connector_custom_unavailable,
+                            R.string.connector_network_failed,
+                            if (session.isCreate) R.string.connector_custom_create_failed
+                            else UiR.string.chat_rename_save_failed,
+                        ),
+                    status = {
                         if (footerError != null) {
                             Text(
                                 stringResource(footerError),
                                 modifier =
-                                    Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+                                    Modifier.padding(top = 8.dp)
+                                        .semantics { liveRegion = LiveRegionMode.Polite }
                                         .testTag("custom-connector-editor-error"),
                                 color = MaterialTheme.colorScheme.error,
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         }
-                    }
+                    },
+                ) {
                     OkouFormActions(
                         cancelLabel = stringResource(UiR.string.settings_cancel),
                         confirmLabel =
@@ -961,7 +968,6 @@ private fun CustomConnectorManualAuthSection(
                                 .testTag("custom-connector-injection-name-$index"),
                         enabled = enabled,
                         supportingText = nameValidation.errorMessage,
-                        reserveSupportingSpace = false,
                         isError = nameValidation.errorMessage != null,
                         inputTransformation = nameValidation.inputTransformation,
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
@@ -981,7 +987,6 @@ private fun CustomConnectorManualAuthSection(
                                 .testTag("custom-connector-injection-value-$index"),
                         enabled = enabled,
                         supportingText = valueValidation.errorMessage,
-                        reserveSupportingSpace = false,
                         isError = valueValidation.errorMessage != null,
                         inputTransformation = valueValidation.inputTransformation,
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
@@ -1167,7 +1172,6 @@ private fun CustomConnectorOAuthSection(
                 )
             },
             supportingText = authUrlValidation.errorMessage,
-            reserveSupportingSpace = false,
             isError = authUrlValidation.errorMessage != null,
             inputTransformation = authUrlValidation.inputTransformation,
             keyboardOptions =
@@ -1187,7 +1191,6 @@ private fun CustomConnectorOAuthSection(
                 )
             },
             supportingText = tokenUrlValidation.errorMessage,
-            reserveSupportingSpace = false,
             isError = tokenUrlValidation.errorMessage != null,
             inputTransformation = tokenUrlValidation.inputTransformation,
             keyboardOptions =
@@ -1201,7 +1204,6 @@ private fun CustomConnectorOAuthSection(
                     .testTag("custom-connector-oauth-client-id"),
             enabled = enabled,
             supportingText = clientIdValidation.errorMessage,
-            reserveSupportingSpace = false,
             isError = clientIdValidation.errorMessage != null,
             inputTransformation = clientIdValidation.inputTransformation,
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
@@ -1300,7 +1302,6 @@ private fun CustomConnectorOAuthSection(
                     }
                 },
                 supportingText = secretSupporting,
-                reserveSupportingSpace = hasStoredSecretBaseline,
                 isError = secretValidation.errorMessage != null,
                 inputTransformation = secretValidation.inputTransformation,
                 textObfuscationMode =
@@ -1324,7 +1325,6 @@ private fun CustomConnectorOAuthSection(
             supportingText =
                 scopesValidation.errorMessage
                     ?: stringResource(R.string.connector_custom_oauth_scopes_help),
-            reserveSupportingSpace = true,
             isError = scopesValidation.errorMessage != null,
             inputTransformation = scopesValidation.inputTransformation,
             keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
@@ -1483,7 +1483,6 @@ private fun CustomConnectorOAuthSection(
                                 .testTag("custom-connector-oauth-resource"),
                         enabled = enabled,
                         supportingText = resourceValidation.errorMessage,
-                        reserveSupportingSpace = false,
                         isError = resourceValidation.errorMessage != null,
                         inputTransformation = resourceValidation.inputTransformation,
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
@@ -1496,7 +1495,6 @@ private fun CustomConnectorOAuthSection(
                                 .testTag("custom-connector-oauth-audience"),
                         enabled = enabled,
                         supportingText = audienceValidation.errorMessage,
-                        reserveSupportingSpace = false,
                         isError = audienceValidation.errorMessage != null,
                         inputTransformation = audienceValidation.inputTransformation,
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
@@ -1509,7 +1507,6 @@ private fun CustomConnectorOAuthSection(
                                 .testTag("custom-connector-oauth-access-type"),
                         enabled = enabled,
                         supportingText = accessTypeValidation.errorMessage,
-                        reserveSupportingSpace = false,
                         isError = accessTypeValidation.errorMessage != null,
                         inputTransformation = accessTypeValidation.inputTransformation,
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
@@ -1522,7 +1519,6 @@ private fun CustomConnectorOAuthSection(
                                 .testTag("custom-connector-oauth-prompt"),
                         enabled = enabled,
                         supportingText = promptValidation.errorMessage,
-                        reserveSupportingSpace = false,
                         isError = promptValidation.errorMessage != null,
                         inputTransformation = promptValidation.inputTransformation,
                         keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),

@@ -11,6 +11,7 @@ import ai.okou.android.OkouActionTreatment
 import ai.okou.android.OkouNavDisplay
 import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.OkouSkeletonBlock
+import ai.okou.android.OkouStatusBadge
 import ai.okou.android.PaneReadAnnouncements
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceDetailEmptyPlaceholder
@@ -28,6 +29,7 @@ import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationActivated
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.restoreDirectoryFocus
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.retainLivePageContent
 import ai.okou.android.retainSearchResultsWhileComposing
 import ai.okou.android.state.ConnectorDirectoryScope
@@ -59,7 +61,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -254,6 +255,7 @@ fun ConnectorDetailHost(
     normalizeCustomIcon: (suspend (Uri) -> CustomConnectorIconResult)? = null,
     onDeleted: () -> Unit = onBack,
 ) {
+    val inputMode = LocalInputModeManager.current
     val interactive = LocalDestinationInteractive.current
     val resumed = rememberDestinationResumed()
     SideEffect {
@@ -401,7 +403,7 @@ fun ConnectorDetailHost(
                 if (!permissionsOpen && restorePermissionsFocus && detailResolved) {
                     if (showsEntry) {
                         withFrameNanos {}
-                        permissionsFocus.requestFocus()
+                        permissionsFocus.restoreFocusIfKeyboard(inputMode)
                     }
                     restorePermissionsFocus = false
                 }
@@ -415,7 +417,7 @@ fun ConnectorDetailHost(
                 if (!showingCustomEditor && restoreMoreFocusFromEdit && detailResolved) {
                     if (showsMoreAfterEdit) {
                         withFrameNanos {}
-                        moreFocus.requestFocus()
+                        moreFocus.restoreFocusIfKeyboard(inputMode)
                     }
                     restoreMoreFocusFromEdit = false
                 }
@@ -526,7 +528,7 @@ private fun ConnectorCatalogHeaderRow(
 ) {
     val newDescription = stringResource(R.string.connector_custom_create_title)
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -780,15 +782,12 @@ fun ConnectorCatalogBody(
             if (inputMode.inputMode == InputMode.Keyboard) {
                 position.scrollToItem(0)
                 withFrameNanos {}
-                createCustomFocus.requestFocus()
             }
-            onCreateCustomFocusRestored()
+            createCustomFocus.restoreFocusIfKeyboard(inputMode)
         } else {
-            if (inputMode.inputMode == InputMode.Keyboard) {
-                fallbackFocus.requestFocus()
-            }
-            onCreateCustomFocusRestored()
+            fallbackFocus.restoreFocusIfKeyboard(inputMode)
         }
+        onCreateCustomFocusRestored()
     }
     val headerRow: (@Composable () -> Unit)? = createAction?.let { create ->
         {
@@ -908,7 +907,7 @@ fun ConnectorCatalogBody(
                                     action = R.string.connector_clear_category,
                                 ) {
                                     setCategory(null)
-                                    filterFocus.requestFocus()
+                                    filterFocus.restoreFocusIfKeyboard(inputMode)
                                 }
                             customOnly ->
                                 ConnectorDirectoryEmpty(
@@ -917,7 +916,7 @@ fun ConnectorCatalogBody(
                                     action = R.string.connector_discover_action,
                                 ) {
                                     setScope(ConnectorDirectoryScope.All)
-                                    filterFocus.requestFocus()
+                                    filterFocus.restoreFocusIfKeyboard(inputMode)
                                 }
                             connectedOnly ->
                                 ConnectorDirectoryEmpty(
@@ -926,7 +925,7 @@ fun ConnectorCatalogBody(
                                     action = R.string.connector_discover_action,
                                 ) {
                                     setScope(ConnectorDirectoryScope.All)
-                                    filterFocus.requestFocus()
+                                    filterFocus.restoreFocusIfKeyboard(inputMode)
                                 }
                             else ->
                                 ConnectorDirectoryEmpty(
@@ -1353,21 +1352,13 @@ fun ConnectorDirectoryStatus(accounts: List<ConnectorSavedAccount>, accountCount
                 )
         }
     val colors = MaterialTheme.colorScheme
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (attention || available > 0) {
-            Box(
-                Modifier.size(7.dp)
-                    .background(
-                        if (attention) colors.error else MaterialTheme.colorScheme.primary,
-                        CircleShape,
-                    ),
-            )
+    val dotColor =
+        when {
+            attention -> colors.error
+            available > 0 -> colors.primary
+            else -> null
         }
-        Text(message)
-    }
+    OkouStatusBadge(message, dotColor)
 }
 
 @Composable

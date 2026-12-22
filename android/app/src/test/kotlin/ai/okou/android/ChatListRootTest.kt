@@ -67,6 +67,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
@@ -341,7 +342,7 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
             editor.performTextReplacement("   Personal chat  ")
             save.assertIsNotEnabled()
             editor.replaceAndSelect(proposed, TextRange(2, 6)).assertIsFocused()
-            save.performClick()
+            editor.performImeAction()
             waitText(SAVE_FAILED)
             editor.assertTextContains(proposed).assertIsFocused()
             assertEquals(TextRange(2, 6), editor.selectionRange())

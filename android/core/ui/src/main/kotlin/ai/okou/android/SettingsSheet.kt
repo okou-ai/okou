@@ -619,12 +619,14 @@ fun <P : Any> SettingsSheet(
                         LocalSettingsSheetSnackbarClearance provides snackbarClearance,
                     ) {
                         Column(bodyModifier.then(bodySidePadding)) {
-                            Column(
-                                Modifier.fillMaxWidth()
-                                    .trackSettingsSheetBodyBottom(snackbarBodyBottom),
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                content(page)
+                            ProvideDetailsCardWidth {
+                                Column(
+                                    Modifier.fillMaxWidth()
+                                        .trackSettingsSheetBodyBottom(snackbarBodyBottom),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    content(page)
+                                }
                             }
                             if (actions != null) {
                                 val anchor =
@@ -901,18 +903,20 @@ private fun <P : Any> SettingsSheetBodyViewport(
                 Modifier.fillMaxWidth().trackSettingsSheetBodyBottom(activeOutsideAnchor),
                 propagateMinConstraints = true,
             ) {
-                SettingsSheetFeedbackBody(
-                    contentKey = entryKey,
-                    feedback = activeFeedback,
-                    modifier = if (scrollActionsWithBody) Modifier else bodyScroll,
-                    availableWidth = maxWidth,
-                    availableHeight = maxHeight,
-                    fullScreen = fullScreen,
-                    centerCompactContent = entryCenterCompact,
-                    scrollTogether = scrollActionsWithBody || scrollTogether,
-                    lastMeasuredNotice = activeLastNotice,
-                    content = { content(entryPage) },
-                )
+                ProvideDetailsCardWidth(maxWidth) {
+                    SettingsSheetFeedbackBody(
+                        contentKey = entryKey,
+                        feedback = activeFeedback,
+                        modifier = if (scrollActionsWithBody) Modifier else bodyScroll,
+                        availableWidth = maxWidth,
+                        availableHeight = maxHeight,
+                        fullScreen = fullScreen,
+                        centerCompactContent = entryCenterCompact,
+                        scrollTogether = scrollActionsWithBody || scrollTogether,
+                        lastMeasuredNotice = activeLastNotice,
+                        content = { content(entryPage) },
+                    )
+                }
             }
             activeScrolledActions?.invoke()
         }
