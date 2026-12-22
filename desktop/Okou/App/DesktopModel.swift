@@ -164,7 +164,15 @@ final class DesktopModel: ObservableObject {
       helpersDirectory: Self.helpersDirectoryURL, apiURL: configuration.apiURL,
       appVersion: version)
     chromeNode = node
-    api = APIClient(baseURL: configuration.apiURL, version: version)
+    var previewCredential: String?
+    if Bundle.main.bundleIdentifier == "ai.okou.desktop.dev",
+      configuration.clerkPublishableKey.hasPrefix("pk_test_")
+    {
+      previewCredential = ProcessInfo.processInfo.environment["OKOU_PREVIEW_API_BYPASS"]
+      unsetenv("OKOU_PREVIEW_API_BYPASS")
+    }
+    api = APIClient(
+      baseURL: configuration.apiURL, version: version, previewCredential: previewCredential)
     let installationId = try preferences.installationId
     let remoteUpdate: (@MainActor @Sendable () -> Void)?
     if Bundle.main.object(forInfoDictionaryKey: "OkouUpdatesEnabled") as? Bool == true {

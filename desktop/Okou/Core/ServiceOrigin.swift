@@ -33,4 +33,17 @@ public enum ServiceOrigin {
     components.fragment = nil
     return components.url!
   }
+
+  /// Never install a global header or a shared cookie for preview QA.
+  static func authorizePreview(_ request: inout URLRequest, apiURL: URL, credential: String?) {
+    guard let credential, !credential.isEmpty,
+      let url = request.url, url.scheme == "https", apiURL.scheme == url.scheme,
+      apiURL.port == nil, url.port == nil, let host = url.host, host == apiURL.host,
+      host.wholeMatch(of: #/okou-api-preview-(staging|pr-[1-9][0-9]*)\.vm0\.workers\.dev/#) != nil,
+      url.path.hasPrefix("/api/")
+    else { return }
+    request.setValue(credential, forHTTPHeaderField: previewHeader)
+  }
+
+  static let previewHeader = "x-vercel-protection-bypass"
 }

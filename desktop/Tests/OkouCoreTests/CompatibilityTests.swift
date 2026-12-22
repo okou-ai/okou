@@ -16,6 +16,28 @@ final class CompatibilityTests: XCTestCase {
       ("http://localhost:3002", "http://localhost:3002"),
     ] { XCTAssertEqual(ServiceOrigin.api(for: URL(string: source)!).absoluteString, expected) }
   }
+  func testPreviewCredentialIsIsolatedToTheConfiguredAPIRoutes() throws {
+    let api = try XCTUnwrap(URL(string: "https://okou-api-preview-pr-42.vm0.workers.dev"))
+    func header(_ url: URL, origin: URL, credential: String? = "test") -> String? {
+      var request = URLRequest(url: url)
+      ServiceOrigin.authorizePreview(&request, apiURL: origin, credential: credential)
+      return request.value(forHTTPHeaderField: "x-vercel-protection-bypass")
+    }
+    let directory = api.appendingPathComponent("api/remote-devices/directory")
+    XCTAssertEqual(header(directory, origin: api), "test")
+    XCTAssertNil(header(directory, origin: api, credential: nil))
+    XCTAssertNil(header(api.appendingPathComponent("elsewhere"), origin: api))
+    let other = try XCTUnwrap(URL(string: "https://okou-api-preview-pr-43.vm0.workers.dev/api/auth/me"))
+    XCTAssertNil(header(other, origin: api))
+    for value in [
+      "https://api.okou.ai", "http://okou-api-preview-pr-42.vm0.workers.dev",
+      "https://okou-api-preview-pr-42.vm0.workers.dev.example.org",
+    ] {
+      let origin = try XCTUnwrap(URL(string: value))
+      XCTAssertNil(header(origin.appendingPathComponent("api/auth/me"), origin: origin))
+    }
+  }
+
   func testExistingElectronPreferencesSurviveNativeWrites() throws {
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }

@@ -32,6 +32,10 @@ The viewer uses the bundled node's private iroh mux and a separate single-use
 desktop grant. The session never stores screen images on disk. Display switching
 requires host support. The viewer requests up to 1080p H.264 or HEVC.
 
+For protected PR previews, the development app accepts the test environment's
+`OKOU_PREVIEW_API_BYPASS` at launch. It is used only for API requests to the
+configured preview host. Never bundle the value or pass it in arguments.
+
 ## Okou Chrome Extension
 
 1. Install Desktop in Applications, sign in, grant Screen Recording and
