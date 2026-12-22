@@ -18,6 +18,7 @@ import { env } from "../../../lib/env";
 import { now, withMockNowForTest } from "../../../lib/time";
 import { server } from "../../../mocks/server";
 import { flushWaitUntilForTest } from "../../context/wait-until";
+import { createDeferredPromise } from "../../utils";
 import { runnerSessionBackupRoutes } from "../runner-session-backups";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import {
@@ -181,6 +182,7 @@ function sessionStorage(key: string) {
     current: () => {
       return stored;
     },
+    objectUrl,
     overrideNextHead(build: () => Response) {
       headOverrides.push(build);
     },
@@ -612,6 +614,36 @@ describe("Runner Session backups", () => {
         headers: { "content-length": String(maxBytes) },
       });
       await accept(access({ ...uploadRequest, bytes: maxBytes + 1 }), [400]);
+    },
+  );
+
+  it(
+    "rejects an old upload if the successor publishes during the storage lookup",
+    { timeout: TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async () => {
+      const session = await completedSession(entitled);
+      const read = await session.startReader();
+      const lookup = createDeferredPromise<void>(context.signal);
+      const resume = createDeferredPromise<void>(context.signal);
+      // Hold only the first HEAD, then let the storage handler read the latest object.
+      server.use(
+        http.head(
+          session.storage.objectUrl,
+          async () => {
+            lookup.resolve();
+            await resume.promise;
+          },
+          { once: true },
+        ),
+      );
+
+      const pending = access(session.uploadRequest);
+      await lookup.promise;
+      const next = await session.completeReader(read.runId);
+      const upload = await session.requestUpload(next);
+      expect(upload.put().status).toBe(200);
+      resume.resolve();
+      await accept(pending, [404]);
     },
   );
 

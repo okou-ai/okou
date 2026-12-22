@@ -28,6 +28,42 @@ older APIs and local queues skip reads. If the backup is missing or the
 Guest cannot confirm the restore, startup continues on the same Sandbox
 and Home without another download.
 
+### Session backup operations
+
+Every official Runner automatically backs up eligible Sessions during
+[pressure eviction](../../docs/runner/session-archive-format.md#7-pressure-eviction),
+even when `sessionRestore` is off. Home image publication records the native
+Session identity from the existing Guest cache preparation report. Parking
+or handing off a Sandbox needs no extra RPC. Local queues have no upload
+authority. GC can delete the Home once the selected Session has been staged
+and the deletion checks pass. Validation, compression and upload follow in
+the background. An immediate continuation may miss a pending upload. A
+rejected copy, delivery failure or host loss can lose the latest Session.
+
+Before deployment, verify that compatible readers are available and the
+user-storage bucket is private. Confirm its 90-day expiry rule for
+`session-backups/`.
+On a test Thread, verify a signed create, conditional replacement, stale
+condition rejection and pinned GET against real R2. Verify cross-Runner
+continuation for Claude Code, Codex, Pi and Antigravity. Verify that a
+superseded Run or a deleted Thread cannot authorize a readable backup,
+including after a late PUT. Keep URLs and native identifiers out of logs.
+
+During a pressure burst, track `staged_bytes`, `occupied_slots`, `archive_bytes`,
+`grant_requests`, `put_requests`, `elapsed_ms` and the outcome on
+`home cache session backup completed`. Compare these with process CPU,
+peak RSS, peak allocation under the cache's `.session-backup` directory,
+actual free space, and time to recover headroom. Track staging skips separately
+from transfer failures. Alert on `evicted home session backup was not confirmed`
+and `home cache pressure eviction without a confirmed session backup`.
+
+To stop uploads, drain the Runners and roll back to a version without the
+writer. Drain stops new work. The API can still issue grants while the
+Runner is `draining`. Once it observes `stopping`, it rejects new grants.
+Teardown waits for pending jobs to finish and records any delivery failures.
+Keep Thread deletion, access checks and expiry active. Disable
+`sessionRestore` separately if downloads also need to stop.
+
 ## Direct Run Intake
 
 Official Runner ingress uses Caddy on HTTPS 443 and the process-owned

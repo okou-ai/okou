@@ -445,7 +445,6 @@ async fn bounded_inventory_preserves_profile_caps_and_completion_order_across_ro
         MAX_HOME_CACHES_PER_REUSE_KEY,
     };
     use std::collections::BTreeMap;
-    use std::fmt::Write as _;
 
     let f = Fixture::new().await;
     let original = f.commit("template", b"home", "2026-01-01T00:00:00Z").await;
@@ -464,25 +463,10 @@ async fn bounded_inventory_preserves_profile_caps_and_completion_order_across_ro
     let mut metadata = original;
     let mut metadata_bytes = Vec::new();
     let mut seed = |reuse_key: &str, profile: &str, completed_at: &str| {
-        let key = f.cache.scoped_cache_key(profile, reuse_key, SIZE);
-        let paths = f.cache.entry_paths(&key);
-        std::fs::create_dir_all(paths.entry_dir()).unwrap();
-        // Real sparse images and metadata exercise the disk validator without
-        // invoking unrelated publication capacity/GC policy for every fixture.
-        let generation = RunId::new_v4();
-        metadata.image_generation.clear();
-        write!(metadata.image_generation, "{generation}").unwrap();
-        let image = paths.image(&metadata.image_generation).unwrap();
-        // Inventory reads completed writes in-process, not crash durability.
-        let image_metadata = create_image(&image, b"home", SIZE).metadata().unwrap();
         profile.clone_into(&mut metadata.profile_name);
         reuse_key.clone_into(&mut metadata.reuse_key);
         completed_at.clone_into(&mut metadata.last_completed_at);
-        metadata.current_image =
-            super::super::metadata::HomeImageFileIdentity::from_metadata(&image_metadata);
-        metadata_bytes.clear();
-        serde_json::to_writer(&mut metadata_bytes, &metadata).unwrap();
-        std::fs::write(paths.metadata(), &metadata_bytes).unwrap();
+        let generation = f.seed_inventory_image(&mut metadata, &mut metadata_bytes);
         expected.push(HeldHomeState {
             reuse_key: reuse_key.into(),
             last_completed_at: completed_at.into(),

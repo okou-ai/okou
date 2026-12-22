@@ -86,7 +86,7 @@ async fn startup_reconciliation_does_not_repeat_the_inventory_warning() {
     let metadata = cache.entry_paths(&available).metadata();
     let mut raw: serde_json::Value =
         serde_json::from_slice(&std::fs::read(&metadata).unwrap()).unwrap();
-    raw.as_object_mut().unwrap().remove("storageFingerprints");
+    raw.as_object_mut().unwrap().remove("business");
     std::fs::write(metadata, serde_json::to_vec(&raw).unwrap()).unwrap();
     let _lock = runner_host::lock::acquire(home_image_cache_lock_path(&home.locks_dir(), &busy))
         .await

@@ -710,7 +710,11 @@ async fn full_home_retirement_replaces_only_after_copy_and_drops_old_storage_hin
             "prepare-for-cache",
             ExecResult::new(
                 0,
-                serde_json::to_vec(&TerminalHomeCachePreparationReport { cleanup }).unwrap(),
+                serde_json::to_vec(&TerminalHomeCachePreparationReport {
+                    cleanup,
+                    session_source: None,
+                })
+                .unwrap(),
                 vec![],
             ),
         );
