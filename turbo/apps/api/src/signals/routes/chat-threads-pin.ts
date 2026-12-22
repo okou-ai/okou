@@ -4,7 +4,7 @@ import { chatThreadPinContract } from "@okouai/api-contracts/contracts/chat-thre
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { pathParamsOf, queryOf } from "../context/request";
-import { publishThreadListChanged } from "../external/realtime";
+import { publishThreadListChanged$ } from "../external/realtime";
 import { isChatThreadPinOrder } from "@okouai/core/chat-thread-pin-order";
 import { badRequestMessage, notFound } from "../../lib/error";
 import { nowDate } from "../../lib/time";
@@ -29,7 +29,7 @@ export const applyOwnedChatThreadPinUpdate$ = command(
     if (!written) {
       return notFound("Chat thread not found");
     }
-    await publishThreadListChanged({
+    await set(publishThreadListChanged$, {
       userId: args.userId,
       orgId: args.orgId,
     });

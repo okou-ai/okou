@@ -7,10 +7,12 @@ import {
   getConnectorCatalogDetail,
 } from "../../lib/api/domains/connectors";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
-import { findConnectorBySelector } from "./connector-selector";
+import {
+  findConnectorBySelector,
+  parseConnectorSelector,
+} from "./connector-selector";
 import { getPlatformOrigin } from "../../lib/platform-url";
 import {
-  availableConnectorSlugs,
   findConnectorStatusItem,
   type PublicConnectorStatus,
 } from "./public-catalog";
@@ -238,7 +240,9 @@ Examples
           await printRunConnectorStatus(connectorSlug, options.json ?? false);
           return;
         }
-        const catalog = await listConnectorCatalog();
+        const catalog = await listConnectorCatalog({
+          selector: parseConnectorSelector(connectorSlug).value,
+        });
         const definition = findConnectorStatusItem(
           catalog.connectors,
           connectorSlug,
@@ -248,7 +252,7 @@ Examples
             `Unknown or unavailable connector: ${connectorSlug}`,
             {
               cause: new Error(
-                `Available connectors: ${availableConnectorSlugs(catalog.connectors)}`,
+                "Find connectors with: okou connector search <keyword>",
               ),
             },
           );

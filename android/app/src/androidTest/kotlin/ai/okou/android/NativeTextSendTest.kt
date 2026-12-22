@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.auth.SessionModel
-import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.core.ui.R as UiR
 import android.view.KeyEvent
@@ -10,7 +9,6 @@ import androidx.lifecycle.viewModelScope
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import java.util.concurrent.CountDownLatch
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -22,21 +20,10 @@ class NativeTextSendTest {
     @Test
     fun newAndExistingTextKeepNativeImeBackRecreationAndCanonicalAcceptance() =
         runNativeCase("native-text-send-failure.png") {
-            val directory = tempCacheDir("text-send-native-")
             val authentication = preserveAuth()
-            val oldChats = app.chatService
-            val oldComposer = app.composerService
-            val oldJournal = app.journalStore
-            onCleanup {
-                app.chatService = oldChats
-                app.composerService = oldComposer
-                app.journalStore = oldJournal
-            }
             preserveAppState()
-            val fixture = ComposerApiFixture()
-            onCleanup { fixture.close() }
-            val journal = ComposerJournalStore(app, directory)
-            onCleanup { runBlocking { journal.close() } }
+            val fixture = autoClose(ComposerApiFixture())
+            val journal = createJournal("text-send-native-")
             val held = CountDownLatch(1)
             val create = CountDownLatch(1)
             val showCreatedChat = CountDownLatch(1)
@@ -48,9 +35,9 @@ class NativeTextSendTest {
                 if (containsCreatedChat) showCreatedChat.await()
             }
             fixture.beforeSendReturn = showCreatedChat::countDown
-            app.chatService = fixture.service
-            app.composerService = fixture.service
-            app.journalStore = journal
+            replace(app::chatService, fixture.service)
+            replace(app::composerService, fixture.service)
+            replace(app::journalStore, journal)
             authentication.state.value = testAuthenticationState()
             val scenario =
                 launchMainAndTrackReadyJobs(
@@ -68,12 +55,7 @@ class NativeTextSendTest {
                     },
                 )
             val send = app.pkgDesc(UiR.string.composer_send).clickable(true)
-            fun editor() =
-                checkNotNull(
-                    device.waitObject(
-                        app.pkgSelector().clazz("android.widget.EditText").enabled(true),
-                    ),
-                )
+            fun activeEditor() = editor(enabled = true)
             fun readyToSend(target: ComposerTarget) {
                 assertTrue(
                     device.waitCondition {
@@ -95,14 +77,14 @@ class NativeTextSendTest {
             }
 
             text(UiR.string.composer_new).click()
-            editor().click()
-            editor().text = "Native first message\n你好"
+            activeEditor().click()
+            activeEditor().text = "Native first message\n你好"
             awaitIme(scenario, true)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             awaitIme(scenario, false)
-            assertTrue(editor().text.contains("Native first message"))
+            assertTrue(activeEditor().text.contains("Native first message"))
             scenario.recreate()
-            assertTrue(editor().text.contains("Native first message"))
+            assertTrue(activeEditor().text.contains("Native first message"))
             held.countDown()
             readyToSend(ComposerTarget())
             checkNotNull(device.findObject(send)).click()
@@ -118,8 +100,8 @@ class NativeTextSendTest {
             create.countDown()
             text("New conversation")
             assertEquals(1, fixture.inputs.size)
-            editor().click()
-            editor().text = "Native follow-up"
+            activeEditor().click()
+            activeEditor().text = "Native follow-up"
             awaitIme(scenario, true)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             awaitIme(scenario, false)
@@ -131,7 +113,7 @@ class NativeTextSendTest {
             fixture.beforeSendReturn = { followup.await() }
             checkNotNull(device.findObject(send)).click()
             text("Native follow-up")
-            assertEquals("", editor().text)
+            assertEquals("", activeEditor().text)
             followup.countDown()
             assertTrue(device.waitCondition { fixture.inputs.size == 2 })
             val eventId =
@@ -160,7 +142,7 @@ class NativeTextSendTest {
             text(R.string.conversation_run_queued)
             text("Native first message\n你好")
             text("Native follow-up")
-            assertEquals("", editor().text)
+            assertEquals("", activeEditor().text)
             assertEquals(1, fixture.created.size)
             assertTrue(device.pressKeyCode(KeyEvent.KEYCODE_BACK))
             device.awaitChatList(app)

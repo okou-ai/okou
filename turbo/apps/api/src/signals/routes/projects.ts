@@ -7,7 +7,7 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { db$ } from "../external/db";
-import { publishThreadListChanged } from "../external/realtime";
+import { publishThreadListChanged$ } from "../external/realtime";
 import {
   projectList,
   projectById,
@@ -67,7 +67,7 @@ const publishProjectMutation$ = command(
       );
       signal.throwIfAborted();
     }
-    await publishThreadListChanged(owner);
+    await set(publishThreadListChanged$, owner);
     signal.throwIfAborted();
   },
 );

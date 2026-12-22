@@ -11,7 +11,7 @@ import { boolean, object } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { logger } from "../../lib/log";
 import { db$, writeDb$ } from "../external/db";
-import { publishBrowserSessionChangedSafely } from "../external/realtime";
+import { publishBrowserSessionChangedSafely$ } from "../external/realtime";
 import { nowDate } from "../../lib/time";
 import { putImmutableS3Object } from "../external/s3";
 import { resolveArtifactPreviewUrl$ } from "./artifact-preview-url.service";
@@ -299,7 +299,7 @@ export const captureAndStoreBrowserScreenshot$ = command(
           return;
         }
 
-        await publishBrowserSessionChangedSafely(browser, {
+        await set(publishBrowserSessionChangedSafely$, browser, {
           threadId: browser.chatThreadId,
         });
       })(),

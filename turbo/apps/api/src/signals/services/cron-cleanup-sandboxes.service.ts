@@ -18,8 +18,8 @@ import { logger } from "../../lib/log";
 import { now, nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import {
-  publishCancelToRunnerGroup,
-  publishRunQueueChangedForOrgSafely,
+  publishCancelToRunnerGroup$,
+  publishRunQueueChangedForOrgSafely$,
 } from "../external/realtime";
 import { settle, settleIncludingAbort, tapError } from "../utils";
 import { expireRunTimeBudgetInput$ } from "./active-input-delivery.service";
@@ -251,12 +251,12 @@ const cleanupSingleRun$ = command(
           )
         : false;
 
-    await publishRunQueueChangedForOrgSafely(committed.orgId);
+    await set(publishRunQueueChangedForOrgSafely$, committed.orgId);
     signal.throwIfAborted();
 
     if (committed.previousStatus === "running" && committed.runnerGroup) {
       const cancellation = await settleIncludingAbort(
-        publishCancelToRunnerGroup(committed.runnerGroup, run.id, "hard"),
+        set(publishCancelToRunnerGroup$, committed.runnerGroup, run.id, "hard"),
       );
       signal.throwIfAborted();
       if (!cancellation.ok) {

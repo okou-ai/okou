@@ -414,10 +414,7 @@ class BrowserUserActionCardTest {
             try {
                 waitEnabledText("Continue")
                 compose.onNodeWithText("Continue").performClick()
-                compose.waitUntil(5_000) {
-                    compose.waitForIdle()
-                    sending.count == 0L
-                }
+                waitLatch(sending)
                 api.continuation.setReceipt(
                     browserInputRequest.threadId,
                     action.callbackIds.success.clientEventId,
@@ -428,10 +425,7 @@ class BrowserUserActionCardTest {
                 reply.complete(Unit)
             }
             // The transcript can update the label before the owner receives the HTTP response.
-            compose.waitUntil(5_000) {
-                compose.waitForIdle()
-                settled.count == 0L
-            }
+            waitLatch(settled)
             compose.onNodeWithText("Follow-up revoked").assertIsDisplayed()
             assertEquals(1, api.continuation.sends.size)
         }
@@ -776,10 +770,7 @@ class BrowserUserActionCardTest {
                     }
                     cancelButton.assertIsFocused().performClick()
 
-                    compose.waitUntil(5_000) {
-                        compose.waitForIdle()
-                        cancelEntered.count == 0L
-                    }
+                    waitLatch(cancelEntered)
                     waitText("Canceling request…")
                     compose
                         .onNodeWithText("Canceling request…")
@@ -791,10 +782,7 @@ class BrowserUserActionCardTest {
                     )
 
                     releaseCancel.countDown()
-                    compose.waitUntil(5_000) {
-                        compose.waitForIdle()
-                        firstSendEntered.count == 0L
-                    }
+                    waitLatch(firstSendEntered)
                     waitText("Sending…")
                     compose.onNodeWithText("Sending…").assertIsNotEnabled().assertIsFocused()
 
@@ -802,10 +790,7 @@ class BrowserUserActionCardTest {
                     waitEnabledText("Continue")
                     compose.onNodeWithText("Continue").assertIsFocused().performClick()
 
-                    compose.waitUntil(5_000) {
-                        compose.waitForIdle()
-                        secondSendEntered.count == 0L
-                    }
+                    waitLatch(secondSendEntered)
                     waitText("Sending…")
                     compose.onNodeWithText("Sending…").assertIsNotEnabled().assertIsFocused()
                     failSend.set(false)
@@ -843,6 +828,25 @@ class BrowserUserActionCardTest {
 
     private fun waitMatcher(matcher: SemanticsMatcher) =
         compose.waitUntilAtLeastOneExists(matcher, 5_000)
+
+    private fun waitLatch(latch: CountDownLatch) =
+        compose.waitUntil(5_000) {
+            compose.waitForIdle()
+            latch.count == 0L
+        }
+
+    private fun ownedScope(beforeCancel: () -> Unit = {}): CoroutineScope {
+        val job = SupervisorJob()
+        compose.activity.lifecycle.addObserver(
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_DESTROY) {
+                    beforeCancel()
+                    job.cancel()
+                }
+            },
+        )
+        return CoroutineScope(job + Dispatchers.Main.immediate)
+    }
 
     private fun emitThreadChange(changes: MutableSharedFlow<ChatChanges>) {
         assertTrue(
@@ -919,18 +923,11 @@ class BrowserUserActionCardTest {
         showOverlay: () -> Boolean = { true },
         content: @Composable (BrowserUserActionModel) -> Unit,
     ) {
-        val job = SupervisorJob()
-        val scope = CoroutineScope(job + Dispatchers.Main.immediate)
+        var clear: () -> Unit = {}
+        val scope = ownedScope { clear() }
         val model = BrowserUserActionModel(api.service, api.continuation, {}, { throw it }, scope)
+        clear = model::clear
         scope.launch { changes.collect(model::onChatChanges) }
-        compose.activity.lifecycle.addObserver(
-            LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_DESTROY) {
-                    model.clear()
-                    job.cancel()
-                }
-            },
-        )
         compose.setContent {
             OkouTheme(dark = dark.value) {
                 content(model)
@@ -1172,15 +1169,9 @@ class BrowserUserActionCardTest {
         continuation: ConversationActionContinuation = FakeBrowserContinuation(),
         invalidations: Flow<ChatChanges> = emptyFlow(),
     ) {
-        val job = SupervisorJob()
-        val scope = CoroutineScope(job + Dispatchers.Main.immediate)
+        val scope = ownedScope()
         val model = BrowserAuthorizationModel(fixture.authorizations, continuation, {}, {}, scope)
         scope.launch { invalidations.collect(model::onChatChanges) }
-        compose.activity.lifecycle.addObserver(
-            LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_DESTROY) job.cancel()
-            },
-        )
         compose.setContent {
             OkouTheme(dark = false) {
                 Column(Modifier.width(320.dp).verticalScroll(rememberScrollState())) {

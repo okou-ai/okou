@@ -28,7 +28,6 @@ import {
   autoRunBillingProvider,
   autoRunPricingLongContextMinTotalInputTokens,
   isAutoSelectedModel,
-  PROACTIVE_USAGE_PRICING_PROVIDER,
 } from "@okouai/core/auto-run-model";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
@@ -83,8 +82,8 @@ import { safeSqlStateCode } from "../../lib/pg-errors";
 
 import { now, nowDate, nowDateSql } from "../../lib/time";
 import {
-  publishChatIndicatorsChangedSafely,
-  publishThreadListChanged,
+  publishChatIndicatorsChangedSafely$,
+  publishThreadListChanged$,
 } from "../external/realtime";
 
 import { getOfficialTelegramBotConfig } from "../external/telegram-official";
@@ -730,7 +729,7 @@ export function createThreadClaimRunObjects(
         signal,
       );
       signal.throwIfAborted();
-      await publishThreadListChanged({
+      await set(publishThreadListChanged$, {
         userId: head.userId,
         orgId: head.orgId,
       });
@@ -1328,7 +1327,8 @@ export function createThreadClaimRunObjects(
         apiStartTime: head.apiStartTime,
         autonomyBudget: autonomyBudget.autonomyBudget,
         recordLastRunId: material.recordLastRunId,
-        recordLastRunAt: material.recordLastRunAt,
+        recordLastRunAt:
+          material.recordLastRunAt || target.automation.scheduleType === "cron",
       };
     },
   );
@@ -2301,11 +2301,11 @@ export function createThreadClaimRunObjects(
   );
 
   const publishPendingRun$ = command(
-    async (_context, pending: PendingClaimRun, signal: AbortSignal) => {
+    async ({ set }, pending: PendingClaimRun, signal: AbortSignal) => {
       signal.throwIfAborted();
       if (!pending.threadHidden) {
         // The committed pending Run is the active indicator's only start edge.
-        await publishChatIndicatorsChangedSafely({
+        await set(publishChatIndicatorsChangedSafely$, {
           userId: pending.head.userId,
           orgId: pending.head.orgId,
         });
@@ -2761,19 +2761,15 @@ function launchRunMetadataValues(args: LaunchRunRowsArgs): RunMetadataValues {
         ? PROACTIVE_SELECTED_MODEL
         : modelPin.selectedModel,
     ...modelLaunchMetadataValues(args.modelProvider),
-    ...(args.content.triggerSource === "proactive"
+    ...(args.modelProvider.builtInModelRuntimeRoute &&
+    isAutoSelectedModel(modelPin.selectedModel)
       ? {
-          modelUsageProvider: PROACTIVE_USAGE_PRICING_PROVIDER,
+          modelUsageProvider: autoRunBillingProvider(
+            modelPin.selectedModel,
+            args.modelProvider.builtInModelRuntimeRoute.upstreamModel,
+          ),
         }
-      : args.modelProvider.builtInModelRuntimeRoute &&
-          isAutoSelectedModel(modelPin.selectedModel)
-        ? {
-            modelUsageProvider: autoRunBillingProvider(
-              modelPin.selectedModel,
-              args.modelProvider.builtInModelRuntimeRoute.upstreamModel,
-            ),
-          }
-        : {}),
+      : {}),
     selectedImageModel: args.selectedImageModel,
     chatThreadId: args.chatThreadId,
     apiStartedAt: new Date(args.apiStartTime),

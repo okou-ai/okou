@@ -102,6 +102,8 @@ pub enum Control {
         node_version: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         screen_features: Vec<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        chrome_tab_group_title: bool,
         services: Vec<String>,
         #[serde(default)]
         session_http: bool,

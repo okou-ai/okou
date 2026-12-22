@@ -1,8 +1,5 @@
 package ai.okou.android
 
-import ai.okou.android.auth.MembershipAccess
-import ai.okou.android.auth.OpeningWorkspace
-import ai.okou.android.auth.SessionModel
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatAttachmentPicker
 import ai.okou.android.chat.ChatAttachmentReference
@@ -18,13 +15,11 @@ import ai.okou.android.chat.ComposerTextController
 import ai.okou.android.chat.DraftChatAttachment
 import ai.okou.android.chat.ServerDraftTarget
 import ai.okou.android.chat.StubContentProvider
-import ai.okou.android.chat.plainDraftDocument
 import ai.okou.android.entry.PendingComposerEntry
 import ai.okou.android.entry.PendingComposerEntryKind
 import ai.okou.android.state.JournalEditor
 import android.content.ClipData
 import android.content.ClipDescription
-import android.content.ClipboardManager
 import android.content.ContentResolver
 import android.content.Context
 import android.content.pm.ProviderInfo
@@ -63,9 +58,6 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
@@ -77,11 +69,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
-import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
@@ -93,7 +83,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import kotlinx.coroutines.withContext
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -103,7 +92,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
-import org.junit.runners.model.MultipleFailureException
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -115,37 +103,7 @@ open class ComposerReceiveContentApplication : ComposerRootApplication() {
 
     override fun onCreate() {
         super.onCreate()
-        val delegate = composerService
-        val uploads =
-            object : ChatAttachmentService {
-                override suspend fun uploadChatAttachment(
-                    file: File,
-                    attachment: DraftChatAttachment,
-                    progress: (Long) -> Unit,
-                ): ChatAttachmentReference {
-                    uploadedFilenames += attachment.filename
-                    return ChatAttachmentReference(
-                        attachment.key,
-                        attachment.filename,
-                        attachment.contentType,
-                        file.length(),
-                        "/artifacts/${attachment.key.replace("-", "")}",
-                    )
-                }
-
-                override suspend fun saveAttachmentDraft(
-                    target: ServerDraftTarget,
-                    text: String,
-                    attachments: List<ChatAttachmentReference>,
-                ) {
-                    fixture.drafts["/api/chat-drafts/composer"] =
-                        plainDraftDocument(text, attachments)
-                }
-            }
-        composerService =
-            object : ChatComposerService by delegate {
-                override val attachmentService: ChatAttachmentService = uploads
-            }
+        enableAttachmentFixture(uploadedFilenames, extension = null)
     }
 }
 
@@ -171,10 +129,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         assertNotNull(attachment.reference)
         input.assertTextContains("Keep this draft")
         assertEquals("Keep this draft", draftText())
-        assertEquals(
-            TextRange(5, 9),
-            input.fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange],
-        )
+        assertEquals(TextRange(5, 9), input.selectionRange())
     }
 
     @Test
@@ -296,7 +251,7 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
         val uri = registerExternalFile("com.external.ui.ctrlv", "shortcut.png")
         openFocusedInput("Draft")
 
-        clipboard().setPrimaryClip(imageClip(uri))
+        compose.activity.clipboardManager().setPrimaryClip(imageClip(uri))
         compose.runOnIdle {
             val composeView = findAndroidComposeView(compose.activity.window.decorView)
             // Robolectric's ShadowKeyCharacterMap ignores META_CTRL_ON and returns 'v', which
@@ -332,22 +287,22 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
 
     private fun openFocusedInput(draft: String? = null): SemanticsNodeInteraction {
         (compose.activity.application as ComposerRootApplication).contextGate.countDown()
-        compose.onNode(hasText("New chat") and hasClickAction()).performClick()
+        node(hasText("New chat") and hasClickAction()).performClick()
         captureOwners()
         awaitConversation { editor?.uiState?.value?.journal != null }
-        return compose.onNodeWithTag("message_input").assertIsDisplayed().apply {
+        return input().assertIsDisplayed().apply {
             performClick()
             if (draft != null) performTextInput(draft)
         }
     }
 
     private fun pasteClip(input: SemanticsNodeInteraction, clip: ClipData) {
-        clipboard().setPrimaryClip(clip)
+        compose.activity.clipboardManager().setPrimaryClip(clip)
         input.performSemanticsAction(SemanticsActions.PasteText)
     }
 
     private fun awaitUploadedAttachment(filename: String) = run {
-        compose.waitUntilExactlyOneExists(hasContentDescription(filename), 10_000)
+        waitExists(hasContentDescription(filename))
         awaitConversation {
             editor
                 ?.uiState
@@ -363,9 +318,6 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
 
     private fun draftText(): String =
         checkNotNull(editor).uiState.value.entry(ComposerTarget()).text
-
-    private fun clipboard(): ClipboardManager =
-        checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
 
     private fun registerExternalFile(
         authority: String,
@@ -389,128 +341,10 @@ internal class ChatComposerReceiveContentRootTest : ChatComposerRootTestFixture(
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w400dp-h800dp",
-    application = ComposerReceiveContentApplication::class,
-)
-internal class ChatComposerReceiveContentPreparingTest {
-    @get:Rule val compose = createEmptyComposeRule()
-
-    private val app: ComposerReceiveContentApplication
-        get() = ApplicationProvider.getApplicationContext()
-
-    @After
-    fun closeFixture() {
-        app.contextGate.countDown()
-        app.sendGate.countDown()
-        val failures = mutableListOf<Throwable>()
-        for (cleanup in
-            listOf<() -> Unit>(
-                { runBlocking { checkNotNull(app.journalStore).close() } },
-                { app.fixture.close() },
-                { app.cacheSnapshot.restore() },
-            )) {
-            try {
-                cleanup()
-            } catch (error: Throwable) {
-                failures += error
-            }
-        }
-        MultipleFailureException.assertEmpty(failures)
-    }
-
-    @Test
-    fun pastingDuringWorkspacePreparingStagesLocallyAndAutoUploadsWhenReady() {
-        val auth = app.authentication as TestAuthentication
-        val refreshGate = CompletableDeferred<Unit>()
-        auth.state.value =
-            testAuthenticationState()
-                .copy(
-                    membershipAccess = listOf(MembershipAccess("org-a", "org:member", emptyList())),
-                )
-        auth.refreshAction = { refreshGate.await() }
-        app.contextGate.countDown()
-        app.sendGate.countDown()
-
-        val uri =
-            registerTestContentProvider(
-                context = app,
-                authority = "com.external.ui.preparing",
-                path = "early.png",
-                displayName = "early.png",
-                mimeType = "image/png",
-                bytes = testPngBytes(),
-            )
-
-        val scenario = ActivityScenario.launch(MainActivity::class.java)
-        try {
-            compose.waitUntil(10_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                compose.onAllNodes(hasText("New chat")).fetchSemanticsNodes().isNotEmpty()
-            }
-            compose.onNodeWithText("New chat").performClick()
-            val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
-            input.performClick()
-
-            val clipboard = checkNotNull(app.getSystemService(ClipboardManager::class.java))
-            clipboard.setPrimaryClip(imageClip(uri))
-            input.performSemanticsAction(SemanticsActions.PasteText)
-
-            fun waitUntilSession(predicate: (SessionModel) -> Boolean) {
-                compose.waitUntil(10_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    var matched = false
-                    scenario.onActivity {
-                        matched = predicate(ViewModelProvider(it)[SessionModel::class.java])
-                    }
-                    matched
-                }
-            }
-
-            compose.waitUntilExactlyOneExists(hasContentDescription("early.png"), 10_000)
-            waitUntilSession { session ->
-                val state = session.uiState.value
-                val composer =
-                    (state.opening as? OpeningWorkspace.Cached)?.draftComposer
-                        ?: (state.opening as? OpeningWorkspace.CheckingAccess)?.draftComposer
-                val item = composer?.uiState?.value?.attachments(ComposerTarget())?.singleOrNull()
-                item?.staged == true && item.reference == null
-            }
-            assertTrue(app.uploadedFilenames.isEmpty())
-
-            refreshGate.complete(Unit)
-            compose.waitUntil(10_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                app.uploadedFilenames.contains("early.png")
-            }
-            waitUntilSession { session ->
-                val item =
-                    session.uiState.value.ready
-                        ?.composer
-                        ?.uiState
-                        ?.value
-                        ?.attachments(ComposerTarget())
-                        ?.singleOrNull()
-                item?.reference != null && item.failure == null
-            }
-            assertEquals(listOf("early.png"), app.uploadedFilenames.toList())
-        } finally {
-            try {
-                refreshGate.complete(Unit)
-            } finally {
-                scenario.close()
-            }
-        }
-    }
-}
-
-@RunWith(RobolectricTestRunner::class)
-@GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w400dp-h800dp",
     application = TestOkouApplication::class,
 )
-internal class ChatComposerReceiveContentLockTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class ChatComposerReceiveContentLockTest : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
@@ -520,13 +354,10 @@ internal class ChatComposerReceiveContentLockTest {
             registerFile("com.external.ui.locked", "locked.pdf", "application/pdf", "pdfbytes")
 
         withComposer { model ->
-            compose.setContent {
-                OkouTheme(false) {
-                    ChatComposerField(model = model, target = target, editAvailable = false)
-                }
+            compose.setOkouContent {
+                ChatComposerField(model = model, target = target, editAvailable = false)
             }
-            val node =
-                compose.onNodeWithTag("message_input").assertIsNotEnabled().fetchSemanticsNode()
+            val node = tag("message_input").assertIsNotEnabled().fetchSemanticsNode()
 
             compose.runOnIdle {
                 assertFalse(
@@ -552,26 +383,20 @@ internal class ChatComposerReceiveContentLockTest {
         var editable by mutableStateOf(false)
 
         withComposer { model ->
-            compose.setContent {
-                OkouTheme(false) {
-                    ChatComposerField(model = model, target = target, editAvailable = editable)
-                }
+            compose.setOkouContent {
+                ChatComposerField(model = model, target = target, editAvailable = editable)
             }
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
-                model.uiState.value.journal != null
-            }
-            compose.onNodeWithTag("message_input").assertIsNotEnabled()
+            waitMainIdle(5_000) { model.uiState.value.journal != null }
+            tag("message_input").assertIsNotEnabled()
             compose.runOnIdle { editable = true }
-            compose.onNodeWithTag("message_input").assertIsDisplayed().performClick()
+            tag("message_input").assertIsDisplayed().performClick()
             val editorInfo = EditorInfo()
             val connection = compose.runOnIdle {
                 focusedInputConnection(compose.activity, editorInfo)
             }
             assertTrue(EditorInfoCompat.getContentMimeTypes(editorInfo).isNotEmpty())
             assertTrue(compose.runOnIdle { connection.commitImage(uri) })
-            compose.waitUntil(5_000) {
-                shadowOf(Looper.getMainLooper()).idle()
+            waitMainIdle(5_000) {
                 model.uiState.value.attachments(target).singleOrNull()?.reference != null
             }
             assertEquals("unlocked.png", model.uiState.value.attachments(target).single().filename)
@@ -591,31 +416,27 @@ internal class ChatComposerReceiveContentLockTest {
             )
 
         fun awaitIdle(condition: () -> Boolean) =
-            compose.waitUntil(5_000) {
-                compose.runOnIdle {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    condition()
-                }
+            waitIdle(5_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                condition()
             }
 
         withComposer { model ->
-            compose.setContent {
-                OkouTheme(false) {
-                    CompositionLocalProvider(LocalDestinationInteractive provides true) {
-                        ChatComposerField(
-                            model = model,
-                            target = target,
-                            editAvailable = editable,
-                            attachmentPicker = picker,
-                            conversationSnackbar = snackbar,
-                            pendingEntry = pending,
-                            onPendingEntryHandled = { id ->
-                                handled += id
-                                if (pending?.id == id) pending = null
-                            },
-                        )
-                        WorkspaceFeedbackHost(snackbar, Modifier, manageTimeout = false)
-                    }
+            compose.setOkouContent {
+                CompositionLocalProvider(LocalDestinationInteractive provides true) {
+                    ChatComposerField(
+                        model = model,
+                        target = target,
+                        editAvailable = editable,
+                        attachmentPicker = picker,
+                        conversationSnackbar = snackbar,
+                        pendingEntry = pending,
+                        onPendingEntryHandled = { id ->
+                            handled += id
+                            if (pending?.id == id) pending = null
+                        },
+                    )
+                    WorkspaceFeedbackHost(snackbar, Modifier, manageTimeout = false)
                 }
             }
 
@@ -634,7 +455,7 @@ internal class ChatComposerReceiveContentLockTest {
             awaitIdle { "entry-no-picker" in handled }
             compose.waitForIdle()
             assertNull(snackbar.currentSnackbarData)
-            compose.onNodeWithTag("message_input").assertIsFocused()
+            tag("message_input").assertIsFocused()
 
             // Editable composer whose picker reports no camera hardware shows cameraUnavailable.
             compose.runOnIdle {
@@ -652,7 +473,7 @@ internal class ChatComposerReceiveContentLockTest {
             val unavailable =
                 compose.activity.getString(R.string.chat_attachment_camera_unavailable)
             awaitIdle { snackbar.currentSnackbarData?.visuals?.message == unavailable }
-            compose.onNodeWithText(unavailable).assertIsDisplayed()
+            text(unavailable).assertIsDisplayed()
         }
     }
 
@@ -664,10 +485,8 @@ internal class ChatComposerReceiveContentLockTest {
             .registerInputStream(uri, "pngbytes".byteInputStream())
 
         withComposer(withAttachments = false) { model ->
-            compose.setContent {
-                OkouTheme(false) { ChatComposerField(model = model, target = target) }
-            }
-            val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
+            compose.setOkouContent { ChatComposerField(model = model, target = target) }
+            val input = tag("message_input").assertIsDisplayed()
             input.performClick()
             val editorInfo = EditorInfo()
             val connection = compose.runOnIdle {
@@ -700,16 +519,14 @@ internal class ChatComposerReceiveContentLockTest {
         var mounted by mutableStateOf(true)
 
         withComposer { model ->
-            compose.setContent {
-                OkouTheme(false) {
-                    if (mounted) {
-                        ChatComposerField(model = model, target = activeTarget, editorKey = Unit)
-                    }
+            compose.setOkouContent {
+                if (mounted) {
+                    ChatComposerField(model = model, target = activeTarget, editorKey = Unit)
                 }
             }
             compose.waitUntil(5_000) { model.uiState.value.journal != null }
 
-            val input = compose.onNodeWithTag("message_input").assertIsDisplayed()
+            val input = tag("message_input").assertIsDisplayed()
             input.performClick()
             val firstConnection = compose.runOnIdle { focusedInputConnection(compose.activity) }
             compose.runOnIdle {
@@ -1003,7 +820,7 @@ private fun buildDragEvent(
     return method.invoke(null, *args.toTypedArray()) as DragEvent
 }
 
-private fun imageClip(uri: Uri): ClipData =
+internal fun imageClip(uri: Uri): ClipData =
     ClipData(ClipDescription("image", arrayOf("image/png")), ClipData.Item(uri))
 
 private fun focusedInputConnection(
@@ -1058,7 +875,7 @@ private fun dispatchDrop(
     return send(DragEvent.ACTION_DROP, clip).also { send(DragEvent.ACTION_DRAG_ENDED) }
 }
 
-private fun registerTestContentProvider(
+internal fun registerTestContentProvider(
     context: Context,
     authority: String,
     path: String,

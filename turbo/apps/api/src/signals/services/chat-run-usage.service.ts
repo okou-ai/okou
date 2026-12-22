@@ -24,7 +24,7 @@ import {
 import { writeDb$ } from "../external/db";
 import {
   modelCatalog$,
-  resolveUsageModelDisplayName,
+  usageModelDisplayNameResolver,
   type ModelCatalog,
 } from "./model-catalog.service";
 
@@ -122,6 +122,7 @@ function groupTurnUsage(rows: readonly TurnUsageRow[], catalog?: ModelCatalog) {
       usage: ChatEventUsagePayload;
     }
   >();
+  const displayNameOf = catalog && usageModelDisplayNameResolver(catalog);
   for (const row of rows) {
     const rowSettledAtMs = row.settledAt.getTime();
     const existing = grouped.get(row.runId);
@@ -140,8 +141,8 @@ function groupTurnUsage(rows: readonly TurnUsageRow[], catalog?: ModelCatalog) {
     };
     const credits = Math.max(0, row.credits);
     const displayName =
-      catalog && isModelUsageKind(row.kind)
-        ? resolveUsageModelDisplayName(catalog, row.provider)
+      displayNameOf && isModelUsageKind(row.kind)
+        ? displayNameOf(row.provider)
         : undefined;
     const providerEntry = {
       provider: row.provider,

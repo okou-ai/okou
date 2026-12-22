@@ -35,7 +35,6 @@ final class ConversationStore {
     confirmHistory: { [weak self] in self?.history = $0 },
     replacePending: { [weak self] in self?.pending = $0 },
     reconcileProjection: { [weak self] in self?.reconcileProjection() },
-    clearStopIssue: { [weak self] in self?.updateDelivery { $0.stopIssue = nil } },
     cancelRecoverySend: { [weak self] in self?.sendTask?.cancel() },
     report: { [weak self] in self?.report($0) })
 
@@ -382,9 +381,8 @@ final class ConversationStore {
         if let index = pending.firstIndex(where: { $0.id == message.id }) {
           pending[index].needsRetry = true
         }
-        let status = (error as? APIClientError)?.statusCode
         let failure: DeliveryFailure
-        if status.map({ (400..<500).contains($0) && ![408, 409].contains($0) }) == true {
+        if ChatRequestFailure.isRejected(error) {
           failure = .notSent(
             String(localized: "Message not sent. ") + ChatRequestFailure.message(for: error))
         } else {
@@ -406,19 +404,10 @@ final class ConversationStore {
     didSend()
   }
 
-  func stop() async {
-    guard stopTask == nil, !closed, !needsUpgrade, !Task.isCancelled,
-      let current = projection.currentValue.history, current.canStop
-    else { return }
-    updateDelivery { $0.stopIssue = nil }
-    let runEvents = Dictionary(
-      uniqueKeysWithValues: current.activeRunIDs.map { ($0, UUID().uuidString.lowercased()) })
-    let queuedRevocations = current.queuedEventIDs.map {
-      (eventID: $0, clientEventID: UUID().uuidString.lowercased())
-    }
-    let queuedEvents = Dictionary(
-      uniqueKeysWithValues: queuedRevocations.map { ($0.eventID, $0.clientEventID) })
-    projection.stopWork(runs: runEvents, queued: queuedEvents)
+  func stop(retrying: Bool = false) async {
+    guard stopTask == nil, !closed, !needsUpgrade, !Task.isCancelled else { return }
+    let events = projection.beginStop(retrying: retrying)
+    guard !events.isEmpty else { return }
     reconcileActivitySummary()
     reconcileProjection()
     let task = Task { [weak self] in
@@ -428,23 +417,18 @@ final class ConversationStore {
         didSettle()
       }
       do {
-        if !queuedRevocations.isEmpty {
-          try await commands.revoke(threadID: thread.id, events: queuedRevocations)
-          try Task.checkCancellation()
-          guard !closed else { return }
+        let failures = try await commands.stop(threadID: thread.id, events: events)
+        guard !closed, !Task.isCancelled else { return }
+        if let failure = failures.first {
+          projection.recordStopFailures(failures)
+          reconcileActivitySummary()
+          reconcileProjection()
+          report(failure.error)
         }
-        if !runEvents.isEmpty {
-          try await commands.interrupt(threadID: thread.id, events: runEvents)
-          try Task.checkCancellation()
-          guard !closed else { return }
-        }
-        await refresh()
-      } catch is CancellationError {
+        await refresh(waitForCurrent: true)
       } catch {
         guard !closed, !Task.isCancelled else { return }
-        updateDelivery { $0.stopIssue = String(localized: "Stopping has not been confirmed.") }
         report(error)
-        await refresh()
       }
     }
     lifecycleTasks.track(task)
@@ -571,11 +555,9 @@ extension ConversationStore {
       && history?.executionState.isActive != true
   }
 
-  /// Delivery state that views read: a send in flight, a Stop that was not
-  /// confirmed, the last failure, an upgrade requirement, and each pending message's failure.
+  /// A send in flight, the last failure, an upgrade requirement, and each pending message's failure.
   struct Delivery: Equatable {
     var isSending = false
-    var stopIssue: String?
     var error: String?
     var needsUpgrade = false
     var failures: [String: DeliveryFailure] = [:]
@@ -587,7 +569,7 @@ extension ConversationStore {
     }
   }
   var isSending: Bool { currentDelivery.isSending }
-  var stopIssue: String? { currentDelivery.stopIssue }
+  var stopIssue: String? { currentTranscript.stopIssue }
   var error: String? { currentDelivery.error }
   var needsUpgrade: Bool { currentDelivery.needsUpgrade }
   var deliveryFailures: [String: DeliveryFailure] { currentDelivery.failures }

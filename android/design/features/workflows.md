@@ -12,9 +12,10 @@ Expose scope filtering (`All`, `Only me`, `Workspace shared`) in the trailing
 
 - **Grouping:** In `All` scope (blank or searching), split matching workflows
   into two segmented groups—`Only me` above `Workspace shared`—omitting empty
-  groups. Show purpose, visibility, and trigger per row (specific trigger icon
-  for single triggers such as calendar or mail; generic workflow icon for
-  manual/mixed triggers, listing mixed types in the supporting line).
+  groups. Show purpose, visibility, and trigger per row (single-trigger icons:
+  schedule/calendar `event`, chat `chat_bubble`, Gmail `mail`, other events
+  `bolt`, loop `update`; generic `account_tree` for manual or mixed triggers,
+  listing mixed types in the supporting line).
 - **Fixed header & `New`:** Place a `>= 48dp` header row at the top of the
   `Workflows` body (`Only me`, `Workspace shared`, or `Workflows` while
   loading) with a trailing `New` `TextButton` aligned to the `16dp` outer edge

@@ -21,7 +21,7 @@ import {
 } from "../services/get-started-status.service";
 import { orgPlanCapabilities } from "../services/org-plan-entitlement-read.service";
 import { createErrorResponse } from "@okouai/api-contracts/contracts/errors";
-import { readConfiguredRewardCatalog } from "../services/reward-catalog";
+import { configuredRewardCatalog$ } from "../services/reward-catalog";
 import { settle } from "../utils";
 
 const FREE_PLAN_KEY = "limited-free-1";
@@ -64,7 +64,7 @@ const status$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "private, no-store");
   const identity = await get(taskIdentity$);
   signal.throwIfAborted();
-  const catalog = await settle(readConfiguredRewardCatalog());
+  const catalog = await settle(set(configuredRewardCatalog$, signal), signal);
   signal.throwIfAborted();
   if (!catalog.ok) {
     return createErrorResponse(

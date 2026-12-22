@@ -24,6 +24,12 @@ export const discordChatThreadRoutes = pgTable(
     chatThreadId: uuid("chat_thread_id").notNull(),
     /** Null until the first output materializes the native thread; DMs use their channel. */
     destinationChannelId: varchar("destination_channel_id", { length: 255 }),
+    /**
+     * The binding and destination whose Discord write access typing last
+     * confirmed, reusable until the deadline. Delivery never reads these.
+     */
+    typingAccessKey: text("typing_access_key"),
+    typingAccessUntil: timestamp("typing_access_until"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => {

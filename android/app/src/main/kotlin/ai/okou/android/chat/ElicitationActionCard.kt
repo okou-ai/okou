@@ -6,6 +6,7 @@ import ai.okou.android.R
 import ai.okou.android.connectors.MemberToolGrant
 import ai.okou.android.connectors.PermissionDuration
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.mail.R as MailR
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,6 +36,7 @@ internal fun ElicitationActionCard(
         ConversationUnavailableActionCard(modifier)
         return
     }
+    val questionLabels = chatAnswerLabels()
     val memberState = state.memberConfirmation
     val payload =
         when (memberState) {
@@ -44,6 +46,7 @@ internal fun ElicitationActionCard(
             else -> null
         }
     val grant = request.payload.grant
+    val approval = state.workspaceApproval
     val sending = entry == FollowupState.Sending
     val savedDecision =
         (memberState as? MemberConfirmationState.Answered)?.takeUnless {
@@ -55,19 +58,33 @@ internal fun ElicitationActionCard(
         null,
         modifier,
         testTag = "elicitation-action-card",
-        titleText = grant?.let { grantTitle(it) } ?: payload?.title,
+        titleText =
+            when {
+                grant != null -> grantTitle(grant)
+                approval != null && payload?.source == GmailMcp -> null
+                else -> payload?.title
+            },
     ) {
         val actionsEnabled = state.editor == null && entry.canSend && !state.isCheckingStatus
         if (grant != null) {
             ConversationActionText(stringResource(R.string.elicitation_grant_scope))
             if (showInput) GrantDuration(request, model, state, actionsEnabled)
+        } else if (approval != null && payload != null) {
+            WorkspaceApprovalSummary(payload, approval)
         } else if (payload != null) {
             payload.source?.let { ConversationActionText(it) }
             payload.toolContext?.let { ConversationActionText(it) }
             ConversationActionText(payload.message)
         }
         if (payload == null) {
-            MemberConfirmationStatus(request, model, state)
+            MemberConfirmationStatus(request, state)
+            return@ConversationActionCard
+        }
+        if (approval != null && showInput) {
+            if (!sending) ElicitationStatus(entry)
+            WorkspaceApprovalButtons(approval, state, actionsEnabled) {
+                model.chooseApproval(request, it, questionLabels)
+            }
             return@ConversationActionCard
         }
         val focus =
@@ -82,12 +99,6 @@ internal fun ElicitationActionCard(
         val choice = schema.inlineChoice
         val opensSheet = form && choice == null
         val answer = state.inlineDraft
-        val questionLabels =
-            ChatQuestionAnswerLabels(
-                yes = stringResource(R.string.elicitation_yes),
-                no = stringResource(R.string.elicitation_no),
-                skipped = stringResource(R.string.elicitation_skipped),
-            )
         if (grant == null && showInput && choice != null) {
             ElicitationActionField(
                 key = choice.key,
@@ -140,7 +151,7 @@ internal fun ElicitationActionCard(
                     ConversationActionButtons {
                         OkouActionButton(
                             label = if (notifyPending) sendingLabel else notifyLabel,
-                            onClick = { model.notifySavedDecision(request) },
+                            onClick = { model.notifySavedDecision(request, questionLabels) },
                             modifier = Modifier.focusRequester(focus.requester),
                             enabled = actionsEnabled,
                             layoutLabels = listOf(notifyLabel, sendingLabel),
@@ -158,8 +169,11 @@ internal fun ElicitationActionCard(
                         )
                     val declineLabel =
                         stringResource(
-                            if (form && grant == null) R.string.elicitation_decline_answer
-                            else R.string.elicitation_decline,
+                            when {
+                                grant != null -> MailR.string.mail_review_deny_send
+                                form -> R.string.elicitation_decline_answer
+                                else -> R.string.elicitation_decline
+                            },
                         )
                     val cancelLabel = stringResource(R.string.elicitation_cancel_request)
                     ConversationActionButtons {
@@ -189,7 +203,7 @@ internal fun ElicitationActionCard(
                         if (grant == null)
                             OkouActionButton(
                                 label = if (cancelPending) submittingLabel else cancelLabel,
-                                onClick = { model.cancelRequest(request) },
+                                onClick = { model.cancelRequest(request, questionLabels) },
                                 enabled = actionsEnabled,
                                 treatment = OkouActionTreatment.Text,
                                 layoutLabels = listOf(cancelLabel, submittingLabel),
@@ -203,8 +217,22 @@ internal fun ElicitationActionCard(
 }
 
 @Composable
-private fun grantTitle(grant: MemberToolGrant) =
-    stringResource(R.string.elicitation_grant_title, grant.slug, grant.toolName)
+internal fun chatAnswerLabels() =
+    ChatQuestionAnswerLabels(
+        yes = stringResource(R.string.elicitation_yes),
+        no = stringResource(R.string.elicitation_no),
+        skipped = stringResource(R.string.elicitation_skipped),
+        approved = stringResource(R.string.elicitation_decision_approved),
+        declined = stringResource(R.string.elicitation_decision_declined),
+    )
+
+@Composable
+private fun grantTitle(grant: MemberToolGrant): String {
+    val gmail = grant.slug.isGmailConnector()
+    val app = if (gmail) stringResource(MailR.string.mail_review_gmail) else grant.slug
+    val action = if (gmail) gmailActionName(grant.toolName) ?: grant.toolName else grant.toolName
+    return stringResource(R.string.elicitation_grant_title, action, app)
+}
 
 @Composable
 private fun GrantDuration(
@@ -227,19 +255,12 @@ private fun GrantDuration(
 @Composable
 private fun MemberConfirmationStatus(
     request: ElicitationActionRequest,
-    model: ElicitationActionModel,
     state: ElicitationCardState,
 ) {
     if (state.entry.isReceipt) {
         ElicitationStatus(state.entry)
     } else if (state.memberConfirmation == MemberConfirmationState.LoadFailed) {
         ConversationActionNote(ActionStatusNote(R.string.elicitation_load_failed))
-        ConversationActionButtons {
-            OkouActionButton(
-                label = stringResource(UiR.string.okou_retry),
-                onClick = { model.loadMemberConfirmation(request) },
-            )
-        }
     } else {
         ConversationActionSkeleton(
             readScope = request.receiptKey,

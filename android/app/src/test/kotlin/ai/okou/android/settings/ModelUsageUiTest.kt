@@ -14,7 +14,7 @@ import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.openChatListSettings
 import ai.okou.android.preferences.MemberPreferences
 import ai.okou.android.testPreferences
-import ai.okou.android.withTouchModeDisabled
+import ai.okou.android.withKeyboardInput
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
@@ -97,52 +97,67 @@ class ModelUsageUiTest {
         application.transport.close()
     }
 
-    private fun openModelUsage(keyboard: Boolean = false, beforeOpen: () -> Unit = {}) {
+    private fun text(label: String, substring: Boolean = false) =
+        compose.onNodeWithText(label, substring = substring)
+
+    private fun awaitText(
+        label: String,
+        substring: Boolean = false,
+        timeoutMillis: Long = 10_000,
+    ) = compose.waitUntilExactlyOneExists(hasText(label, substring = substring), timeoutMillis)
+
+    private fun recreate() = compose.activityRule.scenario.recreate()
+
+    private fun back() = compose.onNodeWithContentDescription("Back").performClick()
+
+    private fun openSettings() {
         compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
         compose.openChatListSettings()
-        compose.waitUntilExactlyOneExists(hasText("Model usage"), 10_000)
+    }
+
+    private fun openModelUsage(keyboard: Boolean = false, beforeOpen: () -> Unit = {}) {
+        openSettings()
+        awaitText("Model usage")
         beforeOpen()
-        val row = compose.onNodeWithText("Model usage").performScrollTo()
+        val row = text("Model usage").performScrollTo()
         if (keyboard) {
             row.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             row.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
         } else {
             row.performClick()
         }
-        compose.waitUntilExactlyOneExists(hasText("170K"), 10_000)
+        awaitText("170K")
     }
 
     @Test
     fun modelUsageRowIsHiddenWhenFeatureSwitchIsDisabled() {
         app.fixture.enabledFeatureSwitches = emptyList()
-        compose.activityRule.scenario.recreate()
-        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
-        compose.openChatListSettings()
-        compose.waitUntilExactlyOneExists(hasText("Model accounts"), 10_000)
-        compose.onNodeWithText("Model usage").assertDoesNotExist()
+        recreate()
+        openSettings()
+        awaitText("Model accounts")
+        text("Model usage").assertDoesNotExist()
         assertTrue(app.fixture.modelUsageReads.isEmpty())
     }
 
     @Test
     fun navigateToModelUsageUsesMemberTimezoneSwitchesRangesAndRestoresKeyboardFocus() =
-        withTouchModeDisabled {
-            compose.activityRule.scenario.recreate()
+        compose.withKeyboardInput {
             openModelUsage(keyboard = true)
             assertEquals(listOf("today" to "Asia/Tokyo"), app.fixture.modelUsageReads.toList())
-            compose.onNodeWithText("Total tokens").assertIsDisplayed()
-            compose.onNodeWithText("170K").assertIsDisplayed()
-            compose.onNodeWithText("Cache hit rate").assertIsDisplayed()
-            compose.onNodeWithText("65.5%").assertIsDisplayed()
-            compose.onNodeWithText("Claude Sonnet 4").performScrollTo().assertIsDisplayed()
-            compose.onNodeWithText("GPT-5.4").performScrollTo().assertIsDisplayed()
+            text("Total tokens").assertIsDisplayed()
+            text("170K").assertIsDisplayed()
+            text("Cache hit rate").assertIsDisplayed()
+            text("65.5%").assertIsDisplayed()
+            text("Claude Sonnet 4").performScrollTo().assertIsDisplayed()
+            text("GPT-5.4").performScrollTo().assertIsDisplayed()
 
-            compose.onNodeWithText("Last 7 days").performScrollTo().performClick()
+            text("Last 7 days").performScrollTo().performClick()
             compose.waitUntil(10_000) {
                 app.fixture.modelUsageReads.any { it == ("7d" to "Asia/Tokyo") }
             }
-            compose.onNodeWithText("Last 7 days").assertIsSelected()
+            text("Last 7 days").assertIsSelected()
 
-            compose.onNodeWithContentDescription("Back").performClick()
+            back()
             compose.waitUntilExactlyOneExists(hasText("Model usage") and isFocused(), 10_000)
         }
 
@@ -150,11 +165,8 @@ class ModelUsageUiTest {
     fun rejectedTimezoneKeepsTodaysTokyoUsageWithoutReloading() {
         openUsageDuringTimezoneSave { throw ApiFailure.Http(400, "BAD_REQUEST", null, null) }
 
-        compose.waitUntilExactlyOneExists(
-            hasText(app.getString(SettingsR.string.settings_timezone_save_failed)),
-            10_000,
-        )
-        compose.onNodeWithText("170K").assertIsDisplayed()
+        awaitText(app.getString(SettingsR.string.settings_timezone_save_failed))
+        text("170K").assertIsDisplayed()
         assertEquals(listOf("today" to "Asia/Tokyo"), app.fixture.modelUsageReads.toList())
     }
 
@@ -172,11 +184,8 @@ class ModelUsageUiTest {
         }
         assertLosAngelesReload()
 
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.waitUntilExactlyOneExists(
-            hasText(app.getString(SettingsR.string.settings_timezone_schedule_update_failed)),
-            10_000,
-        )
+        back()
+        awaitText(app.getString(SettingsR.string.settings_timezone_schedule_update_failed))
     }
 
     private fun openUsageDuringTimezoneSave(
@@ -209,7 +218,7 @@ class ModelUsageUiTest {
     private fun assertLosAngelesReload() {
         compose.waitForIdle()
         compose.waitUntil(10_000) { app.fixture.modelUsageReads.size >= 2 }
-        compose.waitUntilExactlyOneExists(hasText("170K"), 10_000)
+        awaitText("170K")
         assertEquals(
             listOf("today" to "Asia/Tokyo", "today" to "America/Los_Angeles"),
             app.fixture.modelUsageReads.toList(),
@@ -218,21 +227,20 @@ class ModelUsageUiTest {
 
     @Test
     fun chartKeyboardSelectionShowsInlineDetailStripAndModelRowHighlights() =
-        withTouchModeDisabled {
-            compose.activityRule.scenario.recreate()
+        compose.withKeyboardInput {
             openModelUsage(keyboard = true)
             val chart = compose.onNodeWithContentDescription("Today: 170K tokens").performScrollTo()
             chart.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             chart.performKeyInput { pressKey(Key.DirectionRight) }
 
-            compose.waitUntilExactlyOneExists(hasText("09:00"), 5_000)
-            compose.onNodeWithText("90K tokens", substring = true).assertIsDisplayed()
+            awaitText("09:00", timeoutMillis = 5_000)
+            text("90K tokens", substring = true).assertIsDisplayed()
 
             // Closing the detail strip via keyboard returns focus to the chart.
             val close = compose.onNodeWithContentDescription("Close")
             close.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             close.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
-            compose.onNodeWithText("09:00").assertDoesNotExist()
+            text("09:00").assertDoesNotExist()
             compose.onNodeWithContentDescription("Today: 170K tokens").assertIsFocused()
 
             // Escape while focused inside the detail strip also dismisses and returns focus to the
@@ -240,14 +248,14 @@ class ModelUsageUiTest {
             compose.onNodeWithContentDescription("Today: 170K tokens").performKeyInput {
                 pressKey(Key.DirectionRight)
             }
-            compose.waitUntilExactlyOneExists(hasText("09:00"), 5_000)
+            awaitText("09:00", timeoutMillis = 5_000)
             val closeAgain = compose.onNodeWithContentDescription("Close")
             closeAgain.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
             closeAgain.assertIsFocused().performKeyInput { pressKey(Key.Escape) }
-            compose.onNodeWithText("09:00").assertDoesNotExist()
+            text("09:00").assertDoesNotExist()
             compose.onNodeWithContentDescription("Today: 170K tokens").assertIsFocused()
 
-            val claudeRow = compose.onNodeWithText("Claude Sonnet 4").performScrollTo()
+            val claudeRow = text("Claude Sonnet 4").performScrollTo()
             claudeRow.performClick()
             claudeRow.assertIsSelected()
             claudeRow.performClick()
@@ -257,80 +265,67 @@ class ModelUsageUiTest {
     fun http404AutoExitsToOverviewAndHidesModelUsageRow() {
         openModelUsage()
         app.fixture.modelUsageStatus = 404
-        compose.onNodeWithText("Yesterday").performScrollTo().performClick()
-        compose.waitUntilExactlyOneExists(hasText("Default model"), 10_000)
-        compose.onNodeWithText("Model usage").assertDoesNotExist()
+        text("Yesterday").performScrollTo().performClick()
+        awaitText("Default model")
+        text("Model usage").assertDoesNotExist()
     }
 
     @Test
     fun emptyBillingPeriodShowsDistinctEmptyMessage() {
         app.fixture.modelUsageEmptyBillingPeriod = true
         openModelUsage()
-        compose.onNodeWithText("Billing period").performScrollTo().performClick()
-        compose.waitUntilExactlyOneExists(
-            hasText("No active billing period for subscription token usage."),
-            10_000,
-        )
-        compose.onNodeWithText("By model").assertDoesNotExist()
+        text("Billing period").performScrollTo().performClick()
+        awaitText("No active billing period for subscription token usage.")
+        text("By model").assertDoesNotExist()
     }
 
     @Test
-    fun recreatingActivityPreservesSelectedRangeWhileClosingSettingsResetsToToday() {
-        openModelUsage()
-        compose.onNodeWithText("Last 7 days").performScrollTo().performClick()
-        compose.waitUntil(10_000) {
-            app.fixture.modelUsageReads.any { it == ("7d" to "Asia/Tokyo") }
-        }
-        compose.onNodeWithText("Last 7 days").assertIsSelected()
-
-        // Configuration change recreation keeps the user's selected range on Model usage.
-        compose.activityRule.scenario.recreate()
-        compose.waitUntilExactlyOneExists(hasText("Last 7 days"), 10_000)
-        compose.onNodeWithText("Last 7 days").assertIsSelected()
-
-        // Genuinely leaving Settings resets the selected range back to Today on next visit.
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.waitUntilExactlyOneExists(hasText("Default model"), 10_000)
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
-        compose.openChatListSettings()
-        compose.waitUntilExactlyOneExists(hasText("Model usage"), 10_000)
-        compose.onNodeWithText("Model usage").performScrollTo().performClick()
-        compose.waitUntilExactlyOneExists(hasText("Today"), 10_000)
-        compose.onNodeWithText("Today").assertIsSelected()
-    }
+    fun recreatingActivityPreservesSelectedRangeWhileClosingSettingsResetsToToday() =
+        assertRangeSurvivesRecreateAndResetsOnExit(
+            section = "Model usage",
+            open = { openModelUsage() },
+            selectLast7Days = {
+                text("Last 7 days").performScrollTo().performClick()
+                compose.waitUntil(10_000) {
+                    app.fixture.modelUsageReads.any { it == ("7d" to "Asia/Tokyo") }
+                }
+                text("Last 7 days").assertIsSelected()
+            },
+            awaitRecreated = { awaitText("Last 7 days") },
+            overviewAnchor = "Default model",
+            awaitReopened = { awaitText("Today") },
+        )
 
     @Test
     fun creditBalanceAndUsageOpenFromOverviewAndMemberBalancesReturnsToBalance() {
-        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
-        compose.openChatListSettings()
-        compose.waitUntilExactlyOneExists(hasText("Credit balance"), 10_000)
-        compose.onNodeWithText("Credit usage").assertIsDisplayed()
+        openSettings()
+        awaitText("Credit balance")
+        text("Credit usage").assertIsDisplayed()
 
         // Open Credit balance -> verify read-only cards and Member balances child route.
-        compose.onNodeWithText("Credit balance").performClick()
-        compose.waitUntilExactlyOneExists(hasText("860", substring = true), 10_000)
-        compose.waitUntilExactlyOneExists(hasText("2,400", substring = true), 10_000)
-        compose.waitUntilExactlyOneExists(hasText("Member balances"), 10_000)
+        text("Credit balance").performClick()
+        awaitText("860", substring = true)
+        awaitText("2,400", substring = true)
+        awaitText("Member balances")
 
-        compose.onNodeWithText("Member balances").performScrollTo().performClick()
-        compose.waitUntilExactlyOneExists(hasText("Alex Chen", substring = true), 10_000)
-        compose.onNodeWithText("Sam Patel", substring = true).performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("No active usage pack credits").performScrollTo().assertIsDisplayed()
+        text("Member balances").performScrollTo().performClick()
+        awaitText("Alex Chen", substring = true)
+        text("Sam Patel", substring = true).performScrollTo().assertIsDisplayed()
+        text("No active usage pack credits").performScrollTo().assertIsDisplayed()
 
         // Back from Member balances returns to Credit balance.
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.waitUntilExactlyOneExists(hasText("860", substring = true), 10_000)
-        compose.waitUntilExactlyOneExists(hasText("2,400", substring = true), 10_000)
+        back()
+        awaitText("860", substring = true)
+        awaitText("2,400", substring = true)
 
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.waitUntilExactlyOneExists(hasText("Credit usage"), 10_000)
-        compose.onNodeWithText("Credit usage").performClick()
-        compose.waitUntilExactlyOneExists(hasText("Quarterly forecast", substring = true), 10_000)
-        compose.onNodeWithText("Team usage").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.waitUntilExactlyOneExists(hasText("Credit balance"), 10_000)
-        compose.onNodeWithText("Credit usage").assertIsDisplayed()
+        back()
+        awaitText("Credit usage")
+        text("Credit usage").performClick()
+        awaitText("Quarterly forecast", substring = true)
+        text("Team usage").assertIsDisplayed()
+        back()
+        awaitText("Credit balance")
+        text("Credit usage").assertIsDisplayed()
     }
 
     @Test
@@ -340,87 +335,97 @@ class ModelUsageUiTest {
         }
         compose.waitUntilExactlyOneExists(hasTestTag("chat_$CHAT_PERSONAL"), 10_000)
         compose.openChatListSettings()
-        compose.waitUntilExactlyOneExists(hasText("Credit balance"), 10_000)
-        compose.onNodeWithText("Credit balance").performClick()
-        compose.waitUntilExactlyOneExists(hasText("860", substring = true), 10_000)
-        compose.waitUntilExactlyOneExists(hasText("2,400", substring = true), 10_000)
+        awaitText("Credit balance")
+        text("Credit balance").performClick()
+        awaitText("860", substring = true)
+        awaitText("2,400", substring = true)
         compose.waitUntil(10_000) { app.orgMembersCompleted.get() >= 1 }
         compose.waitForIdle()
-        compose.onNodeWithText("Member balances").assertDoesNotExist()
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.waitUntilExactlyOneExists(hasText("Credit usage"), 10_000)
+        text("Member balances").assertDoesNotExist()
+        back()
+        awaitText("Credit usage")
 
         // Verify fail-closed feedback when Open chat targets a missing thread.
         app.fixture.creditUsageRecordResponse = { _, _, page, pageSize ->
             """{"period":null,"rows":[{"threadId":"missing-thread-id","title":"Deleted sprint","credits":42.0,"tokens":1000,"breakdown":[{"kind":"model","credits":42.0,"providers":[{"provider":"gpt-5","displayName":"GPT-5","credits":42.0,"usageKinds":[{"kind":"model","credits":42.0}]}]}],"member":null,"lastActivityAt":"2026-12-13T10:00:00Z"},{"threadId":"$CHAT_PERSONAL","title":"Quarterly forecast","credits":120.5,"tokens":45000,"breakdown":[{"kind":"model","credits":120.5,"providers":[{"provider":"claude-sonnet-4","displayName":"Claude Sonnet 4","credits":120.5,"usageKinds":[{"kind":"model","credits":120.5}]}]}],"member":null,"lastActivityAt":"2026-12-13T09:00:00Z"}],"totalCredits":162.5,"pagination":{"page":$page,"pageSize":$pageSize,"total":2}}"""
         }
-        compose.onNodeWithText("Credit usage").performClick()
-        compose.waitUntilExactlyOneExists(hasText("Deleted sprint", substring = true), 10_000)
-        compose.onNodeWithText("Deleted sprint", substring = true).performScrollTo().performClick()
-        compose.waitUntilExactlyOneExists(hasText("Open chat"), 10_000)
-        compose.onNodeWithText("Open chat").performClick()
-        compose.waitUntilExactlyOneExists(
-            hasText("This conversation was deleted or is unavailable."),
-            10_000,
-        )
+        text("Credit usage").performClick()
+        awaitText("Deleted sprint", substring = true)
+        text("Deleted sprint", substring = true).performScrollTo().performClick()
+        awaitText("Open chat")
+        text("Open chat").performClick()
+        awaitText("This conversation was deleted or is unavailable.")
 
         // Verify accessible thread closes Settings into the conversation.
-        compose
-            .onNodeWithText("Quarterly forecast", substring = true)
-            .performScrollTo()
-            .performClick()
-        compose.waitUntilExactlyOneExists(hasText("Open chat"), 10_000)
-        compose.onNodeWithText("Open chat").performClick()
-        compose.waitUntilExactlyOneExists(hasText("Personal chat"), 10_000)
+        text("Quarterly forecast", substring = true).performScrollTo().performClick()
+        awaitText("Open chat")
+        text("Open chat").performClick()
+        awaitText("Personal chat")
     }
 
     @Test
     fun adminRevocationExitsMemberBalancesBackToCreditBalance() {
-        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
-        compose.openChatListSettings()
-        compose.waitUntilExactlyOneExists(hasText("Credit balance"), 10_000)
-        compose.onNodeWithText("Credit balance").performClick()
-        compose.waitUntilExactlyOneExists(hasText("860", substring = true), 10_000)
-        compose.waitUntilExactlyOneExists(hasText("2,400", substring = true), 10_000)
-        compose.waitUntilExactlyOneExists(hasText("Member balances"), 10_000)
-        compose.onNodeWithText("Member balances").performScrollTo().performClick()
-        compose.waitUntilExactlyOneExists(hasText("Alex Chen", substring = true), 10_000)
+        openSettings()
+        awaitText("Credit balance")
+        text("Credit balance").performClick()
+        awaitText("860", substring = true)
+        awaitText("2,400", substring = true)
+        awaitText("Member balances")
+        text("Member balances").performScrollTo().performClick()
+        awaitText("Alex Chen", substring = true)
 
         // Revoke admin access and trigger foreground refresh via activity recreation.
         app.testAuth.available = listOf(WorkspaceMembership("org-a", "Workspace A", "org:member"))
         app.fixture.orgMembersStatus = 403
-        compose.activityRule.scenario.recreate()
-        compose.waitUntilExactlyOneExists(hasText("Personal usage pack"), 10_000)
-        compose.onNodeWithText("Workspace balance").assertDoesNotExist()
-        compose.onNodeWithText("Member balances").assertDoesNotExist()
+        recreate()
+        awaitText("Personal usage pack")
+        text("Workspace balance").assertDoesNotExist()
+        text("Member balances").assertDoesNotExist()
     }
 
     @Test
-    fun creditUsagePreservesSelectedRangeAcrossConfigurationChangeAndResetsAfterLeavingSettings() {
-        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
-        compose.openChatListSettings()
-        compose.waitUntilExactlyOneExists(hasText("Credit usage"), 10_000)
-        compose.onNodeWithText("Credit usage").performClick()
-        compose.waitUntilExactlyOneExists(hasText("Quarterly forecast", substring = true), 10_000)
+    fun creditUsagePreservesSelectedRangeAcrossConfigurationChangeAndResetsAfterLeavingSettings() =
+        assertRangeSurvivesRecreateAndResetsOnExit(
+            section = "Credit usage",
+            open = {
+                openSettings()
+                awaitText("Credit usage")
+                text("Credit usage").performClick()
+                awaitText("Quarterly forecast", substring = true)
+            },
+            selectLast7Days = {
+                text("Last 7 days").performClick()
+                compose.waitForIdle()
+            },
+            awaitRecreated = { awaitText("Quarterly forecast", substring = true) },
+            overviewAnchor = "Credit usage",
+            awaitReopened = { awaitText("Quarterly forecast", substring = true) },
+        )
 
-        compose.onNodeWithText("Last 7 days").performClick()
-        compose.waitForIdle()
+    private fun assertRangeSurvivesRecreateAndResetsOnExit(
+        section: String,
+        open: () -> Unit,
+        selectLast7Days: () -> Unit,
+        awaitRecreated: () -> Unit,
+        overviewAnchor: String,
+        awaitReopened: () -> Unit,
+    ) {
+        open()
+        selectLast7Days()
 
-        // Activity recreation (configuration change) keeps the active Credit usage range.
-        compose.activityRule.scenario.recreate()
-        compose.waitUntilExactlyOneExists(hasText("Quarterly forecast", substring = true), 10_000)
-        compose.onNodeWithText("Last 7 days").assertIsSelected()
+        // Configuration change recreation keeps the user's selected range.
+        recreate()
+        awaitRecreated()
+        text("Last 7 days").assertIsSelected()
 
-        // Leaving Settings completely resets the selected range back to Today on next visit.
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.waitUntilExactlyOneExists(hasText("Credit usage"), 10_000)
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.waitUntilExactlyOneExists(hasContentDescription("Settings"), 10_000)
-
-        compose.openChatListSettings()
-        compose.waitUntilExactlyOneExists(hasText("Credit usage"), 10_000)
-        compose.onNodeWithText("Credit usage").performClick()
-        compose.waitUntilExactlyOneExists(hasText("Quarterly forecast", substring = true), 10_000)
-        compose.onNodeWithText("Today").assertIsSelected()
+        // Genuinely leaving Settings resets the selected range back to Today on next visit.
+        back()
+        awaitText(overviewAnchor)
+        back()
+        openSettings()
+        awaitText(section)
+        text(section).performScrollTo().performClick()
+        awaitReopened()
+        text("Today").assertIsSelected()
     }
 }

@@ -6,7 +6,7 @@ import { chatThreadMarkReadContract } from "@okouai/api-contracts/contracts/chat
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { pathParamsOf, queryOf } from "../context/request";
-import { publishChatThreadReadCursorUpdatedSafely } from "../external/realtime";
+import { publishChatThreadReadCursorUpdatedSafely$ } from "../external/realtime";
 import { badRequestMessage, notFound } from "../../lib/error";
 import {
   advanceChatThreadReadCursors$,
@@ -70,7 +70,8 @@ const markReadInner$ = command(async ({ get, set }, signal: AbortSignal) => {
       "sync_push_badge",
       set(synchronizeUserPushBadge$, userId, new AbortController().signal),
     );
-    await publishChatThreadReadCursorUpdatedSafely(
+    await set(
+      publishChatThreadReadCursorUpdatedSafely$,
       { userId, orgId },
       { threadId, lastReadAt },
     );

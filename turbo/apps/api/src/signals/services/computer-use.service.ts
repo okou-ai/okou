@@ -58,10 +58,10 @@ import {
 } from "../external/clerk";
 import { db$, writeDb$ } from "../external/db";
 import {
-  computerUseHostPresence,
+  computerUseHostPresence$,
   type HostAvailability,
-  publishComputerUseAccessChangedSafely,
-  publishMemberSignal,
+  publishComputerUseAccessChangedSafely$,
+  publishMemberSignal$,
 } from "../external/realtime";
 import { settle, settleIncludingAbort } from "../utils";
 import { remoteConnectionAuditSql } from "./audit-event-sql";
@@ -350,7 +350,7 @@ export const computerUseHostAvailability$ = command(
       });
     const result = await settleIncludingAbort(async () => {
       const presence = await settle(
-        computerUseHostPresence(host, signal),
+        set(computerUseHostPresence$, host, signal),
         signal,
       );
       span.setAttribute(
@@ -397,12 +397,17 @@ function providerUnavailableException(
   });
 }
 
-async function publishComputerUseHostsChanged(owner: {
-  readonly userId: string;
-  readonly orgId: string;
-}): Promise<void> {
-  await publishMemberSignal(owner, COMPUTER_USE_HOSTS_CHANGED_TOPIC);
-}
+const publishComputerUseHostsChanged$ = command(
+  async (
+    { set },
+    owner: {
+      readonly userId: string;
+      readonly orgId: string;
+    },
+  ): Promise<void> => {
+    await set(publishMemberSignal$, owner, COMPUTER_USE_HOSTS_CHANGED_TOPIC);
+  },
+);
 
 function serializeHost(
   row: ComputerUseHostRow,
@@ -725,7 +730,7 @@ export const startComputerUseHost$ = command(
     if (host.status !== "registered") {
       return host;
     }
-    await publishComputerUseHostsChanged(params);
+    await set(publishComputerUseHostsChanged$, params);
     signal.throwIfAborted();
     return {
       status: "started",
@@ -792,7 +797,7 @@ export const enrollNodeComputerUseHost$ = command(
       return host;
     }
     await set(clearHostShares$, host.id, signal);
-    await publishComputerUseHostsChanged(params);
+    await set(publishComputerUseHostsChanged$, params);
     signal.throwIfAborted();
     return {
       status: "enrolled",
@@ -919,7 +924,7 @@ export const startNodeComputerUseHost$ = command(
     if (!supportedCapabilities.includes(REMOTE_SHARE_CAPABILITY)) {
       await set(clearHostShares$, host.id, signal);
     }
-    await publishComputerUseHostsChanged(params);
+    await set(publishComputerUseHostsChanged$, params);
     signal.throwIfAborted();
     return {
       status: "started",
@@ -988,14 +993,14 @@ export const revokeNodeComputerUseHost$ = command(
       return { status: "invalid_connection" };
     }
     await set(clearHostShares$, revoked.id, signal);
-    publishComputerUseAccessChangedSafely({
+    set(publishComputerUseAccessChangedSafely$, {
       userId: revoked.userId,
       orgId: revoked.orgId,
       hostId: revoked.id,
       supportedCapabilities: revoked.supportedCapabilities,
       connectionGeneration: Math.max(0, revoked.connectionGeneration - 1),
     });
-    await publishComputerUseHostsChanged(revoked);
+    await set(publishComputerUseHostsChanged$, revoked);
     signal.throwIfAborted();
     return { status: "stopped", hostId: revoked.id };
   },
@@ -1287,7 +1292,7 @@ export const syncComputerUseHostState$ = command(
       );
     signal.throwIfAborted();
     if ((updated.rowCount ?? 0) > 0) {
-      await publishComputerUseHostsChanged(host);
+      await set(publishComputerUseHostsChanged$, host);
       signal.throwIfAborted();
     }
     return { status: "ok", hostId: host.id };
@@ -1328,7 +1333,7 @@ export const stopComputerUseHost$ = command(
     if (!stopped) {
       return { status: "invalid_connection" };
     }
-    await publishComputerUseHostsChanged(host);
+    await set(publishComputerUseHostsChanged$, host);
     signal.throwIfAborted();
     return { status: "stopped", hostId: stopped.id };
   },
@@ -1358,9 +1363,9 @@ function ownedHostsCondition(params: {
  * - Old web App -> API: pages from before the per-host detail route read
  *   list `status` for presence. Gate: `web-client-compatibility.json`
  *   excludes those builds.
- * - iOS -> API: `ChatComputerHost` decodes `status` from
- *   `/api/remotes/overview` as required. Gate: iOS stops decoding it and
- *   `ios-client-compatibility.json` excludes builds that still do.
+ * - iOS -> API: installed builds still require `status` on
+ *   `/api/remotes/overview`. Gate: `ios-client-compatibility.json` excludes
+ *   builds whose ChatComputerHost decoder requires the field.
  * Remove this and `status` from the list contract once both gates pass.
  */
 function registeredAvailability(host: ComputerUseHostRow): HostAvailability {

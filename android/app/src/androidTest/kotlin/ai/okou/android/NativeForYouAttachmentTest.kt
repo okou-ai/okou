@@ -1,7 +1,6 @@
 package ai.okou.android
 
 import ai.okou.android.auth.WorkspaceIdentity
-import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.core.media.R as MediaR
 import android.graphics.Rect
@@ -23,23 +22,10 @@ class NativeForYouAttachmentTest {
     @Test
     fun uploadedDirectionImageLoadsItsThumbnailAndPreviewWithoutAStagedFile() =
         runNativeCase("native-for-you-attachment-failure.png") {
-            val directory = tempCacheDir("for-you-image-")
             val auth = preserveAuth()
-            val oldChats = app.chatService
-            val oldComposer = app.composerService
-            val oldForYou = app.forYouService
-            val oldJournal = app.journalStore
-            onCleanup {
-                app.chatService = oldChats
-                app.composerService = oldComposer
-                app.forYouService = oldForYou
-                app.journalStore = oldJournal
-            }
             preserveAppState()
-            val fixture = ForYouApiFixture()
-            onCleanup { fixture.close() }
-            val journal = ComposerJournalStore(app, directory)
-            onCleanup { runBlocking { journal.close() } }
+            val fixture = autoClose(ForYouApiFixture())
+            val journal = createJournal("for-you-image-")
             val gallery = ChatImageGalleryFixture(fixture.composer.chats)
             gallery.install(includeHistory = false)
             val identity = WorkspaceIdentity(BuildConfig.API_ORIGIN, "user-a", "session-a", "org-a")
@@ -52,10 +38,10 @@ class NativeForYouAttachmentTest {
                 )
             }
             keys.forEach { check(journal.attachmentDirectory(identity).resolve(it).delete()) }
-            app.chatService = fixture.composer.service
-            app.composerService = fixture.composer.service
-            app.forYouService = fixture.service
-            app.journalStore = journal
+            replace(app::chatService, fixture.composer.service)
+            replace(app::composerService, fixture.composer.service)
+            replace(app::forYouService, fixture.service)
+            replace(app::journalStore, journal)
             auth.state.value = testAuthenticationState()
             val scenario =
                 launchMainAndTrackReadyJobs(
@@ -118,7 +104,7 @@ class NativeForYouAttachmentTest {
                         "ime=$lastIme; tappedBounds=$tappedBounds"
                 }
             }
-            fun editor() = device.findObject(app.pkgSelector().clazz("android.widget.EditText"))
+            fun currentEditor() = device.findObject(editText())
             fun tapAttachmentAboveIme(filename: String) {
                 val selector = app.pkgDesc(filename)
                 var lastEditorBounds: Rect? = null
@@ -130,7 +116,7 @@ class NativeForYouAttachmentTest {
                         if (top == null || !ime.windowVisible) return@waitCondition false
                         clearAccessibilityCache()
                         try {
-                            val editBounds = editor()?.visibleBounds
+                            val editBounds = currentEditor()?.visibleBounds
                             lastEditorBounds = editBounds
                             val attachment = findObject(selector)
                             val attachmentBounds = attachment?.visibleBounds
@@ -163,7 +149,8 @@ class NativeForYouAttachmentTest {
             text(R.string.for_you).click()
             text(R.string.for_you_write).click()
             await("The uploaded draft and remote thumbnail are visible") {
-                editor()?.text == gallery.draftText && gallery.first in gallery.thumbnailReads
+                currentEditor()?.text == gallery.draftText &&
+                    gallery.first in gallery.thumbnailReads
             }
             tapAttachmentAboveIme(gallery.first)
             await("The uploaded image preview is displayed") {
@@ -175,7 +162,8 @@ class NativeForYouAttachmentTest {
             }
             assertTrue(device.pressBack())
             await("Returning from the preview preserves the direction draft and attachment") {
-                editor()?.text == gallery.draftText && device.hasObject(app.pkgDesc(gallery.first))
+                currentEditor()?.text == gallery.draftText &&
+                    device.hasObject(app.pkgDesc(gallery.first))
             }
             assertTrue(fixture.composer.inputs.isEmpty())
         }

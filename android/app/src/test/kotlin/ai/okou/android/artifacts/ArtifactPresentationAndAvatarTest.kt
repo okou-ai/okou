@@ -83,7 +83,6 @@ class ArtifactPresentationAndAvatarTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
 
-    private val hasLiveRegion = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
     private val noLiveRegion = SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion)
     private val politeLiveRegion =
         SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
@@ -232,29 +231,6 @@ class ArtifactPresentationAndAvatarTest {
             env.lifecycle.setLifecycle(Lifecycle.State.RESUMED)
             moreActions.assertIsFocused()
         }
-
-    @Test
-    fun presentationStartupPlaceholderStaysBlankBeforeLoadingAndRespectsInteractivity() {
-        val loading = mutableStateOf(false)
-        val interactive = mutableStateOf(true)
-        compose.setContent {
-            CompositionLocalProvider(LocalDestinationInteractive provides interactive.value) {
-                OkouTheme(false) {
-                    ArtifactStartupPlaceholder(
-                        ArtifactPreviewMode.Presentation,
-                        loading.value,
-                        Modifier.fillMaxSize(),
-                    )
-                }
-            }
-        }
-        val loadingNode = compose.onNodeWithTag("artifact_preview_loading")
-        loadingNode.assertDoesNotExist()
-        compose.runOnIdle { loading.value = true }
-        loadingNode.assertIsDisplayed().assert(hasLiveRegion)
-        compose.runOnIdle { interactive.value = false }
-        loadingNode.assertIsDisplayed().assert(noLiveRegion)
-    }
 
     @Test
     fun presentationViewerNeighborDefersLoadingAnnouncementUntilDelay() {

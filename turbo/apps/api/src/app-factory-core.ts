@@ -371,17 +371,12 @@ interface RequestLifecycleTiming {
   handlerFailed: boolean;
 }
 
-function recordAxiomRequest(
+function recordRequestLifecycle(
   context: Context,
   timing: RequestLifecycleTiming,
-  lifecycle?: WaitUntilLifecycleResult,
+  lifecycle: WaitUntilLifecycleResult,
 ): Promise<void> | undefined {
   const ingested = safeSync(() => {
-    if (!lifecycle) {
-      return ingestToAxiom(getDatasetName("request-log"), [
-        axiomRequestLogEvent(context, timing.startedAt),
-      ]);
-    }
     const { tasks, failureCount } = lifecycle;
     const lifecycleTimeMs = Math.max(
       0,
@@ -506,13 +501,6 @@ export function createAppWithRoutes({
         if (!result.ok) {
           throw result.error;
         }
-        // Workers emit an invocation log even when the handler fails.
-        if (!currentRequestRuntime()) {
-          const flush = recordAxiomRequest(c, timing);
-          if (flush) {
-            waitUntil("flush_request_log", flush);
-          }
-        }
       },
       (task) => {
         ingestToAxiom(getDatasetName("web-logs"), [
@@ -527,7 +515,7 @@ export function createAppWithRoutes({
         ]);
       },
       (result) => {
-        return recordAxiomRequest(c, timing, result);
+        return recordRequestLifecycle(c, timing, result);
       },
     );
   });

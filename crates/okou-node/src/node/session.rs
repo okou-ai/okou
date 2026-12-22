@@ -184,7 +184,6 @@ pub(super) async fn reject(stream: &mut TunnelStream, code: &str, message: &str)
     format!("rejected: {code}")
 }
 
-// Sandbox and stand-alone test endpoints have no host presence channel.
 async fn serve_session(
     ctx: Arc<NodeContext>,
     kind: LinkKind,
@@ -214,7 +213,7 @@ async fn serve_session(
         Ok(claims) => claims,
         Err(err) => return reject_session(&mut control, err.code(), &err.to_string()).await,
     };
-    // TCP streams select a publisher independently. Agent and legacy exact
+    // TCP streams select a publisher independently. Agent and Context
     // sessions still end when their original publisher withdraws.
     let mut publisher = None;
     let kind = match kind {
@@ -222,6 +221,9 @@ async fn serve_session(
             let Some(services) = ctx.thread_services.get() else {
                 return reject_session(&mut control, "policy_denied", "Thread unavailable").await;
             };
+            if !services.attached() {
+                return reject_session(&mut control, "unauthorized", "Presence offline").await;
+            }
             if claims.service.is_none() {
                 publisher = services.exact(&claims);
                 if publisher.is_none() {
@@ -331,6 +333,7 @@ async fn serve_session(
         } else {
             Vec::new()
         },
+        chrome_tab_group_title: policy.claims().allows(super::ticket::SCOPE_CHROME),
         services,
         session_http: true,
         stream_grants: policy.claims().owner && policy.claims().access_version.is_some(),

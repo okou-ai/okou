@@ -1,4 +1,5 @@
-import { i18n } from "../../i18n/index.ts";
+import type { TFunction } from "i18next";
+import { gmailActionName, isGmail } from "./google-approval-copy.ts";
 import { useTranslation } from "react-i18next";
 import { useGet, useLoadable } from "ccstate-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@okouai/ui";
@@ -15,34 +16,6 @@ import { connectorCatalogIcon } from "./components/settings/connector-icons.tsx"
 const GENERIC_POLICY_MESSAGE =
   "This agent needs your permission to read content from outside its approved list based on your organization's policy. Do you want to allow this?";
 
-export function gmailToolTitle(tool: string) {
-  switch (tool) {
-    case "create_draft": {
-      return i18n.t(($) => {
-        return $.chat.elicitation.gmail.createDraft;
-      });
-    }
-    case "search_threads": {
-      return i18n.t(($) => {
-        return $.chat.elicitation.gmail.searchEmails;
-      });
-    }
-    case "get_thread": {
-      return i18n.t(($) => {
-        return $.chat.elicitation.gmail.readConversation;
-      });
-    }
-    case "get_message": {
-      return i18n.t(($) => {
-        return $.chat.elicitation.gmail.readEmail;
-      });
-    }
-    default: {
-      return undefined;
-    }
-  }
-}
-
 // Keep quoted subjects and draft previews intact. The decision buttons
 // already ask the provider's closing question.
 export function approvalPrompt(text: string) {
@@ -54,17 +27,23 @@ export function approvalPrompt(text: string) {
     .replace(/\.\s+Do you want to allow this\?\s*$/u, ".");
 }
 
-function requestTitle(gmail: boolean, tool?: string, prompt?: string) {
+function requestTitle(
+  t: TFunction<"common">,
+  gmail: boolean,
+  tool?: string,
+  prompt?: string,
+) {
   if (!gmail || !tool) {
     return prompt;
   }
   // Simplify generic prompts only. A provider may name a specific recipient or resource.
   const generic =
     !prompt ||
-    (prompt.startsWith("Allow ") && prompt.endsWith(` to use ${tool}?`)) ||
+    prompt === `Allow Okou to use ${tool}?` ||
+    prompt === `Allow okou-cli to use ${tool}?` ||
     (prompt === "Allow okou-cli to use get_message for this email?" &&
       tool === "get_message");
-  return (generic && gmailToolTitle(tool)) || prompt;
+  return (generic && gmailActionName(tool, t)) || prompt;
 }
 
 export interface ProviderSummary {
@@ -101,7 +80,7 @@ export function useProviderSummary(
   const meta = useLoadable(signals.providerMetadata$);
   const metadata = meta.state === "hasData" ? meta.data : null;
   const source = form?.payload.source ?? recorded?.slug;
-  const gmail = source === "google-gmail-mcp" || source === "gmail";
+  const gmail = source !== undefined && isGmail(source);
   const { tool, prompt, account } = providerContext(form, recorded?.toolName);
   return {
     gmail,
@@ -113,7 +92,7 @@ export function useProviderSummary(
     icon: metadata?.icon ?? (source ? connectorCatalogIcon(source) : undefined),
     account,
     title:
-      requestTitle(gmail, tool, prompt) ??
+      requestTitle(t, gmail, tool, prompt) ??
       (gmail
         ? t(($) => {
             return $.chat.elicitation.gmail.reviewRequest;

@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { computerUseSessionHostsContract } from "@okouai/api-contracts/contracts/computer-use";
+import { nodeTunnelRoutes } from "../node-tunnel";
+import {
+  deviceNodeContract,
+  computerUseSessionHostsContract,
+} from "@okouai/api-contracts/contracts/computer-use";
 import { projectsContract } from "@okouai/api-contracts/contracts/projects";
 import { createProjectOperationId } from "@okouai/core/project-operation-id";
 import { replayProjectEvents } from "@okouai/core/project-event-replay";
@@ -63,9 +67,14 @@ function operationId() {
 
 const app = setupApp({
   context,
-  routes: [...projectRoutes, ...computerUseSessionHostRoutes],
+  routes: [
+    ...projectRoutes,
+    ...computerUseSessionHostRoutes,
+    ...nodeTunnelRoutes,
+  ],
 });
 const projectsApi = app(projectsContract);
+const deviceApi = app(deviceNodeContract);
 const hostApi = app(computerUseSessionHostsContract);
 
 describe("local-folder projects, skills sync, and local connections", () => {
@@ -74,7 +83,7 @@ describe("local-folder projects, skills sync, and local connections", () => {
     signIn(owner);
 
     const registered = await accept(
-      hostApi.register({
+      deviceApi.register({
         headers,
         body: {
           installationId: randomUUID(),
@@ -289,10 +298,12 @@ describe("local-folder projects, skills sync, and local connections", () => {
     expect(replayed[0]?.path).toBe("/Users/ethan/dev/epoch-lab");
 
     await accept(
-      hostApi.stop({
+      deviceApi.unregister({
         headers,
-        params: { hostId: registered.body.hostId },
-        body: { connectionGeneration: registered.body.connectionGeneration },
+        body: {
+          hostId: registered.body.hostId,
+          connectionGeneration: registered.body.connectionGeneration,
+        },
       }),
       [200],
     );
@@ -303,7 +314,7 @@ describe("local-folder projects, skills sync, and local connections", () => {
     signIn(owner);
 
     const registered = await accept(
-      hostApi.register({
+      deviceApi.register({
         headers,
         body: {
           installationId: randomUUID(),

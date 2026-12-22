@@ -34,10 +34,10 @@ final class ChatElicitationTests: XCTestCase {
       [String: ChatElicitation.Value].self, from: Data(json.dropLast(4).utf8))
   }
 
-  func testMemberConfirmationOpensTheAuthenticatedPageWithoutSendingAnIntent() throws {
+  func testMemberReferenceRequiresAnAuthenticatedFormAndCannotSendAnIntent() throws {
     let url = actionLink(#"{"v":1,"confirmation":"member"}"#)
     let form = try XCTUnwrap(ChatElicitation(value: url, webURL: web, threadID: thread))
-    XCTAssertEqual(form.memberConfirmationURL?.absoluteString, url)
+    XCTAssertTrue(form.requiresMemberConfirmation)
     XCTAssertThrowsError(try form.response(.accept, values: [:]))
     XCTAssertNil(ChatElicitation(value: url, webURL: web, threadID: id))
   }
@@ -47,7 +47,7 @@ final class ChatElicitationTests: XCTestCase {
       #"{"v":1,"confirmation":"member","grant":{"slug":"drive","toolName":"read.file"}}"#)
     let form = try XCTUnwrap(ChatElicitation(value: url, webURL: web, threadID: thread))
     XCTAssertEqual(form.title, "drive · read.file")
-    XCTAssertEqual(form.memberConfirmationURL?.absoluteString, url)
+    XCTAssertEqual(form.grant?.toolName, "read.file")
     XCTAssertThrowsError(try form.response(.accept, values: [:]))
     let spoofed = actionLink(#"{"v":1,"confirmation":"member","title":"Approve"}"#)
     XCTAssertNil(ChatElicitation(value: spoofed, webURL: web, threadID: thread))

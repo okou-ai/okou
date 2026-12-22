@@ -17,7 +17,7 @@ import { badRequestMessage } from "../../lib/error";
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
-import { publishUserPreferenceChangedSafely } from "../external/realtime";
+import { publishUserPreferenceChangedSafely$ } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import {
   type ModelCatalog,
@@ -140,7 +140,7 @@ const persistUserModelPreference$ = command(
         ? (["defaultImageModel"] as const)
         : []),
     ];
-    await publishUserPreferenceChangedSafely(auth, kinds);
+    await set(publishUserPreferenceChangedSafely$, auth, kinds);
     signal.throwIfAborted();
     return { status: 200 as const, body: result };
   },
@@ -296,7 +296,9 @@ export const userModelPreferenceRoutes: readonly RouteEntry[] = [
           signal,
         );
         signal.throwIfAborted();
-        await publishUserPreferenceChangedSafely(auth, ["defaultImageModel"]);
+        await set(publishUserPreferenceChangedSafely$, auth, [
+          "defaultImageModel",
+        ]);
         signal.throwIfAborted();
         return { status: 200 as const, body: result };
       }),

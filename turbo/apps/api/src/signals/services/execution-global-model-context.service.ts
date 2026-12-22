@@ -4,6 +4,7 @@ import { QueryBuilder } from "drizzle-orm/pg-core";
 import {
   AUTO_RUN_PRICING_PROVIDER,
   AUTO_SELECTED_MODEL,
+  PROACTIVE_RUN_UPSTREAM_MODEL,
 } from "@okouai/core/auto-run-model";
 import { builtInModelKeys } from "@okouai/db/schema/built-in-model-key";
 import { usagePricing } from "@okouai/db/runtime/usage-pricing";
@@ -75,6 +76,7 @@ export function globalModelSnapshotFields() {
         or(
           inArray(usagePricing.provider, selectAutoPricingProvider(builder)),
           eq(usagePricing.provider, AUTO_RUN_PRICING_PROVIDER),
+          eq(usagePricing.provider, PROACTIVE_RUN_UPSTREAM_MODEL),
         ),
       ),
     );

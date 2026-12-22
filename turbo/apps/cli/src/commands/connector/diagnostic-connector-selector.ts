@@ -73,7 +73,7 @@ export async function diagnoseWithConnectorSelector<
     // connector. Reuse the response if the catalog confirms the same target.
     if (await getConnectorCatalogDetail(slug)) return attempt ?? diagnose(slug);
   }
-  const catalog = await listConnectorCatalog();
+  const catalog = await listConnectorCatalog({ selector: value });
   const identities: ConnectorSelectorIdentity[] = catalog.connectors.map(
     (connector) => {
       return { kind: "builtin", slug: connector.slug, label: connector.label };

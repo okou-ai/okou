@@ -13,7 +13,10 @@ import {
   listCustomConnectors,
 } from "../../../lib/api/domains/connectors";
 import { withErrorHandler } from "../../../lib/command/with-error-handler";
-import { findConnectorBySelector } from "../connector-selector";
+import {
+  findConnectorBySelector,
+  parseConnectorSelector,
+} from "../connector-selector";
 import { listRunConnectorAccounts } from "../../../lib/api/domains/run-connector-accounts";
 import { isRunBoundConnectorContext } from "../run-account-context";
 import { connectorAccountCliInventoryLabel } from "../account-label";
@@ -177,7 +180,9 @@ Request owner approval for a disabled account with connector account switch-requ
         }
 
         const [{ connectors }, customConnectors] = await Promise.all([
-          listConnectorCatalog(),
+          listConnectorCatalog({
+            selector: parseConnectorSelector(slug).value,
+          }),
           listCustomConnectors(),
         ]);
         const discoveredConnectors = connectorDiscoveryItems(
@@ -201,12 +206,7 @@ Request owner approval for a disabled account with connector account switch-requ
         if (!connector) {
           throw new Error(`Unknown or unavailable connector: ${slug}`, {
             cause: new Error(
-              `Available connectors: ${discoveredConnectors
-                .map((item) => {
-                  return item.slug;
-                })
-                .sort()
-                .join(", ")}`,
+              "Find connectors with: okou connector search <keyword>",
             ),
           });
         }

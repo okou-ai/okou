@@ -9,6 +9,7 @@ import {
   unknown as zUnknown,
   type infer as zInfer,
 } from "zod";
+import type { $ZodIssue } from "zod/v4/core";
 
 import { settle, safeJsonParse } from "../utils";
 import { logger } from "../../lib/log";
@@ -423,11 +424,117 @@ function responseFailure(error: unknown): OpenAiImageResponseError | undefined {
   return error ? classifyFailure(400, error) : undefined;
 }
 
+const diagnosticErrorSchema = object({
+  code: zEnum([
+    "invalid_image_file",
+    "moderation_blocked",
+    "server_error",
+    "rate_limit_exceeded",
+    "content_policy_violation",
+  ]),
+}).nullish();
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isImageCall(value: unknown): value is Record<string, unknown> {
+  return isRecord(value) && value.type === "image_generation_call";
+}
+
+function unvalidatedImageCalls(body: unknown) {
+  if (!isRecord(body) || !Array.isArray(body.output)) {
+    return undefined;
+  }
+  const output: unknown[] = body.output;
+  return output.filter(isImageCall);
+}
+
+function resultState(result: unknown) {
+  if (result === undefined) {
+    return "missing";
+  }
+  if (result === null) {
+    return "null";
+  }
+  if (typeof result !== "string") {
+    return "invalid_type";
+  }
+  return result.length === 0 ? "empty" : "present";
+}
+
+// Only these fixed schema keys can reach the logs. Never include issue
+// messages, rejected values, provider IDs, prompts or image bytes.
+function schemaFailure(
+  scope: "response" | "image",
+  input: unknown,
+  issue: $ZodIssue,
+) {
+  const shape = scope === "response" ? responseSchema.shape : imageSchema.shape;
+  const [key, nested] = issue.path;
+  const field =
+    typeof key === "string" && Object.hasOwn(shape, key)
+      ? `${scope}.${key}`
+      : scope;
+  return {
+    validationBranch: `${scope}_schema` as const,
+    validationField:
+      key === "metadata" && nested === "generation_id"
+        ? "response.metadata.generation_id"
+        : field,
+    validationReason:
+      typeof key === "string" && isRecord(input) && !Object.hasOwn(input, key)
+        ? "missing"
+        : issue.code,
+  };
+}
+
+function invalidRetrievedResponse(
+  body: unknown,
+  images: Record<string, unknown>[] | undefined,
+  failure:
+    | ReturnType<typeof schemaFailure>
+    | {
+        validationBranch: "response_id_mismatch" | "multiple_image_calls";
+        validationField: "response.id" | "response.output";
+        validationReason: "mismatch" | "too_many";
+      },
+) {
+  const response = isRecord(body) ? body : undefined;
+  const image = images?.length === 1 ? images[0] : undefined;
+  const error = diagnosticErrorSchema.safeParse(
+    response?.error ?? image?.error,
+  );
+  return {
+    ...badResponse(),
+    validation: {
+      ...failure,
+      responseStatus:
+        responseSchema.shape.status.safeParse(response?.status).data ??
+        "unrecognized",
+      imageStatus:
+        image &&
+        (imageSchema.shape.status.safeParse(image.status).data ??
+          "unrecognized"),
+      resultState: image && resultState(image.result),
+      providerErrorCode: error.success ? error.data?.code : "unrecognized",
+      imageCallCount:
+        images && (images.length > 1 ? "multiple" : String(images.length)),
+    },
+  };
+}
+
+export interface OpenAiImageRetrievalError extends OpenAiImageResponseError {
+  readonly validation?: ReturnType<
+    typeof invalidRetrievedResponse
+  >["validation"];
+}
+
 export async function retrieveOpenAiImageResponse(
   responseId: string,
   apiKey: string,
   signal: AbortSignal,
-): Promise<OpenAiImageResponse | OpenAiImageResponseError> {
+): Promise<OpenAiImageResponse | OpenAiImageRetrievalError> {
   const fetched = await settle(
     accept(
       fetch(`${RESPONSES_URL}/${encodeURIComponent(responseId)}`, {
@@ -459,23 +566,39 @@ export async function retrieveOpenAiImageResponse(
 function readOpenAiImageResponse(
   body: unknown,
   responseId: string,
-): OpenAiImageResponse | OpenAiImageResponseError {
+): OpenAiImageResponse | OpenAiImageRetrievalError {
   const parsed = responseSchema.safeParse(body);
-  if (!parsed.success || parsed.data.id !== responseId) {
-    return badResponse();
+  if (!parsed.success) {
+    return invalidRetrievedResponse(
+      body,
+      unvalidatedImageCalls(body),
+      schemaFailure("response", body, parsed.error.issues[0]!),
+    );
   }
   const result = parsed.data;
-  const images = result.output.filter((item) => {
-    const type = object({ type: string() }).safeParse(item);
-    return type.success && type.data.type === "image_generation_call";
-  });
+  const images = result.output.filter(isImageCall);
+  if (result.id !== responseId) {
+    return invalidRetrievedResponse(result, images, {
+      validationBranch: "response_id_mismatch",
+      validationField: "response.id",
+      validationReason: "mismatch",
+    });
+  }
   if (images.length > 1) {
-    return badResponse();
+    return invalidRetrievedResponse(result, images, {
+      validationBranch: "multiple_image_calls",
+      validationField: "response.output",
+      validationReason: "too_many",
+    });
   }
   const image =
     images.length === 1 ? imageSchema.safeParse(images[0]) : undefined;
   if (image && !image.success) {
-    return badResponse();
+    return invalidRetrievedResponse(
+      result,
+      images,
+      schemaFailure("image", images[0], image.error.issues[0]!),
+    );
   }
   const mainModelUsage = readMainlineUsage(result.usage, result.model);
   const toolUsage = toolUsageSchema.safeParse(result.tool_usage);

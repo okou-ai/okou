@@ -384,15 +384,18 @@ describe("connector OAuth completion receipts", () => {
     expect(retried.status).toBe(200);
     expect(retried.body).toStrictEqual({ connectionId: account.id });
 
+    let revokeUserAgent: string | null = null;
     server.use(
       http.delete(
         "https://api.github.com/applications/github-client-id/grant",
-        () => {
+        ({ request }) => {
+          revokeUserAgent = request.headers.get("user-agent");
           return new HttpResponse(null, { status: 204 });
         },
       ),
     );
     await connectors.deleteBuiltinConnectorAccount(owner, "github", account.id);
+    expect(revokeUserAgent).toBe("Okou");
     await expectMissingReceipt(owner, attemptId, githubTarget);
   });
 });

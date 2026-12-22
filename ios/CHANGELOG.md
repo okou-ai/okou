@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.123.2](https://github.com/okou-ai/okou/compare/ios-v0.123.1...ios-v0.123.2) (2026-12-22)
+
+
+### Bug Fixes
+
+* **chat:** keep mobile mcp approvals native and clarify permissions across clients ([#58395](https://github.com/okou-ai/okou/issues/58395)) ([019611e](https://github.com/okou-ai/okou/commit/019611e86ec3101ca42bf472e12e0c017e4b4c0a))
+
+## [0.123.1](https://github.com/okou-ai/okou/compare/ios-v0.123.0...ios-v0.123.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **ios:** keep stopping active runs when a queued recall fails ([#58527](https://github.com/okou-ai/okou/issues/58527)) ([9f0f026](https://github.com/okou-ai/okou/commit/9f0f0267d49da8b66ea45db7c04a754ccbed9e3e))
+
+## [0.123.0](https://github.com/okou-ai/okou/compare/ios-v0.122.0...ios-v0.123.0) (2026-12-22)
+
+
+### Features
+
+* **ios:** add sticky modifier keys to remote desktops ([#58498](https://github.com/okou-ai/okou/issues/58498)) ([7f6e4c4](https://github.com/okou-ai/okou/commit/7f6e4c4e46d8562158056c77ca0a23ceadb866c0))
+* **mail:** preview emails and move drafts to trash through gmail mcp ([#58489](https://github.com/okou-ai/okou/issues/58489)) ([c3b5bd4](https://github.com/okou-ai/okou/commit/c3b5bd4687fc9b6036c24d3fc61a9893391d4993))
+
 ## [0.122.0](https://github.com/okou-ai/okou/compare/ios-v0.121.0...ios-v0.122.0) (2026-12-22)
 
 

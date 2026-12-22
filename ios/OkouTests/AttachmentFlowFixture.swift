@@ -37,7 +37,8 @@ final class AttachmentFlowFixture: Sendable {
     attachment: ChatAttachment? = nil,
     fileChecks: [String: HTTPResponseGate] = [:],
     threadList: ChatHTTPFixture.Handler? = nil,
-    feed: ChatHTTPFixture.Handler? = nil
+    feed: ChatHTTPFixture.Handler? = nil,
+    computerDirectory: ChatHTTPFixture.Handler? = nil
   ) {
     let state = self.state
     http = ChatHTTPFixture.api { request in
@@ -49,7 +50,10 @@ final class AttachmentFlowFixture: Sendable {
       if path == "/api/chat-drafts/composer" {
         return try Self.composerDraftResponse(request, path: path, state: state)
       }
-      if request.httpMethod == "GET", let response = Self.supportResponse(path: path, id: id) {
+      if request.httpMethod == "GET",
+        let response = try await Self.supportResponse(
+          request, id: id, computerDirectory: computerDirectory)
+      {
         return response
       }
       switch path {
@@ -162,8 +166,14 @@ final class AttachmentFlowFixture: Sendable {
   }
 
   /// Shared navigation/metadata responses, independent of uploads, drafts and delivery.
-  private static func supportResponse(path: String, id: String) -> ChatHTTPResponse? {
-    switch path {
+  private static func supportResponse(
+    _ request: URLRequest, id: String, computerDirectory: ChatHTTPFixture.Handler?
+  ) async throws -> ChatHTTPResponse? {
+    switch request.url?.path {
+    case "/api/feature-switches/enabled" where computerDirectory != nil:
+      return ChatHTTPResponse(body: #"{"enabled":["iosComputerMentions"]}"#)
+    case "/api/remote-devices/directory":
+      return try await computerDirectory?(request)
     case "/api/remotes/overview":
       return ChatHTTPResponse(
         body:

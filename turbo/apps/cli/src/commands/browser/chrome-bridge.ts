@@ -13,6 +13,7 @@ export async function runChromeBridge(
   profile: string,
   tab: string,
   key: string,
+  options: { title?: string },
 ) {
   const connectionId = uuid().parse(device);
   const profileId = uuid().parse(profile);
@@ -35,6 +36,11 @@ export async function runChromeBridge(
         profileId,
         tab: reference,
         newTab: !reference,
+        // Older Desktop builds reject unknown bind fields.
+        title:
+          !reference && tunnel.session.welcome.chromeTabGroupTitle
+            ? options.title
+            : undefined,
       }),
     );
     const server = new WebSocketServer({

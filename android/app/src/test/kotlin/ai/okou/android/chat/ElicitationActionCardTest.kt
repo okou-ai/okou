@@ -1,12 +1,17 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
+import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.RecordingChatComposerService
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.hasAny
+import ai.okou.android.node
 import ai.okou.android.resolvePalette
+import ai.okou.android.tag
+import ai.okou.android.text
 import ai.okou.android.withKeyboardInput
 import android.provider.Settings
 import androidx.activity.ComponentActivity
@@ -45,8 +50,6 @@ import androidx.compose.ui.test.isNotFocusable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performFirstLinkClick
 import androidx.compose.ui.test.performKeyInput
@@ -70,8 +73,8 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class, qualifiers = "en-rUS-w412dp-h892dp")
-class ElicitationActionCardTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class ElicitationActionCardTest : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val store = ViewModelStore()
     private val api = RecordingChatComposerService()
@@ -94,18 +97,16 @@ class ElicitationActionCardTest {
             )
         render { ElicitationActionCard(form) }
         await("Decline to answer")
-        compose.onNodeWithText("Submit").assertIsNotEnabled()
-        compose.onNodeWithText("Always allow this file").performClick()
-        compose.onNodeWithText("Don't allow").performClick().assertIsSelected()
+        text("Submit").assertIsNotEnabled()
+        text("Always allow this file").performClick()
+        text("Don't allow").performClick().assertIsSelected()
         compose.runOnIdle { assertTrue(api.writes.isEmpty()) }
-        compose.onNodeWithText("Submit").performClick()
+        text("Submit").performClick()
         await("Response submitted")
-        compose.runOnIdle {
-            val prompt = api.writes.single().prompt.orEmpty()
-            assertTrue(
-                prompt.contains(""""action":"accept","content":{"approval_choice":"DENY_ONCE"}"""),
-            )
-        }
+        assertTrue(
+            singleWritePrompt()
+                .contains(""""action":"accept","content":{"approval_choice":"DENY_ONCE"}"""),
+        )
     }
 
     @Test
@@ -117,8 +118,8 @@ class ElicitationActionCardTest {
             )
         render { ElicitationActionCard(form) }
         await("Cancel request")
-        compose.onNodeWithText("Europe").assertIsSelected()
-        compose.onNodeWithText("Cancel request").performClick()
+        text("Europe").assertIsSelected()
+        text("Cancel request").performClick()
         await("Response submitted")
         compose.runOnIdle {
             val sent = api.writes.single()
@@ -140,20 +141,18 @@ class ElicitationActionCardTest {
             )
         render { ElicitationActionCard(form) }
         openSheet()
-        compose.onNodeWithText("Submit").performClick()
+        text("Submit").performClick()
         await("This field is required.")
-        compose.onNode(hasSetTextAction()).performTextInput("Discard")
-        compose.onNodeWithText("Cancel").performClick()
+        node(hasSetTextAction()).performTextInput("Discard")
+        text("Cancel").performClick()
         compose.waitUntilAtLeastOneExists(hasText("Answer") and isEnabled(), 5_000)
-        compose.onNodeWithText("Answer").performClick()
-        compose.onNodeWithText("Submit").performClick()
+        text("Answer").performClick()
+        text("Submit").performClick()
         await("This field is required.")
-        compose.onNode(hasSetTextAction()).performTextInput("Ada")
-        compose.onNodeWithText("Submit").performClick()
+        node(hasSetTextAction()).performTextInput("Ada")
+        text("Submit").performClick()
         await("Response submitted")
-        compose.runOnIdle {
-            assertTrue(api.writes.single().prompt.orEmpty().contains(""""name":"Ada""""))
-        }
+        assertTrue(singleWritePrompt().contains(""""name":"Ada""""))
     }
 
     @Test
@@ -164,12 +163,10 @@ class ElicitationActionCardTest {
                 """"name","confirm"""",
             )
         render { ElicitationActionCard(form) }
-        await("Answer")
-        compose.onNodeWithText("Answer").performClick()
-        compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
+        openSheet()
 
-        val nameField = compose.onNode(hasSetTextAction())
-        compose.onNodeWithText("Submit").performClick()
+        val nameField = node(hasSetTextAction())
+        text("Submit").performClick()
         await("This field is required.")
         nameField.assertIsFocused()
     }
@@ -190,7 +187,7 @@ class ElicitationActionCardTest {
                 artifactTurnKey = "elicitation-test",
                 links =
                     ConversationLinkActions(
-                        open = { link, _ -> opened += link },
+                        open = { clicked, _ -> opened += clicked },
                         restoreKey = null,
                         restored = {},
                     ),
@@ -198,31 +195,30 @@ class ElicitationActionCardTest {
                 requireUrlTerminator = !final.value,
             )
         }
-        compose.onNodeWithTag("elicitation-action-card").assertDoesNotExist()
+        tag("elicitation-action-card").assertDoesNotExist()
         val inertTexts =
-            compose
-                .onNodeWithText("Other chat")
+            text("Other chat")
                 .assertIsDisplayed()
                 .fetchSemanticsNode()
                 .config[SemanticsProperties.Text]
         assertTrue(
-            inertTexts.all { text ->
-                text.getLinkAnnotations(0, text.length).isEmpty() &&
-                    text.getStringAnnotations(ConversationLinkAnnotation, 0, text.length).isEmpty()
+            inertTexts.all { value ->
+                value.getLinkAnnotations(0, value.length).isEmpty() &&
+                    value
+                        .getStringAnnotations(ConversationLinkAnnotation, 0, value.length)
+                        .isEmpty()
             },
         )
-        compose.onNodeWithText("Open request").performFirstLinkClick()
+        text("Open request").performFirstLinkClick()
         compose.runOnIdle {
             assertEquals(1, opened.size)
             final.value = true
         }
         await("Submit")
-        compose.onNodeWithTag("elicitation-action-card").assertIsDisplayed()
-        compose.onNodeWithText("Decline").performClick()
+        tag("elicitation-action-card").assertIsDisplayed()
+        text("Decline").performClick()
         await("Response submitted")
-        compose.runOnIdle {
-            assertTrue(api.writes.single().prompt.orEmpty().contains(""""action":"decline"}"""))
-        }
+        assertTrue(singleWritePrompt().contains(""""action":"decline"}"""))
     }
 
     @Test
@@ -238,21 +234,14 @@ class ElicitationActionCardTest {
         }
         await("Answer")
         compose.onAllNodesWithText("Answer").onLast().performClick()
-        compose.onNode(hasSetTextAction()).performTextInput("Ada")
+        node(hasSetTextAction()).performTextInput("Ada")
         compose.runOnIdle { list.requestScrollToItem(100) }
-        compose.onNodeWithTag("elicitation-action-card").assertDoesNotExist()
-        compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
-        compose.onNodeWithText("Submit").performClick()
-        compose.waitUntil(5_000) {
-            compose
-                .onAllNodes(hasTestTag("elicitation-action-sheet"))
-                .fetchSemanticsNodes()
-                .isEmpty()
-        }
-        compose.onNodeWithTag("elicitation-action-sheet").assertDoesNotExist()
-        compose.runOnIdle {
-            assertTrue(api.writes.single().prompt.orEmpty().contains(""""name":"Ada""""))
-        }
+        tag("elicitation-action-card").assertDoesNotExist()
+        tag("elicitation-action-sheet").assertIsDisplayed()
+        text("Submit").performClick()
+        compose.waitUntil(5_000) { !hasAny(hasTestTag("elicitation-action-sheet")) }
+        tag("elicitation-action-sheet").assertDoesNotExist()
+        assertTrue(singleWritePrompt().contains(""""name":"Ada""""))
     }
 
     @Test
@@ -260,11 +249,11 @@ class ElicitationActionCardTest {
         val form = elicitationFixtureRequest(""""name":{"type":"string"}""")
         render { ElicitationActionCard(form) }
         await("Answer")
-        val answer = compose.onNodeWithText("Answer")
+        val answer = text("Answer")
         answer.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         answer.performKeyInput { pressKey(Key.Enter) }
         await("Cancel")
-        compose.onNodeWithText("Cancel").performSemanticsAction(SemanticsActions.OnClick)
+        text("Cancel").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitUntilAtLeastOneExists(hasText("Answer") and isEnabled(), 5_000)
         answer.assertIsFocused()
     }
@@ -283,21 +272,19 @@ class ElicitationActionCardTest {
             )
         render { ElicitationActionCard(form) }
         openSheet()
-        compose.onNodeWithText("Select an option").performScrollTo().performClick()
+        text("Select an option").performScrollTo().performClick()
         await("APAC")
-        compose.onNodeWithText("APAC").performClick()
-        compose.onNodeWithText("Work").performScrollTo().performClick()
-        compose.onNodeWithText("Home").performScrollTo().performClick()
-        compose.onNodeWithText("Notify me").performScrollTo().performClick()
-        compose.onNodeWithText("Clear").performScrollTo().performClick()
-        compose.onNodeWithText("Submit").performClick()
+        text("APAC").performClick()
+        text("Work").performScrollTo().performClick()
+        text("Home").performScrollTo().performClick()
+        text("Notify me").performScrollTo().performClick()
+        text("Clear").performScrollTo().performClick()
+        text("Submit").performClick()
         await("Response submitted")
-        compose.runOnIdle {
-            val prompt = api.writes.single().prompt.orEmpty()
-            assertTrue(prompt.contains(""""region":"ap""""))
-            assertTrue(prompt.contains(""""tags":["work","home"]"""))
-            assertFalse(prompt.contains(""""notify""""))
-        }
+        val prompt = singleWritePrompt()
+        assertTrue(prompt.contains(""""region":"ap""""))
+        assertTrue(prompt.contains(""""tags":["work","home"]"""))
+        assertFalse(prompt.contains(""""notify""""))
     }
 
     @Test
@@ -310,26 +297,22 @@ class ElicitationActionCardTest {
                 """"name"""",
             )
         render { ElicitationActionCard(form) }
-        await("Answer")
-        compose.onNodeWithText("Answer").performClick()
+        openSheet()
         compose.onAllNodes(hasSetTextAction())[0].performTextInput("Ada")
-        compose.onNodeWithText("Note 6").performScrollTo()
+        text("Note 6").performScrollTo()
         api.send = { throw ApiFailure.Network(IOException("Response lost")) }
-        compose.onNodeWithText("Submit").performClick()
+        text("Submit").performClick()
         await("Couldn’t submit your response. Try again.")
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
-        compose
-            .onNode(
+        node(
                 hasText("Couldn’t submit your response. Try again.") and inCard,
                 useUnmergedTree = true,
             )
             .assertTextColor(colors.error)
-        compose
-            .onNode(hasText("Couldn’t submit your response. Try again.") and inSheet)
-            .assertIsDisplayed()
-        compose.onNodeWithText("Check status").assertDoesNotExist()
+        node(hasText("Couldn’t submit your response. Try again.") and inSheet).assertIsDisplayed()
+        text("Check status").assertDoesNotExist()
         api.send = {}
-        compose.onNode(hasText("Submit") and inSheet).assertIsEnabled().performClick()
+        node(hasText("Submit") and inSheet).assertIsEnabled().performClick()
         await("Response submitted")
         compose.runOnIdle {
             assertEquals(2, api.writes.size)
@@ -360,7 +343,7 @@ class ElicitationActionCardTest {
 
         history.value = historyWithInput(formA.threadId, formA.requestId, FollowupDelivery.Sent)
         await("Response submitted")
-        compose.onNodeWithTag("elicitation-action-sheet").assertDoesNotExist()
+        tag("elicitation-action-sheet").assertDoesNotExist()
 
         history.value = ConversationUiState()
         activeForm.value = formB
@@ -381,18 +364,18 @@ class ElicitationActionCardTest {
         openSheet()
 
         // Scroll away from the first required field, then submit invalid -> brings it into view.
-        compose.onNodeWithText("Note 9").performScrollTo()
-        compose.onNodeWithText("Display name (required)").assertIsNotDisplayed()
-        compose.onNode(hasText("Submit") and inSheet).performClick()
+        text("Note 9").performScrollTo()
+        text("Display name (required)").assertIsNotDisplayed()
+        node(hasText("Submit") and inSheet).performClick()
         await("This field is required.")
-        compose.onNodeWithText("Display name (required)").assertIsDisplayed()
+        text("Display name (required)").assertIsDisplayed()
 
         // Scroll away again and repeat invalid submit -> brings it into view again.
-        compose.onNodeWithText("Note 9").performScrollTo()
-        compose.onNodeWithText("Display name (required)").assertIsNotDisplayed()
-        compose.onNode(hasText("Submit") and inSheet).performClick()
+        text("Note 9").performScrollTo()
+        text("Display name (required)").assertIsNotDisplayed()
+        node(hasText("Submit") and inSheet).performClick()
         compose.waitForIdle()
-        compose.onNodeWithText("Display name (required)").assertIsDisplayed()
+        text("Display name (required)").assertIsDisplayed()
         assertTrue(api.writes.isEmpty())
     }
 
@@ -414,33 +397,27 @@ class ElicitationActionCardTest {
                 )
             render { ElicitationActionCard(form) }
             await("Answer")
-            val card = compose.onNodeWithTag("elicitation-action-card")
+            val card = tag("elicitation-action-card")
             val initialHeight = card.getUnclippedBoundsInRoot().run { bottom - top }
 
-            compose.onNodeWithText("Answer").performClick()
-            compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
+            text("Answer").performClick()
+            tag("elicitation-action-sheet").assertIsDisplayed()
             assertEquals(initialHeight, card.getUnclippedBoundsInRoot().run { bottom - top })
-            compose.onNodeWithText("Answer").assertIsDisplayed().assertIsNotEnabled()
-            compose.onNodeWithText("Decline to answer").assertIsDisplayed().assertIsNotEnabled()
-            compose.onNodeWithText("Cancel request").assertIsDisplayed().assertIsNotEnabled()
+            text("Answer").assertIsDisplayed().assertIsNotEnabled()
+            text("Decline to answer").assertIsDisplayed().assertIsNotEnabled()
+            text("Cancel request").assertIsDisplayed().assertIsNotEnabled()
 
-            compose.onNodeWithText("Submit").performClick()
+            text("Submit").performClick()
             await("This field is required.")
             await("Select at least one option.")
-            compose
-                .onNodeWithText("This field is required.")
-                .assertIsDisplayed()
-                .assert(politeLiveRegion)
-            compose
-                .onNodeWithText("Select at least one option.")
-                .assertIsDisplayed()
-                .assert(politeLiveRegion)
-            compose.onNodeWithText("Fast").performClick()
-            compose.onNodeWithText("This field is required.").assertDoesNotExist()
-            compose.onNodeWithText("Cancel").performClick()
+            text("This field is required.").assertIsDisplayed().assert(politeLiveRegion)
+            text("Select at least one option.").assertIsDisplayed().assert(politeLiveRegion)
+            text("Fast").performClick()
+            text("This field is required.").assertDoesNotExist()
+            text("Cancel").performClick()
             compose.waitUntilAtLeastOneExists(hasText("Answer") and isEnabled(), 5_000)
-            compose.onNodeWithText("Decline to answer").assertIsEnabled()
-            compose.onNodeWithText("Cancel request").assertIsEnabled()
+            text("Decline to answer").assertIsEnabled()
+            text("Cancel request").assertIsEnabled()
         } finally {
             Settings.Global.putString(resolver, setting, savedScale)
         }
@@ -448,34 +425,26 @@ class ElicitationActionCardTest {
 
     @Test
     fun inlineChoiceKeepsGapBelowMessageAndRendersStatusBelowChoices() {
-        val form =
-            elicitationFixtureRequest(
-                """"approval_choice":{"type":"string","title":"File access","enum":["ALLOW_ONCE","DENY_ONCE"],"enumNames":["Allow once","Don't allow"]}""",
-                """"approval_choice"""",
-            )
+        val form = approvalChoiceForm()
         render { ElicitationActionCard(form) }
         await("Allow once")
-        val messageBounds = compose.onNodeWithText(form.payload.message).getUnclippedBoundsInRoot()
-        val fieldLabelBounds =
-            compose.onNodeWithText("File access (required)").getUnclippedBoundsInRoot()
+        val messageBounds = text(form.payload.message).getUnclippedBoundsInRoot()
+        val fieldLabelBounds = text("File access (required)").getUnclippedBoundsInRoot()
         assertTrue(
             "Expected at least 8.dp gap between message (${messageBounds.bottom}) and inline field (${fieldLabelBounds.top})",
             fieldLabelBounds.top - messageBounds.bottom >= 8.dp,
         )
-        val firstChoiceTop = compose.onNodeWithText("Allow once").getUnclippedBoundsInRoot().top
-        val lastChoiceBottom =
-            compose.onNodeWithText("Don't allow").getUnclippedBoundsInRoot().bottom
+        val firstChoiceTop = text("Allow once").getUnclippedBoundsInRoot().top
+        val lastChoiceBottom = text("Don't allow").getUnclippedBoundsInRoot().bottom
 
-        compose.onNodeWithText("Don't allow").performClick()
+        text("Don't allow").performClick()
         api.send = { throw ApiFailure.Network(IOException("Response lost")) }
-        compose.onNodeWithText("Submit").performClick()
+        text("Submit").performClick()
         await("Couldn’t submit your response. Try again.")
 
         val statusBounds =
-            compose
-                .onNodeWithText("Couldn’t submit your response. Try again.")
-                .getUnclippedBoundsInRoot()
-        val submitBounds = compose.onNodeWithText("Submit").getUnclippedBoundsInRoot()
+            text("Couldn’t submit your response. Try again.").getUnclippedBoundsInRoot()
+        val submitBounds = text("Submit").getUnclippedBoundsInRoot()
         assertTrue(
             "Expected inline status (${statusBounds.top}) below last choice ($lastChoiceBottom)",
             statusBounds.top >= lastChoiceBottom,
@@ -484,14 +453,8 @@ class ElicitationActionCardTest {
             "Expected inline status (${statusBounds.bottom}) above action buttons (${submitBounds.top})",
             statusBounds.bottom <= submitBounds.top,
         )
-        assertEquals(
-            firstChoiceTop,
-            compose.onNodeWithText("Allow once").getUnclippedBoundsInRoot().top,
-        )
-        assertEquals(
-            lastChoiceBottom,
-            compose.onNodeWithText("Don't allow").getUnclippedBoundsInRoot().bottom,
-        )
+        assertEquals(firstChoiceTop, text("Allow once").getUnclippedBoundsInRoot().top)
+        assertEquals(lastChoiceBottom, text("Don't allow").getUnclippedBoundsInRoot().bottom)
     }
 
     @Test
@@ -499,21 +462,16 @@ class ElicitationActionCardTest {
         compose.withKeyboardInput {
             val releaseSend = CompletableDeferred<Unit>()
             try {
-                val form =
-                    elicitationFixtureRequest(
-                        """"approval_choice":{"type":"string","title":"File access","enum":["ALLOW_ONCE","DENY_ONCE"],"enumNames":["Allow once","Don't allow"]}""",
-                        """"approval_choice"""",
-                    )
                 api.send = { releaseSend.await() }
-                render { ElicitationActionCard(form) }
+                render { ElicitationActionCard(approvalChoiceForm()) }
                 await("Allow once")
-                compose.onNodeWithText("Allow once").performClick()
+                text("Allow once").performClick()
 
                 val decline = hasText("Decline to answer") and hasClickAction()
-                compose.onNode(decline).performSemanticsAction(SemanticsActions.RequestFocus) {
+                node(decline).performSemanticsAction(SemanticsActions.RequestFocus) {
                     assertTrue(it())
                 }
-                compose.onNode(decline).assertIsFocused().performClick()
+                node(decline).assertIsFocused().performClick()
 
                 val submittingButton = hasText("Submitting…") and hasClickAction()
                 compose.waitUntilAtLeastOneExists(submittingButton, 5_000)
@@ -524,17 +482,14 @@ class ElicitationActionCardTest {
                         nodes.size,
                     )
                 }
-                compose
-                    .onNode(submittingButton)
+                node(submittingButton)
                     .assertIsNotEnabled()
                     .assertIsFocused()
                     .assert(politeLiveRegion)
-                compose
-                    .onNode(hasText("Submit") and hasClickAction())
+                node(hasText("Submit") and hasClickAction())
                     .assertIsNotEnabled()
                     .assert(isNotFocusable())
-                compose
-                    .onNode(hasText("Cancel request") and hasClickAction())
+                node(hasText("Cancel request") and hasClickAction())
                     .assertIsNotEnabled()
                     .assert(isNotFocusable())
             } finally {
@@ -549,22 +504,15 @@ class ElicitationActionCardTest {
             val form = elicitationFixtureRequest(""""owner":{"type":"string","title":"Owner"}""")
             api.send = { releaseSend.await() }
             render { ElicitationActionCard(form) }
-            await("Answer")
-            compose.onNodeWithText("Answer").performClick()
-            compose.onNode(hasSetTextAction()).performTextInput("ops")
-            compose.onNode(hasText("Submit") and hasClickAction() and inSheet).performClick()
+            openSheet()
+            node(hasSetTextAction()).performTextInput("ops")
+            node(hasText("Submit") and hasClickAction() and inSheet).performClick()
 
             compose.waitUntilAtLeastOneExists(hasText("Submitting…") and inCard, 5_000)
-            compose
-                .onNode(hasText("Submitting…") and hasClickAction() and inCard)
-                .assertDoesNotExist()
-            compose.onNode(hasText("Answer") and hasClickAction() and inCard).assertIsNotEnabled()
-            compose
-                .onNode(hasText("Decline to answer") and hasClickAction() and inCard)
-                .assertIsNotEnabled()
-            compose
-                .onNode(hasText("Cancel request") and hasClickAction() and inCard)
-                .assertIsNotEnabled()
+            node(hasText("Submitting…") and hasClickAction() and inCard).assertDoesNotExist()
+            node(hasText("Answer") and hasClickAction() and inCard).assertIsNotEnabled()
+            node(hasText("Decline to answer") and hasClickAction() and inCard).assertIsNotEnabled()
+            node(hasText("Cancel request") and hasClickAction() and inCard).assertIsNotEnabled()
         } finally {
             val _ = releaseSend.complete(Unit)
         }
@@ -574,19 +522,13 @@ class ElicitationActionCardTest {
     fun nonMemberCardShowsCheckingSkeletonThenUnavailableOn404() {
         val gate = CompletableDeferred<InputObservation>()
         api.observe = { _, _ -> gate.await() }
-        val form =
-            elicitationFixtureRequest(
-                """"env":{"type":"string","title":"Environment","enum":["dev","prod"]}""",
-                """"env"""",
-            )
-
-        render { ElicitationActionCard(form) }
+        render { ElicitationActionCard(envForm()) }
         compose.waitUntilAtLeastOneExists(hasTestTag("elicitation-action-loading"), 5_000)
-        compose.onNodeWithText("Submit").assertDoesNotExist()
+        text("Submit").assertDoesNotExist()
 
         gate.completeExceptionally(ApiFailure.Http(404, null, null, null))
         await("Action unavailable")
-        compose.onNodeWithText("Action unavailable").assertIsDisplayed()
+        text("Action unavailable").assertIsDisplayed()
     }
 
     @Test
@@ -598,14 +540,14 @@ class ElicitationActionCardTest {
             )
         val cards = render { ElicitationActionCard(form) }
         openSheet()
-        compose.onNode(hasSetTextAction()).performTextInput("Ada")
+        node(hasSetTextAction()).performTextInput("Ada")
         compose.runOnIdle {
             api.observe = { _, _ -> throw ApiFailure.Http(403, null, null, null) }
             cards.onChatChanges(ChatChanges(resync = true))
         }
         await("Action unavailable")
-        compose.onNodeWithTag("elicitation-action-sheet").assertDoesNotExist()
-        compose.onNodeWithTag("elicitation-action-card").assertDoesNotExist()
+        tag("elicitation-action-sheet").assertDoesNotExist()
+        tag("elicitation-action-card").assertDoesNotExist()
         compose.runOnIdle {
             assertNull(cards.activeOverlay)
             assertTrue(api.writes.isEmpty())
@@ -615,47 +557,21 @@ class ElicitationActionCardTest {
     @Test
     fun nonMemberCardShowsNonErrorReadFailureNoteWhileKeepingSubmitInteractive() {
         api.observe = { _, _ -> throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0) }
-        val form =
-            elicitationFixtureRequest(
-                """"env":{"type":"string","title":"Environment","enum":["dev","prod"]}""",
-                """"env"""",
-            )
-
-        render { ElicitationActionCard(form) }
+        render { ElicitationActionCard(envForm()) }
         await("Couldn’t check this request. You can still submit.")
-        compose
-            .onNodeWithText("Couldn’t check this request. You can still submit.")
-            .assert(politeLiveRegion)
-        compose.onNodeWithText("prod").performClick()
-        compose.onNodeWithText("Submit").assertIsEnabled().performClick()
+        text("Couldn’t check this request. You can still submit.").assert(politeLiveRegion)
+        text("prod").performClick()
+        text("Submit").assertIsEnabled().performClick()
         await("Response submitted")
         compose.runOnIdle { assertEquals(1, api.writes.size) }
     }
 
     @Test
     fun userMessageBlocksRendersStructuredQuestionAnswersInLightAndDarkAndShare() {
-        val qa =
-            HistoryQuestionAnswer(
-                elicitationId = ElicitationTestId,
-                items =
-                    listOf(
-                        HistoryQuestionAnswerItem(
-                            key = "env",
-                            question = "Target environment",
-                            answers = listOf("Staging"),
-                        ),
-                        HistoryQuestionAnswerItem(
-                            key = "tags",
-                            question = "Included areas",
-                            answers = listOf("API", "Mobile"),
-                        ),
-                    ),
-            )
         val block =
-            HistoryBlock(
-                kind = HistoryBlockKind.QuestionAnswer,
-                text = formatQuestionAnswerText(qa.items),
-                questionAnswer = qa,
+            questionAnswerBlock(
+                HistoryQuestionAnswerItem("env", "Target environment", listOf("Staging")),
+                HistoryQuestionAnswerItem("tags", "Included areas", listOf("API", "Mobile")),
             )
         val message =
             HistoryMessage(
@@ -669,83 +585,85 @@ class ElicitationActionCardTest {
         var renderShare by mutableStateOf(false)
         compose.setContent {
             if (!renderShare) {
-                OkouTheme(dark = true) {
-                    UserMessageBlocks(
-                        blocks = listOf(block),
-                        style = MaterialTheme.typography.bodyLarge,
-                        foreground = MaterialTheme.colorScheme.onSurface,
-                        mutedForeground = MaterialTheme.colorScheme.onSurfaceVariant,
-                        quoteBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                        trigger = null,
-                    )
-                }
+                OkouTheme(dark = true) { RenderQaBlocks(block) }
             } else {
                 OkouTheme(dark = false) { ConversationShareMessage(message = message) }
             }
         }
-        compose.onNodeWithTag("user_question_answer").assertIsDisplayed()
-        compose.onNodeWithText("Target environment").assertIsDisplayed()
-        compose.onNodeWithText("Staging").assertIsDisplayed()
-        compose.onNodeWithText("Included areas").assertIsDisplayed()
-        compose.onNodeWithText("API\nMobile").assertIsDisplayed()
+        tag("user_question_answer").assertIsDisplayed()
+        text("Target environment").assertIsDisplayed()
+        text("Staging").assertIsDisplayed()
+        text("Included areas").assertIsDisplayed()
+        text("API\nMobile").assertIsDisplayed()
 
         // Share preview renders the same structured block cleanly in light mode.
         compose.runOnUiThread { renderShare = true }
-        compose.onNodeWithTag("user_question_answer").assertIsDisplayed()
-        compose.onNodeWithText("Target environment").assertIsDisplayed()
-        compose.onNodeWithText("API\nMobile").assertIsDisplayed()
+        tag("user_question_answer").assertIsDisplayed()
+        text("Target environment").assertIsDisplayed()
+        text("API\nMobile").assertIsDisplayed()
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h640dp")
     fun questionAnswerAndReadFailureCardRemainReadableAtCompact320dpAnd200PercentFontScale() {
         api.observe = { _, _ -> throw ApiFailure.Http(503, null, null, retryAfterSeconds = 0) }
-        val form =
-            elicitationFixtureRequest(
-                """"env":{"type":"string","title":"Environment","enum":["dev","prod"]}""",
-                """"env"""",
-            )
-        val qa =
-            HistoryQuestionAnswer(
-                elicitationId = ElicitationTestId,
-                items =
-                    listOf(
-                        HistoryQuestionAnswerItem(
-                            key = "deploy",
-                            question = "Deployment region",
-                            answers = listOf("us-east-1"),
-                        ),
-                    ),
-            )
         val block =
-            HistoryBlock(
-                kind = HistoryBlockKind.QuestionAnswer,
-                text = formatQuestionAnswerText(qa.items),
-                questionAnswer = qa,
+            questionAnswerBlock(
+                HistoryQuestionAnswerItem("deploy", "Deployment region", listOf("us-east-1")),
             )
         render(fontScale = 2f) {
             Column {
-                ElicitationActionCard(form)
-                UserMessageBlocks(
-                    blocks = listOf(block),
-                    style = MaterialTheme.typography.bodyLarge,
-                    foreground = MaterialTheme.colorScheme.onSurface,
-                    mutedForeground = MaterialTheme.colorScheme.onSurfaceVariant,
-                    quoteBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                    trigger = null,
-                )
+                ElicitationActionCard(envForm())
+                RenderQaBlocks(block)
             }
         }
         await("Couldn’t check this request. You can still submit.")
-        compose.onNodeWithTag("user_question_answer").assertIsDisplayed()
-        compose.onNodeWithText("Deployment region").assertIsDisplayed()
-        compose.onNodeWithText("us-east-1").assertIsDisplayed()
+        tag("user_question_answer").assertIsDisplayed()
+        text("Deployment region").assertIsDisplayed()
+        text("us-east-1").assertIsDisplayed()
+    }
+
+    private fun approvalChoiceForm() =
+        elicitationFixtureRequest(
+            """"approval_choice":{"type":"string","title":"File access","enum":["ALLOW_ONCE","DENY_ONCE"],"enumNames":["Allow once","Don't allow"]}""",
+            """"approval_choice"""",
+        )
+
+    private fun envForm() =
+        elicitationFixtureRequest(
+            """"env":{"type":"string","title":"Environment","enum":["dev","prod"]}""",
+            """"env"""",
+        )
+
+    private fun questionAnswerBlock(vararg items: HistoryQuestionAnswerItem): HistoryBlock {
+        val qa = HistoryQuestionAnswer(ElicitationTestId, items.toList())
+        return HistoryBlock(
+            kind = HistoryBlockKind.QuestionAnswer,
+            text = formatQuestionAnswerText(qa.items),
+            questionAnswer = qa,
+        )
+    }
+
+    @Composable
+    private fun RenderQaBlocks(block: HistoryBlock) {
+        UserMessageBlocks(
+            blocks = listOf(block),
+            style = MaterialTheme.typography.bodyLarge,
+            foreground = MaterialTheme.colorScheme.onSurface,
+            mutedForeground = MaterialTheme.colorScheme.onSurfaceVariant,
+            quoteBorderColor = MaterialTheme.colorScheme.outlineVariant,
+            trigger = null,
+        )
+    }
+
+    private fun singleWritePrompt(): String = compose.runOnIdle {
+        api.writes.single().prompt.orEmpty()
     }
 
     private fun openSheet() {
         await("Answer")
-        compose.onNodeWithText("Answer").performClick()
-        compose.onNodeWithTag("elicitation-action-sheet").assertIsDisplayed()
+        text("Answer").performClick()
+        tag("elicitation-action-sheet").assertIsDisplayed()
     }
 
     private fun render(
@@ -767,24 +685,15 @@ class ElicitationActionCardTest {
         }
         store.put("cards", cards)
         compose.setContent {
-            val body: @Composable () -> Unit = {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density.density, fontScale),
+                LocalConversationActionCards provides cards,
+            ) {
                 OkouTheme(dark = false) {
                     content()
                     ConversationCardOverlayHost(cards)
                 }
-            }
-            if (fontScale != 1f) {
-                val density = LocalDensity.current
-                CompositionLocalProvider(
-                    LocalDensity provides Density(density.density, fontScale),
-                    LocalConversationActionCards provides cards,
-                    content = body,
-                )
-            } else {
-                CompositionLocalProvider(
-                    LocalConversationActionCards provides cards,
-                    content = body,
-                )
             }
         }
         return cards

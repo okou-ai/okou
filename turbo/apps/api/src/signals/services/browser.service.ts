@@ -24,7 +24,7 @@ import { browserChatSessions as windows } from "@okouai/db/schema/browser-chat-s
 import { env } from "../../lib/env";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
-import { publishBrowserSessionChangedSafely } from "../external/realtime";
+import { publishBrowserSessionChangedSafely$ } from "../external/realtime";
 import { settleIncludingAbort } from "../utils";
 import {
   controlBrowserOwner$,
@@ -464,7 +464,7 @@ const publishBrowserMetadata$ = command(
     if (!args.notify) {
       return { kind: "ok", value: meta };
     }
-    await publishBrowserSessionChangedSafely(owner, {
+    await set(publishBrowserSessionChangedSafely$, owner, {
       threadId: owner.chatThreadId,
       ...(input.viewer && input.operationId
         ? { operationId: input.operationId }

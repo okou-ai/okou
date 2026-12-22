@@ -93,7 +93,11 @@ internal fun ComputerUsageSheet(
         val current = sample
         when {
             error != null ->
-                Text(stringResource(error.label), color = MaterialTheme.colorScheme.error)
+                Text(
+                    stringResource(error.label),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             current != null -> ComputerUsageRows(current)
             else -> OkouCircularProgressIndicator()
         }

@@ -63,64 +63,34 @@ class LocalizedResourcesTest {
         // Verify androidResources.localeFilters retains third-party library translations for
         // supported locales (including zh-rCN/zh-rTW/zh-rHK, pt-rBR, and values-in) while pruning
         // unsupported library-only locales back to English.
-        val englishNavigateUp =
-            resourcesFor("en-US").getString(AppCompatR.string.abc_action_bar_up_description)
-        val englishPlayEnable =
-            resourcesFor("en-US")
-                .getString(PlayServicesBaseR.string.common_google_play_services_enable_button)
-        val englishClerkSignUp = resourcesFor("en-US").getString(ClerkUiR.string.clerk_sign_up)
+        val navigateUp = AppCompatR.string.abc_action_bar_up_description
+        val playEnable = PlayServicesBaseR.string.common_google_play_services_enable_button
+        val clerkSignUp = ClerkUiR.string.clerk_sign_up
+        val english = resourcesFor("en-US")
+        val englishNavigateUp = english.getString(navigateUp)
+        val englishPlayEnable = english.getString(playEnable)
+        val englishClerkSignUp = english.getString(clerkSignUp)
 
-        val simplifiedUp =
-            resourcesFor("zh-CN").getString(AppCompatR.string.abc_action_bar_up_description)
-        val traditionalUp =
-            resourcesFor("zh-TW").getString(AppCompatR.string.abc_action_bar_up_description)
+        val simplifiedUp = resourcesFor("zh-CN").getString(navigateUp)
+        val traditionalUp = resourcesFor("zh-TW").getString(navigateUp)
         assertTrue(simplifiedUp.isNotBlank() && simplifiedUp != englishNavigateUp)
         assertTrue(traditionalUp.isNotBlank() && traditionalUp != englishNavigateUp)
         assertTrue(simplifiedUp != traditionalUp)
-        assertEquals(
-            simplifiedUp,
-            resourcesFor("zh-Hans").getString(AppCompatR.string.abc_action_bar_up_description),
-        )
-        assertEquals(
-            traditionalUp,
-            resourcesFor("zh-Hant").getString(AppCompatR.string.abc_action_bar_up_description),
-        )
-        assertEquals(
-            traditionalUp,
-            resourcesFor("zh-HK").getString(AppCompatR.string.abc_action_bar_up_description),
-        )
-        assertTrue(
-            resourcesFor("zh-CN").getString(ClerkUiR.string.clerk_sign_up) != englishClerkSignUp,
-        )
-        assertTrue(
-            resourcesFor("zh-Hans").getString(ClerkUiR.string.clerk_sign_up) != englishClerkSignUp,
-        )
-
+        assertEquals(simplifiedUp, resourcesFor("zh-Hans").getString(navigateUp))
+        assertEquals(traditionalUp, resourcesFor("zh-Hant").getString(navigateUp))
+        assertEquals(traditionalUp, resourcesFor("zh-HK").getString(navigateUp))
+        for (tag in listOf("zh-CN", "zh-Hans")) {
+            assertTrue(tag, resourcesFor(tag).getString(clerkSignUp) != englishClerkSignUp)
+        }
         for (tag in listOf("pt-BR", "id-ID", "zh-CN", "zh-TW", "zh-HK")) {
-            val playEnable =
-                resourcesFor(tag)
-                    .getString(PlayServicesBaseR.string.common_google_play_services_enable_button)
-            assertTrue(tag, playEnable.isNotBlank() && playEnable != englishPlayEnable)
+            val translated = resourcesFor(tag).getString(playEnable)
+            assertTrue(tag, translated.isNotBlank() && translated != englishPlayEnable)
         }
         for (prunedTag in listOf("ru-RU", "ar-SA")) {
             val pruned = resourcesFor(prunedTag)
-            assertEquals(
-                prunedTag,
-                englishNavigateUp,
-                pruned.getString(AppCompatR.string.abc_action_bar_up_description),
-            )
-            assertEquals(
-                prunedTag,
-                englishPlayEnable,
-                pruned.getString(
-                    PlayServicesBaseR.string.common_google_play_services_enable_button,
-                ),
-            )
-            assertEquals(
-                prunedTag,
-                englishClerkSignUp,
-                pruned.getString(ClerkUiR.string.clerk_sign_up),
-            )
+            assertEquals(prunedTag, englishNavigateUp, pruned.getString(navigateUp))
+            assertEquals(prunedTag, englishPlayEnable, pruned.getString(playEnable))
+            assertEquals(prunedTag, englishClerkSignUp, pruned.getString(clerkSignUp))
         }
     }
 
@@ -269,26 +239,23 @@ class LocalizedResourcesTest {
                 assertTrue(tag, find != englishFind)
                 assertTrue(tag, hint != englishHint)
             }
-            assertTrue(
-                tag,
-                resources.getString(ArtifactsR.string.artifact_find_no_matching_files).isNotBlank(),
-            )
-            assertTrue(
-                tag,
-                resources.getString(ArtifactsR.string.artifact_find_no_matching_rows).isNotBlank(),
-            )
-            assertTrue(
-                tag,
-                resources
-                    .getQuantityString(ArtifactsR.plurals.artifact_find_filtered_files, 3, 1, 3)
-                    .isNotBlank(),
-            )
-            assertTrue(
-                tag,
-                resources
-                    .getQuantityString(ArtifactsR.plurals.artifact_find_filtered_rows, 3, 1, 3)
-                    .isNotBlank(),
-            )
+            listOf(
+                    resources.getString(ArtifactsR.string.artifact_find_no_matching_files),
+                    resources.getString(ArtifactsR.string.artifact_find_no_matching_rows),
+                    resources.getQuantityString(
+                        ArtifactsR.plurals.artifact_find_filtered_files,
+                        3,
+                        1,
+                        3,
+                    ),
+                    resources.getQuantityString(
+                        ArtifactsR.plurals.artifact_find_filtered_rows,
+                        3,
+                        1,
+                        3,
+                    ),
+                )
+                .forEach { assertTrue(tag, it.isNotBlank()) }
         }
     }
 

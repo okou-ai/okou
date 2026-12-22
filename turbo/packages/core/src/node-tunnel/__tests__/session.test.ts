@@ -267,6 +267,19 @@ describe("node tunnel session", () => {
       code: "going_away",
     });
   });
+  it.each([undefined, true])(
+    "negotiates Chrome group titles with Desktop (%s)",
+    async (chromeTabGroupTitle) => {
+      const session = await start(
+        fakeNode(undefined, { ...WELCOME, chromeTabGroupTitle }),
+      );
+      expect(session.welcome.chromeTabGroupTitle).toBe(
+        chromeTabGroupTitle === true,
+      );
+      session.close("done");
+    },
+  );
+
   it("re-authenticates and updates the ticket expiry", async () => {
     const link = fakeNode();
     const session = await start(link);
@@ -348,7 +361,7 @@ describe("node tunnel session", () => {
     ]);
   });
 
-  it.each(["svc:agent", "svc:agent:context", "tcp://127.0.0.1:3000"])(
+  it.each(["svc:agent", "svc:agent:context"])(
     "keeps Sandbox %s streams pinned",
     async (target) => {
       const link = fakeNode(

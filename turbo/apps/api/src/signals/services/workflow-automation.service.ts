@@ -1,3 +1,4 @@
+import { lastScheduleOccurrence } from "./workflow-schedule-occurrence";
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { isLegacyProactiveWorkflow } from "./proactive-workflow-definitions";
 import { revokeDeletedWorkflowAutomationInputs$ } from "./workflow-automation-queue-revocation.service";
@@ -60,6 +61,7 @@ import {
   type WorkflowAutomationsListEntry,
   type WorkflowAutomationSummary,
   type WorkflowSchedule,
+  type WorkflowScheduleOccurrence,
   type WorkflowWebhookSecretResponse,
 } from "@okouai/api-contracts/contracts/workflows";
 import { parseScheduledAtTime } from "@okouai/core/timezone";
@@ -100,7 +102,7 @@ import {
 } from "../../lib/db-structured-result";
 import { isForeignKeyViolation } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
-import { publishMemberSignal } from "../external/realtime";
+import { publishMemberSignal$ } from "../external/realtime";
 import {
   bestEffort,
   isValidTimeZone,
@@ -545,6 +547,7 @@ interface CalendarWatchWarningRow {
 }
 
 interface RowToSummaryOptions {
+  readonly lastOccurrence?: WorkflowScheduleOccurrence | null;
   readonly officialDefinitionName?: string | null;
   readonly chatThreadId: string | null;
   readonly webhook?: WebhookAutomationRow | null;
@@ -754,6 +757,9 @@ function preloadedRowToSummary(
       : row.officialParameterBindings;
   return {
     ...rowSummaryBase(row, chatThreadId, bindings),
+    ...(schedule.type === "cron" && options.lastOccurrence
+      ? { lastOccurrence: options.lastOccurrence }
+      : {}),
     kind: "schedule",
     schedule,
     scheduleSummary: summarizeSchedule(schedule),
@@ -912,6 +918,7 @@ const loadVisibleAutomation$ = command(
     signal: AbortSignal,
   ): Promise<{
     readonly automation: AutomationRow;
+    readonly lastOccurrence: WorkflowScheduleOccurrence | null;
     readonly officialDefinitionName: string | null;
     readonly chatThreadId: string | null;
     readonly webhook: WebhookAutomationRow | null;
@@ -920,6 +927,7 @@ const loadVisibleAutomation$ = command(
     const [row] = await get(db$)
       .select({
         automation: workflowAutomationColumns(),
+        lastOccurrence: lastScheduleOccurrence(args.userId),
         officialDefinitionName: workflows.officialDefinitionName,
         chatThreadId: workflowUserAutomationThreads.chatThreadId,
         webhook: workflowWebhookAutomations,
@@ -993,6 +1001,7 @@ export const loadWorkflowAutomations$ = command(
     const rows = await get(db$)
       .select({
         automation: workflowAutomationColumns(),
+        lastOccurrence: lastScheduleOccurrence(args.userId),
         chatThreadId: workflowUserAutomationThreads.chatThreadId,
         webhook: workflowWebhookAutomations,
         calendarWatch: {
@@ -1017,8 +1026,15 @@ export const loadWorkflowAutomations$ = command(
       .orderBy(asc(workflowAutomations.createdAt));
     signal.throwIfAborted();
     return rows.flatMap(
-      ({ automation, chatThreadId, webhook, calendarWatch }) => {
+      ({
+        automation,
+        chatThreadId,
+        webhook,
+        calendarWatch,
+        lastOccurrence,
+      }) => {
         const summary = rowToPublicSummary(automation, {
+          lastOccurrence,
           chatThreadId,
           officialDefinitionName: args.officialDefinitionName,
           webhook,
@@ -1047,6 +1063,7 @@ export const listWorkspaceWorkflowAutomations$ = command(
     const rows = await get(db$)
       .select({
         automation: workflowAutomationColumns(),
+        lastOccurrence: lastScheduleOccurrence(args.member.userId),
         workflow: workflows,
         chatThreadId: workflowUserAutomationThreads.chatThreadId,
         webhook: workflowWebhookAutomations,
@@ -1075,6 +1092,7 @@ export const listWorkspaceWorkflowAutomations$ = command(
     signal.throwIfAborted();
     return rows.flatMap((row) => {
       const automation = rowToPublicSummary(row.automation, {
+        lastOccurrence: row.lastOccurrence,
         chatThreadId: row.chatThreadId,
         officialDefinitionName: null,
         webhook: row.webhook,
@@ -1135,6 +1153,7 @@ export const listThreadBoundWorkflowAutomations$ = command(
     const rows = await get(db$)
       .select({
         automation: workflowAutomationColumns(),
+        lastOccurrence: lastScheduleOccurrence(args.userId),
         workflow: workflows,
         chatThreadId: workflowUserAutomationThreads.chatThreadId,
         webhook: workflowWebhookAutomations,
@@ -1169,11 +1188,19 @@ export const listThreadBoundWorkflowAutomations$ = command(
       .orderBy(asc(workflowAutomations.createdAt));
     signal.throwIfAborted();
     return rows.flatMap(
-      ({ automation, workflow, chatThreadId, webhook, calendarWatch }) => {
+      ({
+        automation,
+        workflow,
+        chatThreadId,
+        webhook,
+        calendarWatch,
+        lastOccurrence,
+      }) => {
         return chatThreadAutomationFromSummary({
           workflow,
           chatThreadId,
           summary: rowToPublicSummary(automation, {
+            lastOccurrence,
             officialDefinitionName: workflow.officialDefinitionName,
             chatThreadId,
             webhook,
@@ -2786,7 +2813,8 @@ export const createWorkflowAutomation$ = command(
     }
     signal.throwIfAborted();
     if (result.kind === "ok") {
-      await publishThreadBoundWorkflowAutomationChanged(
+      await set(
+        publishThreadBoundWorkflowAutomationChanged$,
         { userId: result.summary.ownerUserId, orgId: args.orgId },
         result.summary.chatThreadId,
       );
@@ -2802,18 +2830,22 @@ interface OwnedAutomation {
   readonly chatThreadId: string | null;
 }
 
-async function publishThreadBoundWorkflowAutomationChanged(
-  owner: { readonly userId: string; readonly orgId: string },
-  chatThreadId: string | null,
-): Promise<void> {
-  if (chatThreadId === null) {
-    return;
-  }
-  await publishMemberSignal(
-    owner,
-    `chatThreadAutomationsChanged:${chatThreadId}`,
-  );
-}
+const publishThreadBoundWorkflowAutomationChanged$ = command(
+  async (
+    { set },
+    owner: { readonly userId: string; readonly orgId: string },
+    chatThreadId: string | null,
+  ): Promise<void> => {
+    if (chatThreadId === null) {
+      return;
+    }
+    await set(
+      publishMemberSignal$,
+      owner,
+      `chatThreadAutomationsChanged:${chatThreadId}`,
+    );
+  },
+);
 
 export const loadOwnedAutomation$ = command(
   async (
@@ -3361,6 +3393,9 @@ export const updateWorkflowAutomation$ = command(
         timezone: cols.timezone,
         pendingScheduleEventId: null,
         nextRunAt,
+        ...(cols.scheduleType !== "cron"
+          ? { lastCronInputId: null, lastCreditSkipAt: null }
+          : {}),
         updatedAt: now,
       })
       .where(eq(workflowAutomations.id, automation.id))
@@ -3429,7 +3464,8 @@ export const deleteWorkflowAutomation$ = command(
       signal,
     );
     signal.throwIfAborted();
-    await publishThreadBoundWorkflowAutomationChanged(
+    await set(
+      publishThreadBoundWorkflowAutomationChanged$,
       { orgId: args.orgId, userId: args.member.userId },
       owned.chatThreadId,
     );
@@ -3882,7 +3918,8 @@ const publishAutomationToggle$ = command(
             signal,
           );
     signal.throwIfAborted();
-    await publishThreadBoundWorkflowAutomationChanged(
+    await set(
+      publishThreadBoundWorkflowAutomationChanged$,
       { orgId: row.orgId, userId: memberUserId },
       resolvedChatThreadId,
     );

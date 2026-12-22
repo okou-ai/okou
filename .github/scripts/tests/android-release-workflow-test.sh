@@ -61,8 +61,7 @@ with tempfile.TemporaryDirectory() as temp:
     assert git(source, 'rev-list', '--count', 'HEAD') == '2'
     assert git(source, 'for-each-ref', 'refs/remotes', 'refs/tags') == ''
 
-    # Publishing builds from source without the PR workflow's prepared JNI directory.
-    # A correctly versioned APK can still lack the library for one supported ABI.
+    # Even with prepared libraries, the final APK must include both release ABIs.
     app = source / 'android'
     app.mkdir()
     (app / 'scripts').symlink_to(root / 'android/scripts')
@@ -94,7 +93,9 @@ with tempfile.TemporaryDirectory() as temp:
 
 assert job['environment'] == 'production'
 assert job['permissions'] == {'contents': 'write'}
-assert not any('artifact' in step.get('uses', '') for step in job['steps'])
+# The only Actions artifact consumed by the publisher is the current run's JNI set.
+release_download, = (s for s in job['steps'] if 'artifact' in s.get('uses', ''))
+assert release_download['uses'].startswith('actions/download-artifact@')
 sign = next(step for step in job['steps'] if 'ANDROID_RELEASE_KEYSTORE_BASE64' in step.get('env', {}))
 assert sign['env'] == {
     'ANDROID_RELEASE_KEYSTORE_BASE64': '${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}',
@@ -153,8 +154,8 @@ assert 'org.gradle.parallel=false' in local_gradle_props
 assert 'org.gradle.workers.max=2' in local_gradle_props
 
 resolver_name = 'resolve-r2-cache-credentials'
-assert set(job['needs']) == {'release-please', resolver_name}
-assert manual_job['needs'] == resolver_name
+assert set(job['needs']) == {'release-please', resolver_name, 'android-node'}
+assert set(manual_job['needs']) == {resolver_name, 'android-node'}
 assert resolver_name in jobs['build-runner-production']['needs']
 assert resolver_name in jobs['builds-complete']['needs']
 resolve_if = jobs[resolver_name]['if']
@@ -709,52 +710,199 @@ assert 'detect' in android['ci-gate-android']['needs']
 assert android['ci-gate-android']['if'] == 'always()'
 assert android['node']['needs'] == 'detect'
 assert 'node' in android['ci-gate-android']['needs']
-assert set(android['node']['strategy']['matrix']['abi']) == {'arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'}
+# Native jobs must build the consumer's revision, even when release_target differs from the push.
+release_node = jobs['android-node']
+manual_node = manual_workflow['jobs']['android-node']
+assert release_node['needs'] == 'release-please'
+assert release_node['permissions'] == {'contents': 'read'}
+# A failed matrix skips the publisher, including its normal failure notification.
+notice = jobs['notify-android-node-failure']
+assert set(notice['needs']) == {'release-please', 'android-node'}
+assert notice['permissions'] == {} and 'environment' not in notice
+for result, failed, channel, expected in [
+    ('failure', True, 'release', True),
+    ('failure', True, '', False),
+    ('skipped', True, 'release', False),  # Release Please itself failed.
+    ('success', False, 'release', False),
+    ('cancelled', False, 'release', False),
+]:
+    expression = (notice['if'].replace('&&', 'and').replace('failure()', repr(failed))
+                  .replace('needs.android-node.result', repr(result))
+                  .replace('vars.SLACK_RELEASE_CHANNEL_ID', repr(channel)))
+    assert eval(expression, {'__builtins__': {}}, {}) is expected
+post, = notice['steps']
+assert post['with']['method'] == 'chat.postMessage'
+assert 'channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}' in post['with']['payload']
+
+for call, consumer, sha in [
+    (android['node'], android['release-smoke'], '${{ github.sha }}'),
+    (release_node, job, checkout['with']['ref']),
+    (manual_node, manual_job, '${{ github.sha }}'),
+]:
+    assert call['if'] == consumer['if']
+    assert call['uses'] == './.github/workflows/android-node.yml'
+    assert call['with']['source_sha'] == sha
+    assert call['secrets'] == {
+        'R2_ACCESS_KEY_ID': '${{ secrets.R2_ACCESS_KEY_ID }}',
+        'R2_SECRET_ACCESS_KEY': '${{ secrets.R2_SECRET_ACCESS_KEY }}',
+    }
+
+native_workflow = json.loads(subprocess.check_output(
+    ['yq', '-o=json', '.', str(root / '.github/workflows/android-node.yml')], text=True))
+assert set(native_workflow['on']) == {'workflow_call'}
+assert native_workflow['permissions'] == {'contents': 'read'}
+node = native_workflow['jobs']['build']
+assert 'environment' not in node
+assert set(node['strategy']['matrix']['abi']) == {'arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64'}
+node_steps = node['steps']
+node_checkout, = (s for s in node_steps if s.get('uses', '').startswith('actions/checkout@'))
+assert node_checkout['with']['ref'] == '${{ inputs.source_sha }}'
+assert node_checkout['with']['persist-credentials'] is False
 ndk_version_text = (root / 'android/ndk-version.txt').read_text().strip()
 assert ndk_version_text and len(ndk_version_text.split('.')) == 3 and all(p.isdigit() for p in ndk_version_text.split('.')), ndk_version_text
 app_build_lines = [line.strip() for line in (root / 'android/app/build.gradle.kts').read_text().splitlines()]
 assert 'val androidNdkVersion = rootProject.file("ndk-version.txt").readText().trim()' in app_build_lines
 assert 'ndkVersion = androidNdkVersion' in app_build_lines
 assert all(ndk_version_text not in line for line in app_build_lines), 'app/build.gradle.kts must read android/ndk-version.txt'
-assert ndk_version_text not in (root / '.github/workflows/android.yml').read_text(), 'android.yml must read android/ndk-version.txt'
-node_steps = android['node']['steps']
-node_cache, = (s for s in node_steps if s.get('id') == 'node-cache')
+assert ndk_version_text not in json.dumps(node_steps), 'native builds must read android/ndk-version.txt'
+assert node['env'] == {'ABI': '${{ matrix.abi }}'}
+by_id = {s['id']: s for s in node_steps if 'id' in s}
+node_key = by_id['node-key']
+node_checksum = by_id['node-checksum']
+node_cache = by_id['node-cache']
+node_publish = by_id['node-publish']
+save_checksum, = (s for s in node_steps if s.get('uses', '').startswith('actions/cache/save@'))
 install_sccache, = (s for s in node_steps if s.get('name') == 'Install sccache')
-setup_sccache, = (s for s in node_steps if s.get('id') == 'sccache')
+setup_sccache = by_id['sccache']
 build_node, = (s for s in node_steps if s.get('name') == 'Build viewer and host together')
 report_sccache, = (s for s in node_steps if s.get('run') == '.github/scripts/report-sccache-stats.sh')
+node_upload, = (s for s in node_steps if s.get('uses', '').startswith('actions/upload-artifact@'))
 assert (
-    node_steps.index(node_cache)
+    node_steps.index(node_checkout)
+    < node_steps.index(node_key)
+    < node_steps.index(node_checksum)
+    < node_steps.index(node_cache)
     < node_steps.index(install_sccache)
     < node_steps.index(setup_sccache)
     < node_steps.index(build_node)
     < node_steps.index(report_sccache)
+    < node_steps.index(node_publish)
+    < node_steps.index(save_checksum)
+    < node_steps.index(node_upload)
 )
-assert "'android/ndk-version.txt'" in node_cache['with']['key'], node_cache['with']['key']
-assert 'android/app/build.gradle.kts' not in node_cache['with']['key'], node_cache['with']['key']
-assert ndk_version_text not in node_cache['with']['key'], node_cache['with']['key']
+inputs = node_key['env']['INPUTS']
+assert "'android/ndk-version.txt'" in inputs and "'android/scripts/build-node.py'" in inputs
+assert 'android/app/build.gradle.kts' not in inputs and ndk_version_text not in inputs
+assert "github.actor != 'dependabot[bot]'" in node_key['if']
+assert "github.event.pull_request.user.login != 'dependabot[bot]'" in node_key['if']
+assert 'github.event.pull_request.head.repo.full_name == github.repository' in node_key['if']
+assert node_checksum['uses'].startswith('actions/cache/restore@')
+assert node_checksum['if'] == "steps.node-key.outputs.prefix != ''"
+assert node_checksum['with']['restore-keys'] == '${{ steps.node-key.outputs.prefix }}'
+assert node_checksum['with']['key'] == node_checksum['with']['restore-keys'] + '${{ github.run_id }}-${{ github.run_attempt }}'
+assert node_cache['if'] == "steps.node-checksum.outputs.cache-matched-key != ''"
+assert save_checksum['if'] == "steps.node-publish.outcome == 'success'"
+assert save_checksum['with']['key'] == '${{ steps.node-checksum.outputs.cache-primary-key }}'
+assert [s for s in node_steps if s.get('uses', '').startswith('actions/cache')] == [node_checksum, save_checksum]
+assert node_checksum['with']['path'] == save_checksum['with']['path'] == '${{ runner.temp }}/node-jni.sha256'
+assert credentials.items() <= node_cache['env'].items() and node_cache['env'] == node_publish['env']
+assert [s for s in node_steps if 'secrets.R2_' in str(s)] == [node_cache, setup_sccache, node_publish]
+for step in (node_checksum, node_cache, node_publish, save_checksum):
+    assert step['continue-on-error'] is True
 assert install_sccache['with']['tool'] == 'sccache@0.18.0'
 assert setup_sccache['uses'] == './.github/actions/setup-r2-sccache'
 assert setup_sccache['with']['architecture'] == 'x86_64'
-for step in (install_sccache, setup_sccache):
-    cond = step['if']
-    assert "steps.node-cache.outputs.cache-hit != 'true'" in cond, cond
-    assert "github.actor != 'dependabot[bot]'" in cond, cond
-    assert "github.event.pull_request.user.login != 'dependabot[bot]'" in cond, cond
-    assert 'github.event.pull_request.head.repo.full_name == github.repository' in cond, cond
+assert build_node['if'] == "steps.node-cache.outcome != 'success'"
+for step in (install_sccache, setup_sccache, node_publish):
+    assert step['if'] == node_checksum['if'] + ' && ' + build_node['if']
 assert 'android/ndk-version.txt' in build_node['run'] and ndk_version_text not in build_node['run'], build_node['run']
 assert report_sccache['if'] == "always() && steps.sccache.outputs.started == 'true'"
+assert node_upload['with']['name'] == 'node-jni-${{ matrix.abi }}'
+assert node_upload['with']['path'] == '${{ runner.temp }}/node-jni/'
+assert node_upload['with']['if-no-files-found'] == 'error'
+assert not node.get('continue-on-error') and not build_node.get('continue-on-error')
+
+# Exercise both workflow scripts with real zstd and SHA-256, replacing only the S3 transport.
+with tempfile.TemporaryDirectory() as temp:
+    runner = Path(temp)
+    aws = runner / 'aws'
+    aws.write_text('''#!/usr/bin/env python3
+import os
+from pathlib import Path
+import sys
+
+def option(name):
+    return sys.argv[sys.argv.index(name) + 1]
+
+assert sys.argv[1] == 's3api'
+assert option('--bucket') == 'cache-dev'
+assert option('--endpoint-url') == 'https://' + 'b' * 32 + '.r2.cloudflarestorage.com'
+obj = Path(os.environ['RUNNER_TEMP']) / 'r2' / option('--key')
+if sys.argv[2] == 'put-object':
+    obj.parent.mkdir(parents=True, exist_ok=True)
+    obj.write_bytes(Path(option('--body')).read_bytes())
+else:
+    assert sys.argv[2] == 'get-object'
+    assert option('--range') == 'bytes=0-67108863'
+    Path(sys.argv[-1]).write_bytes(obj.read_bytes())
+''')
+    aws.chmod(0o755)
+    env = dict(node_cache['env'], RUNNER_TEMP=temp, PATH=temp + ':' + os.environ['PATH'],
+               R2_BUCKET_NAME='cache-dev', R2_ACCOUNT_ID='b' * 32, ABI='arm64-v8a',
+               GITHUB_OUTPUT=str(runner / 'output'), INPUTS='a' * 64)
+
+    def run_native(step, success=True, **overrides):
+        result = subprocess.run(['bash', '-c', step['run']], env={**env, **overrides}, capture_output=True)
+        assert (result.returncode == 0) == success, result
+
+    run_native(node_key, False, R2_BUCKET_NAME='cache-prod')
+    run_native(node_key)
+    assert (runner / 'output').read_text().strip() == 'prefix=android-node-r2-v1-arm64-v8a-' + env['INPUTS'] + '-'
+    library = runner / 'node-jni' / env['ABI'] / 'libokou_node_android.so'
+    library.parent.mkdir(parents=True)
+    library.write_bytes(b'compiled library')
+    receipt = runner / 'node-jni.sha256'
+    run_native(node_publish)
+    digest = receipt.read_text().strip()
+    obj = runner / 'r2/android-gradle-dependencies/node-jni-v1' / (digest + '.so.zst')
+    assert hashlib.sha256(obj.read_bytes()).hexdigest() == digest
+    library.unlink()
+    (runner / 'node-jni.so.zst').unlink()
+    run_native(node_cache)
+    assert library.read_bytes() == b'compiled library'
+    library.unlink()
+    obj.write_bytes(subprocess.check_output(['zstd', '-qc'], input=b'wrong library'))
+    run_native(node_cache, False)
+    assert not library.exists()
+    obj.unlink()
+    run_native(node_cache, False)
+    assert not library.exists()
+    library.write_bytes(b'rebuilt library')
+    run_native(node_publish)
+    assert receipt.read_text().strip() != digest
+    receipt.unlink()
+    run_native(node_publish, False, R2_BUCKET_NAME='unavailable-dev')
+    assert not receipt.exists() and library.read_bytes() == b'rebuilt library'
+
 for native in validation_jobs:
     if native in ('instrumentation', 'release-smoke'):
         assert android[native]['needs'] == ['detect', 'node']
-        steps = android[native]['steps']
-        fetch, = (s for s in steps if s.get('with', {}).get('pattern') == 'node-jni-*')
-        build, = (s for s in steps if 'ORG_GRADLE_PROJECT_okouNodeJniDir' in s.get('env', {}))
-        assert steps.index(fetch) < steps.index(build)
-        assert fetch['with']['merge-multiple'] is True
-        assert fetch['with']['path'] == build['env']['ORG_GRADLE_PROJECT_okouNodeJniDir']
     else:
         assert android[native]['needs'] == 'detect'
+
+# Only the current run's per-ABI artifacts may be handed to Gradle, including in signing jobs.
+for consumer in (android['instrumentation'], android['release-smoke'], job, manual_job):
+    steps = consumer['steps']
+    fetch, = (s for s in steps if s.get('uses', '').startswith('actions/download-artifact@'))
+    build, = (s for s in steps if 'ORG_GRADLE_PROJECT_okouNodeJniDir' in s.get('env', {}))
+    assert steps.index(fetch) < steps.index(build)
+    assert 'if' not in fetch and not fetch.get('continue-on-error')
+    assert build['env']['ORG_GRADLE_PROJECT_okouNodeJniDir']
+    assert fetch['with'] == {
+        'pattern': 'node-jni-*',
+        'merge-multiple': True,
+        'path': build['env']['ORG_GRADLE_PROJECT_okouNodeJniDir'],
+    }
 for sharded in ['build-test', 'instrumentation']:
     assert android[sharded]['strategy'] == {'fail-fast': False, 'matrix': {'shard': [0, 1, 2]}}
 jvm_steps = android['build-test']['steps']
@@ -804,7 +952,7 @@ assert core_count_step['run'] == (
 assert build_steps.index(build_step) < build_steps.index(core_count_step)
 device_steps = android['instrumentation']['steps']
 device_step, = (step for step in device_steps if step.get('name') == 'Run Debug device test shard')
-debug_artifact, = (step for job in android.values() for step in job['steps']
+debug_artifact, = (step for job in (*android.values(), node) for step in job.get('steps', [])
                    if step.get('with', {}).get('name', '').startswith('okou-android-debug-'))
 assert device_steps.index(debug_artifact) > device_steps.index(device_step)
 assert not device_step.get('continue-on-error') and not debug_artifact.get('continue-on-error')
@@ -1287,11 +1435,13 @@ fi
         'scripts/capture.test.py',
         'scripts/check-saved-state.test.py',
         'scripts/check-compose-effects.test.py',
+        'scripts/check-design-docs.test.py',
         'scripts/check-module-layers.test.py',
         'scripts/check-jvm-test-counts.test.py',
         'scripts/generate-open-source-licenses.test.py',
         'scripts/check-saved-state.py',
         'scripts/check-compose-effects.py',
+        'scripts/check-design-docs.py',
         'scripts/check-module-layers.py',
         '../.github/scripts/checks/android_launcher.py ..',
     }, invoked

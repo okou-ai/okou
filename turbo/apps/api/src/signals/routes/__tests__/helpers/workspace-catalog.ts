@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import { gunzipSync } from "node:zlib";
 import {
   GetObjectCommand,
   HeadObjectCommand,
@@ -307,7 +306,7 @@ export function setupCatalogReleases(
   context: TestContext,
   { baseline, candidate }: ReturnType<typeof catalogs>,
 ) {
-  // Give each isolated release its own source and warmup lifetime.
+  // Give each isolated release its own source.
   mockEnv("S3_ENDPOINT", "https://" + randomUUID() + ".r2.example.com");
   const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
   const candidateKey =
@@ -315,11 +314,6 @@ export function setupCatalogReleases(
   let holdDownload: (() => Promise<void>) | undefined;
   const { objects } = installWorkflowVolumeS3Fixture(context);
   const storage = context.mocks.s3.send.getMockImplementation()!;
-  const snapshotReads: string[] = [];
-  const snapshotUploads: Pick<
-    PutObjectCommand["input"],
-    "Key" | "ContentType" | "IfNoneMatch"
-  >[] = [];
   function publish(
     artifact: Omit<typeof candidate, "artifactSchemaVersion"> & {
       artifactSchemaVersion: number;
@@ -382,16 +376,6 @@ export function setupCatalogReleases(
         holdDownload = undefined;
         await wait();
       }
-      if (key?.includes("/run-snapshots/")) {
-        snapshotReads.push(key);
-      }
-    }
-    if (
-      command instanceof PutObjectCommand &&
-      command.input.Key?.includes("/run-snapshots/")
-    ) {
-      const { Key, ContentType, IfNoneMatch } = command.input;
-      snapshotUploads.push({ Key, ContentType, IfNoneMatch });
     }
     return storage(command, ...options);
   });
@@ -403,17 +387,6 @@ export function setupCatalogReleases(
     baselineHash,
     catalogHash,
     baselineSize: baseline.connectors.length,
-    snapshotReads,
-    snapshotUploads,
-    runSnapshot: (hash = catalogHash): unknown => {
-      const bytes = objects.get(
-        "connectors/v5/run-snapshots/v1/" + hash + ".json.gz",
-      );
-      if (!bytes) {
-        throw new Error("Missing Run snapshot");
-      }
-      return JSON.parse(gunzipSync(bytes).toString("utf8"));
-    },
     restoreBaseline: () => {
       return publish(baseline);
     },

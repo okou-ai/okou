@@ -1594,7 +1594,6 @@ function needsDefaultAwsProfileLookup() {
 }
 
 // Each environment fixes the storage bucket, credential identity and cache policy.
-// Keep only the current UTC signing window, with no request or client attached.
 const contentBundleSigning = envSingleton(() => {
   const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
   const privateBucket = bucket === env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME");

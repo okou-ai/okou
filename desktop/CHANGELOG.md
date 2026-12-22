@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.42.0](https://github.com/okou-ai/okou/compare/desktop-v1.41.1...desktop-v1.42.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** name new chrome tab groups after the task ([#58544](https://github.com/okou-ai/okou/issues/58544)) ([8bf6592](https://github.com/okou-ai/okou/commit/8bf6592b68ddb792d1b0c1b59321a9708e02c79a))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
+## [1.41.1](https://github.com/okou-ai/okou/compare/desktop-v1.41.0...desktop-v1.41.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **desktop:** keep log row separators horizontal ([#58518](https://github.com/okou-ai/okou/issues/58518)) ([16d1252](https://github.com/okou-ai/okou/commit/16d12520eaef31df5a4c68fe58c643e865758f7d))
+* **desktop:** transfer oversized chrome snapshots in chunks ([#58521](https://github.com/okou-ai/okou/issues/58521)) ([784752b](https://github.com/okou-ai/okou/commit/784752b30b0321d153ae579fc1d2e04acc7dc2d0))
+
 ## [1.41.0](https://github.com/okou-ai/okou/compare/desktop-v1.40.0...desktop-v1.41.0) (2026-12-22)
 
 
