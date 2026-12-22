@@ -26,6 +26,7 @@ import { computerUseRoutes } from "../computer-use";
 
 import { nodeTunnelRoutes } from "../node-tunnel";
 import { remoteDevicesRoutes } from "../remote-devices";
+import { serveAblyPresence } from "./helpers/ably-publications";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
 import { publishedChannelMessages } from "./helpers/realtime-publications";
@@ -76,7 +77,7 @@ describe("node tunnel routes", () => {
     const owner = member();
     const installationId = randomUUID();
     const identity = makeIrohTransport(installationId);
-    const { hostId } = await createComputerUseBddApi(
+    const { hostId, v3Channel } = await createComputerUseBddApi(
       context,
     ).startComputerUseHost(owner, {
       installationId,
@@ -87,9 +88,7 @@ describe("node tunnel routes", () => {
       ),
       irohTransport: identity.transport,
     });
-    context.mocks.ably.presenceGet.mockResolvedValue({
-      items: [{ clientId: owner.userId }],
-    });
+    const lookups = serveAblyPresence(context, v3Channel, owner.userId);
     createRouteMocks(context).clerk.session(owner.userId, owner.orgId);
     const connect = (renewEndpoint?: string) => {
       return nodeTunnelApi.connectV3({
@@ -131,6 +130,7 @@ describe("node tunnel routes", () => {
       [204],
     );
     const allowed = await accept(connect(), [200]);
+    expect(lookups).toContain(owner.userId);
     const payload = decodeSegment(allowed.body.ticket.split(".")[1]);
     expect(payload).toMatchObject({
       operations: ["chrome-profiles"],

@@ -96,6 +96,15 @@ export function createApnsFixture(
   context: TestContext,
   environment: "production" | "sandbox" = "production",
 ) {
+  const provider = createApnsProvider(context, environment);
+  providerServer.use(provider.handler);
+  return provider;
+}
+
+export function createApnsProvider(
+  context: TestContext,
+  environment: "production" | "sandbox" = "production",
+) {
   const { privateKey, publicKey } = generateKeyPairSync("ec", {
     namedCurve: "prime256v1",
   });
@@ -132,6 +141,8 @@ export function createApnsFixture(
   const responses: {
     status: number;
     reason?: string;
+    body?: string;
+    location?: string;
     pause?: boolean;
     responseId?: string;
   }[] = [];
@@ -141,8 +152,9 @@ export function createApnsFixture(
     environment === "production"
       ? "https://api.push.apple.com"
       : "https://api.sandbox.push.apple.com";
-  providerServer.use(
-    http.post(`${origin}/3/device/:deviceToken`, async ({ request }) => {
+  const handler = http.post(
+    `${origin}/3/device/:deviceToken`,
+    async ({ request }) => {
       const url = new URL(request.url);
       requests.push({
         origin: url.origin,
@@ -167,10 +179,14 @@ export function createApnsFixture(
         return HttpResponse.error();
       }
       return new HttpResponse(
-        response.reason ? JSON.stringify({ reason: response.reason }) : null,
+        response.body ??
+          (response.reason
+            ? JSON.stringify({ reason: response.reason })
+            : null),
         {
           status: response.status,
           headers: {
+            ...(response.location ? { location: response.location } : {}),
             "apns-id":
               response.responseId ??
               request.headers.get("apns-id")?.toUpperCase() ??
@@ -178,7 +194,7 @@ export function createApnsFixture(
           },
         },
       );
-    }),
+    },
   );
   onTestFinished(() => {
     for (const reply of pendingReplies.splice(0)) {
@@ -186,6 +202,7 @@ export function createApnsFixture(
     }
   });
   return {
+    handler,
     requests,
     responses,
     publicKey,
