@@ -14,9 +14,9 @@ import kotlinx.serialization.json.JsonPrimitive
 
 internal const val QuestionAnswerContextPrefix = "Okou question answer v1:\n"
 
-private val workspaceElicitationSource =
+internal val workspaceElicitationSource =
     Regex(
-        "^(?:gmail|google-(?:workspace|drive|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$",
+        "^(?:gmail|google-(?:gmail-mcp|workspace|drive|calendar|contacts|docs|sheets|forms|meet|slides|tasks|chat|people))$",
     )
 
 data class HistoryQuestionAnswerItem(

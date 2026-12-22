@@ -55,6 +55,11 @@
         <item quantity="many">Se eliminarán %1$d archivos adjuntos del borrador antes de enviarlo:</item>
         <item quantity="other">Se eliminarán %1$d archivos adjuntos del borrador antes de enviarlo:</item>
     </plurals>
+    <string name="elicitation_gmail_policy_reason">Tu organización requiere aprobación para que Okou pueda leer estos correos.</string>
+    <string name="elicitation_gmail_read_conversation">Leer una conversación de correo</string>
+    <string name="elicitation_gmail_read_email">Leer un correo</string>
+    <string name="elicitation_gmail_review_request">Revisar esta solicitud de Gmail</string>
+    <string name="elicitation_gmail_search_emails">Buscar en tus correos</string>
     <string name="elicitation_grant_title">¿Permitir que %1$s use %2$s?</string>
     <string name="elicitation_grant_scope">Se aplica a todas tus cuentas y chats de este espacio de trabajo y a todas las rutas con este nombre de herramienta.</string>
     <string name="elicitation_allow">Permitir y continuar</string>

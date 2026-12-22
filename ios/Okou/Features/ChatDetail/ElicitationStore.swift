@@ -14,6 +14,28 @@ final class ElicitationStore {
     var working = false
     var unconfirmed = false
     var error: String?
+    // Bind edits and actions to the exact authenticated form, even across a scene refresh.
+    var confirmation: ChatMemberConfirmation?
+    var rejectedAnswer = false
+    var gmailReviewEnabled = false
+    var submittingChoice: ChatElicitation.Option?
+
+    var pending: ChatMemberConfirmation.Pending? {
+      if case .pending(let pending) = confirmation { return pending }
+      return nil
+    }
+    var duration: ChatPermissionAction.Duration {
+      if case .string(let raw) = values["duration"],
+        let selection = ChatPermissionAction.Duration(rawValue: raw)
+      {
+        return selection
+      }
+      return .hour
+    }
+
+    var googleApproval: ChatGmailApproval? {
+      pending?.googleApproval(remediation: gmailReviewEnabled)
+    }
   }
 
   let form: ChatElicitation
@@ -37,7 +59,7 @@ final class ElicitationStore {
 
   init(
     form: ChatElicitation, commands: ChatCommands, graph: CCState.Store,
-    persistedEventIDs: Computed<Set<String>>?,
+    gmailReviewEnabled: Computed<Bool>, persistedEventIDs: Computed<Set<String>>?,
     didFail: @escaping @MainActor (Error) -> Void,
     didContinue: @escaping @MainActor () async -> Void,
     retain: @escaping @MainActor (ElicitationStore) -> Void,
@@ -50,7 +72,9 @@ final class ElicitationStore {
     self.didContinue = didContinue
     self.retain = retain
     self.release = release
-    initialValues = form.initialValues
+    initialValues =
+      form.grant == nil
+      ? form.initialValues : ["duration": .string(ChatPermissionAction.Duration.hour.rawValue)]
     let model = CCState.State(Presentation(values: initialValues))
     self.model = model
     active = Computed { get in try get(model).active }
@@ -63,6 +87,7 @@ final class ElicitationStore {
     presentation = Computed { get in
       var state = try get(model)
       state.submitted = try get(answered)
+      state.gmailReviewEnabled = try get(gmailReviewEnabled)
       return state
     }
     let revision = revision
@@ -80,9 +105,21 @@ final class ElicitationStore {
         if submitted { return true }
         do {
           try Task.checkCancellation()
+          if form.requiresMemberConfirmation {
+            guard let self else { throw CancellationError() }
+            let confirmation = try await readConfirmation(client)
+            try Task.checkCancellation()
+            try signal.checkCancellation()
+            guard !closed, current.active, !current.submitted else { return true }
+            install(confirmation)
+            guard case .saved = confirmation else { return false }
+          }
           let result = try await client.hasSubmittedResponse(form)
           try Task.checkCancellation()
           try signal.checkCancellation()
+          if form.requiresMemberConfirmation, let self, !closed {
+            update { $0.unconfirmed = false }
+          }
           return result
         } catch {
           if let self, !closed, !signal.isCancelled, !Task.isCancelled { didFail(error) }
@@ -92,6 +129,35 @@ final class ElicitationStore {
       readTask = task
       signal.onCancel { task.cancel() }
       return task
+    }
+  }
+
+  private func readConfirmation(_ client: APIClient) async throws -> ChatMemberConfirmation {
+    let previous = current.confirmation
+    // A confirmed answer is final. Only its delivery to Chat can still need checking.
+    if let previous, case .saved = previous { return previous }
+    if previous == .unavailable { return .unavailable }
+    let next = try await client.memberConfirmation(form)
+    try Task.checkCancellation()
+    // A conflict can recover a saved answer but cannot grant a new submission.
+    if case .pending = next, let previous, current.rejectedAnswer || previous != next {
+      return .unavailable
+    }
+    return next
+  }
+
+  private func install(_ confirmation: ChatMemberConfirmation) {
+    update {
+      if $0.confirmation != confirmation {
+        $0.confirmation = confirmation
+        if form.grant == nil || $0.pending == nil {
+          $0.values = $0.pending?.form.initialValues ?? [:]
+        }
+        $0.issues = [:]
+        $0.error = nil
+      }
+      if case .saved = confirmation { return }
+      $0.unconfirmed = false
     }
   }
 
@@ -122,6 +188,7 @@ final class ElicitationStore {
     update {
       $0.active = false
       $0.working = false
+      $0.submittingChoice = nil
     }
     do { try graph.set(reload) } catch { didFail(error) }
   }
@@ -130,14 +197,28 @@ final class ElicitationStore {
     closed = true
     deactivate()
     update {
+      $0.confirmation = nil
       $0.values = [:]
       $0.issues = [:]
       $0.error = nil
     }
   }
 
+  func setDuration(_ duration: ChatPermissionAction.Duration) {
+    guard form.grant != nil, canRespond, !isWorking,
+      current.confirmation == nil || current.pending != nil
+    else { return }
+    update {
+      $0.values["duration"] = .string(duration.rawValue)
+      $0.error = nil
+    }
+  }
+
   func edit(_ field: ChatElicitation.Field, value: ChatElicitation.Input?) {
     guard canRespond, !isWorking else { return }
+    let form = current.pending?.form ?? self.form
+    guard form.fields.contains(field) else { return }
+    let initialValues = form.initialValues
     update {
       // Text fields return "" when cleared. Only an initially absent optional answer
       // can drop that edit without losing a default override or an explicit empty answer.
@@ -158,45 +239,82 @@ final class ElicitationStore {
     markSubmitted()
   }
 
-  func respond(_ action: ChatElicitation.Action) async {
-    guard canRespond, operation == nil, !Task.isCancelled else { return }
-    let values = current.values
-    let issues = action == .accept ? form.validate(values).issues : [:]
+  func respond(
+    _ action: ChatElicitation.Action, member: ChatMemberConfirmation.Pending? = nil,
+    choice: ChatElicitation.Option? = nil
+  ) async {
+    guard canRespond, !isWorking, !Task.isCancelled,
+      form.requiresMemberConfirmation == (member != nil), member == current.pending
+    else { return }
+    var values = current.values
+    if let choice {
+      guard action == .accept, current.googleApproval?.answer(choice) != nil else { return }
+      values = ["approval_choice": .string(choice.value)]
+    }
+    let review = member?.form ?? form
+    let issues = action == .accept ? review.validate(values).issues : [:]
     update {
       $0.issues = issues
       $0.error = nil
     }
     guard issues.isEmpty else { return }
-    update { $0.working = true }
+    await perform(choice: choice) { [values] store in
+      if let member {
+        try await store.answer(member, action: action, values: values)
+      } else {
+        let prompt = try store.form.response(action, values: values)
+        try await store.deliver(prompt, checkingReceipt: true)
+      }
+    }
+  }
+
+  func notify(_ callback: ChatMemberConfirmation.Callback) async {
+    guard current.confirmation == .saved(callback) else { return }
+    await perform { store in
+      try await store.deliver(callback.message, checkingReceipt: true)
+    }
+  }
+
+  private func perform(
+    choice: ChatElicitation.Option? = nil,
+    _ write: @escaping @MainActor (ElicitationStore) async throws -> Void
+  ) async {
+    guard canRespond, operation == nil, !Task.isCancelled else { return }
+    update {
+      $0.working = true
+      $0.submittingChoice = choice
+      $0.error = nil
+    }
     let task = Task { @MainActor [weak self] in
       guard let self, !Task.isCancelled else { return }
       defer {
         if !Task.isCancelled {
           operation = nil
-          update { $0.working = false }
+          update {
+            $0.working = false
+            $0.submittingChoice = nil
+          }
         }
       }
       do {
-        let prompt = try form.response(action, values: values)
-        let submitted = try await checkReceipt()
-        guard canRespond, !Task.isCancelled else { return }
-        if !submitted {
-          // A lost response or navigation during the write can only be resolved by reading.
-          update { $0.unconfirmed = true }
-          _ = try await commands.send(
-            threadID: form.threadID, text: prompt, clientEventID: form.requestID,
-            chatThreadSortEventID: form.requestID)
-          try Task.checkCancellation()
-        }
-        markSubmitted()
-        await didContinue()
+        try await write(self)
       } catch is CancellationError {
       } catch {
         guard !closed, !Task.isCancelled else { return }
         if current.unconfirmed {
           didFail(error)
+          if form.requiresMemberConfirmation {
+            let code = (error as? APIClientError)?.statusCode
+            if current.pending != nil, code == 403 {
+              install(.unavailable)
+              return
+            }
+            if code == 404 || code == 409 { update { $0.rejectedAnswer = true } }
+            await reconcile(error)
+            return
+          }
           if case ChatError.sendUncertain = error {
-            await reconcile()
+            await reconcile(error)
             return
           }
         }
@@ -210,6 +328,38 @@ final class ElicitationStore {
     await task.value
   }
 
+  private func answer(
+    _ member: ChatMemberConfirmation.Pending, action: ChatElicitation.Action,
+    values: [String: ChatElicitation.Input]
+  ) async throws {
+    let submitted = try await graph.get(receipt).value
+    guard !submitted, canRespond, member == current.pending, !Task.isCancelled else { return }
+    let client = commands.approvalClient
+    if action == .accept && member.form.grant != nil {
+      try await client.verifyGrant(member)
+      guard canRespond, member == current.pending, !Task.isCancelled else { return }
+    }
+    update { $0.unconfirmed = true }
+    let callback = try await client.answerMemberConfirmation(member, action: action, values: values)
+    guard !closed, !Task.isCancelled, !current.submitted else { return }
+    install(.saved(callback))
+    try await deliver(callback.message, checkingReceipt: false)
+  }
+
+  private func deliver(_ prompt: String, checkingReceipt: Bool) async throws {
+    let submitted = checkingReceipt ? try await checkReceipt() : false
+    guard !closed, current.active, !current.submitted, !Task.isCancelled else { return }
+    if !submitted {
+      update { $0.unconfirmed = true }
+      _ = try await commands.send(
+        threadID: form.threadID, text: prompt, clientEventID: form.requestID,
+        chatThreadSortEventID: form.requestID)
+      try Task.checkCancellation()
+    }
+    markSubmitted()
+    await didContinue()
+  }
+
   private func checkReceipt() async throws -> Bool {
     try graph.set(reload)
     let result = try await graph.get(receipt).value
@@ -217,12 +367,16 @@ final class ElicitationStore {
     return result
   }
 
-  private func reconcile() async {
+  private func reconcile(_ failure: Error) async {
     do {
       let submitted = try await checkReceipt()
-      guard submitted, !closed, !Task.isCancelled else { return }
-      markSubmitted()
-      await didContinue()
+      guard !closed, !Task.isCancelled else { return }
+      if submitted {
+        markSubmitted()
+        await didContinue()
+      } else if current.pending != nil {
+        update { $0.error = ChatRequestFailure.message(for: failure) }
+      }
     } catch {
       // The receipt graph exposes the read error and leaves the write locked.
     }
@@ -231,13 +385,17 @@ final class ElicitationStore {
   private func markSubmitted() {
     update {
       $0.submitted = true
+      $0.confirmation = nil
       $0.unconfirmed = false
       $0.values = [:]
     }
   }
 
   private func needsRetention(_ state: Presentation) -> Bool {
-    state.working || state.unconfirmed || (!state.submitted && state.values != initialValues)
+    if state.working || state.unconfirmed { return true }
+    if state.submitted || state.confirmation == .unavailable { return false }
+    if case .saved = state.confirmation { return false }
+    return state.values != (state.pending?.form.initialValues ?? initialValues)
   }
 
   private func update(_ mutate: (inout Presentation) -> Void) {

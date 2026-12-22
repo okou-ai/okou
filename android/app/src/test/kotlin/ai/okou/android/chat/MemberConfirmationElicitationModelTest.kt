@@ -343,9 +343,9 @@ class MemberConfirmationElicitationModelTest {
             val afterCancel = card(grant)
             assertEquals(Idle, afterCancel.entry)
             assertEquals(JsonPrimitive("7d"), afterCancel.inlineDraft["duration"])
-            assertFalse(
-                (afterCancel.memberConfirmation as MemberConfirmationState.Pending)
-                    .answerUnconfirmed,
+            assertEquals(
+                MemberAnswerStatus.Ready,
+                (afterCancel.memberConfirmation as MemberConfirmationState.Pending).answerStatus,
             )
             assertTrue(backend.answers.isEmpty())
 
@@ -355,9 +355,9 @@ class MemberConfirmationElicitationModelTest {
             val afterError = card(grant)
             assertEquals(Failed, afterError.entry)
             assertEquals(JsonPrimitive("7d"), afterError.inlineDraft["duration"])
-            assertFalse(
-                (afterError.memberConfirmation as MemberConfirmationState.Pending)
-                    .answerUnconfirmed,
+            assertEquals(
+                MemberAnswerStatus.Ready,
+                (afterError.memberConfirmation as MemberConfirmationState.Pending).answerStatus,
             )
             assertTrue(backend.answers.isEmpty())
 
@@ -426,8 +426,9 @@ class MemberConfirmationElicitationModelTest {
             runCurrent()
             val afterDrop = card(grant)
             assertEquals(Failed, afterDrop.entry)
-            assertTrue(
-                (afterDrop.memberConfirmation as MemberConfirmationState.Pending).answerUnconfirmed,
+            assertEquals(
+                MemberAnswerStatus.Unconfirmed,
+                (afterDrop.memberConfirmation as MemberConfirmationState.Pending).answerStatus,
             )
 
             // Server already recorded the answer: reconcile without re-verifying or re-POSTing.
@@ -469,7 +470,7 @@ class MemberConfirmationElicitationModelTest {
     }
 
     @Test
-    fun post404And409ReconcileImmediatelyToAnsweredUnavailableOrPendingFailure() {
+    fun post404And409RecoverASavedDecisionOrMarkItUnavailable() {
         runWithModel {
             val payload = memberPayload(fields = "", required = "")
             val callback = MemberConfirmationCallback("Answered elsewhere", refused = true)
@@ -528,13 +529,62 @@ class MemberConfirmationElicitationModelTest {
             backend.onAnswer = { _, _, _, _ -> throw ApiFailure.Http(409, null, null, null) }
             model.submit(request)
             runCurrent()
-            val afterConflict = card()
-            assertEquals(Failed, afterConflict.entry)
-            assertFalse(
-                (afterConflict.memberConfirmation as MemberConfirmationState.Pending)
-                    .answerUnconfirmed,
+            assertTrue(card().isUnavailable)
+            model.submit(request)
+            runCurrent()
+            assertEquals(1, backend.answers.size)
+        }
+    }
+
+    @Test
+    fun rejectionSurvivesAnInterruptedStatusReadWithoutRepeatingTheGrant() = runWithModel {
+        val grant = activateGrant()
+        backend.onAnswer = { _, _, _, _ -> throw ApiFailure.Http(409, null, null, null) }
+        backend.onRead = { _, _ -> throw ApiFailure.Network(IOException("Offline")) }
+        model.submit(grant)
+        runCurrent()
+        assertEquals(Failed, card(grant).entry)
+        backend.onRead = { _, _ -> memberGrantForm() }
+        model.submit(grant)
+        runCurrent()
+        assertTrue(card(grant).isUnavailable)
+        assertEquals(1, backend.reverifyCount)
+        assertEquals(1, backend.answers.size)
+        assertTrue(composer.writes.isEmpty())
+    }
+
+    @Test
+    fun changedTokenAfterAnAmbiguousWriteDoesNotAuthorizeASecondAnswer() = runWithModel {
+        val grant = activateGrant()
+        backend.onAnswer = { _, _, _, _ -> throw ApiFailure.Network(IOException("Dropped")) }
+        model.submit(grant)
+        runCurrent()
+        backend.onRead = { _, _ ->
+            memberGrantForm().copy(token = "22222222-3333-4444-8444-555555555555")
+        }
+        model.submit(grant)
+        runCurrent()
+        assertTrue(card(grant).isUnavailable)
+        assertEquals(1, backend.answers.size)
+    }
+
+    @Test
+    fun savedDecisionChecksForAChatReceiptOutsideLoadedHistory() = runWithModel {
+        backend.onRead = { _, _ ->
+            MemberConfirmationForm.Answered(
+                memberPayload(),
+                MemberConfirmationCallback("Saved", false),
             )
         }
+        composer.observe = { threadId, eventId ->
+            InputObservation(threadId, eventId, TextDisposition.Queued)
+        }
+        model.activate(request)
+        runCurrent()
+        assertEquals(Sent, card().entry)
+        model.notifySavedDecision(request)
+        runCurrent()
+        assertTrue(composer.writes.isEmpty())
     }
 
     @Test

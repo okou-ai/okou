@@ -296,6 +296,16 @@ for expired or mismatched requests.
   Only an explicit grant runs native reverification.
 - **Service confirmations** take their question, context and choices from
   the authenticated response. They never grant tool access.
+- **Google approvals** with verified tool context and a recognized
+  `approval_choice` field show direct native actions for Gmail MCP, and for
+  other Workspace sources when `_googleOAuthRemediation` is enabled. For Gmail,
+  use the requested operation as the single heading alongside a mail icon.
+  Align the wrapping `Gmail · account` metadata and the approval reason with
+  the heading. Separate the reason from the account with an `8dp` gap.
+  Preserve specific prompts and any unfamiliar context.
+  Order the supplied options as allow once, available
+  persistent scopes, then deny once. A tap submits that exact choice, including
+  denial, without a separate Submit step. Other schemas keep normal form controls.
 
 Save member decisions before sending the server callback to Chat. Recover
 an interrupted notification with `Send saved approval to chat` or
@@ -316,7 +326,8 @@ Ordinary and provider forms use these controls.
   settlement. Preserve drafts for retry when a write fails.
 - **Non-member questions and structured receipts.** Apply the
   [input status rules](#conversation-action-cards) to ordinary questions.
-  Member approvals use their own verified form. Accepting or
+  Member approvals use their own verified form. They check input status only
+  when recovering a saved decision with no receipt in the transcript. Accepting or
   declining an eligible chat question (non-member with fields, excluding Google
   Workspace `decision` / `approval_choice` approvals) sends the compatible
   two-part `Okou question answer v1:` (`additional_info` + plain-text fallback)
@@ -451,3 +462,5 @@ in chat before sending.`), and a primary filled `Choose file` button:
 - Verify error vs. supporting color roles, passive chat-history follow-up
   settlement, and wrapping/reachability across light/dark, compact height, and
   `320dp` at `200%` font scale.
+- Check that a long Gmail address wraps below the operation without hiding
+  the reason or overlapping any approval action.

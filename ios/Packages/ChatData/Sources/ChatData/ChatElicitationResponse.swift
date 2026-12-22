@@ -19,7 +19,7 @@ extension ChatElicitation {
 
   public struct Validation: Sendable {
     public let issues: [String: Issue]
-    fileprivate let content: [String: Value]
+    let content: [String: Value]
   }
 
   /// Defaults and error hints must be valid input at the exact bound, even in comma locales.
@@ -44,7 +44,7 @@ extension ChatElicitation {
 
   /// Only explicit submission includes content, even if a provider's selected value is "deny".
   public func response(_ action: Action, values: [String: Input]) throws -> String {
-    guard memberConfirmationURL == nil else { throw Issue.invalid }
+    guard !requiresMemberConfirmation else { throw Issue.invalid }
     let subject = (title ?? source ?? "form request").formSummary
     var wire: [String: Value] = [
       "elicitationId": .string(requestID), "action": .string(action.rawValue)

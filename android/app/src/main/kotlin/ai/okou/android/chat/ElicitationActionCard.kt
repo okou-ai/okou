@@ -44,6 +44,7 @@ internal fun ElicitationActionCard(
             else -> null
         }
     val grant = request.payload.grant
+    val approval = state.workspaceApproval
     val sending = entry == FollowupState.Sending
     val savedDecision =
         (memberState as? MemberConfirmationState.Answered)?.takeUnless {
@@ -55,12 +56,19 @@ internal fun ElicitationActionCard(
         null,
         modifier,
         testTag = "elicitation-action-card",
-        titleText = grant?.let { grantTitle(it) } ?: payload?.title,
+        titleText =
+            when {
+                grant != null -> grantTitle(grant)
+                approval != null && payload?.source == GmailMcp -> null
+                else -> payload?.title
+            },
     ) {
         val actionsEnabled = state.editor == null && entry.canSend && !state.isCheckingStatus
         if (grant != null) {
             ConversationActionText(stringResource(R.string.elicitation_grant_scope))
             if (showInput) GrantDuration(request, model, state, actionsEnabled)
+        } else if (approval != null && payload != null) {
+            WorkspaceApprovalSummary(payload, approval)
         } else if (payload != null) {
             payload.source?.let { ConversationActionText(it) }
             payload.toolContext?.let { ConversationActionText(it) }
@@ -68,6 +76,13 @@ internal fun ElicitationActionCard(
         }
         if (payload == null) {
             MemberConfirmationStatus(request, model, state)
+            return@ConversationActionCard
+        }
+        if (approval != null && showInput) {
+            if (!sending) ElicitationStatus(entry)
+            WorkspaceApprovalButtons(approval, state, actionsEnabled) {
+                model.chooseApproval(request, it)
+            }
             return@ConversationActionCard
         }
         val focus =

@@ -1,0 +1,163 @@
+package ai.okou.android.chat
+
+import ai.okou.android.OkouActionButton
+import ai.okou.android.OkouActionTreatment
+import ai.okou.android.R
+import ai.okou.android.auth.FeatureSwitchSnapshot
+import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.feature.mail.R as MailR
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import kotlinx.serialization.json.JsonPrimitive
+
+private val persistentChoices =
+    setOf(
+        "ALLOW_RESOURCE_ALWAYS",
+        "ALLOW_TOOL_ALWAYS",
+        "ALLOW_AUDIENCE_ALWAYS",
+        "ALLOW_OWNER_ALWAYS",
+    )
+
+internal const val GmailMcp = "google-gmail-mcp"
+
+internal data class WorkspaceApproval(
+    val context: String,
+    val field: McpElicitationField,
+    val choices: List<McpElicitationOption>,
+)
+
+/** Only a signed-in member form can provide tool context. Never promote a chat-supplied prompt. */
+internal fun McpElicitationPayload.workspaceApproval(
+    switches: FeatureSwitchSnapshot,
+): WorkspaceApproval? {
+    if (!requiresMemberConfirmation || grant != null || toolContext.isNullOrBlank()) return null
+    if (source == null || !workspaceElicitationSource.matches(source)) return null
+    if (source != GmailMcp && switches["_googleOAuthRemediation"] != true) return null
+    if (schema.fields.size != 1) return null
+    val field = schema.fields["approval_choice"] ?: return null
+    val options = (field.kind as? ElicitationFieldKind.SingleChoice)?.options ?: return null
+    val allow = options.singleOrNull { it.value == "ALLOW_ONCE" } ?: return null
+    val deny = options.singleOrNull { it.value == "DENY_ONCE" } ?: return null
+    val persistent = options.filter { it.value in persistentChoices }
+    if (options.size != persistent.size + 2) return null
+    return WorkspaceApproval(toolContext, field, listOf(allow) + persistent + deny)
+}
+
+private const val GmailPolicyMessage =
+    "This agent needs your permission to read content from outside its approved list based on your organization's policy. Do you want to allow this?"
+
+@Composable
+internal fun WorkspaceApprovalSummary(payload: McpElicitationPayload, approval: WorkspaceApproval) {
+    if (payload.source == GmailMcp) {
+        GmailApprovalSummary(payload, approval)
+    } else {
+        ConversationActionText(approval.context)
+        ConversationActionText(payload.message)
+        approval.field.title?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+        approval.field.description?.let { ConversationActionText(it) }
+    }
+}
+
+@Composable
+private fun GmailApprovalSummary(payload: McpElicitationPayload, approval: WorkspaceApproval) {
+    val parts = approval.context.split(" · ")
+    val known = parts.size == 4 && parts.first() == GmailMcp
+    val account = if (known) parts[3] else approval.context
+    val tool = if (known) parts[1] else null
+    val titleStyle = MaterialTheme.typography.titleMedium
+    val lineHeight = with(LocalDensity.current) { titleStyle.lineHeight.toDp() }
+    val supportingColor = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(
+            painterResource(UiR.drawable.okou_ic_mail),
+            contentDescription = null,
+            modifier = Modifier.height(lineHeight).wrapContentHeight().size(18.dp),
+            tint = supportingColor,
+        )
+        Column {
+            Text(
+                gmailTitle(tool, approval.field.title),
+                modifier = Modifier.semantics { heading() },
+                style = titleStyle,
+            )
+            Text(
+                "${stringResource(MailR.string.mail_review_gmail)} · $account",
+                modifier = Modifier.padding(top = 2.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = supportingColor,
+            )
+            Text(
+                if (payload.message.replace('’', '\'') == GmailPolicyMessage)
+                    stringResource(R.string.elicitation_gmail_policy_reason)
+                else payload.message,
+                modifier = Modifier.padding(top = 8.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = supportingColor,
+            )
+            approval.field.description?.let { ConversationActionText(it) }
+        }
+    }
+}
+
+@Composable
+private fun gmailTitle(tool: String?, prompt: String?): String {
+    if (
+        prompt == null ||
+            (tool != null && prompt.startsWith("Allow ") && prompt.endsWith(" to use $tool?"))
+    ) {
+        when (tool) {
+            "get_thread" -> return stringResource(R.string.elicitation_gmail_read_conversation)
+            "get_message" -> return stringResource(R.string.elicitation_gmail_read_email)
+            "search_threads" -> return stringResource(R.string.elicitation_gmail_search_emails)
+        }
+    }
+    return prompt ?: stringResource(R.string.elicitation_gmail_review_request)
+}
+
+@Composable
+internal fun WorkspaceApprovalButtons(
+    approval: WorkspaceApproval,
+    state: ElicitationCardState,
+    enabled: Boolean,
+    choose: (McpElicitationOption) -> Unit,
+) {
+    val submitting = stringResource(UiR.string.okou_action_submitting)
+    ConversationActionButtons {
+        for (option in approval.choices) {
+            val pending =
+                state.pendingAction == ElicitationPendingAction.Submit &&
+                    state.inlineDraft["approval_choice"] == JsonPrimitive(option.value)
+            OkouActionButton(
+                label = if (pending) submitting else option.label,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { choose(option) },
+                enabled = enabled,
+                treatment =
+                    when (option.value) {
+                        "ALLOW_ONCE" -> OkouActionTreatment.Primary
+                        "DENY_ONCE" -> OkouActionTreatment.Text
+                        else -> OkouActionTreatment.Outline
+                    },
+                layoutLabels = listOf(option.label, submitting),
+                pending = pending,
+            )
+        }
+    }
+}

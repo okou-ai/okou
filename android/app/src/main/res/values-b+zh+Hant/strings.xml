@@ -53,6 +53,11 @@
     <plurals name="composer_skip_attachments_message">
         <item quantity="other">繼續傳送會從這次草稿移除以下 %1$d 個附件：</item>
     </plurals>
+    <string name="elicitation_gmail_policy_reason">根據組織的要求，Okou 讀取這些郵件前需要你允許。</string>
+    <string name="elicitation_gmail_read_conversation">閱讀郵件對話</string>
+    <string name="elicitation_gmail_read_email">閱讀郵件</string>
+    <string name="elicitation_gmail_review_request">確認這次 Gmail 請求</string>
+    <string name="elicitation_gmail_search_emails">搜尋郵件</string>
     <string name="elicitation_grant_title">允許 %1$s 使用 %2$s？</string>
     <string name="elicitation_grant_scope">適用於此工作區中你的所有帳號和聊天，包括所有使用此工具名稱的呼叫路徑。</string>
     <string name="elicitation_allow">允許並繼續</string>

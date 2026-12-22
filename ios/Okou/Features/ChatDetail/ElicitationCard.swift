@@ -59,7 +59,9 @@ private struct ElicitationCardPhase: View {
 }
 
 extension ChatElicitation {
-  fileprivate var heading: String { title ?? message }
+  fileprivate var heading: String {
+    title ?? (message.isEmpty ? String(localized: "Review and answer this form") : message)
+  }
 
   var inlineChoice: Field? {
     guard fields.count == 1, let field = fields.first, field.required,
@@ -83,7 +85,7 @@ private struct ElicitationReview: View {
     _receipt = LoadableValue(task: store.receipt)
   }
 
-  private var form: ChatElicitation { store.form }
+  private var form: ChatElicitation { state.pending?.form ?? store.form }
   private var opensSheet: Bool { !form.fields.isEmpty && form.inlineChoice == nil }
 
   private var pending: Bool {
@@ -92,7 +94,29 @@ private struct ElicitationReview: View {
 
   var body: some View {
     Group {
-      if opensSheet {
+      if state.confirmation == .unavailable {
+        ElicitationUnavailableCard()
+      } else if case .saved(let callback) = state.confirmation {
+        savedDecision(callback)
+      } else if let grant = form.grant {
+        grantCard(grant)
+      } else if form.requiresMemberConfirmation && state.pending == nil {
+        if receipt.state == .loading {
+          ChatCardSummary(
+            title: String(localized: "Loading request…"), icon: "file-text",
+            subtitle: nil, status: nil, showsDisclosure: false)
+        } else {
+          status
+        }
+      } else if let approval = state.googleApproval {
+        WorkspaceApprovalCard(
+          form: form, approval: approval, state: state, pending: pending
+        ) { choice in
+          respond(.accept, choice: choice)
+        } status: {
+          status
+        }
+      } else if opensSheet {
         Button {
           editing = true
         } label: {
@@ -107,10 +131,72 @@ private struct ElicitationReview: View {
       }
     }
     .sheet(isPresented: $editing) { editor }
+    .onChange(of: state.confirmation) { _, _ in editing = false }
     .onChange(of: receipt.data, initial: true) { _, submitted in
       if submitted == true {
         editing = false
         store.confirmReceipt()
+      }
+    }
+  }
+
+  private func grantCard(_ grant: ChatElicitation.Grant) -> some View {
+    ChatActionCard {
+      VStack(alignment: .leading, spacing: OkouSpace.sm) {
+        ChatCardHeader(
+          title: String(
+            localized: "Allow \(grant.slug) to use \(grant.toolName)?", table: "ElicitationFeedback"
+          ),
+          icon: "file-text"
+        ) {
+          Text(
+            "Applies to all your accounts and chats in this workspace, including every route with this tool name.",
+            tableName: "ElicitationFeedback")
+        }
+        PermissionDurationPicker(
+          selection: Binding(get: { state.duration }, set: { store.setDuration($0) })
+        ).disabled(state.working || state.unconfirmed)
+        if let error = state.error { Text(verbatim: error).foregroundStyle(OkouColor.destructive) }
+      }
+    } actions: {
+      if pending, state.pending != nil {
+        VStack(spacing: OkouSpace.xs) {
+          Button {
+            respond(.accept)
+          } label: {
+            Text("Allow and continue", tableName: "ElicitationFeedback")
+          }
+          .buttonStyle(ChatCardButtonStyle(emphasis: .primary))
+          Button {
+            respond(.decline)
+          } label: {
+            Text("Decline", tableName: "ElicitationFeedback")
+          }
+        }
+      } else {
+        status
+      }
+    }
+  }
+
+  private func savedDecision(_ callback: ChatMemberConfirmation.Callback) -> some View {
+    ChatActionCard {
+      ChatCardHeader(title: store.form.heading, icon: "file-text") {
+        if let error = state.error { Text(verbatim: error).foregroundStyle(OkouColor.destructive) }
+      }
+    } actions: {
+      if pending {
+        Button {
+          requireAIDataSharing { Task { await store.notify(callback) } }
+        } label: {
+          if callback.refused {
+            Text("Send saved refusal to chat", tableName: "ElicitationFeedback")
+          } else {
+            Text("Send saved approval to chat", tableName: "ElicitationFeedback")
+          }
+        }
+      } else {
+        status
       }
     }
   }
@@ -167,11 +253,13 @@ private struct ElicitationReview: View {
         if let source = form.source { OkouApprovalDetailRow(title: "Source", value: source) }
         prompt
       } footer: {
-        Text(
-          "Responses are sent in this chat. Don’t enter passwords or other secrets.",
-          tableName: "ElicitationFeedback"
-        )
-        .okouSectionNote()
+        if !form.requiresMemberConfirmation {
+          Text(
+            "Responses are sent in this chat. Don’t enter passwords or other secrets.",
+            tableName: "ElicitationFeedback"
+          )
+          .okouSectionNote()
+        }
       }
       if pending {
         ForEach(form.fields) { field in
@@ -196,7 +284,10 @@ private struct ElicitationReview: View {
     }
   }
 
-  private var prompt: some View {
+  @ViewBuilder private var prompt: some View {
+    if let context = form.toolContext {
+      Text(verbatim: context).font(.okou(.subheadline)).foregroundStyle(OkouColor.mutedForeground)
+    }
     Text(verbatim: form.message)
       .font(.okou(.body))
       .fixedSize(horizontal: false, vertical: true)
@@ -235,7 +326,8 @@ private struct ElicitationReview: View {
     }
   }
 
-  private func respond(_ action: ChatElicitation.Action) {
-    requireAIDataSharing { Task { await store.respond(action) } }
+  private func respond(_ action: ChatElicitation.Action, choice: ChatElicitation.Option? = nil) {
+    let member = state.pending
+    requireAIDataSharing { Task { await store.respond(action, member: member, choice: choice) } }
   }
 }
