@@ -113,10 +113,6 @@ private struct ChatComposerContent: View {
   @State private var showsScanner = false
   @State private var sendFeedback = 0
   @State private var stopFeedback = 0
-  @State private var acceptFeedback = 0
-  /// Brief post-accept guard so a quick double tap on the shared bottom-right slot
-  /// cannot immediately send the newly inserted follow-up draft.
-  @State private var sendLockedUntil: ContinuousClock.Instant?
   @State private var mountedVoice: ComposerVoiceInputStore?
   @Environment(\.scenePhase) private var scenePhase
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -182,9 +178,6 @@ private struct ChatComposerContent: View {
     else { return nil }
     return followup
   }
-  private var showsAcceptFollowup: Bool {
-    !showsProgress && !showsStop && visibleFollowup != nil
-  }
 
   var body: some View {
     ChatComposerLayout(isExpanded: showsEditingLayout, isInset: !writesDirection) {
@@ -209,7 +202,6 @@ private struct ChatComposerContent: View {
     }
     .sensoryFeedback(.impact(weight: .light), trigger: sendFeedback)
     .sensoryFeedback(.impact(weight: .medium), trigger: stopFeedback)
-    .sensoryFeedback(.selection, trigger: acceptFeedback)
     .sensoryFeedback(.error, trigger: error) { _, new in new != nil }
     .onChange(of: connectorSelection.map(ObjectIdentifier.init), initial: true) { _, _ in
       showsConnectors = false
@@ -263,7 +255,6 @@ private struct ChatComposerContent: View {
     .onChange(of: ObjectIdentifier(draftState), initial: true) { _, _ in
       mountedVoice?.suspend()
       mountedVoice = draftState.voice
-      sendLockedUntil = nil
     }
     .task(id: scenePhase) {
       guard scenePhase == .active else { return }
@@ -289,7 +280,6 @@ private struct ChatComposerContent: View {
       showsScanner = false
       showsPhotos = false
       showsFiles = false
-      sendLockedUntil = nil
     }
     .onDisappear {
       draftState.editor.workflows.dismiss()
@@ -375,16 +365,12 @@ private struct ChatComposerContent: View {
         voiceInput(voice)
       }
       ChatComposerPrimaryAction(
-        showsAcceptFollowup: showsAcceptFollowup,
         showsProgress: showsProgress,
         showsStop: showsStop,
         hasContent: hasContent,
         canPerformPrimaryAction: canPerformPrimaryAction,
         actionSize: actionSize,
         reduceMotion: reduceMotion,
-        accept: {
-          if let followup = visibleFollowup { acceptFollowup(followup) }
-        },
         performPrimary: performPrimaryAction
       )
       .frame(width: actionSize, height: actionSize)
@@ -398,12 +384,6 @@ private struct ChatComposerContent: View {
     .disabled(isBusy || needsUpgrade || voiceActive || !current.canEditVoice)
   }
 
-  private func acceptFollowup(_ prompt: String) {
-    guard showsAcceptFollowup, draftState.editor.acceptFollowup(prompt) else { return }
-    acceptFeedback += 1
-    sendLockedUntil = ContinuousClock.now + .milliseconds(300)
-  }
-
   private func stopRun() async {
     if let stop = configuration.stopRun {
       await stop()
@@ -415,7 +395,6 @@ private struct ChatComposerContent: View {
   private func performPrimaryAction() {
     guard canPerformPrimaryAction else { return }
     let stopsRun = showsStop
-    if !stopsRun, let sendLockedUntil, ContinuousClock.now < sendLockedUntil { return }
     if stopsRun {
       Task {
         stopFeedback += 1

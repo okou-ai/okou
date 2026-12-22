@@ -100,7 +100,11 @@ export const storeChatThreadSnapshot$ = command(
     // Restore mobile wire defaults and serialize in stable schema order.
     const archive = chatThreadSnapshotArchiveSchema.parse({
       chatThreads: threads.map((thread) => {
-        return { ...thread, cloudBrowserEnabled: true };
+        return {
+          ...thread,
+          hasDraft: thread.hasDraft ? true : undefined,
+          cloudBrowserEnabled: true,
+        };
       }),
     });
     const compressed = await gzipAsync(Buffer.from(JSON.stringify(archive)));

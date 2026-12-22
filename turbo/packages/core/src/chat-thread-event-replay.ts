@@ -109,6 +109,9 @@ function metadataTouchFields(
   if (event.hidden !== undefined) {
     return {};
   }
+  if (event.hasDraft !== undefined) {
+    return { hasDraft: event.hasDraft };
+  }
   if (event.muted !== undefined) {
     return { muted: event.muted };
   }
@@ -143,6 +146,7 @@ function applyEvent(
       archived: false,
       hidden: false,
       muted: false,
+      hasDraft: false,
       renamedAt: null,
       selectedModel: event.selectedModel,
       modelSettings: event.modelSettings ?? {},
@@ -238,6 +242,7 @@ export function createChatThreadReplay(
       // Retained shared snapshots can omit mute; absence is the initial state.
       // Remove only after rewriting those snapshots and requiring the wire field.
       muted: thread.muted ?? false,
+      hasDraft: thread.hasDraft ?? false,
       hidden: false,
       createdAt: utcMillis(thread.createdAt),
       updatedAt: utcMillis(thread.updatedAt),

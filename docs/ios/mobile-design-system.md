@@ -851,7 +851,9 @@ feature; the catalog shows each one.
   the mic, or stop (`interrupt`) during an active run. The open text composer shows model, mic,
   and send or stop in that order. Send uses a solid `.borderedProminent` circle (`primary`),
   with the system's disabled fill for an empty draft. The controls keep their slots and fade
-  as the composer expands or folds.
+  as the composer expands or folds. A recommended follow-up never takes the send slot: the
+  empty editor shows it in placeholder grey with a small "Use" label after it, and a tap on
+  either, Space or Tab inserts it as editable text. Typing ignores it.
 - **The composer never truncates a draft.** With text in it the editor keeps its
   open height (up to six lines, then it scrolls), focused or not.
 - **Composer geometry** belongs to `OkouComposerSurface`, shared by the chat and

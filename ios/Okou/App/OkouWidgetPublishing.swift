@@ -109,7 +109,7 @@ struct OkouWidgetPublishing: StatusWidgetSystem {
   }
 
   static func snapshot(
-    workspaceID: String, threads: [ChatThread], name: String?, hasDraft: (String) -> Bool
+    workspaceID: String, threads: [ChatThread], name: String?, hasDraft: (ChatThread) -> Bool
   ) -> OkouWidgetSnapshot {
     // Sort lightweight indices. Swift's stable sort keeps input order for equal activity
     // within a priority, including ties at the cutoff.
@@ -130,7 +130,7 @@ struct OkouWidgetPublishing: StatusWidgetSystem {
       switch priority {
       case .finished: state = .finished
       case .working: state = .working
-      case .pinned, .recent: state = hasDraft(thread.id) ? .draft : .idle
+      case .pinned, .recent: state = hasDraft(thread) ? .draft : .idle
       }
       return OkouWidgetSnapshot.Chat(
         id: thread.id, title: parts.text, emoji: parts.emoji, state: state,
@@ -202,8 +202,7 @@ struct WorkspaceWidgetUpdates: View {
   }
 }
 
-/// Publishes the widget snapshot. The selected chat's draft mark and the API's draft list are
-/// read from the session graph, so the publisher sits under the workspace's Store provider.
+/// Observe the selected composer and the same thread projection as the sidebar.
 private struct WorkspaceWidgetPublisher: View {
   let publish: @MainActor (OkouWidgetSnapshot) -> Void
   let store: WorkspaceStore
@@ -211,7 +210,6 @@ private struct WorkspaceWidgetPublisher: View {
   let name: String?
   private let selectedThreadID: String?
   @ResolvedValue private var selectedDraft: Bool?
-  @ResolvedValue private var listedDrafts: Set<String>?
   @ResolvedValue private var threads: [ChatThread]?
 
   init(
@@ -225,16 +223,15 @@ private struct WorkspaceWidgetPublisher: View {
     selectedThreadID = selected?.thread.id
     _selectedDraft = ResolvedValue(
       selected?.composer.unsentContent ?? ComposerDraftSignals.noContent)
-    _listedDrafts = ResolvedValue(store.listedDraftIDs)
     _threads = ResolvedValue(store.list.threadsValue)
   }
 
   var body: some View {
-    let listed = listedDrafts
     let snapshot = OkouWidgetPublishing.snapshot(
       workspaceID: workspaceID, threads: threads ?? store.list.threads, name: name,
-      hasDraft: { id in
-        id == selectedThreadID ? selectedDraft == true : store.hasDraft(id, listed: listed)
+      hasDraft: { thread in
+        if thread.id == selectedThreadID { return selectedDraft == true }
+        return store.residentComposer(thread.id)?.hasContent ?? thread.hasDraft
       })
     Color.clear
       .frame(width: 0, height: 0)

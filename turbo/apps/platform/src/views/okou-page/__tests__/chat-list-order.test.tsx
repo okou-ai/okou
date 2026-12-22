@@ -44,6 +44,30 @@ import {
 
 const context = testContext();
 
+test("A remote draft moves its sidebar mark without reordering unopened chats", async () => {
+  const older = chatListThread(1, "Earlier");
+  const newer = chatListThread(2, "Latest", { hasDraft: true });
+  const stream = installChatListStream(context, {
+    caseId: 859,
+    snapshot: [newer, older],
+  });
+  await setupPage({ context, path: "/" });
+  await waitFor(() => {
+    expect(sidebarThreadLinks()[0]).toHaveAccessibleName(/Latest.*Draft/);
+  });
+  stream.setEvents([
+    chatListEvent(859, 2, "sort_touched", newer.id, { hasDraft: false }),
+    chatListEvent(859, 3, "sort_touched", older.id, { hasDraft: true }),
+  ]);
+  context.mocks.ably.trigger("threadListChanged");
+  await waitFor(() => {
+    const [first, second] = sidebarThreadLinks();
+    expect(second).toHaveAccessibleName(/Earlier.*Draft/);
+    expect(first).not.toHaveAccessibleName(/Draft/);
+    expect(sidebarThreadTitles()).toStrictEqual(["Latest", "Earlier"]);
+  });
+});
+
 test("A member can replay early configuration after leaving the retired agent URL", async () => {
   const record = chatListThread(8, "Prepared conversation", {
     selectedModel: "deepseek-v4-flash",

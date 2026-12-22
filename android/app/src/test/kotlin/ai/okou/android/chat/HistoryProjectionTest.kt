@@ -258,12 +258,18 @@ class HistoryProjectionTest {
     }
 
     @Test
-    fun oomAndRequestTimeoutRetryWithoutInventingAccountOrResetHints() {
-        for (reason in listOf("guest_memory_oom_killed", "provider_request_timeout")) {
+    fun sandboxAndRequestFailuresRetryWithoutInventingAccountOrResetHints() {
+        for (reason in
+            listOf(
+                "guest_memory_oom_killed",
+                "sandbox_dns_readiness_failed",
+                "provider_request_timeout",
+            )) {
             val recovery =
                 classifyFailure(AssistantFailure.Run("failed", reason), RecoveryFramework.Codex)
             assertEquals(reason, FailureKind.Retryable, recovery.kind)
             assertTrue(reason, recovery.canContinue)
+            assertEquals(reason, reason == "provider_request_timeout", recovery.canChangeModel)
             assertNull(reason, recovery.framework)
             assertNull(reason, recovery.limit)
         }

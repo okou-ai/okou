@@ -6,26 +6,31 @@ import ai.okou.android.R
 import ai.okou.android.WithButtonFocusOutline
 import ai.okou.android.core.ui.R as UiR
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
@@ -37,10 +42,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.text
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
@@ -71,6 +73,7 @@ internal fun ChatListViewport(
     filter: ChatListFilter,
     newChatEnabled: Boolean,
     newChat: () -> Unit,
+    openProjectCreation: (() -> Unit)?,
     feedback: @Composable () -> Unit,
     content:
         @Composable
@@ -91,7 +94,7 @@ internal fun ChatListViewport(
                             Modifier.zIndex(1f).fillMaxWidth().padding(horizontal = contentInset),
                             contentAlignment = Alignment.CenterEnd,
                         ) {
-                            NewChatAction(newChatEnabled, newChat)
+                            NewChatAction(newChatEnabled, newChat, openProjectCreation)
                         }
                     }
                     .single()
@@ -112,7 +115,7 @@ internal fun ChatListViewport(
                         Modifier.fillMaxWidth().padding(vertical = 8.dp),
                         contentAlignment = Alignment.CenterEnd,
                     ) {
-                        NewChatAction(newChatEnabled, newChat)
+                        NewChatAction(newChatEnabled, newChat, openProjectCreation)
                     }
                 }
             } else null
@@ -165,39 +168,53 @@ internal fun KeepLazyListEndInView(
 }
 
 @Composable
-private fun NewChatAction(enabled: Boolean, onClick: () -> Unit) {
-    val icon: @Composable () -> Unit = {
-        Icon(painterResource(R.drawable.ic_edit_square), null, Modifier.size(24.dp))
-    }
-    val title = stringResource(UiR.string.composer_new)
-    val label: @Composable () -> Unit = { Text(title) }
+private fun NewChatAction(
+    enabled: Boolean,
+    onClick: () -> Unit,
+    openProjectCreation: (() -> Unit)?,
+) {
     val colors = MaterialTheme.colorScheme
-    if (enabled) {
-        WithButtonFocusOutline(colors.onPrimaryContainer) {
-            ExtendedFloatingActionButton(
-                text = label,
-                icon = icon,
-                onClick = onClick,
-                modifier = Modifier.semantics { text = AnnotatedString(title) },
-            )
-        }
-        return
-    }
+    val shape = FloatingActionButtonDefaults.extendedFabShape
+    val interactions = remember { MutableInteractionSource() }
+    val hovered by interactions.collectIsHoveredAsState()
+    val pressed by interactions.collectIsPressedAsState()
+    // Match the extended FAB while letting one gesture handler own both tap and long press.
+    val elevation by
+        animateDpAsState(
+            targetValue = if (hovered && !pressed) 8.dp else 6.dp,
+            animationSpec = MaterialTheme.motionScheme.fastEffectsSpec(),
+        )
     Surface(
-        onClick = onClick,
-        enabled = false,
-        modifier = Modifier.semantics { role = Role.Button },
-        shape = FloatingActionButtonDefaults.extendedFabShape,
-        color = colors.onSurface.copy(alpha = 0.12f),
-        contentColor = colors.onSurface.copy(alpha = 0.38f),
+        shape = shape,
+        color =
+            if (enabled) FloatingActionButtonDefaults.containerColor
+            else colors.onSurface.copy(alpha = 0.12f),
+        contentColor =
+            if (enabled) colors.onPrimaryContainer else colors.onSurface.copy(alpha = 0.38f),
+        shadowElevation = if (enabled) elevation else 0.dp,
     ) {
-        Row(
-            Modifier.widthIn(min = 80.dp).heightIn(min = 56.dp).padding(start = 16.dp, end = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            icon()
-            androidx.compose.material3.ProvideTextStyle(MaterialTheme.typography.labelLarge, label)
+        WithButtonFocusOutline(colors.onPrimaryContainer) {
+            Row(
+                Modifier.combinedClickable(
+                        interactionSource = interactions,
+                        indication = ripple(focusRingShape = shape),
+                        enabled = enabled,
+                        role = Role.Button,
+                        onLongClickLabel = stringResource(R.string.chat_project_create),
+                        onLongClick = if (enabled) openProjectCreation else null,
+                        onClick = onClick,
+                    )
+                    .sizeIn(minWidth = 80.dp, minHeight = 56.dp)
+                    .padding(start = 16.dp, end = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(painterResource(R.drawable.ic_edit_square), null, Modifier.size(24.dp))
+                Text(
+                    stringResource(UiR.string.composer_new),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+            }
         }
     }
 }

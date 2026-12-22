@@ -62,6 +62,22 @@ describe("model settings event replay", () => {
   });
 });
 
+it("preserves draft indicators through compaction and clears them without changing recency", () => {
+  const initial = replayChatThreadEvents([], [created]);
+  const edit = chatThreadEventSchema.parse({
+    ...created,
+    kind: "sort_touched",
+    hasDraft: true,
+    createdAt: "2026-09-10T01:00:00.000Z",
+  });
+  const saved = replayChatThreadEvents(initial, [edit]);
+  expect(saved[0]).toEqual({ ...initial[0], hasDraft: true });
+  expect(replayChatThreadEvents(saved, [])).toEqual(saved);
+  expect(replayChatThreadEvents(saved, [{ ...edit, hasDraft: false }])).toEqual(
+    initial,
+  );
+});
+
 describe("mute event replay", () => {
   it("replays mute payloads without touching ordering or archive and preserves snapshots", () => {
     const initial = replayChatThreadEvents([], [created]);

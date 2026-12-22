@@ -105,60 +105,10 @@ export function resolveDiscordAttachmentUrl(args: DiscordAttachmentDownload) {
   };
 }
 
-interface DownloadedDiscordAttachment {
-  readonly bytes: Uint8Array<ArrayBuffer>;
-  readonly contentType: string;
-  readonly filename: string;
-}
-
-async function readAttachmentChunks(
-  reader: ReadableStreamDefaultReader<Uint8Array>,
-  expectedSize: number,
-  signal: AbortSignal,
-): Promise<Uint8Array<ArrayBuffer>> {
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  while (true) {
-    const chunk = await settle(reader.read());
-    signal.throwIfAborted();
-    if (!chunk.ok) {
-      throw new DiscordFileFetchError(
-        "download-failed",
-        "Discord attachment download was interrupted",
-      );
-    }
-    const { done, value } = chunk.value;
-    if (done) {
-      break;
-    }
-    size += value.byteLength;
-    if (size > MAX_DISCORD_FILE_SIZE_BYTES || size > expectedSize) {
-      throw new DiscordFileFetchError(
-        "too-large",
-        "Discord attachment body exceeds its allowed size",
-      );
-    }
-    chunks.push(value);
-  }
-  if (size !== expectedSize) {
-    throw new DiscordFileFetchError(
-      "invalid-attachment",
-      "Discord attachment body is incomplete",
-    );
-  }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
-}
-
 async function downloadAttachment(
   args: DiscordAttachmentDownload,
   signal: AbortSignal,
-): Promise<DownloadedDiscordAttachment> {
+): Promise<Response> {
   // Signed Discord CDN URLs carry their own short-lived authorization. Never
   // forward the bot credential.
   const fetched = await settle(
@@ -208,24 +158,42 @@ async function downloadAttachment(
       "Discord returned no attachment body",
     );
   }
-  const reader = response.body.getReader();
-  const result = await settleIncludingAbort(
-    readAttachmentChunks(reader, args.size, signal),
+  let size = 0;
+  const body = response.body.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        size += chunk.byteLength;
+        if (size > args.size) {
+          throw new DiscordFileFetchError(
+            "too-large",
+            "Discord attachment body exceeds its allowed size",
+          );
+        }
+        controller.enqueue(chunk);
+      },
+      flush() {
+        if (size !== args.size) {
+          throw new DiscordFileFetchError(
+            "invalid-attachment",
+            "Discord attachment body is incomplete",
+          );
+        }
+      },
+    }),
+    { signal },
   );
-  if (!result.ok) {
-    startUntrackedBestEffortCleanup(reader.cancel());
-  }
-  reader.releaseLock();
-  if (!result.ok) {
-    throw result.error;
-  }
-  return { bytes: result.value, contentType, filename: args.filename };
+  return new Response(body, {
+    headers: {
+      "content-type": contentType,
+      "content-length": String(args.size),
+    },
+  });
 }
 
 export async function fetchDiscordAttachment(
   args: DiscordAttachmentDownload,
   signal: AbortSignal,
-): Promise<DownloadedDiscordAttachment> {
+): Promise<Response> {
   validateAttachment(args);
   const controller = new AbortController();
   const downloadSignal = AbortSignal.any([signal, controller.signal]);
@@ -234,9 +202,9 @@ export async function fetchDiscordAttachment(
   const result = await settleIncludingAbort(
     downloadAttachment(args, downloadSignal),
   );
-  controller.abort();
   signal.throwIfAborted();
   if (!result.ok) {
+    controller.abort();
     throw result.error;
   }
   return result.value;

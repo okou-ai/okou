@@ -213,13 +213,12 @@ impl Node {
             .map_err(|_| HostFailure::new(route))
     }
 
-    async fn register(
+    async fn write_transport(
         &self,
+        route: &'static str,
         transport: &IrohTransportRegistration,
     ) -> Result<Registered, HostFailure> {
-        let reply: Registered = self
-            .v3("register", json!({"irohTransport":transport}))
-            .await?;
+        let reply: Registered = self.v3(route, json!({"irohTransport":transport})).await?;
         if reply.run_id != self.run_id
             || reply.node_id != self.services.dispatch.chat_thread_id
             || reply.subject != self.services.subject
@@ -296,7 +295,7 @@ impl Host for ThreadHost {
         _: &(),
     ) -> Result<host_runtime::Registration<String>, HostFailure> {
         let services = &self.node.services;
-        let registered = self.node.register(transport).await?;
+        let registered = self.node.write_transport("register", transport).await?;
         let thread_id = services.dispatch.chat_thread_id;
         let ctx = NodeContext::new(NodeContextOptions {
             kind: NodeKind::Sandbox,
@@ -326,7 +325,7 @@ impl Host for ThreadHost {
     ) -> Result<Option<Relays>, HostFailure> {
         let next = self
             .node
-            .register(transport)
+            .write_transport("state", transport)
             .await
             .map_err(|err| HostFailure {
                 stage: "refresh",

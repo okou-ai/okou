@@ -4,7 +4,10 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { fileURLToPath } from "node:url";
 import { onTestFinished } from "vitest";
-import { threadNodeContract } from "@okouai/api-contracts/contracts/node-tunnel";
+import {
+  threadNodeContract,
+  type IrohHostTransport,
+} from "@okouai/api-contracts/contracts/node-tunnel";
 
 const binary = fileURLToPath(
   new URL("../../../../../../crates/target/debug/okou-node", import.meta.url),
@@ -22,7 +25,8 @@ export async function startGuest(runId: string) {
     nodeAssignment: { runnerId: randomUUID(), heartbeatGeneration: 1 },
   };
   const payload = Buffer.from(JSON.stringify(assignment)).toString("base64url");
-  const { publicKey } = generateKeyPairSync("ed25519");
+  let state: IrohHostTransport | undefined;
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   const endpoints = new Set<string>();
   const withdrawn: string[] = [];
   const api = createServer((request, response) => {
@@ -33,10 +37,22 @@ export async function startGuest(runId: string) {
     request.once("end", () => {
       const body: unknown = JSON.parse(Buffer.concat(chunks).toString());
       switch (request.url) {
-        case threadNodeContract.register.path: {
-          const { irohTransport } =
-            threadNodeContract.register.body.parse(body);
-          endpoints.add(irohTransport.endpointId);
+        case threadNodeContract.register.path:
+        case threadNodeContract.state.path: {
+          const updating = request.url === threadNodeContract.state.path;
+          const route = updating
+            ? threadNodeContract.state
+            : threadNodeContract.register;
+          const { irohTransport } = route.body.parse(body);
+          if (updating) {
+            if (!endpoints.has(irohTransport.endpointId)) {
+              response.writeHead(409).end();
+              return;
+            }
+            state = irohTransport;
+          } else {
+            endpoints.add(irohTransport.endpointId);
+          }
           response.end(
             JSON.stringify({
               keys: [
@@ -99,5 +115,14 @@ export async function startGuest(runId: string) {
       throw new Error("Guest exited before readiness");
     }),
   ]);
-  return { threadId, endpoints, withdrawn, stop };
+  return {
+    threadId,
+    endpoints,
+    withdrawn,
+    stop,
+    privateKey,
+    get state() {
+      return state;
+    },
+  };
 }

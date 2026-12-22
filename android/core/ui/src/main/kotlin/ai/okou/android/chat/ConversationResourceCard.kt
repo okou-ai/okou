@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 private val ConversationResourceCardShape = RoundedCornerShape(16.dp)
+private val ConversationResourceHeaderShape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
 private val ConversationResourceCardHeaderMinHeight = 60.dp
 val ConversationResourceCardMediaMaxWidth = 480.dp
 
@@ -42,14 +43,15 @@ fun ConversationResourceCard(
     modifier: Modifier = Modifier,
     contentModifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    headerOnly: Boolean = false,
     content: @Composable (Modifier) -> Unit,
 ) {
-    val shape = ConversationResourceCardShape
+    val shape = if (headerOnly) ConversationResourceHeaderShape else ConversationResourceCardShape
     val interactive = LocalDestinationInteractive.current
     val latestInteractive by rememberUpdatedState(interactive)
     Surface(
         modifier,
-        shape = shape,
+        shape = ConversationResourceCardShape,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
     ) {
         val interaction =

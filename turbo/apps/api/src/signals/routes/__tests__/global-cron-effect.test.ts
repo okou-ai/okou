@@ -1,6 +1,7 @@
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import {
   chatSearchContract,
+  chatThreadDraftContract,
   chatThreadSnapshotArchiveSchema,
   chatThreadMetadataContract,
   chatThreadUsageContract,
@@ -5107,6 +5108,22 @@ describe("Morning Brief dispatch", () => {
         title: "Draft",
         model: null,
       });
+      const drafts = setupApp({ context, routes: chatThreadRoutes })(
+        chatThreadDraftContract,
+      );
+      await accept(
+        drafts.saveComposer({
+          headers,
+          params: { id: added.id },
+          body: {
+            draftUserMessage: {
+              version: 1,
+              parts: [{ type: "text", text: "Continue writing" }],
+            },
+          },
+        }),
+        [204],
+      );
       await chats.renameThread(actor, added.id, "Updated");
       await chats.requestSetThreadArchived(actor, added.id, true, [204]);
       await expect(compact()).resolves.toMatchObject({ scopes: 0 });
@@ -5142,6 +5159,7 @@ describe("Morning Brief dispatch", () => {
           id: added.id,
           title: "Updated",
           archived: true,
+          hasDraft: true,
           renamedAt: expect.stringMatching(/\.\d{3}Z$/u),
           sortAt: expect.stringMatching(/\.\d{3}Z$/u),
           computerUseHostId: null,

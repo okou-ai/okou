@@ -22,19 +22,22 @@ final class GeneratedBindingsTests: XCTestCase {
 
   func testRoutesResolveAgainstTheAPIOriginWithEncodedSegments() throws {
     let base = URL(string: "https://api.example.test")!
-    XCTAssertEqual(ApiRoutes.computerUseHostRegister.method, "POST")
+    XCTAssertEqual(ApiRoutes.nodeV3Register.method, "POST")
     XCTAssertEqual(
-      try APIClient.url(for: ApiRoutes.computerUseHostRegister, baseURL: base).absoluteString,
-      "https://api.example.test/api/computer-use/hosts/register")
+      try APIClient.url(for: ApiRoutes.nodeV3Register, baseURL: base).absoluteString,
+      "https://api.example.test/api/node-tunnel/v3/register")
     XCTAssertEqual(
       try APIClient.url(
         for: ApiRoutes.computerUseHostWorkspaceSkills(hostId: "host 1", workspaceId: "a/b"),
         baseURL: base
       ).absoluteString,
       "https://api.example.test/api/computer-use/hosts/host%201/workspaces/a%2Fb/skills")
+    XCTAssertEqual(ApiRoutes.nodeV3State.path, "/api/node-tunnel/v3/state")
+    XCTAssertEqual(ApiRoutes.nodeV3RealtimeToken.path, "/api/node-tunnel/v3/realtime-token")
+    XCTAssertEqual(ApiRoutes.nodeV3Unregister.path, "/api/node-tunnel/v3/unregister")
     XCTAssertEqual(
-      ApiRoutes.computerUseHostStop(hostId: "é%?#").path,
-      "/api/computer-use/hosts/%C3%A9%25%3F%23/stop")
+      ApiRoutes.computerUseHostV3Access(hostId: "é%?#").path,
+      "/api/computer-use/hosts/%C3%A9%25%3F%23/v3-access")
     XCTAssertEqual(ApiRoutes.desktopCompatibility.method, "GET")
     XCTAssertEqual(
       ApiRoutes.desktopProductDmgDownload(

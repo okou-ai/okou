@@ -54,6 +54,14 @@ final class FailureRecoveryTests: XCTestCase {
       $0.markReadGate = gate
       $0.markReadRequested = { started.fulfill() }
     }
+    let display = try conversation.graph.watch(conversation.window) {
+      if let eventID = conversation.currentWindow.readEventID,
+        eventID != FailureRecoveryFixture.failureID
+      {
+        conversation.didDisplayLatest(eventID)
+      }
+    }
+    defer { XCTAssertNoThrow(try display.cancel()) }
     conversation.draft = "New request"
     let sending = Task { await conversation.send() }
     addTeardownBlock {

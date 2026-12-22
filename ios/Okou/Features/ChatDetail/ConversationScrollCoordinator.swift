@@ -64,6 +64,7 @@ final class ConversationScrollCoordinator {
       conversation.rememberReadingPosition(anchor.preservedPosition ?? position)
     }
     anchor.viewportDidChange = { [weak self] in self?.viewportChanged() }
+    confirmLatest()
   }
 
   func setReduceMotion(_ value: Bool) { reduceMotion = value }
@@ -217,9 +218,14 @@ final class ConversationScrollCoordinator {
 
   func metricsChanged(_ metrics: ConversationCollectionMetrics) {
     guard isActive else { return }
-    let oldHeight = self.metrics?.height ?? 0
+    let previous = self.metrics
     // Raw native offsets must not invalidate the view every frame.
     self.metrics = metrics
+    if previous?.readEventID != metrics.readEventID
+      || previous?.isAwayFromBottom != metrics.isAwayFromBottom
+    {
+      confirmLatest()
+    }
     if isAwayFromBottom != metrics.isAwayFromBottom {
       isAwayFromBottom = metrics.isAwayFromBottom
     }
@@ -227,10 +233,16 @@ final class ConversationScrollCoordinator {
     if hasPositionedHistory, !followsBottom, !isScrolling { saveReadingPosition() }
     if resetsWindowAtBottom, !metrics.isAwayFromBottom, !isScrolling { reachedBottom() }
     if hasPositionedHistory, followsBottom, !isScrolling, metrics.isAwayFromBottom,
-      metrics.height != oldHeight
+      metrics.height != (previous?.height ?? 0)
     {
       positionAtBottom()
     }
+  }
+
+  func confirmLatest() {
+    guard isActive, let metrics, !metrics.isAwayFromBottom, let eventID = metrics.readEventID
+    else { return }
+    conversation.didDisplayLatest(eventID)
   }
 
   func loadEarlierMessages() {

@@ -40,6 +40,10 @@ extension AssistantFailureCopy {
       "This run couldn't finish",
       "Oops, something went wrong."
     ),
+    sandboxDnsReadinessFailed: (
+      "This run couldn't finish",
+      "Try again in a little while. You can keep this chat open."
+    ),
     executionTimeout: (
       "Time limit reached",
       "You can continue from where this run stopped."

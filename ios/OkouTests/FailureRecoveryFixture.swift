@@ -71,6 +71,13 @@ final class FailureRecoveryFixture: Sendable {
       let path = request.url!.path
       let threadID = ModelHTTPFixtures.threadID
       let threadPath = "/api/chat-threads/\(threadID)"
+      if path == threadPath + "/mark-read" {
+        guard
+          matchesChatRequest(
+            request, method: "POST", path: path, query: ["throughEventId": Self.id(5)])
+        else { throw URLError(.unsupportedURL) }
+        return await Self.readReceiptResponse(state: state)
+      }
       let routesWithQuery = [
         "/api/chat-threads/events", threadPath + "/event-rows", "/api/web/file-url"
       ]
@@ -98,8 +105,6 @@ final class FailureRecoveryFixture: Sendable {
         return ChatHTTPResponse(status: 204, body: "")
       case ("GET", threadPath + "/composer-draft"):
         return try ChatHTTPResponse(json: state.value.withLock { $0.draft })
-      case ("POST", threadPath + "/mark-read"):
-        return await Self.readReceiptResponse(state: state)
       case ("GET", threadPath + "/metadata"):
         let model = state.value.withLock { $0.model }
         return ChatHTTPResponse(
@@ -226,7 +231,7 @@ final class FailureRecoveryFixture: Sendable {
     }
     requested?()
     if let gate { await gate.wait() }
-    return ChatHTTPResponse(body: #"{"lastReadAt":"2030-01-01T00:00:00Z"}"#)
+    return ChatHTTPResponse(body: #"{"lastReadAt":"2026-10-20T00:00:00Z"}"#)
   }
 
   private static func modelSelectionResponse(

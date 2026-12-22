@@ -257,7 +257,9 @@ final class DesktopModel: ObservableObject {
     // namespace; changing it every launch would discard their own sessions.
     Clerk.configure(
       publishableKey: configuration.clerkPublishableKey,
-      options: .init(keychainConfig: .init(service: authKeychainService)))
+      options: .init(
+        keychainConfig: .init(
+          service: authKeychainService, prefersDataProtectionForDeviceToken: true)))
   }
   func start() {
     applyKeepAwake()

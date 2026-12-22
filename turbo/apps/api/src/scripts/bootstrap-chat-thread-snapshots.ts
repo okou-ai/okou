@@ -64,7 +64,7 @@ async function publishBaseline(row: output<typeof scope>) {
           coalesce(jsonb_agg(jsonb_build_object(
             'id', id, 'projectId', project_id, 'title', title, 'sortAt', last_message_at,
             'createdAt', created_at, 'updatedAt', updated_at, 'pinnedAt', pinned_at,
-            'pinOrder', pin_order, 'archived', archived, 'muted', muted,
+            'pinOrder', pin_order, 'archived', archived, 'muted', muted, 'hasDraft', has_draft,
             'renamedAt', renamed_at, 'selectedModel', selected_model,
             'modelSettings', model_settings, 'workspace', workspace,
             'serviceTier', CASE WHEN codex_service_tier = 'fast' THEN 'priority' ELSE codex_service_tier END

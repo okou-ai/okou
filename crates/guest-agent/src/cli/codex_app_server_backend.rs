@@ -34,7 +34,7 @@ use super::native_execution::{
 use super::session_output::{self, AssistantTextStream, SessionOutputSender};
 use super::{
     CliEventIngestor, CliExecutionControls, CliExecutionResult, CliRuntimeConfig, CliStartupTiming,
-    HeartbeatMonitor, LOG_TAG, ParsedEventAction, codex_runtime_config, user_env_value,
+    HeartbeatMonitor, LOG_TAG, ParsedEventAction, user_env_value,
 };
 use crate::active_input::{ActiveInputFrame, ActiveInputWriter};
 use guest_telemetry::{log_info, log_warn};
@@ -797,9 +797,7 @@ fn turn_start_params(thread_id: &str, runtime: &CliRuntimeConfig<'_>, input: Val
         "sandboxPolicy".to_string(),
         json!({ "type": "dangerFullAccess" }),
     );
-    if let Some(effort) = runtime.reasoning_effort.or_else(|| {
-        codex_runtime_config::default_reasoning_effort_for_model(runtime.openai_model.as_ref())
-    }) {
+    if let Some(effort) = runtime.reasoning_effort {
         params.insert("effort".to_string(), Value::String(effort.to_string()));
     }
     Value::Object(params)
