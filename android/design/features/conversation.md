@@ -127,6 +127,8 @@ creates no transcript notice.
     around the icon. Show `Can’t play audio` in place on failure and let
     the same action retry. Advance in document order, pause on background,
     departure or recording, and never display clip IDs or signed URLs.
+    On departure, release playback immediately and keep the last icon,
+    time and buffering indicator through the exit. Return paused.
 - **Structured quote groups (feedback):** Group consecutive quoted items
   sharing a source inside the user bubble beneath a `bodySmall`
   `OnSurfaceVariant` heading:

@@ -66,6 +66,12 @@ internal class VoicePlaybackTest {
 
     private fun play() = desc(R.string.voice_play)
 
+    private fun voiceLoading() =
+        SemanticsMatcher.expectValue(
+            SemanticsProperties.StateDescription,
+            compose.activity.getString(R.string.voice_loading),
+        )
+
     private fun playFailed() =
         compose.onNodeWithText(compose.activity.getString(R.string.voice_play_failed))
 
@@ -181,11 +187,7 @@ internal class VoicePlaybackTest {
             play().performClick()
             awaitPlaying(first)
             compose.mainClock.advanceTimeBy(300)
-            val loading =
-                SemanticsMatcher.expectValue(
-                    SemanticsProperties.StateDescription,
-                    compose.activity.getString(R.string.voice_loading),
-                )
+            val loading = voiceLoading()
             val pause = desc(R.string.voice_pause).assert(loading)
             assertEquals(bounds, pause.getUnclippedBoundsInRoot())
             compose.runOnIdle { checkNotNull(players.current).emitReady(5_000L) }
@@ -239,6 +241,53 @@ internal class VoicePlaybackTest {
             assertEquals(0, players.activeCount)
             assertEquals(1, players.maxActiveCount)
             assertEquals(listOf(first, second, second), resolved)
+        }
+    }
+
+    @Test
+    fun leavingDuringTheFirstSecondKeepsThePauseIconAndElapsedTimeButReleasesPlayback() {
+        val interactive = mutableStateOf(true)
+        withMessage(listOf(first), localSeconds = 12, interactive = { interactive.value }) {
+            playback ->
+            play().performClick()
+            awaitPlaying(first)
+            val pause = desc(R.string.voice_pause)
+            pause.assertIsEnabled()
+            compose.onNodeWithText("0:00").assertIsDisplayed()
+
+            compose.runOnIdle { interactive.value = false }
+            pause.assertIsNotEnabled()
+            compose.onNodeWithText("0:00").assertIsDisplayed()
+            assertTrue(playback.isInactive())
+            assertEquals(0, players.activeCount)
+            pause.performTouchInput { click() }
+
+            compose.runOnIdle { interactive.value = true }
+            play().assertIsEnabled()
+            compose.onNodeWithText("0:12").assertIsDisplayed()
+            assertTrue(playback.isInactive())
+            assertEquals(listOf(first), resolved)
+        }
+    }
+
+    @Test
+    fun leavingWhileBufferingKeepsTheLoadingRingOnlyThroughExit() {
+        players.autoReady = false
+        val interactive = mutableStateOf(true)
+        withMessage(listOf(first), localSeconds = 12, interactive = { interactive.value }) {
+            play().performClick()
+            awaitPlaying(first)
+            compose.mainClock.advanceTimeBy(300)
+            val loading = voiceLoading()
+            val pause = desc(R.string.voice_pause).assert(loading)
+            compose.runOnIdle { interactive.value = false }
+            pause.assertIsNotEnabled().assert(loading)
+            compose.onNodeWithText("0:12").assertIsDisplayed()
+            assertEquals(0, players.activeCount)
+
+            compose.runOnIdle { interactive.value = true }
+            compose.onNode(loading).assertDoesNotExist()
+            play().assertIsEnabled()
         }
     }
 

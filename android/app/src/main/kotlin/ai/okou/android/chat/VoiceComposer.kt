@@ -317,7 +317,8 @@ internal fun VoiceDrafts(
     onConvert: () -> Unit,
 ) {
     if (clips.isEmpty()) return
-    val canEdit = enabled && input?.busy != true
+    val canEdit =
+        retainLivePageContent(LocalDestinationInteractive.current, enabled && input?.busy != true)
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),

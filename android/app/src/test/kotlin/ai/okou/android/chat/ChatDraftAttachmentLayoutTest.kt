@@ -276,6 +276,46 @@ internal class ChatDraftAttachmentLayoutTest : ComposeRuleFixture {
     }
 
     @Test
+    fun outgoingVoiceDraftKeepsItsDisabledColorsWhenTranscriptionEnds() {
+        val clip = restoredVoiceClip()
+        val result = CompletableDeferred<String>()
+        withDraft(EditableComposerDraft(attachments = listOf(clip)), result) { model ->
+            val service = checkNotNull(model.voiceService)
+            val playback = VoicePlayback(service, "test")
+            val controller =
+                ComposerTextController(JournalEditor(TextFieldState()), model, ComposerTarget())
+            val input = VoiceInput(controller, ServerDraftTarget().key, service, playback) { false }
+            restoration.setContent {
+                OkouTheme {
+                    CompositionLocalProvider(
+                        LocalVoicePlayback provides playback,
+                        LocalDestinationInteractive provides interactive.value,
+                    ) {
+                        VoiceDrafts(input, model, listOf(clip), true, null) {}
+                    }
+                }
+            }
+            desc("To text").performClick()
+            val play = desc("Play voice message")
+            val delete = desc("Delete voice draft")
+            val disabledPlay = play.assertIsNotEnabled().captureToImage().asAndroidBitmap()
+            val disabledDelete = delete.assertIsNotEnabled().captureToImage().asAndroidBitmap()
+
+            compose.runOnIdle {
+                interactive.value = false
+                val _ = result.complete("")
+            }
+            compose.runOnIdle { assertFalse(input.converting) }
+            assertTrue(disabledPlay.sameAs(play.captureToImage().asAndroidBitmap()))
+            assertTrue(disabledDelete.sameAs(delete.captureToImage().asAndroidBitmap()))
+
+            compose.runOnIdle { interactive.value = true }
+            play.assertIsEnabled()
+            delete.assertIsEnabled()
+        }
+    }
+
+    @Test
     fun voiceRetryReplacesTheWaveformWithoutMovingTheControls() {
         val clip = voiceClip((VoiceHeaderBytes + VoiceBytesPerSecond).toLong())
         val current = mutableStateOf(clip)
