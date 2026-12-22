@@ -27,6 +27,7 @@
     "src/lib/singleton.ts",
     "src/lib/time.ts",
     "src/signals/context/wait-until.ts",
+    "src/signals/external/axiom.ts",
     "src/signals/external/clerk.ts",
     "src/signals/external/link-wallet-client.ts",
     "src/signals/external/mcp-server.ts",

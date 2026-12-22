@@ -25,7 +25,6 @@
     "src/signals/auth/tokens.ts",
     "src/signals/context/hono.ts",
     "src/signals/external/agentphone-client.ts",
-    "src/signals/external/axiom.ts",
     "src/signals/external/discord-client.ts",
     "src/signals/external/gcp-fcm-auth.ts",
     "src/signals/external/provider-transport.ts",
