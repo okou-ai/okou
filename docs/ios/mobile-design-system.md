@@ -1155,6 +1155,8 @@ Quick Look covers of a generated deck and document.
 `ChatCardsGallery`, which renders all native chat approval, action, and ZIP artifact
 cards with their Scheme A detail sheets against an isolated `.chat-cards.invalid` fixture;
 in Debug and Staging builds, `--chat-cards` opens this gallery directly without signing in.
+Combine `--chat-cards` with `--composer-preview` to try the production composer with a long
+follow-up on a device. This preview keeps the draft in memory and never sends messages.
 **Components ▸ Content** also includes standalone `ChatCardSummary` and `OkouApprovalSheet`
 specimens.
 

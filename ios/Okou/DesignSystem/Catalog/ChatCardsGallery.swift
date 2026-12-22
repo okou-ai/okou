@@ -36,6 +36,16 @@
               .padding(OkouControl.pageInset)
               .frame(maxWidth: .infinity)
             }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+              if let composer = preview.composer {
+                ChatComposerView(
+                  isBusy: false, showsProgress: false, canStop: false, needsUpgrade: false,
+                  error: nil, attachmentURL: preview.origin, draftState: composer,
+                  submit: {}, refresh: nil, placeholder: String(localized: "What can I help with?"),
+                  recommendedFollowup: "Turn this into a slide deck with detailed speaker notes"
+                )
+              }
+            }
             .messageArtifactPreview(viewer: preview.artifacts, markdown: preview.markdown)
             .connectorAuthorization(
               store: preview.connectors, failureTitle: "Unable to open connector")
@@ -56,6 +66,7 @@
     let origin: URL
     let thread: ChatThread
     let graph: CCState.Store
+    let composer: ComposerDraftStore?
     let approvals: ApprovalCardRegistry
     let connectors: ConnectorActionStore
     let permissions: PermissionActionRegistry
@@ -90,6 +101,13 @@
         createdAt: .now, updatedAt: .now, sortAt: .now, pinnedAt: nil, pinOrder: nil)
       let graph = CCState.Store()
       self.graph = graph
+      if ProcessInfo.processInfo.arguments.contains("--composer-preview") {
+        composer = ComposerDraftStore(
+          target: .thread(thread.id), commands: commands, graph: graph, didFail: { _ in },
+          lifecycleTasks: lifecycleTasks)
+      } else {
+        composer = nil
+      }
       remoteDevices = RemoteDeviceResources(
         client: client, graph: graph, lifetime: remoteLifetime,
         lifecycleTasks: lifecycleTasks, sleep: { _ in })
@@ -173,6 +191,7 @@
     }
 
     func close() {
+      composer?.close()
       approvals.close()
       permissions.close()
       artifacts.close()
