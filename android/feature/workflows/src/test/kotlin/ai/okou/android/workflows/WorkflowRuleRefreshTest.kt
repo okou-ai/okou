@@ -148,7 +148,7 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
     }
 
     @Test
-    fun returningToARepeatedTimeRequiresChoosingTheOccurrenceBeforeRestoringPrecision() =
+    fun switchingRepeatedTimesDropsSecondsAndReturningRestoresTheConfirmedPrecision() =
         workflowTest {
             val initial =
                 WorkflowAutomationVariant1ScheduleVariant3(
@@ -159,19 +159,34 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
             val rule = openRule(service.weeklyRule().copy(schedule = initial))
             model.edit(checkNotNull(rule.editableRule("UTC")))
             val editing = ui.editing as WorkflowEditSession.Rule
+
+            fun chooseOccurrence(hours: Int, expected: String) {
+                editing.editSchedule { it.copy(offset = ZoneOffset.ofHours(hours)) }
+                assertEquals(
+                    Json.encodeToJsonElement(initial.copy(atTime = expected)),
+                    Json.encodeToJsonElement(editing.draft.value.updateRequest())
+                        .jsonObject["schedule"],
+                )
+                assertEquals(expected != initial.atTime, editing.draft.canSave)
+            }
+
+            chooseOccurrence(-5, "2099-11-01T06:30:00Z")
+            chooseOccurrence(-4, initial.atTime)
             editing.editSchedule { it.copy(time = "02:30") }
             editing.editSchedule { it.copy(time = "01:30") }
             assertNull(editing.draft.value.schedule.once?.instant)
             assertFalse(editing.draft.canSave)
-            editing.editSchedule { it.copy(offset = ZoneOffset.ofHours(-5)) }
+            chooseOccurrence(-5, "2099-11-01T06:30:00Z")
+            chooseOccurrence(-4, initial.atTime)
+
+            editing.editSchedule { it.copy(timezone = "UTC") }
             assertEquals(
-                "2099-11-01T06:30:00Z",
+                "2099-11-01T01:30:00Z",
                 editing.draft.value.schedule.once?.instant.toString(),
             )
-            assertTrue(editing.draft.canSave)
-            editing.editSchedule { it.copy(offset = ZoneOffset.ofHours(-4)) }
-            assertEquals(initial.atTime, editing.draft.value.schedule.once?.instant.toString())
+            editing.editSchedule { it.copy(timezone = initial.timezone) }
             assertFalse(editing.draft.canSave)
+            chooseOccurrence(-4, initial.atTime)
         }
 
     @Test

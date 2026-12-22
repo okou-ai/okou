@@ -42,20 +42,19 @@ internal fun scheduleZone(id: String): ZoneId? =
 
 // Each frequency starts with its own defaults until the first confirmed value arrives.
 internal class ScheduleDraft(val baseline: ScheduleFields, input: ScheduleFields = baseline) {
+    // The picker has minute precision. Only the confirmed occurrence owns hidden seconds.
     val input =
-        if (input.frequency == RuleFrequency.Once && input.sameEditorInput(baseline)) baseline
-        else input
+        when {
+            input.frequency != RuleFrequency.Once -> input
+            input.sameEditorInput(baseline) -> baseline
+            else -> input.copy(subMinuteNanos = 0)
+        }
 
     fun edit(next: ScheduleFields): ScheduleDraft {
         if (next.frequency != RuleFrequency.Once) return ScheduleDraft(baseline, next)
-        val clockChanged = next.date != input.date || next.time != input.time
-        val edited =
-            when {
-                clockChanged -> next.copy(offset = null, subMinuteNanos = 0)
-                next.timezone != input.timezone -> next.copy(offset = null)
-                else -> next
-            }
-        return ScheduleDraft(baseline, edited)
+        val moved =
+            next.date != input.date || next.time != input.time || next.timezone != input.timezone
+        return ScheduleDraft(baseline, if (moved) next.copy(offset = null) else next)
     }
 }
 

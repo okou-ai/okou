@@ -211,7 +211,9 @@ preserves the chosen offset and any seconds in the original timestamp.
 When the chosen date, time and zone match the latest confirmation, keep
 its precision, whether the user returned to that time or a refresh caught up.
 For repeated times, require the user to pick the occurrence again after a
-date, time or zone change. Restore precision only for the confirmed occurrence.
+date, time or zone change. Save a different occurrence at the selected minute,
+including when only the offset changes. Restore seconds and milliseconds only
+for the confirmed occurrence.
 
 When first switching frequencies, start with the previous wall time and zone.
 On return, restore that frequency's edits, including across refreshes of
