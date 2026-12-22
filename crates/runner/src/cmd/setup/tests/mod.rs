@@ -134,6 +134,13 @@ fn check_system_dependencies_only_returns_known_deps() {
 }
 
 #[test]
+fn runner_start_dependencies_include_dns_process_tools() {
+    for dependency in ["unshare", "dnsmasq"] {
+        assert!(start_system_dependencies().contains(&dependency));
+    }
+}
+
+#[test]
 fn runner_start_dependencies_include_openssl_for_proxy_ca_validation() {
     assert!(RUNNER_START_SYSTEM_DEPENDENCIES.contains(&"openssl"));
     assert!(!OTHER_COMMAND_SYSTEM_DEPENDENCIES.contains(&"openssl"));
