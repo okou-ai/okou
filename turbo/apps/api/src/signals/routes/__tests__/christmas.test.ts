@@ -140,7 +140,9 @@ test("an accepted task counts once and an ordinary chat with the same prompt doe
   const customer = apiTestStripeCustomerId(actor.orgId);
   serveStripeWorkspace(customer, actor.orgId);
   mockEnv("OKOU_PRICE_CREDIT_SINGLE", singleCreditPrice);
-  const expiresAt = "2026-12-26T08:00:00.000Z";
+  // The check-in issuer starts the seven days when it processes the claim.
+  mockNow(new Date("2026-12-19T08:05Z"));
+  const expiresAt = "2026-12-26T08:05:00.000Z";
   const invoice = grantInvoice(customer, singleCreditPrice, 200, {
     orgId: actor.orgId,
     userId: actor.userId,
@@ -148,7 +150,6 @@ test("an accepted task counts once and an ordinary chat with the same prompt doe
     creditsExpiresAt: expiresAt,
     taskSourceEventId: pending.requestId,
   });
-  mockNow(new Date("2026-12-19T08:05Z"));
   const paid = { type: "invoice.paid", data: { object: invoice } };
   await deliverSignedStripeEvent(context.signal, paid);
   await deliverSignedStripeEvent(context.signal, paid);
@@ -157,6 +158,8 @@ test("an accepted task counts once and an ordinary chat with the same prompt doe
     { ...pending, credits: 200, expiresAt },
   ]);
   mockNow(new Date("2026-12-26T08:00Z"));
+  await expect(balance()).resolves.toBe(200);
+  mockNow(new Date("2026-12-26T08:05Z"));
   await expect(balance()).resolves.toBe(0);
 });
 test("the offer is independent of the six claims and ends at Pacific midnight January 11", async () => {
