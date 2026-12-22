@@ -606,6 +606,23 @@ class AndroidNotificationReconcilerTest {
     }
 
     @Test
+    fun resolvesFirebaseConfigOnlyForRegisteredReleaseAndDebugPackages() {
+        val release = FirebasePushConfigs.forApplicationId("ai.okou.android")
+        assertNotNull(release)
+        assertEquals(PushApplicationId.AI_OKOU_ANDROID, release?.apiApplicationId)
+        assertEquals("1:662642595011:android:ebbda5d6953a70cad33e76", release?.firebaseAppId)
+        assertEquals("vm0-ai-488909", release?.projectId)
+        assertEquals("662642595011", release?.gcmSenderId)
+
+        val debug = FirebasePushConfigs.forApplicationId("ai.okou.android.debug")
+        assertNotNull(debug)
+        assertEquals(PushApplicationId.AI_OKOU_ANDROID_DEBUG, debug?.apiApplicationId)
+        assertEquals("1:662642595011:android:927751588203112cd33e76", debug?.firebaseAppId)
+
+        assertNull(FirebasePushConfigs.forApplicationId("ai.okou.android.other"))
+    }
+
+    @Test
     fun confirmedPushBindingPreservesLegacyPersistedApplicationIdWireFormat() {
         val json = Json { ignoreUnknownKeys = true }
         val legacyRelease =

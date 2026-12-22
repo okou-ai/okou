@@ -4334,15 +4334,39 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS")
+    fun archiveUndoExpiresAfterFiveSecondsAndReplacementRestartsFullTimeout() {
+        archivePersonalChatForUndo()
+        val undo = text("Undo")
+        advance(4_500)
+        undo.assertIsDisplayed()
+        advance(800)
+        assertMissing(undo, chatRow())
+
+        openFilter("Archived")
+        waitOne(hasChatRow())
+        chooseRowAction("Unarchive chat")
+        waitText("Chat unarchived")
+        advanceUndoTimeBy(2_000)
+
+        openFilter("Inbox")
+        waitOne(hasChatRow() and keyDefined(SemanticsActions.OnLongClick))
+        chooseRowAction("Archive chat")
+        waitText("Chat archived")
+        val replacement = text("Chat archived")
+        advance(3_600)
+        replacement.assertIsDisplayed()
+        advance(1_800)
+        replacement.assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS")
     fun archiveUndoRetainsTheAccessibilityTimeoutAcrossActivityRecreation() {
         val accessibility =
             checkNotNull(compose.activity.getSystemService(AccessibilityManager::class.java))
         try {
             shadowOf(accessibility).setInteractiveUiTimeout(8_000)
-            chatApp.fixture.installArchiveCommands()
-            startList()
-            chooseRowAction("Archive chat")
-            waitOne(hasText("Undo") and isEnabled())
+            archivePersonalChatForUndo()
             val undo = text("Undo")
             advanceUndoTimeBy(5_500)
             undo.assertIsDisplayed()
@@ -4355,6 +4379,13 @@ internal class ChatListRowActionsRootTest : ChatListRootTestFixture() {
         } finally {
             shadowOf(accessibility).setInteractiveUiTimeout(0)
         }
+    }
+
+    private fun archivePersonalChatForUndo() {
+        chatApp.fixture.installArchiveCommands()
+        startList()
+        chooseRowAction("Archive chat")
+        waitOne(hasText("Undo") and isEnabled())
     }
 
     private fun advanceUndoTimeBy(millis: Long) {

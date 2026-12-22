@@ -742,6 +742,26 @@ internal class OkouAppTest : ComposeRuleFixture {
     }
 
     @Test
+    fun separatePreferenceRejectionsAreShownInOrder() {
+        val preferences = render(failPreferenceSave = { true })
+        compose.openChatListSettings()
+        selectAppearance("Dark")
+        val appearanceFailure = text(str(SettingsR.string.settings_appearance_sync_failed))
+        val timezoneFailure = text(str(SettingsR.string.settings_timezone_save_failed))
+        appearanceFailure.assertIsDisplayed()
+
+        compose.runOnIdle { preferences.selectTimezone("Asia/Kathmandu") }
+
+        appearanceFailure.assertIsDisplayed()
+        timezoneFailure.assertDoesNotExist()
+        advance(5_000)
+        appearanceFailure.assertDoesNotExist()
+        timezoneFailure.assertIsDisplayed()
+        advance(5_000)
+        timezoneFailure.assertDoesNotExist()
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w900dp-h900dp")
     fun openingTheModelPickerDoesNotRestartCatalogFeedbackTimeout() {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)

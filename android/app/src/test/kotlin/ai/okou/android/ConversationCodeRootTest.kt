@@ -86,6 +86,26 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    @Config(sdk = [32])
+    fun fullCodeCopyUsesTheSharedFiveSecondTimeout() {
+        prepareTestApplicationPermissions(app)
+        val source = itemLines()
+        startChat(settled("```kt\n$source```"))
+        awaitText("Showing 12 / 16 lines")
+        text("View full code").performClick()
+        awaitText("Full code")
+
+        desc("Copy code").performClick()
+        awaitText("Code copied")
+        val notice = text("Code copied")
+        advance(4_700)
+        notice.assertIsDisplayed()
+        advance(650)
+        notice.assertDoesNotExist()
+        assertClipboard(source)
+    }
+
+    @Test
     fun longReplyKeepsItsCopyHeaderAndRestoresTheFullCodeTrigger() = compose.withKeyboardInput {
         val original =
             "\tval title = \"Release checklist\" // " +

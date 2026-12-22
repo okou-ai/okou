@@ -246,8 +246,36 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         assertFalse(h.model.uiState.value.orgMembersLoading)
         assertNull(h.model.uiState.value.orgMembersStartedAt)
 
-        // Closing cancels an in-flight cloud read; a late non-cancellation failure must not
-        // publish stale cloudFailed state.
+        // Deleting a device cancels an in-flight directory read; even if that stale read
+        // finishes with the pre-delete snapshot, it must not resurrect the deleted device.
+        val staleListGate = CompletableDeferred<List<RemoteDeviceItem>>()
+        h.service.listDevicesHandler = {
+            try {
+                staleListGate.await()
+            } catch (_: CancellationException) {
+                listOf(device)
+            }
+        }
+        h.model.foregroundChanged(false)
+        h.model.foregroundChanged(true)
+        runCurrent()
+        var deleteResult: RemoteDeviceMutationResult? = null
+        h.model.deleteDevice(device.id) { deleteResult = it }
+        runCurrent()
+        assertEquals(RemoteDeviceMutationResult.Succeeded, deleteResult)
+        assertEquals(emptyList<RemoteDeviceItem>(), h.model.uiState.value.devices)
+        assertNotNull(h.model.uiState.value.directoryConfirmedAt)
+
+        // Closing cancels an in-flight directory and cloud read; late non-cancellation failures
+        // must not publish stale directoryFailure or cloudFailed state.
+        val dirFailGate = CompletableDeferred<List<RemoteDeviceItem>>()
+        h.service.listDevicesHandler = {
+            try {
+                dirFailGate.await()
+            } catch (_: CancellationException) {
+                throw ApiFailure.Http(400, "BAD", "Stale", null)
+            }
+        }
         val cloudGate = CompletableDeferred<CloudComputersUsage>()
         h.service.cloudUsageHandler = {
             try {

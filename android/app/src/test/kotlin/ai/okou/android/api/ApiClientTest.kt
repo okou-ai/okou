@@ -138,6 +138,38 @@ class ApiClientTest {
     }
 
     @Test
+    fun rejectedReadsCapRenewalAtOneReplayAndSkipBlankOrUnchangedTokens() = runTest {
+        var nextRenewal: String? = "replacement"
+        val renewals = mutableListOf<String>()
+        val provider =
+            object : WorkspaceTokenProvider {
+                override suspend fun token() = "initial"
+
+                override suspend fun renew(rejectedToken: String): String? {
+                    renewals += rejectedToken
+                    return nextRenewal
+                }
+            }
+        client(provider).use { api ->
+            enqueue(status(401), status(401))
+            assertEquals(401, failure<ApiFailure.Http> { api.organization() }.status)
+            assertEquals(2, server.requestCount)
+            assertEquals(listOf("initial"), renewals)
+
+            nextRenewal = null
+            enqueue(status(401))
+            assertEquals(401, failure<ApiFailure.Http> { api.organization() }.status)
+            assertEquals(3, server.requestCount)
+
+            nextRenewal = "initial"
+            enqueue(status(401))
+            assertEquals(401, failure<ApiFailure.Http> { api.organization() }.status)
+            assertEquals(4, server.requestCount)
+            assertEquals(listOf("initial", "initial", "initial"), renewals)
+        }
+    }
+
+    @Test
     fun cancellationDuringTokenResolutionDoesNotSendAnything() = runTest {
         val entered = CompletableDeferred<Unit>()
         val token = CompletableDeferred<String>()

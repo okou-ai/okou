@@ -409,6 +409,16 @@ class ProactiveSettingsModelTest {
                 )
             }
             assertEquals(5, notices.value.size)
+            assertEquals(
+                setOf(
+                    Notice.MorningBriefSaveFailed,
+                    Notice.SuggestionsSaveFailed,
+                    Notice.WhatsNewSaveFailed,
+                    Notice.OffersSaveFailed,
+                    Notice.SystemUpdatesSaveFailed,
+                ),
+                notices.value.toSet(),
+            )
         } finally {
             dir.deleteRecursively()
         }

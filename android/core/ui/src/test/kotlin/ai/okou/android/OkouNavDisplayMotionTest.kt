@@ -337,6 +337,35 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
         val initialLeft =
             compose.onNodeWithTag("stack-dir-page-0").getUnclippedBoundsInRoot().left.value
         withManualClock {
+            // Prefix Push [0] -> [0, 1] animates from right on top of page 0.
+            applyOnIdle { stack = listOf(0, 1) }
+            advanceUntilExists("stack-dir-page-1")
+            compose.mainClock.advanceTimeBy(48)
+            assertTrue(
+                compose.onNodeWithTag("stack-dir-page-1").getUnclippedBoundsInRoot().left.value >
+                    initialLeft + 20f,
+            )
+            compose.mainClock.advanceTimeBy(300)
+            compose.onNodeWithTag("stack-dir-page-0", useUnmergedTree = true).assertDoesNotExist()
+
+            // Prefix Pop [0, 1] -> [0] slides page 1 right over parallaxed page 0.
+            applyOnIdle { stack = listOf(0) }
+            advanceUntilExists("stack-dir-page-0")
+            compose.mainClock.advanceTimeBy(48)
+            assertTrue(
+                compose
+                    .onNodeWithTag("stack-dir-page-1", useUnmergedTree = true)
+                    .getUnclippedBoundsInRoot()
+                    .left
+                    .value > initialLeft + 20f,
+            )
+            assertTrue(
+                compose.onNodeWithTag("stack-dir-page-0").getUnclippedBoundsInRoot().left.value <
+                    initialLeft,
+            )
+            compose.mainClock.advanceTimeBy(300)
+            compose.onNodeWithTag("stack-dir-page-1", useUnmergedTree = true).assertDoesNotExist()
+
             // Non-prefix replacement [0] -> [2] resolves to null and snaps directly to rest.
             applyOnIdle { stack = listOf(2) }
             advanceUntilExists("stack-dir-page-2")
