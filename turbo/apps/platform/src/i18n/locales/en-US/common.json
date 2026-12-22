@@ -1973,9 +1973,14 @@
       "title": "Forward to"
     },
     "gmailAttachment": {
-      "hint": "Choose a saved file. Review it in chat before sending.",
-      "pick": "Choose file",
-      "title": "Add a Gmail attachment"
+      "approve": "Allow once and continue",
+      "closed": "This request is closed.",
+      "connect": "Connect Gmail for {{email}}. The account stays connected. Only the next run can access these files, for up to 24 hours.",
+      "failed": "Couldn’t confirm submission. Check this chat before trying again.",
+      "review": "Okou will download these files from Gmail and continue in this chat. The private copies are available only to the next run, for up to 24 hours.",
+      "submitted": "Files submitted for one run.",
+      "title": "Read Gmail attachments?",
+      "unavailable": "Couldn’t retrieve these files. Check the Gmail account, sender, file names and size (25 MB total)."
     },
     "homePage": {
       "getStarted": {

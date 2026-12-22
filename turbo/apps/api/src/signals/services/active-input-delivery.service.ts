@@ -1,3 +1,4 @@
+import { isGmailRunFile } from "@okouai/api-contracts/validators/gmail-attachments";
 import { chatEventCommandResultSchema } from "./chat-event-append.service";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { command } from "ccstate";
@@ -357,6 +358,10 @@ export const loadNextSteerableInput$ = command(
     if (!source) {
       throw new Error("Pending steerable input disappeared from its thread");
     }
+    // These files can only be delivered with a fresh Run's initial prompt.
+    if (source.userMessage?.parts.some(isGmailRunFile)) {
+      return { outcome: "found", input: null };
+    }
     const prompt = await settle(
       set(
         materializeActiveInputSource$,
@@ -418,6 +423,7 @@ export const declareSteeredInput$ = command(
       });
       if (
         !source?.userMessage ||
+        source.userMessage.parts.some(isGmailRunFile) ||
         (source.eventType !== "input.prompt" &&
           (source.eventType !== "input.budget" ||
             source.contextType !== "agent_run" ||

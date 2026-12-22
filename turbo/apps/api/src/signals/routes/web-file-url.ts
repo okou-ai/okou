@@ -1,4 +1,6 @@
+import { GMAIL_RUN_FILE_PREFIX } from "@okouai/api-contracts/validators/gmail-attachments";
 import { attachmentRedirect, resumeAttachment } from "./attachment-redirect";
+import { gmailRunDownload$ } from "../services/gmail-run-attachment.service";
 import { nowDate } from "../../lib/time";
 import { command } from "ccstate";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
@@ -20,6 +22,17 @@ const fileUrlInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(authContext$);
   const params = get(queryOf(webFilesContract.fileUrl));
 
+  if (params.file_id.startsWith(GMAIL_RUN_FILE_PREFIX)) {
+    if (auth.tokenType !== "agent") {
+      return notFound("File not found");
+    }
+    const grant = await set(gmailRunDownload$, auth, params.file_id, signal);
+    if (!grant) {
+      return notFound("File not found");
+    }
+    set(setResHeader$, "Cache-Control", "private, no-store");
+    return { status: 200 as const, body: grant };
+  }
   const identity = {
     userId: auth.userId,
     orgId: auth.orgId,

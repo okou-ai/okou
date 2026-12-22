@@ -1,3 +1,7 @@
+import {
+  gmailAttachmentRequest,
+  isGmailRunFile,
+} from "@okouai/api-contracts/validators/gmail-attachments";
 import { createAgentActivity } from "./run-activity.ts";
 import { isChatRunReference } from "@okouai/api-contracts/contracts/chat-run-reference";
 import type { ChatOptionsSelection } from "@okouai/api-contracts/validators/chat-options";
@@ -215,6 +219,7 @@ import {
 } from "./parse-body-blocks.ts";
 import { createPermissionCardSignalsRegistry } from "./permission-card-signals.ts";
 import { createPermissionBatchCardSignalsRegistry } from "./permission-batch-signals.ts";
+import { createGmailAttachmentRegistry } from "./gmail-attachment.ts";
 import { createSubscriptionResetCardSignalsRegistry } from "./subscription-reset-block.ts";
 import { createPlanUpgradeCardSignalsRegistry } from "./plan-upgrade-block.ts";
 import { createPresentationPaywallNotification } from "./presentation-paywall-notification.ts";
@@ -659,6 +664,14 @@ const registerUserMessageRenderDocument$ = command(
               break;
             }
             case "file": {
+              if (isGmailRunFile(part)) {
+                // Run-only inputs have no user-facing preview or download URL.
+                rendered = {
+                  type: "inline",
+                  part: { type: "text", text: part.filenameSnapshot + "\n" },
+                };
+                break;
+              }
               const attachment = {
                 filename: part.filenameSnapshot,
                 url: canonicalUserMessageFileUrl(
@@ -826,6 +839,7 @@ function latestRunFinishCreatedAtFromRaw(
 }
 
 interface EventTreeRegistries {
+  readonly gmailAttachments: ReturnType<typeof createGmailAttachmentRegistry>;
   readonly chatActionContext: ChatActionContext;
   readonly subscriptionResetCardSignals: ReturnType<
     typeof createSubscriptionResetCardSignalsRegistry
@@ -887,7 +901,8 @@ function createCardRefRegistrar(
     ): MarkdownCardRef => {
       switch (kind) {
         case "gmail-attachment": {
-          return { kind, signals: descriptor.input$ };
+          const signals = set(cards.gmailAttachments.register$, descriptor);
+          return { kind, signals };
         }
         case "subscription-reset": {
           return {
@@ -1172,6 +1187,7 @@ function hasChatFormContent(event: ChatEvent, content: string) {
 }
 
 function allowsGmailAttachment(
+  threadId: string,
   event: ChatEvent,
   features: Readonly<Record<FeatureSwitchKey, boolean>> | undefined,
   content: string,
@@ -1179,7 +1195,7 @@ function allowsGmailAttachment(
   return (
     features?.[FeatureSwitchKey.GoogleOAuthRemediation] === true &&
     event.eventType === "output.message" &&
-    content.includes("#gmail-attachment")
+    gmailAttachmentRequest(content, threadId) !== null
   );
 }
 
@@ -1208,7 +1224,14 @@ function planEventTreeUpdates(
       chatFormsEnabled:
         features?.[FeatureSwitchKey.ChatForms] === true &&
         hasChatFormContent(event, content),
-      gmailAttachmentEnabled: allowsGmailAttachment(event, features, content),
+      gmailAttachmentEnabled:
+        !streaming &&
+        allowsGmailAttachment(
+          chatActionContext.threadId,
+          event,
+          features,
+          content,
+        ),
       htmlPreview:
         features?.[FeatureSwitchKey.MarkdownHtmlPreview] === true &&
         event.eventType === "output.message" &&
@@ -1544,6 +1567,10 @@ function createPagedEventResources({
   const { eventTrees$, ensureEventTrees$, diagramCodesForEvents$ } =
     createEventTreeSignals({
       chatActionContext,
+      gmailAttachments: createGmailAttachmentRegistry(
+        receipts$,
+        threadConnectors,
+      ),
       subscriptionResetCardSignals,
       artifactCardSignals,
       threadConnectors,
@@ -3111,7 +3138,7 @@ export function createChatPanelSignals(
   const messages = createChatThreadMessagePipeline({
     chatActionContext: {
       threadId,
-      gmailFileInput$: composer.draft.composerFileInput$,
+      gmailAttachmentEnabled: true,
     },
     chatEvents,
     activity,

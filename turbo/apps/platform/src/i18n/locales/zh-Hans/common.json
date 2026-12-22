@@ -1967,9 +1967,14 @@
       "title": "转发到"
     },
     "gmailAttachment": {
-      "hint": "选择已保存的文件，在聊天框确认后发送。",
-      "pick": "选择文件",
-      "title": "添加 Gmail 附件"
+      "approve": "允许一次并继续",
+      "closed": "该请求已关闭。",
+      "connect": "请连接 {{email}} 的 Gmail。账号将保持连接，仅下一轮运行可读取这些附件，最长 24 小时。",
+      "failed": "暂时无法确认是否已提交。请先查看对话，再决定是否重试。",
+      "review": "Okou 将从 Gmail 下载这些附件，在当前对话中继续处理。私有副本仅供下一轮任务读取，最长 24 小时。",
+      "submitted": "已提交文件，仅本轮可用。",
+      "title": "允许读取 Gmail 附件吗？",
+      "unavailable": "无法获取附件。请核对 Gmail 账号、发件人和文件名，附件总大小不能超过 25 MB。"
     },
     "homePage": {
       "getStarted": {

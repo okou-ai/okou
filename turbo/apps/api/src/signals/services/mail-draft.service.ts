@@ -1,4 +1,9 @@
 import {
+  GMAIL_ATTACHMENT_MAX_BYTES,
+  type GmailAttachmentRequest,
+} from "@okouai/api-contracts/validators/gmail-attachments";
+import { connectorPermissionGrants } from "@okouai/db/schema/connector-permission-grant";
+import {
   gmailLinkConflict,
   gmailAttachmentMetadata,
   type GmailMcpMessage,
@@ -83,6 +88,7 @@ import {
 } from "../../lib/db-structured-result";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
+import { memberConnectorAccountAllowedSql } from "./member-connector-account-access";
 import { writeDb$, type Db } from "../external/db";
 import { publishMailDraftChangedSafely$ } from "../external/realtime";
 import { safeSync, settle, settleIncludingAbort } from "../utils";
@@ -237,6 +243,8 @@ interface MailConnection extends BuiltinConnectorCredentialConnection {
   readonly connectorSlug: MailConnectorSlug;
   readonly externalEmail: string;
   readonly externalUsername: string | null;
+  readonly externalIssuer: string;
+  readonly chatAllowed: boolean;
   readonly scopesReady: boolean;
 }
 
@@ -387,6 +395,7 @@ interface MailAccessTokenSuccess {
 
 interface MailAccessTokenFailure {
   readonly kind: "error";
+  readonly needsReconnect: boolean;
   readonly message: string;
 }
 
@@ -402,9 +411,11 @@ interface MailAccess {
   readonly kind: "ok";
   readonly accessToken: string;
   readonly connection: MailConnection;
+  readonly legacyGmailReadConnectionId?: string;
 }
 
 interface MailAccessFailure {
+  readonly gmailReadUnavailable?: true;
   readonly kind: "conflict";
   readonly message: string;
   readonly reconnectConnectionId?: string;
@@ -453,7 +464,7 @@ async function mailGetProviderDraft(
     readonly provider: MailProvider;
     readonly useGmailMcp: boolean;
     readonly draftId: string;
-    readonly accessToken: string;
+    readonly access: MailAccess;
     readonly fallbackSender: {
       readonly address: string;
       readonly name: string | null;
@@ -462,7 +473,10 @@ async function mailGetProviderDraft(
   signal: AbortSignal,
 ): Promise<LinkMetadata | OutlookMailValue | MailAccessFailure | null> {
   if (args.useGmailMcp) {
-    const draft = await readGmailLinkMetadata(args, signal);
+    const draft = await readGmailLinkMetadata(
+      { draftId: args.draftId, accessToken: args.access.accessToken },
+      signal,
+    );
     if ("kind" in draft) {
       return draft;
     }
@@ -479,7 +493,14 @@ async function mailGetProviderDraft(
     };
   }
   return args.provider === "outlook"
-    ? await outlookGetMessage({ ...args, messageId: args.draftId }, signal)
+    ? await outlookGetMessage(
+        {
+          accessToken: args.access.accessToken,
+          messageId: args.draftId,
+          fallbackSender: args.fallbackSender,
+        },
+        signal,
+      )
     : await gmailGetDraft({ ...args, gmailDraftId: args.draftId }, signal);
 }
 
@@ -492,6 +513,10 @@ const loadMailConnections$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly sourceId?: string;
+      readonly googleIdentity?: {
+        readonly subject: string;
+        readonly issuer: string;
+      };
     },
   ): Promise<readonly MailConnection[]> => {
     const db = set(writeDb$);
@@ -503,6 +528,8 @@ const loadMailConnections$ = command(
         externalEmail: connectors.externalEmail,
         externalUsername: connectors.externalUsername,
         externalId: connectors.externalId,
+        externalIssuer: connectors.externalIssuer,
+        chatAllowed: memberConnectorAccountAllowedSql(),
         needsReconnect: connectors.needsReconnect,
         oauthGrantedScopes: connectors.oauthGrantedScopes,
         stateRevision: sql`${connectors.updatedAt}::text`.mapWith(
@@ -517,9 +544,14 @@ const loadMailConnections$ = command(
           eq(connectors.orgId, args.orgId),
           eq(connectors.userId, args.userId),
           eq(connectors.connectorSlug, args.connectorSlug),
-          args.sourceId
-            ? eq(connectors.id, args.sourceId)
-            : eq(connectors.isDefault, true),
+          args.googleIdentity
+            ? and(
+                eq(connectors.externalId, args.googleIdentity.subject),
+                eq(connectors.externalIssuer, args.googleIdentity.issuer),
+              )
+            : args.sourceId
+              ? eq(connectors.id, args.sourceId)
+              : eq(connectors.isDefault, true),
         ),
       );
 
@@ -556,6 +588,8 @@ const loadMailConnections$ = command(
           externalEmail: row.externalEmail,
           externalUsername: row.externalUsername,
           externalId: row.externalId,
+          externalIssuer: row.externalIssuer,
+          chatAllowed: row.chatAllowed,
           needsReconnect: row.needsReconnect,
           oauthScopes,
           stateRevision: row.stateRevision,
@@ -989,14 +1023,18 @@ const resolveMailAccessToken$ = command(
     const tokenEnv = MAIL_TOKEN_ENV[args.connection.connectorSlug];
     const reconnectMessage = `Reconnect ${config.name} before continuing`;
     if (args.connection.needsReconnect || !args.connection.scopesReady) {
-      return { kind: "error", message: reconnectMessage };
+      return { kind: "error", message: reconnectMessage, needsReconnect: true };
     }
     const accessTokenValueRef = builtinConnectorCredentialRuntimeValueRef(
       args.connection,
       tokenEnv,
     );
     if (accessTokenValueRef === null) {
-      return { kind: "error", message: reconnectMessage };
+      return {
+        kind: "error",
+        message: reconnectMessage,
+        needsReconnect: false,
+      };
     }
     const values = await set(
       loadBuiltinConnectorCredentialValues$,
@@ -1031,12 +1069,19 @@ const resolveMailAccessToken$ = command(
     if (refreshed.kind === "configuration-unavailable") {
       return {
         kind: "error",
+        needsReconnect: false,
         message: `${config.name} OAuth is not configured`,
       };
     }
     return refreshed.kind === "ok"
       ? { kind: "ok", accessToken: refreshed.accessToken }
-      : { kind: "error", message: reconnectMessage };
+      : {
+          kind: "error",
+          message: reconnectMessage,
+          needsReconnect:
+            refreshed.kind === "reconnect-required" ||
+            refreshed.kind === "missing-input",
+        };
   },
 );
 
@@ -1332,7 +1377,7 @@ function findAttachmentPart(
 
 async function gmailFetchResponse(
   args: {
-    readonly accessToken: string;
+    readonly access: MailAccess;
     readonly url: string | URL;
     readonly method?: "GET" | "POST" | "DELETE";
     readonly body?: string;
@@ -1340,12 +1385,25 @@ async function gmailFetchResponse(
   },
   signal?: AbortSignal,
 ): Promise<Response> {
+  // Only pre-existing attachment and bounce reads can keep the pinned
+  // credential when remediation is off. Writes always require Gmail OAuth.
+  const { connection, legacyGmailReadConnectionId } = args.access;
+  const boundRead =
+    (args.method ?? "GET") === "GET" &&
+    connection.connectorSlug === "google-gmail-mcp" &&
+    connection.connectorId === legacyGmailReadConnectionId;
+  if (
+    (connection.connectorSlug !== "gmail" && !boundRead) ||
+    connection.runtimeMethod.authMethodId !== "oauth"
+  ) {
+    throw new Error("Gmail REST requires a Gmail OAuth connection");
+  }
   const accepted = await settle(
     accept(
       fetch(args.url, {
         ...(args.method ? { method: args.method } : {}),
         headers: {
-          Authorization: `Bearer ${args.accessToken}`,
+          Authorization: `Bearer ${args.access.accessToken}`,
           ...(args.body !== undefined
             ? { "Content-Type": "application/json" }
             : {}),
@@ -1370,7 +1428,7 @@ async function gmailFetchResponse(
 
 async function gmailGetResource<T>(
   args: {
-    readonly accessToken: string;
+    readonly access: MailAccess;
     readonly url: string | URL;
     readonly schema: ZodType<T>;
     readonly errorSummary: string;
@@ -1379,7 +1437,7 @@ async function gmailGetResource<T>(
 ): Promise<T | null> {
   const response = await gmailFetchResponse(
     {
-      accessToken: args.accessToken,
+      access: args.access,
       url: args.url,
       statuses: [200, 404],
     },
@@ -1400,14 +1458,14 @@ async function gmailGetResource<T>(
 async function gmailGetDraftResource(
   args: {
     readonly headersOnly?: boolean;
-    readonly accessToken: string;
+    readonly access: MailAccess;
     readonly gmailDraftId: string;
   },
   signal: AbortSignal,
 ): Promise<zInfer<typeof gmailDraftResourceSchema> | null> {
   const response = await gmailFetchResponse(
     {
-      accessToken: args.accessToken,
+      access: args.access,
       url: `${GMAIL_API_BASE}/drafts/${encodeURIComponent(args.gmailDraftId)}?format=${args.headersOnly ? "metadata" : "full"}`,
       statuses: [200, 404],
     },
@@ -1427,7 +1485,7 @@ async function gmailGetDraftResource(
 async function gmailGetDraft(
   args: {
     readonly headersOnly?: boolean;
-    readonly accessToken: string;
+    readonly access: MailAccess;
     readonly gmailDraftId: string;
     readonly fallbackSender: {
       readonly address: string;
@@ -1450,7 +1508,7 @@ async function gmailGetDraft(
 
 async function gmailSendLinkedDraft(
   args: {
-    readonly accessToken: string;
+    readonly access: MailAccess;
     readonly gmailDraftId: string;
   },
   _signal: AbortSignal,
@@ -1465,7 +1523,7 @@ async function gmailSendLinkedDraft(
   | null
 > {
   const response = await gmailFetchResponse({
-    accessToken: args.accessToken,
+    access: args.access,
     url: `${GMAIL_API_BASE}/drafts/send`,
     method: "POST",
     body: JSON.stringify({ id: args.gmailDraftId }),
@@ -1484,14 +1542,14 @@ async function gmailSendLinkedDraft(
 async function gmailGetMessageResource(
   args: {
     readonly headersOnly?: boolean;
-    readonly accessToken: string;
+    readonly access: MailAccess;
     readonly gmailMessageId: string;
   },
   signal: AbortSignal,
 ): Promise<zInfer<typeof gmailMessageResourceSchema> | null> {
   return await gmailGetResource(
     {
-      accessToken: args.accessToken,
+      access: args.access,
       url: `${GMAIL_API_BASE}/messages/${encodeURIComponent(args.gmailMessageId)}?format=${args.headersOnly ? "metadata" : "full"}`,
       schema: args.headersOnly
         ? gmailHeaderMessageSchema
@@ -1505,7 +1563,7 @@ async function gmailGetMessageResource(
 async function gmailGetMessage(
   args: {
     readonly headersOnly?: boolean;
-    readonly accessToken: string;
+    readonly access: MailAccess;
     readonly gmailMessageId: string;
     readonly fallbackSender: {
       readonly address: string;
@@ -1527,18 +1585,21 @@ async function gmailGetMessage(
 
 async function gmailGetAttachment(
   args: {
-    readonly accessToken: string;
+    readonly access: MailAccess;
     readonly gmailMessageId: string;
     readonly attachmentId: string;
   },
-  _signal: AbortSignal,
+  signal: AbortSignal,
 ): Promise<Uint8Array | null> {
-  const attachment = await gmailGetResource({
-    accessToken: args.accessToken,
-    url: `${GMAIL_API_BASE}/messages/${encodeURIComponent(args.gmailMessageId)}/attachments/${encodeURIComponent(args.attachmentId)}`,
-    schema: gmailAttachmentResourceSchema,
-    errorSummary: "Failed to read Gmail attachment",
-  });
+  const attachment = await gmailGetResource(
+    {
+      access: args.access,
+      url: `${GMAIL_API_BASE}/messages/${encodeURIComponent(args.gmailMessageId)}/attachments/${encodeURIComponent(args.attachmentId)}`,
+      schema: gmailAttachmentResourceSchema,
+      errorSummary: "Failed to read Gmail attachment",
+    },
+    signal,
+  );
   return attachment
     ? new Uint8Array(Buffer.from(attachment.data, "base64url"))
     : null;
@@ -1546,13 +1607,13 @@ async function gmailGetAttachment(
 
 async function gmailDeleteDraft(
   args: {
-    readonly accessToken: string;
+    readonly access: MailAccess;
     readonly gmailDraftId: string;
   },
   _signal: AbortSignal,
 ): Promise<void> {
   const response = await gmailFetchResponse({
-    accessToken: args.accessToken,
+    access: args.access,
     url: `${GMAIL_API_BASE}/drafts/${encodeURIComponent(args.gmailDraftId)}`,
     method: "DELETE",
     statuses: [204, 404],
@@ -1808,6 +1869,103 @@ const connectionForRow$ = command(
   },
 );
 
+function gmailReconnect(connection: MailConnection) {
+  return {
+    kind: "connect",
+    email: connection.externalEmail,
+    account: { intent: "reconnect", connectionId: connection.connectorId },
+  } as const;
+}
+
+type GmailReadPurpose = "message" | "draft" | "bounce";
+
+// Under remediation the MCP connection identifies the mailbox only.
+// Match Google's OIDC subject within this membership, never the sender,
+// a mutable email address, or a different default Gmail account.
+const gmailRestAccount$ = command(
+  async (
+    { set },
+    args: {
+      readonly snapshot: ConnectorRuntimeSelection;
+      readonly orgId: string;
+      readonly userId: string;
+      readonly source: MailConnection;
+      readonly purpose: GmailReadPurpose;
+    },
+    signal: AbortSignal,
+  ) => {
+    const { orgId, userId, source, snapshot, purpose } = args;
+    const unavailable = { kind: "unavailable" } as const;
+    if (!source.chatAllowed || source.connectorSlug === "outlook-mail") {
+      return unavailable;
+    }
+    const permissions = [
+      "get_message",
+      "messages.get",
+      "messages.attachments.get",
+      "messages.read",
+      ...(purpose === "draft" ? ["get_draft", "drafts.read"] : []),
+      ...(purpose === "bounce" ? ["get_thread", "threads.read"] : []),
+    ];
+    const [denied] = await set(writeDb$)
+      .select({ id: connectorPermissionGrants.id })
+      .from(connectorPermissionGrants)
+      .where(
+        and(
+          eq(connectorPermissionGrants.orgId, orgId),
+          eq(connectorPermissionGrants.userId, userId),
+          inArray(connectorPermissionGrants.connectorSlug, [
+            "gmail",
+            source.connectorSlug,
+          ]),
+          eq(connectorPermissionGrants.action, "deny"),
+          inArray(connectorPermissionGrants.permission, permissions),
+        ),
+      )
+      .limit(1);
+    signal.throwIfAborted();
+    if (denied) {
+      return unavailable;
+    }
+    let connection = source;
+    if (source.connectorSlug === "google-gmail-mcp") {
+      if (!source.externalId) {
+        return unavailable;
+      }
+      const [matched] = await set(loadMailConnections$, {
+        connectorSlug: "gmail",
+        snapshot,
+        orgId,
+        userId,
+        googleIdentity: {
+          subject: source.externalId,
+          issuer: source.externalIssuer,
+        },
+      });
+      signal.throwIfAborted();
+      if (!matched) {
+        return {
+          kind: "connect",
+          email: source.externalEmail,
+          account: { intent: "add" },
+        } as const;
+      }
+      connection = matched;
+    }
+    if (
+      !connection.chatAllowed ||
+      connection.connectorSlug !== "gmail" ||
+      connection.runtimeMethod.authMethodId !== "oauth"
+    ) {
+      return unavailable;
+    }
+    if (connection.needsReconnect || !connection.scopesReady) {
+      return gmailReconnect(connection);
+    }
+    return { kind: "ok", connection } as const;
+  },
+);
+
 const accessForRow$ = command(
   async (
     { set },
@@ -1816,13 +1974,41 @@ const accessForRow$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly row: MailDraftRow;
+      readonly gmailRead?: GmailReadPurpose;
     },
     signal: AbortSignal,
   ): Promise<MailAccess | MailAccessFailure> => {
-    const connection = await set(connectionForRow$, args);
+    let connection = await set(connectionForRow$, args);
     signal.throwIfAborted();
     if (!connection) {
       return reconnectMailError(args.row.provider);
+    }
+    const purpose = args.row.provider === "gmail" ? args.gmailRead : undefined;
+    const policy = purpose
+      ? await set(gmailReviewPolicy$, args, signal)
+      : undefined;
+    signal.throwIfAborted();
+    if (purpose && policy?.reviewed) {
+      const rest = await set(
+        gmailRestAccount$,
+        {
+          ...args,
+          source: connection,
+          purpose,
+        },
+        signal,
+      );
+      if (rest.kind !== "ok") {
+        return {
+          kind: "conflict",
+          message:
+            rest.kind === "connect"
+              ? "Connect Gmail for this mailbox before continuing"
+              : "Gmail access is unavailable",
+          gmailReadUnavailable: true,
+        };
+      }
+      connection = rest.connection;
     }
     const access = await set(
       resolveMailAccessToken$,
@@ -1833,13 +2019,21 @@ const accessForRow$ = command(
       },
       signal,
     );
-    return access.kind === "ok"
-      ? { ...access, connection }
-      : {
-          kind: "conflict",
-          message: access.message,
-          reconnectConnectionId: connection.connectorId,
-        };
+    if (access.kind !== "ok") {
+      return {
+        kind: "conflict",
+        message: access.message,
+        reconnectConnectionId: connection.connectorId,
+      };
+    }
+    if (policy?.reviewed === false && args.row.connectorId) {
+      return {
+        ...access,
+        connection,
+        legacyGmailReadConnectionId: args.row.connectorId,
+      };
+    }
+    return { ...access, connection };
   },
 );
 
@@ -1853,6 +2047,7 @@ const cachedMailAccess$ = command(
       readonly orgId: string;
       readonly userId: string;
       readonly row: MailDraftRow;
+      readonly gmailRead?: "bounce";
     },
     signal: AbortSignal,
   ): Promise<MailAccess | MailAccessFailure> => {
@@ -1875,6 +2070,7 @@ const loadOwnedMailDraftAccess$ = command(
       readonly userId: string;
       readonly mailDraftId: string;
       readonly requiredDraftConflictMessage?: string;
+      readonly attachment?: boolean;
     },
     signal: AbortSignal,
   ): Promise<
@@ -1900,7 +2096,17 @@ const loadOwnedMailDraftAccess$ = command(
     signal.throwIfAborted();
     const access = await set(
       accessForRow$,
-      { snapshot, orgId: args.orgId, userId: args.userId, row },
+      {
+        snapshot,
+        orgId: args.orgId,
+        userId: args.userId,
+        row,
+        gmailRead: args.attachment
+          ? row.status === "sent"
+            ? "message"
+            : "draft"
+          : undefined,
+      },
       signal,
     );
     return access.kind === "ok" ? { kind: "ok", row, access } : access;
@@ -2385,7 +2591,7 @@ const loadGmailDraftDetails$ = command(
       gmailGetDraft(
         {
           headersOnly: args.headersOnly,
-          accessToken: args.access.accessToken,
+          access: args.access,
           gmailDraftId: args.row.draftId,
           fallbackSender: fallbackSenderFor(args.access.connection),
         },
@@ -2733,7 +2939,7 @@ const loadMailDraftDetails$ = command(
         await settle(
           gmailGetMessage(
             {
-              accessToken: access.accessToken,
+              access,
               gmailMessageId: sentGmailMessageId,
               headersOnly: args.headersOnly,
               fallbackSender: {
@@ -2789,7 +2995,7 @@ const loadMailDraftDetails$ = command(
 
 async function gmailAttachmentSource(
   args: {
-    readonly accessToken: string;
+    readonly access: MailAccess;
     readonly row: MailDraftRow;
     readonly partId: string;
   },
@@ -2811,7 +3017,7 @@ async function gmailAttachmentSource(
     }
     message = await gmailGetMessageResource(
       {
-        accessToken: args.accessToken,
+        access: args.access,
         gmailMessageId: args.row.sentMessageId,
       },
       signal,
@@ -2819,7 +3025,7 @@ async function gmailAttachmentSource(
   } else {
     const draft = await gmailGetDraftResource(
       {
-        accessToken: args.accessToken,
+        access: args.access,
         gmailDraftId: args.row.draftId,
       },
       signal,
@@ -2834,7 +3040,7 @@ async function gmailAttachmentSource(
 
 async function gmailAttachmentContent(
   args: {
-    readonly accessToken: string;
+    readonly access: MailAccess;
     readonly messageId: string;
     readonly part: GmailMessagePart;
   },
@@ -2849,7 +3055,7 @@ async function gmailAttachmentContent(
   }
   return await gmailGetAttachment(
     {
-      accessToken: args.accessToken,
+      access: args.access,
       gmailMessageId: args.messageId,
       attachmentId,
     },
@@ -2885,7 +3091,7 @@ const sendGmailDraftWithAccess$ = command(
     const getDraft = () => {
       return gmailGetDraft(
         {
-          accessToken: args.access.accessToken,
+          access: args.access,
           gmailDraftId: args.row.draftId,
           fallbackSender: fallbackSenderFor(args.access.connection),
         },
@@ -2915,7 +3121,7 @@ const sendGmailDraftWithAccess$ = command(
       const sentSettled = await settle(
         gmailSendLinkedDraft(
           {
-            accessToken: args.access.accessToken,
+            access: args.access,
             gmailDraftId: args.row.draftId,
           },
           signal,
@@ -2975,6 +3181,7 @@ const resolveMailLinkConnection$ = command(
     { set },
     args: MailLinkSource & {
       readonly linkMcpAccount: boolean;
+      readonly attachment?: boolean;
       readonly snapshot: ConnectorRuntimeSelection;
     },
     signal: AbortSignal,
@@ -3045,7 +3252,11 @@ const resolveMailLinkConnection$ = command(
         : [];
     signal.throwIfAborted();
 
-    if (!connection || connection.needsReconnect || !connection.scopesReady) {
+    if (
+      !connection ||
+      (!(args.attachment && connection.connectorSlug === "gmail") &&
+        (connection.needsReconnect || !connection.scopesReady))
+    ) {
       return {
         kind: "conflict",
         message: args.connectionId
@@ -3054,6 +3265,166 @@ const resolveMailLinkConnection$ = command(
       };
     }
     return { kind: "ok", connection };
+  },
+);
+
+// Resolve immutable message metadata again after the Web session approves.
+// Never use an attachment ID, URL, or file content supplied by the assistant.
+async function readRequestedParts(
+  access: MailAccess,
+  card: GmailAttachmentRequest,
+  signal: AbortSignal,
+) {
+  const message = await gmailGetMessageResource(
+    { access, gmailMessageId: card.messageId },
+    signal,
+  );
+  if (!message || message.id !== card.messageId) {
+    return null;
+  }
+  const from = headerValue(message.payload, "from");
+  if (
+    !from ||
+    parseFromHeader(from, { address: "", name: null }).address.toLowerCase() !==
+      card.sender.toLowerCase()
+  ) {
+    return null;
+  }
+  // Resolve the whole list before fetching a single attachment. A duplicated
+  // filename cannot safely identify which MIME part the user reviewed.
+  const parts = attachmentMetadata(message.payload, new Set());
+  const approved: GmailMessagePart[] = [];
+  let total = 0;
+  for (const filename of card.filenames) {
+    const matches = parts.filter((item) => {
+      return item.filename === filename;
+    });
+    const partId = matches[0]?.partId;
+    const part =
+      matches.length === 1 && partId !== undefined
+        ? findAttachmentPart(message.payload, partId)
+        : null;
+    if (
+      !part ||
+      !part.filename ||
+      decodeHeader(part.filename) !== filename ||
+      !part.body.size
+    ) {
+      return null;
+    }
+    total += part.body.size;
+    if (total > GMAIL_ATTACHMENT_MAX_BYTES) {
+      return null;
+    }
+    approved.push(part);
+  }
+
+  const files = [];
+  for (const part of approved) {
+    signal.throwIfAborted();
+    const bytes = await gmailAttachmentContent(
+      { access, messageId: message.id, part },
+      signal,
+    );
+    if (!bytes || bytes.length !== part.body.size) {
+      return null;
+    }
+    files.push(
+      new File([new Uint8Array(bytes)], decodeHeader(part.filename), {
+        type: part.mimeType,
+      }),
+    );
+  }
+  return files;
+}
+
+// The check only reads Okou metadata. The approval re-runs the same checks
+// after any OAuth handoff, before loading secrets or touching Gmail.
+export const gmailAttachmentAccount$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly threadId: string;
+      readonly card: GmailAttachmentRequest;
+      readonly linkMcpAccount: boolean;
+    },
+    signal: AbortSignal,
+  ) => {
+    const { orgId, userId, threadId, card, linkMcpAccount } = args;
+    const snapshot = await set(loadMailCatalog$, "gmail");
+    signal.throwIfAborted();
+    const selected = await set(
+      resolveMailLinkConnection$,
+      {
+        orgId,
+        userId,
+        threadId,
+        snapshot,
+        linkMcpAccount,
+        attachment: true,
+        connectionId: card.connectionId,
+        provider: "gmail",
+      },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (selected.kind !== "ok") {
+      return { kind: "unavailable" } as const;
+    }
+    return set(
+      gmailRestAccount$,
+      {
+        orgId,
+        userId,
+        snapshot,
+        source: selected.connection,
+        purpose: "message",
+      },
+      signal,
+    );
+  },
+);
+
+export const readApprovedGmailAttachments$ = command(
+  async (
+    { set },
+    args: {
+      readonly orgId: string;
+      readonly userId: string;
+      readonly card: GmailAttachmentRequest;
+      readonly connection: MailConnection;
+    },
+    signal: AbortSignal,
+  ) => {
+    const { orgId, userId, card, connection } = args;
+    const access = await set(
+      resolveMailAccessToken$,
+      { connection, orgId, userId },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (access.kind !== "ok") {
+      return access.needsReconnect
+        ? gmailReconnect(connection)
+        : ({ kind: "failed" } as const);
+    }
+    const result = await settle(
+      readRequestedParts({ ...access, connection }, card, signal),
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!result.ok) {
+      if (result.error instanceof GmailAuthorizationError) {
+        await set(markMailNeedsReconnect$, { connection }, signal);
+        return gmailReconnect(connection);
+      }
+      return { kind: "failed" } as const;
+    }
+    return result.value
+      ? { kind: "ok" as const, files: result.value }
+      : ({ kind: "unavailable" } as const);
   },
 );
 
@@ -3115,7 +3486,7 @@ export const linkMailDraft$ = command(
           useGmailMcp,
           provider,
           draftId,
-          accessToken: access.accessToken,
+          access: { ...access, connection },
           fallbackSender: fallbackSenderFor(connection),
         },
         signal,
@@ -3195,7 +3566,11 @@ export const getMailDraftAttachment$ = command(
     },
     signal: AbortSignal,
   ): Promise<MailDraftAttachmentResult> => {
-    const loaded = await set(loadOwnedMailDraftAccess$, args, signal);
+    const loaded = await set(
+      loadOwnedMailDraftAccess$,
+      { ...args, attachment: true },
+      signal,
+    );
     if (loaded.kind !== "ok") {
       return loaded;
     }
@@ -3230,10 +3605,7 @@ export const getMailDraftAttachment$ = command(
         : missingAttachment;
     }
     const sourceSettled = await settle(
-      gmailAttachmentSource(
-        { accessToken: access.accessToken, row, partId: args.partId },
-        signal,
-      ),
+      gmailAttachmentSource({ access, row, partId: args.partId }, signal),
       signal,
     );
     signal.throwIfAborted();
@@ -3252,7 +3624,7 @@ export const getMailDraftAttachment$ = command(
     const contentSettled = await settle(
       gmailAttachmentContent(
         {
-          accessToken: access.accessToken,
+          access,
           messageId: source.messageId,
           part: source.part,
         },
@@ -3317,10 +3689,7 @@ export const deleteMailDraft$ = command(
       };
     }
     const deletion = await settle(
-      gmailDeleteDraft(
-        { accessToken: access.accessToken, gmailDraftId: row.draftId },
-        signal,
-      ),
+      gmailDeleteDraft({ access, gmailDraftId: row.draftId }, signal),
       signal,
     );
     signal.throwIfAborted();
@@ -4512,7 +4881,7 @@ const gmailThreadMetadataSchema = object({
 
 async function gmailGetThreadMetadata(
   args: {
-    readonly accessToken: string;
+    readonly access: MailAccess;
     readonly gmailThreadId: string;
   },
   signal: AbortSignal,
@@ -4534,7 +4903,7 @@ async function gmailGetThreadMetadata(
   }
   return await gmailGetResource(
     {
-      accessToken: args.accessToken,
+      access: args.access,
       url,
       schema: gmailThreadMetadataSchema,
       errorSummary: "Failed to read sent Gmail thread",
@@ -4557,7 +4926,7 @@ function findDeliveryStatusPart(
 
 async function deliveryStatusText(
   args: {
-    readonly accessToken: string;
+    readonly access: MailAccess;
     readonly gmailMessageId: string;
     readonly part: GmailMessagePart;
   },
@@ -4595,7 +4964,7 @@ async function deliveryStatusText(
  */
 async function gmailSentThreadBounces(
   args: {
-    readonly accessToken: string;
+    readonly access: MailAccess;
     readonly gmailThreadId: string;
     readonly sentMessageId: string;
   },
@@ -4634,7 +5003,7 @@ async function gmailSentThreadBounces(
       continue;
     }
     const report = await gmailGetMessageResource(
-      { accessToken: args.accessToken, gmailMessageId: message.id },
+      { access: args.access, gmailMessageId: message.id },
       signal,
     );
     signal.throwIfAborted();
@@ -4643,7 +5012,7 @@ async function gmailSentThreadBounces(
       continue;
     }
     const text = await deliveryStatusText(
-      { accessToken: args.accessToken, gmailMessageId: message.id, part },
+      { access: args.access, gmailMessageId: message.id, part },
       signal,
     );
     signal.throwIfAborted();
@@ -4836,6 +5205,7 @@ const checkMailDraftBounces$ = command(
       cachedMailAccess$,
       {
         cache: accessCache,
+        gmailRead: "bounce",
         cacheKey,
         snapshot: args.snapshot,
         orgId: item.orgId,
@@ -4845,13 +5215,13 @@ const checkMailDraftBounces$ = command(
       signal,
     );
     if (access.kind !== "ok") {
-      return "failed";
+      return access.gmailReadUnavailable ? "skipped" : "failed";
     }
 
     const found = await settle(
       gmailSentThreadBounces(
         {
-          accessToken: access.accessToken,
+          access,
           gmailThreadId: row.threadId,
           sentMessageId: row.sentMessageId,
         },
@@ -4870,7 +5240,7 @@ const checkMailDraftBounces$ = command(
       }
       L.warn("Gmail bounce check failed", {
         mailDraftId: row.id,
-        connectorId: row.connectorId,
+        connectorId: access.connection.connectorId,
         error: found.error,
       });
       return "failed";

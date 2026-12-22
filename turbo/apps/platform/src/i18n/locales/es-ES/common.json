@@ -1991,9 +1991,14 @@
       "title": "Reenviar a"
     },
     "gmailAttachment": {
-      "hint": "Elige un archivo guardado y revísalo en el chat antes de enviarlo.",
-      "pick": "Elegir archivo",
-      "title": "Añadir adjunto de Gmail"
+      "approve": "Permitir una vez y continuar",
+      "closed": "Esta solicitud está cerrada.",
+      "connect": "Conecta Gmail para {{email}}. La cuenta seguirá conectada. Solo la próxima ejecución podrá acceder a estos archivos durante un máximo de 24 horas.",
+      "failed": "No se pudo confirmar el envío. Revisa este chat antes de volver a intentarlo.",
+      "review": "Okou descargará estos archivos de Gmail y continuará en este chat. Solo la siguiente ejecución tendrá acceso a las copias privadas, durante un máximo de 24 horas.",
+      "submitted": "Archivos enviados para una sola ejecución.",
+      "title": "¿Leer los adjuntos de Gmail?",
+      "unavailable": "No se pudieron obtener los archivos. Comprueba la cuenta de Gmail, el remitente, los nombres y el tamaño (25 MB en total)."
     },
     "homePage": {
       "getStarted": {

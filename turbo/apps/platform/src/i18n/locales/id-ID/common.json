@@ -1967,9 +1967,14 @@
       "title": "Teruskan ke"
     },
     "gmailAttachment": {
-      "hint": "Pilih file tersimpan dan periksa di chat sebelum mengirim.",
-      "pick": "Pilih file",
-      "title": "Tambahkan lampiran Gmail"
+      "approve": "Izinkan sekali dan lanjutkan",
+      "closed": "Permintaan ini sudah ditutup.",
+      "connect": "Hubungkan Gmail untuk {{email}}. Akun akan tetap terhubung. Hanya proses berikutnya yang dapat mengakses file ini, hingga 24 jam.",
+      "failed": "Pengiriman belum terkonfirmasi. Periksa chat ini sebelum mencoba lagi.",
+      "review": "Okou akan mengunduh file ini dari Gmail dan melanjutkan di obrolan ini. Salinan pribadi hanya tersedia untuk proses berikutnya, maksimal 24 jam.",
+      "submitted": "File telah dikirim untuk satu proses.",
+      "title": "Baca lampiran Gmail?",
+      "unavailable": "File tidak dapat diambil. Periksa akun Gmail, pengirim, nama file, dan ukurannya (total 25 MB)."
     },
     "homePage": {
       "getStarted": {

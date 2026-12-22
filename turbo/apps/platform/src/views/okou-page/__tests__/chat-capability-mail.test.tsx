@@ -2,7 +2,19 @@ import {
   mailContract,
   type MailDraft,
 } from "@okouai/api-contracts/contracts/mail";
-import { screen, waitFor, within } from "@testing-library/react";
+import { connectorAccountFixture } from "../../../mocks/handlers/connector-account-fixtures.ts";
+import { connectorAccountsContract } from "@okouai/api-contracts/contracts/connector-accounts";
+import { builtinConnectorOauthStartContract } from "@okouai/api-contracts/contracts/connectors";
+import { connectorCatalogContract } from "@okouai/api-contracts/contracts/connector-catalog";
+import { mockOAuthCompletions } from "./connector-page-test-helpers.ts";
+import {
+  browserAuthMethod,
+  catalogConnector,
+} from "./chat-capability-connector-test-helpers.ts";
+import { gmailAttachmentInputId } from "@okouai/api-contracts/validators/gmail-attachments";
+import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 
@@ -18,6 +30,7 @@ import {
   FIRST_CAPABILITY_RUN_ID,
   readyChat,
   RUN_PATH,
+  RUN_THREAD_ID,
   SECOND_CAPABILITY_RUN_ID,
 } from "./chat-capability-test-helpers.ts";
 import {
@@ -136,11 +149,269 @@ function action(name: string, container: ParentNode): HTMLElement {
   return found;
 }
 
-test("Gmail attachment handoff opens only the current chat picker", async () => {
+const attachmentUrl = `${RUN_PATH}#gmail-attachment?connectionId=0bc97d7a-816c-4aab-995b-d3f4894f32b0&messageId=19a0b123abcde456&from=billing%40example.com&file=invoice%20%231.pdf&file=items.csv`;
+const attachmentRequest = `Review the invoice.\n\n[Review attachments](${attachmentUrl})`;
+
+test("a single inline Gmail approval continues without a dialog or upload", async () => {
+  const sourceEventId = "a0000000-0000-4000-a000-000000000710";
+  const events = completedConversation(attachmentRequest);
   installCapabilityChat({
-    events: completedConversation(
-      `Save invoice.pdf in Gmail.\n\n[Choose file](${RUN_PATH}#gmail-attachment)`,
-    ),
+    events: [events[0]!, { ...events[1]!, id: sourceEventId }],
+  });
+  const submitted: unknown[] = [];
+  context.mocks.api(webFilesContract.gmailAttachmentAccess, ({ respond }) => {
+    return respond(200, { kind: "ready" });
+  });
+  context.mocks.api(
+    webFilesContract.continueWithGmailAttachments,
+    ({ params, body, respond }) => {
+      submitted.push({
+        params: {
+          threadId: params.threadId,
+          sourceEventId: params.sourceEventId,
+        },
+        body,
+      });
+      return respond(201, { threadId: RUN_THREAD_ID });
+    },
+  );
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  const approve = await findButton("Allow once and continue");
+  await waitFor(() => {
+    return expect(approve).toBeEnabled();
+  });
+  expect(approve.closest('[role="dialog"]')).toBeNull();
+  await screen.findByText("From: billing@example.com");
+  await screen.findByText("invoice #1.pdf");
+  await screen.findByText("items.csv");
+  await screen.findByText(/only to the next run, for up to 24 hours/u);
+  expect(screen.queryByLabelText("Choose file")).toBeNull();
+  expect(submitted).toHaveLength(0);
+  click(approve);
+  fireEvent.click(approve);
+  await screen.findByText("Files submitted for one run.");
+  expect(submitted).toStrictEqual([
+    {
+      params: { threadId: RUN_THREAD_ID, sourceEventId },
+      body: { decision: "allow_once", sourceUrl: attachmentUrl },
+    },
+  ]);
+  expect(screen.getByText("Allow once and continue")).toBeDisabled();
+});
+
+test("a Gmail fetch failure stays inline and cancelling makes no further request", async () => {
+  const events = completedConversation(attachmentRequest);
+  const sourceEventId = "a0000000-0000-4000-a000-000000000711";
+  installCapabilityChat({
+    events: [events[0]!, { ...events[1]!, id: sourceEventId }],
+  });
+  let submitted = 0;
+  context.mocks.api(webFilesContract.gmailAttachmentAccess, ({ respond }) => {
+    return respond(200, { kind: "ready" });
+  });
+  context.mocks.api(
+    webFilesContract.continueWithGmailAttachments,
+    ({ respond }) => {
+      submitted++;
+      return respond(409, {
+        error: { code: "CONFLICT", message: "Unavailable" },
+      });
+    },
+  );
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  const approve = await findButton("Allow once and continue");
+  await waitFor(() => {
+    return expect(approve).toBeEnabled();
+  });
+  click(approve);
+  await screen.findByText(/Couldn’t retrieve these files/u);
+  expect(screen.getByText("invoice #1.pdf")).toBeInTheDocument();
+  click(await findButton("Cancel"));
+  await screen.findByText("This request is closed.");
+  expect(screen.getByText("Allow once and continue")).toBeDisabled();
+  expect(submitted).toBe(1);
+});
+
+test.each(["add", "reconnect", "revoked", "cancel"] as const)(
+  "Gmail attachment approval opens OAuth for the mailbox and continues only after confirmation (%s)",
+  async (scenario) => {
+    const events = completedConversation(attachmentRequest);
+    const sourceEventId = crypto.randomUUID();
+    installCapabilityChat({
+      events: [events[0]!, { ...events[1]!, id: sourceEventId }],
+    });
+    const connectionId = crypto.randomUUID();
+    const account =
+      scenario === "add" || scenario === "cancel"
+        ? { intent: "add" as const }
+        : { intent: "reconnect" as const, connectionId };
+    const required = {
+      kind: "connect" as const,
+      email: "alexandra.smith@company.example",
+      account,
+    };
+    const lookup = context.mocks.deferred<void>();
+    context.mocks.api(
+      webFilesContract.gmailAttachmentAccess,
+      async ({ respond }) => {
+        await lookup.promise;
+        return respond(
+          200,
+          scenario === "revoked" ? { kind: "ready" } : required,
+        );
+      },
+    );
+    const popup = Object.assign(context.mocks.browser.authWindow(), {
+      location: { href: "about:blank" },
+    });
+    const opened = context.mocks.browser.open(popup);
+    const auth = "https://accounts.example.org/gmail-oauth";
+    const attempt = crypto.randomUUID();
+    const completions = mockOAuthCompletions(context);
+    context.mocks.api(connectorCatalogContract.get, ({ params, respond }) => {
+      expect(params.connectorSlug).toBe("gmail");
+      return respond(200, {
+        connector: catalogConnector({
+          slug: "gmail",
+          label: "Gmail",
+          method: browserAuthMethod(),
+        }),
+      });
+    });
+    context.mocks.api(
+      builtinConnectorOauthStartContract.start,
+      ({ params, body, respond }) => {
+        expect(params.connectorSlug).toBe("gmail");
+        expect(body.authMethod).toBe("oauth");
+        expect(body.account).toStrictEqual(account);
+        return respond(200, {
+          authorizationUrl: auth,
+          oauthAttemptId: attempt,
+        });
+      },
+    );
+    context.mocks.api(
+      connectorAccountsContract.connection,
+      ({ params, respond }) => {
+        expect(params.connectionId).toBe(connectionId);
+        return respond(
+          200,
+          connectorAccountFixture(
+            { kind: "builtin", connectorSlug: "gmail" },
+            { id: connectionId },
+          ),
+        );
+      },
+    );
+    const approved: string[] = [];
+    context.mocks.api(
+      webFilesContract.continueWithGmailAttachments,
+      ({ body, params, respond }) => {
+        expect(params.sourceEventId).toBe(sourceEventId);
+        expect(body.sourceUrl).toBe(attachmentUrl);
+        if (!body.authorizedConnectionId && scenario === "revoked") {
+          return respond(200, required);
+        }
+        expect(body.authorizedConnectionId).toBe(connectionId);
+        approved.push(connectionId);
+        return respond(201, { threadId: RUN_THREAD_ID });
+      },
+    );
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      host: "app.okou.ai",
+      featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+    });
+    await readyChat();
+    const approve = await findButton("Allow once and continue");
+    expect(approve).toBeDisabled();
+    expect(opened.calls).toHaveLength(0);
+    lookup.resolve();
+    await waitFor(() => {
+      return expect(approve).toBeEnabled();
+    });
+    if (scenario !== "revoked") {
+      await screen.findByText(
+        /Connect Gmail for alexandra\.smith@company\.example/u,
+      );
+    }
+    expect(opened.calls).toHaveLength(0);
+    if (scenario === "add") {
+      approve.focus();
+      await userEvent.setup().keyboard("{Enter}");
+    } else {
+      click(approve);
+      fireEvent.click(approve);
+    }
+    await waitFor(() => {
+      return expect(popup.location.href).toBe(auth);
+    });
+    expect(opened.calls).toHaveLength(1);
+    expect(approved).toStrictEqual([]);
+    if (scenario === "cancel") {
+      popup.close();
+    } else {
+      completions.set(attempt, connectionId);
+      context.mocks.ably.trigger("connector:changed", {
+        connectorSlug: "gmail",
+      });
+    }
+    await waitFor(() => {
+      expect(approve).toHaveProperty("disabled", scenario !== "cancel");
+      expect(screen.queryByText("Files submitted for one run.") !== null).toBe(
+        scenario !== "cancel",
+      );
+    });
+    expect(approved).toStrictEqual(scenario === "cancel" ? [] : [connectionId]);
+    expect(
+      screen.queryByText(/alexandra\.smith@company\.example/u) !== null,
+    ).toBe(scenario === "cancel");
+    expect(opened.calls).toHaveLength(1);
+  },
+);
+
+test("a restored approval receipt does not offer another upload or a permanent preview", async () => {
+  const sourceEventId = "a0000000-0000-4000-a000-000000000712";
+  const events = completedConversation(attachmentRequest);
+  const text = "Continue with these Gmail attachments for this run only.";
+  installCapabilityChat({
+    events: [
+      events[0]!,
+      { ...events[1]!, id: sourceEventId },
+      {
+        ...promptEvent({
+          id: gmailAttachmentInputId(RUN_THREAD_ID, sourceEventId),
+          runId: SECOND_CAPABILITY_RUN_ID,
+          seqId: 3,
+          text,
+        }),
+        userMessage: {
+          version: 1,
+          parts: [
+            {
+              type: "file",
+              fileId: "gmail_run_16a2fec5-67d8-4667-a197-728d12e44ce4",
+              filenameSnapshot: "private.pdf",
+              contentType: "application/pdf",
+            },
+            { type: "text", text },
+          ],
+        },
+      },
+    ],
   });
   await setupPage({
     context,
@@ -149,27 +420,23 @@ test("Gmail attachment handoff opens only the current chat picker", async () => 
     featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
   });
   await readyChat();
-  const input = await screen.findByLabelText("Attach", {
-    selector: 'input[type="file"]',
-  });
-  let count = 0;
-  input.addEventListener("click", () => {
-    count++;
-  });
-  click(await findButton("Choose file"));
-  expect(count).toBe(1);
+  await screen.findByText("Files submitted for one run.");
+  expect(screen.queryByLabelText("Choose file")).toBeNull();
+  const filename = await screen.findByText(/private.pdf/u);
+  expect(filename.closest("a,button")).toBeNull();
 });
-test("Gmail picker ignores user, external and other chat links", async () => {
+
+test("Gmail approval ignores user, external and other chat links", async () => {
   installCapabilityChat({
     events: [
       promptEvent({
         id: "capability-first-user",
         runId: FIRST_CAPABILITY_RUN_ID,
         seqId: 1,
-        text: `[User link](${RUN_PATH}#gmail-attachment)`,
+        text: `[User link](${attachmentUrl})`,
       }),
       ...completedConversation(
-        `Save invoice.pdf in Gmail.\n\n[External](https://example.org${RUN_PATH}#gmail-attachment)\n\n[Other](/chats/${SECOND_CAPABILITY_RUN_ID}#gmail-attachment)`,
+        `Review the invoice.\n\n[External](https://example.org${attachmentUrl})\n\n[Other](${attachmentUrl.replace(RUN_THREAD_ID, SECOND_CAPABILITY_RUN_ID)})\n\n[Legacy](${RUN_PATH}#gmail-attachment)`,
       ).slice(1),
     ],
   });
@@ -180,15 +447,13 @@ test("Gmail picker ignores user, external and other chat links", async () => {
     featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
   });
   await readyChat();
-  await screen.findByText(/Save invoice.pdf/u);
-  expect(screen.queryByText("Add a Gmail attachment")).toBeNull();
+  await screen.findByText(/Review the invoice/u);
+  expect(screen.queryByText("Read Gmail attachments?")).toBeNull();
 });
 
 test("Gmail attachment handoff stays inactive outside remediation", async () => {
   installCapabilityChat({
-    events: completedConversation(
-      `Save invoice.pdf in Gmail.\n\n[Choose file](${RUN_PATH}#gmail-attachment)`,
-    ),
+    events: completedConversation(attachmentRequest),
   });
   await setupPage({
     context,
@@ -197,8 +462,8 @@ test("Gmail attachment handoff stays inactive outside remediation", async () => 
     featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: false },
   });
   await readyChat();
-  await screen.findByText(/Save invoice.pdf/u);
-  expect(screen.queryByText("Add a Gmail attachment")).toBeNull();
+  await screen.findByText(/Review the invoice/u);
+  expect(screen.queryByText("Read Gmail attachments?")).toBeNull();
 });
 
 test("A delivery failure updates the single email chat card and its details", async () => {
