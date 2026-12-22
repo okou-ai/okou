@@ -1,3 +1,7 @@
+import {
+  PermissionReviewDialogContent,
+  PermissionIcon,
+} from "../okou-page/components/permission-card.tsx";
 import { LoadingSkeleton } from "../components/loading-skeleton.tsx";
 import { useGet, useLastLoadable, useLoadable, useSet } from "ccstate-react";
 import { useLoadableSet } from "ccstate-react/experimental";
@@ -6,12 +10,7 @@ import { UNKNOWN_PERMISSION_GRANT } from "@okouai/connectors/firewall-contracts"
 import {
   Button,
   Dialog,
-  DialogClose,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
   DialogTrigger,
-  IconButton,
   Skeleton,
   Tooltip,
   TooltipContent,
@@ -19,7 +18,7 @@ import {
   TooltipTrigger,
   useDialogActionsRef,
 } from "@okouai/ui";
-import { AlertCircle, Check, Loader2, ShieldCheck, X } from "lucide-react";
+import { AlertCircle, Check, Loader2, ShieldCheck } from "lucide-react";
 import type { PermissionBatchSignals } from "../../signals/chat-page/permission-batch-signals.ts";
 import { user$ } from "../../signals/auth.ts";
 import { pageSignal$ } from "../../signals/page-signal.ts";
@@ -252,9 +251,7 @@ function BatchPermissionDetails({ batch }: BatchViewProps) {
             className="flex flex-col gap-3 rounded-lg border border-border px-4 py-3"
           >
             <h3 className="flex items-center gap-2 border-b border-border/70 pb-3 text-sm font-medium text-foreground">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-muted/40">
-                <ConnectorIcon icon={connector.icon} size={20} />
-              </span>
+              <PermissionIcon icon={connector.icon} />
               {connector.label}
             </h3>
             <ul className="flex flex-col gap-3">
@@ -319,9 +316,9 @@ function BatchPermissionSkeleton({ batch }: BatchViewProps) {
         className="flex flex-col gap-3 rounded-lg border border-border px-4 py-3"
       >
         <div className="flex items-center gap-2 border-b border-border/70 pb-3">
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-muted/40">
+          <PermissionIcon>
             <Skeleton className="size-5" />
-          </span>
+          </PermissionIcon>
           <Skeleton className="h-3 w-24" />
         </div>
         <ul className="flex flex-col gap-3">
@@ -624,9 +621,9 @@ function BatchCardSummary({ batch }: BatchViewProps) {
   const { allowed, busy, complete, loadFailed, ready, saveFailed } = batch;
   const failed = loadFailed || (ready && !complete) || saveFailed;
   return (
-    <div className="flex h-full w-full flex-col justify-between gap-3 px-4 py-3 text-left @[640px]:flex-row @[640px]:items-center">
+    <div className="flex h-full w-full flex-col justify-between gap-3 p-3 text-left @[640px]:flex-row @[640px]:items-center">
       <div className="flex min-w-0 items-center gap-3 @[640px]:flex-1">
-        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-gray-50 text-muted-foreground">
+        <PermissionIcon>
           {failed ? (
             <AlertCircle size={22} className="text-destructive" />
           ) : busy || !ready ? (
@@ -634,9 +631,9 @@ function BatchCardSummary({ batch }: BatchViewProps) {
           ) : allowed ? (
             <Check size={22} className="text-green-600" />
           ) : (
-            <ShieldCheck size={22} />
+            <ShieldCheck size={22} className="text-muted-foreground" />
           )}
-        </div>
+        </PermissionIcon>
         <div className="min-w-0 flex-1">
           {failed ? (
             <BatchCardError batch={batch} />
@@ -673,27 +670,11 @@ function BatchDialog({ batch, href }: BatchViewProps & { href: string }) {
   return (
     <Dialog actionsRef={actionsRef}>
       <BatchCardSummary batch={batch} />
-      <DialogContent maxWidth={640} position="top" showCloseButton={false}>
-        <DialogHeader className="flex-row items-center gap-3 text-left">
-          <DialogTitle className="min-w-0 flex-1 leading-6">
-            {t(($) => {
-              return $.authorization.permissionBatch.title;
-            })}
-          </DialogTitle>
-          {/* Initial focus stays above the list instead of scrolling to duration. */}
-          <DialogClose
-            render={
-              <IconButton
-                className="shrink-0"
-                aria-label={t(($) => {
-                  return $.connectors.actions.close;
-                })}
-              />
-            }
-          >
-            <X size={20} />
-          </DialogClose>
-        </DialogHeader>
+      <PermissionReviewDialogContent
+        title={t(($) => {
+          return $.authorization.permissionBatch.title;
+        })}
+      >
         {batch.allowed && <BatchHeader batch={batch} standalone={false} />}
         <BatchPermissionDetails batch={batch} />
         <BatchFeedback batch={batch} />
@@ -712,7 +693,7 @@ function BatchDialog({ batch, href }: BatchViewProps & { href: string }) {
             return $.authorization.permissionBatch.details;
           })}
         </a>
-      </DialogContent>
+      </PermissionReviewDialogContent>
     </Dialog>
   );
 }
