@@ -64,8 +64,36 @@ class MarkdownCopyHooks(
     val formatTarget: (source: String, outer: String?) -> String? = { _, _ -> null },
 )
 
-private class MarkdownCopyTracker(val hooks: MarkdownCopyHooks, val htmlPreview: Boolean) {
+private class MarkdownCopyTracker(
+    val hooks: MarkdownCopyHooks,
+    htmlPreview: Boolean,
+    private val streaming: Boolean,
+) {
     var lastContentEnd: Int = 0
+    private val previews = if (htmlPreview) mutableMapOf<Node, String?>() else null
+
+    // Look ahead before writing a quote or list marker, without parsing its HTML twice.
+    // Null keeps normal Markdown handling. An empty string omits a textless preview.
+    fun previewText(node: Node): String? {
+        if (previews == null) return null
+        if (node in previews) return previews[node]
+        val text =
+            when (node) {
+                is FencedCodeBlock -> {
+                    if (!node.isHtmlPreview(streaming)) return null
+                    if (node.closingFenceLength == null) "" else htmlPreviewText(node.literal)
+                }
+                is BlockQuote,
+                is ListBlock,
+                is ListItem -> {
+                    if (node.firstChild != null && node.children().all { previewText(it) == "" }) ""
+                    else null
+                }
+                else -> return null
+            }
+        previews[node] = text
+        return text
+    }
 }
 
 // Keep actions bound to the visible parse while a newer streamed layout is being prepared.
@@ -972,7 +1000,7 @@ fun Node.markdownForCopy(
     streaming: Boolean = false,
     htmlPreview: Boolean = false,
 ): String {
-    val tracker = MarkdownCopyTracker(copyHooks, htmlPreview)
+    val tracker = MarkdownCopyTracker(copyHooks, htmlPreview, streaming)
     val text =
         renderMarkdownNode(
                 this,
@@ -1232,10 +1260,8 @@ private fun renderMarkdownNode(
             }
 
             override fun visit(node: FencedCodeBlock) {
-                if (copyTracker?.htmlPreview == true && node.isHtmlPreview(requireUrlTerminator)) {
-                    if (node.closingFenceLength == null) return
-                    val text = htmlPreviewText(node.literal) ?: return code(node.literal)
-                    return copyCardText(text)
+                copyTracker?.previewText(node)?.let {
+                    return copyCardText(it)
                 }
                 val optionsFence = parseHooks?.optionsFence
                 if (copyTracker == null || optionsFence == null || !node.isOptionsFence()) {
@@ -1511,6 +1537,7 @@ private fun renderMarkdownNode(
             }
 
             override fun visit(node: BlockQuote) {
+                if (copyTracker?.previewText(node) == "") return
                 append("│ ")
                 visitChildren(node)
             }
@@ -1520,16 +1547,18 @@ private fun renderMarkdownNode(
             }
 
             override fun visit(node: ListItem) {
-                val parent = node.parent
+                val number =
+                    (node.parent as? OrderedList)?.let { parent ->
+                        val current = listNumbers[parent] ?: checkNotNull(parent.markerStartNumber)
+                        listNumbers[parent] = current + 1
+                        current
+                    }
+                if (copyTracker?.previewText(node) == "") return
                 val taskChecked = node.taskListCheckedState()
-                if (parent is OrderedList) {
-                    val number = listNumbers[parent] ?: checkNotNull(parent.markerStartNumber)
-                    listNumbers[parent] = number + 1
-                    append("$number. ")
-                    if (taskChecked != null) append(if (taskChecked) "[x] " else "[ ] ")
-                } else if (taskChecked != null) {
+                if (number != null) append("$number. ")
+                if (taskChecked != null) {
                     append(if (taskChecked) "[x] " else "[ ] ")
-                } else {
+                } else if (number == null) {
                     append("• ")
                 }
                 visitChildren(node)

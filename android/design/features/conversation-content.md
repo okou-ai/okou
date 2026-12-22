@@ -189,7 +189,9 @@ syntax-highlighted across common languages at `>= 4.5:1` contrast).
   attributes, style rules, scripts and explicitly hidden elements. Keep SVG
   labels separate and omit chart metadata. Closed details contribute only
   their summary. Closed dialogs, streaming placeholders and image-only previews
-  contribute no text. Regular HTML examples, disabled previews and interrupted
+  contribute no text. Omit quote and list markers when they contain only
+  textless previews. Keep the numbering of later items in the copied reply.
+  Regular HTML examples, disabled previews and interrupted
   fences keep their code. Copy code always returns the original source when
   a code card is shown.
 - **Mermaid diagrams:** Keep copyable source until the fence closes and local

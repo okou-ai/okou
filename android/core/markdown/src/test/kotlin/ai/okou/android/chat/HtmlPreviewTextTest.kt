@@ -40,6 +40,25 @@ class HtmlPreviewTextTest {
     }
 
     @Test
+    fun textlessPreviewsDoNotLeaveQuoteOrListMarkersInTheCopy() {
+        val image = "<img src=\"data:image/png;base64,dGVzdA==\">"
+        val quote = "> ~~~html-preview\n> $image\n> ~~~"
+        assertEquals("", copy(quote))
+        assertEquals("Before\n\nAfter", copy("Before\n\n$quote\n\nAfter"))
+        assertEquals("After", copy("> - ~~~html-preview\n>   $image\n>   ~~~\n\nAfter"))
+        assertEquals("2. Sales", copy("1. ~~~html-preview\n   $image\n   ~~~\n2. Sales"))
+        assertEquals("│ Sales", copy("$quote\n>\n> Sales"))
+    }
+
+    @Test
+    fun quotedPreviewKeepsItsMarkerOnlyWhenThereIsContentToCopy() {
+        val opening = "Before\n\n> ~~~html-preview\n> <p>Sales</p>"
+        assertEquals("Before", copy(opening, streaming = true))
+        assertEquals("Before\n\n│ Sales", copy("$opening\n> ~~~", streaming = true))
+        assertEquals("Before\n\n│ <p>Sales</p>", copy(opening))
+    }
+
+    @Test
     fun chartLabelsStaySeparateAndExcludeHiddenSvgContent() {
         val html =
             """
