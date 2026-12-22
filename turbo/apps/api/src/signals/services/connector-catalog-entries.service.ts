@@ -1,17 +1,7 @@
 import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
 import { customConnectorVisibleTo } from "./custom-connector-access";
 import { computed, type Computed } from "ccstate";
-import {
-  and,
-  eq,
-  exists,
-  inArray,
-  isNotNull,
-  ne,
-  not,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, eq, exists, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 import { array, number, object, string, unknown as zUnknown } from "zod";
 import { connectors } from "@okouai/db/runtime/connector";
@@ -26,7 +16,6 @@ import {
   pgTextDecoder,
   zodDriverValueDecoder,
 } from "../../lib/db-structured-result";
-import { singleton } from "../../lib/singleton";
 import { db$ } from "../external/db";
 import {
   connectorCatalogExecutableCapabilityState,
@@ -34,11 +23,8 @@ import {
 } from "./connector-catalog-compatibility.service";
 import {
   connectorRuntimeCatalogDetail,
-  runtimeConnector,
   materializeConnectorRuntimeLookup,
   uniqueSortedConnectorSlugs,
-  type ConnectorRuntimeCatalogDetail,
-  type ConnectorRuntimeConnector,
   type ConnectorRuntimeLookup,
   type ConnectorExecutionRuntimeSelection,
 } from "./connector-catalog-runtime.service";
@@ -50,10 +36,6 @@ import {
   runCatalogEntrySchema,
   type ConnectorCatalogExecutionConnector,
 } from "./connector-catalog-columns";
-import {
-  readyRunCatalogSnapshot,
-  type RunCatalogSnapshot,
-} from "./connector-catalog-run-snapshot.service";
 import { contextJsonRows } from "./context-rowset";
 import { FEISHU_CUSTOM_CONNECTOR_PERMISSION_BUNDLE_REF } from "./feishu-custom-connector-permissions";
 import type { ConnectorMember } from "./member-connector-selection";
@@ -192,18 +174,16 @@ export function bootstrapMemberCatalogSlugsCte(member: ConnectorMember) {
 }
 
 /**
- * Scalar JSONB rowset folding uncached connector catalog entries into the
- * bootstrap environment read. Filtering candidate slugs before joining
- * `connector_catalog_entries` keeps full cache hits at zero PK probes.
+ * Scalar JSONB rowset folding the member's connector catalog entries into the
+ * bootstrap environment read, one primary-key probe per candidate slug.
  */
 export function bootstrapConnectorCatalogEntriesColumn(args: {
   readonly catalogIdentity: ReturnType<
     typeof bootstrapConnectorCatalogIdentityCte
   >;
   readonly candidateSlugs: ReturnType<typeof bootstrapMemberCatalogSlugsCte>;
-  readonly capture: RunCatalogBootstrapCapture;
 }) {
-  const { catalogIdentity, candidateSlugs, capture } = args;
+  const { catalogIdentity, candidateSlugs } = args;
   const builder = new QueryBuilder();
   const baseQuery = builder
     .select({
@@ -221,29 +201,15 @@ export function bootstrapConnectorCatalogEntriesColumn(args: {
         .as("payload"),
     })
     .from(catalogIdentity);
-  function uncached(hash: string, slugs: readonly string[]) {
-    return or(
-      ne(catalogIdentity.hash, hash),
-      not(sql`(${candidateSlugs.slug} = ANY(${sql.param(slugs)}::text[]))`),
+  const entries = baseQuery
+    .crossJoin(candidateSlugs)
+    .innerJoin(
+      connectorCatalogEntries,
+      and(
+        eq(connectorCatalogEntries.hash, catalogIdentity.hash),
+        eq(connectorCatalogEntries.slug, candidateSlugs.slug),
+      ),
     );
-  }
-  const { hint, snapshot } = capture;
-  const cacheMiss = and(
-    hint === null ? undefined : uncached(hint.hash, hint.cachedSlugs),
-    snapshot === undefined || snapshot.hash === hint?.hash
-      ? undefined
-      : uncached(snapshot.hash, snapshot.coveredSlugs),
-  );
-  const candidateJoin = cacheMiss
-    ? baseQuery.innerJoin(candidateSlugs, cacheMiss)
-    : baseQuery.crossJoin(candidateSlugs);
-  const entries = candidateJoin.innerJoin(
-    connectorCatalogEntries,
-    and(
-      eq(connectorCatalogEntries.hash, catalogIdentity.hash),
-      eq(connectorCatalogEntries.slug, candidateSlugs.slug),
-    ),
-  );
   return contextJsonRows(entries).mapWith(bootstrapCatalogEntriesDecoder);
 }
 
@@ -360,246 +326,14 @@ export function createImmutableConnectorRuntimeSelection(
  * An agent can keep a connector whose entry has left the catalog; the Run
  * launches without it instead of failing.
  */
-interface PrefetchedRunCatalog extends RunCatalogBootstrapCapture {
-  readonly rows: readonly FetchedRunCatalogRow[];
-}
-
 interface CatalogRequest {
   readonly runtimeConnectorSlugs: readonly ConnectorSlug[];
   readonly metadataConnectorSlugs: readonly ConnectorSlug[];
   readonly capturedCatalog: ImmutableConnectorCatalogCapture | null;
-  readonly prefetchedCatalog: PrefetchedRunCatalog;
-}
-
-interface CachedRunCatalogEntry {
-  readonly execution: ConnectorCatalogExecutionConnector;
-  readonly runtimeConnector: ConnectorRuntimeConnector<ConnectorRuntimeCatalogDetail>;
-}
-
-interface RunCatalogGenerationCache {
-  readonly entries: Map<ConnectorSlug, CachedRunCatalogEntry | null>;
-  absentCount: number;
-}
-
-export interface RunCatalogBootstrapHint {
-  readonly schemaVersion: number;
-  readonly hash: string;
-  readonly cachedSlugs: readonly ConnectorSlug[];
-  readonly generation: RunCatalogGenerationCache;
-}
-
-export interface RunCatalogBootstrapCapture {
-  readonly capability: ReturnType<
-    typeof connectorCatalogExecutableCapabilityState
-  >;
-  readonly hint: RunCatalogBootstrapHint | null;
-  readonly snapshot: RunCatalogSnapshot | undefined;
-}
-
-const MAX_CACHED_ABSENT_SLUGS = 512;
-
-const runCatalogEntryCache = singleton(
-  (): {
-    key: string | undefined;
-    schemaVersion: number | undefined;
-    hash: string | undefined;
-    capabilityDigest: string | undefined;
-    generation: RunCatalogGenerationCache;
-  } => {
-    return {
-      key: undefined,
-      schemaVersion: undefined,
-      hash: undefined,
-      capabilityDigest: undefined,
-      generation: {
-        entries: new Map(),
-        absentCount: 0,
-      },
-    };
-  },
-);
-
-export function currentRunCatalogBootstrapCapture(): RunCatalogBootstrapCapture {
-  const capability = connectorCatalogExecutableCapabilityState();
-  const cache = runCatalogEntryCache();
-  const snapshot = readyRunCatalogSnapshot();
-  if (
-    cache.schemaVersion !== SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION ||
-    cache.hash === undefined ||
-    cache.capabilityDigest !== capability.digest ||
-    cache.generation.entries.size === 0
-  ) {
-    return { capability, hint: null, snapshot };
-  }
-  const { entries } = cache.generation;
-  const cachedSlugs = [...entries.keys()];
-  if (
-    snapshot?.schemaVersion === cache.schemaVersion &&
-    snapshot.hash === cache.hash
-  ) {
-    for (const slug of snapshot.coveredSlugs) {
-      if (!entries.has(slug)) {
-        cachedSlugs.push(slug);
-      }
-    }
-  }
-  return {
-    capability,
-    snapshot,
-    hint: {
-      schemaVersion: cache.schemaVersion,
-      hash: cache.hash,
-      cachedSlugs,
-      generation: cache.generation,
-    },
-  };
-}
-
-function generationCacheForCatalog(
-  capturedCatalog: ImmutableConnectorCatalogCapture,
-  capabilityDigest: string,
-): RunCatalogGenerationCache {
-  const key = [
-    capturedCatalog.schemaVersion,
-    capturedCatalog.hash,
-    capabilityDigest,
-  ].join("\0");
-  const cache = runCatalogEntryCache();
-  if (cache.key !== key) {
-    cache.key = key;
-    cache.schemaVersion = capturedCatalog.schemaVersion;
-    cache.hash = capturedCatalog.hash;
-    cache.capabilityDigest = capabilityDigest;
-    // In-flight captures retain their local generation map across rotations.
-    cache.generation = {
-      entries: new Map(),
-      absentCount: 0,
-    };
-  }
-  return cache.generation;
-}
-
-interface FetchedRunCatalogRow {
-  readonly entry: ConnectorCatalogExecutionConnector;
-}
-
-function readGenerationCacheEntries(
-  generation: RunCatalogGenerationCache,
-  slugs: readonly ConnectorSlug[],
-): {
-  readonly resolvedBySlug: Map<ConnectorSlug, CachedRunCatalogEntry>;
-  readonly missingSlugs: ConnectorSlug[];
-} {
-  const resolvedBySlug = new Map<ConnectorSlug, CachedRunCatalogEntry>();
-  const missingSlugs: ConnectorSlug[] = [];
-  for (const slug of slugs) {
-    const cached = generation.entries.get(slug);
-    if (cached === undefined) {
-      missingSlugs.push(slug);
-      continue;
-    }
-    if (cached !== null) {
-      resolvedBySlug.set(slug, cached);
-    }
-  }
-  return { resolvedBySlug, missingSlugs };
-}
-
-function populateGenerationCacheFromRows(args: {
-  readonly generation: RunCatalogGenerationCache;
-  readonly missingSlugs: readonly ConnectorSlug[];
-  readonly fetchedRows: readonly FetchedRunCatalogRow[];
-  readonly capability: ReturnType<
-    typeof connectorCatalogExecutableCapabilityState
-  >;
-  readonly resolvedBySlug: Map<ConnectorSlug, CachedRunCatalogEntry>;
-}): void {
-  const { generation, missingSlugs, fetchedRows, capability, resolvedBySlug } =
-    args;
-  const connectors = fetchedRows.map(({ entry }) => {
-    return entry;
-  });
-  const fetchedSlugs = new Set<ConnectorSlug>(
-    connectors.map(({ slug }) => {
-      return slug;
-    }),
-  );
-  const filtered = evaluateConnectorCatalogCompatibility({
-    artifact: { connectors },
-    capability,
-  });
-  const filteredMethodKeys = new Set(
-    filtered.map((method) => {
-      return `${method.connectorSlug}\0${method.authMethodId}`;
-    }),
-  );
-  for (const { entry: execution } of fetchedRows) {
-    const cachedEntry: CachedRunCatalogEntry = {
-      execution,
-      runtimeConnector: runtimeConnector(
-        execution,
-        filteredMethodKeys,
-        connectorRuntimeCatalogDetail(execution),
-      ),
-    };
-    resolvedBySlug.set(execution.slug, cachedEntry);
-    generation.entries.set(execution.slug, cachedEntry);
-  }
-  for (const slug of missingSlugs) {
-    if (
-      !fetchedSlugs.has(slug) &&
-      !generation.entries.has(slug) &&
-      generation.absentCount < MAX_CACHED_ABSENT_SLUGS
-    ) {
-      generation.entries.set(slug, null);
-      generation.absentCount += 1;
-    }
-  }
-}
-
-function assembleRunCatalogSelection(args: {
-  readonly capturedCatalog: ImmutableConnectorCatalogCapture;
-  readonly capabilityDigest: string;
-  readonly slugs: readonly ConnectorSlug[];
-  readonly runtimeConnectorSlugs: readonly ConnectorSlug[];
-  readonly metadataConnectorSlugs: readonly ConnectorSlug[];
-  readonly resolvedBySlug: ReadonlyMap<ConnectorSlug, CachedRunCatalogEntry>;
-}): ConnectorExecutionRuntimeSelection {
-  const runtimeSlugSet = new Set(args.runtimeConnectorSlugs);
-  const entries: ConnectorCatalogExecutionConnector[] = [];
-  const prematerializedRuntimeConnectors = new Map<
-    ConnectorSlug,
-    ConnectorRuntimeConnector<ConnectorRuntimeCatalogDetail>
-  >();
-  for (const slug of args.slugs) {
-    const resolved = args.resolvedBySlug.get(slug);
-    if (resolved === undefined) {
-      continue;
-    }
-    entries.push(resolved.execution);
-    if (runtimeSlugSet.has(slug)) {
-      prematerializedRuntimeConnectors.set(slug, resolved.runtimeConnector);
-    }
-  }
-  const catalogIdentity = catalogIdentityFromCapture(
-    args.capturedCatalog,
-    args.capabilityDigest,
-  );
-  const selection = materializeConnectorRuntimeLookup({
-    catalogIdentity,
-    connectors: entries,
-    prematerializedRuntimeConnectors,
-    runtimeConnectorSlugs: uniqueSortedConnectorSlugs(
-      args.runtimeConnectorSlugs,
-    ),
-    metadataConnectorSlugs: uniqueSortedConnectorSlugs(
-      args.metadataConnectorSlugs,
-    ),
-  });
-  return {
-    ...selection,
-    catalogIdentity,
-  };
+  /** Every candidate entry read with the pointer by the bootstrap statement. */
+  readonly rows: readonly {
+    readonly entry: ConnectorCatalogExecutionConnector;
+  }[];
 }
 
 export function createRunConnectorCatalogCapture(
@@ -610,59 +344,36 @@ export function createRunConnectorCatalogCapture(
     if (!requested) {
       return null;
     }
-    const capturedCatalog = requireSupportedCapture(requested.capturedCatalog);
-    const { runtimeConnectorSlugs, metadataConnectorSlugs, prefetchedCatalog } =
-      requested;
+    const { runtimeConnectorSlugs, metadataConnectorSlugs, rows } = requested;
+    const entryBySlug = new Map(
+      rows.map(({ entry }) => {
+        return [entry.slug, entry] as const;
+      }),
+    );
     const slugs = uniqueSortedConnectorSlugs([
       ...runtimeConnectorSlugs,
       ...metadataConnectorSlugs,
     ]);
-    const { capability, hint, rows, snapshot } = prefetchedCatalog;
-    // Reuse the pre-query generation map when it matches the captured catalog
-    // so concurrent rotations never lose SQL-excluded slugs or overwrite a
-    // newer singleton generation back to an older hash.
-    const generation =
-      hint !== null &&
-      hint.schemaVersion === capturedCatalog.schemaVersion &&
-      hint.hash === capturedCatalog.hash
-        ? hint.generation
-        : generationCacheForCatalog(capturedCatalog, capability.digest);
-    const { resolvedBySlug, missingSlugs } = readGenerationCacheEntries(
-      generation,
-      slugs,
+    const selection = materializeImmutableSelection(
+      {
+        requestedConnectorSlugs: runtimeConnectorSlugs,
+        metadataConnectorSlugs,
+      },
+      {
+        capturedCatalog: requireSupportedCapture(requested.capturedCatalog),
+        entries: slugs.flatMap((slug) => {
+          const entry = entryBySlug.get(slug);
+          return entry === undefined ? [] : [entry];
+        }),
+      },
     );
-    if (missingSlugs.length > 0) {
-      const missingSlugSet = new Set<string>(missingSlugs);
-      const missingRows = rows.filter(({ entry }) => {
-        return missingSlugSet.has(entry.slug);
-      });
-      if (
-        snapshot?.schemaVersion === capturedCatalog.schemaVersion &&
-        snapshot.hash === capturedCatalog.hash
-      ) {
-        for (const slug of missingSlugs) {
-          const row = snapshot.rows.get(slug);
-          if (row !== undefined) {
-            missingRows.push(row);
-          }
-        }
-      }
-      populateGenerationCacheFromRows({
-        generation,
-        missingSlugs,
-        fetchedRows: missingRows,
-        capability,
-        resolvedBySlug,
-      });
-    }
-    return assembleRunCatalogSelection({
-      capturedCatalog,
-      capabilityDigest: capability.digest,
-      slugs,
-      runtimeConnectorSlugs,
-      metadataConnectorSlugs,
-      resolvedBySlug,
-    });
+    return {
+      ...selection,
+      catalogIdentity: catalogIdentityFromCapture(
+        selection.capturedCatalog,
+        selection.catalogIdentity.capabilityDigest,
+      ),
+    };
   });
 }
 

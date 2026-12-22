@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { accept, HttpStatusError } from "@okouai/connectors/accept";
 import {
   authorizeBankingAccess$,
@@ -16,23 +18,21 @@ import type {
   BankingTransactionsResponse,
 } from "@okouai/api-contracts/contracts/banking";
 
-import { command } from "ccstate";
+import { command, type Command } from "ccstate";
 
 import { env } from "../../lib/env";
-import { singleton } from "../../lib/singleton";
 import { now } from "../../lib/time";
 
 import { writeDb$ } from "../external/db";
+import {
+  readProviderToken$,
+  storeProviderToken$,
+} from "../external/provider-response-cache";
 import { settle, safeJsonParse } from "../utils";
 
 const APP_TOKEN_REFRESH_MS = 90 * 60 * 1000;
 const FINICITY_BASE_URL = "https://api.finicity.com";
 const PROVIDER = "finicity";
-
-interface CachedFinicityAppToken {
-  readonly token: string;
-  readonly refreshAfterMs: number;
-}
 
 interface BankingGatewayArgs<TBody> {
   readonly auth: BankingAuth;
@@ -50,12 +50,6 @@ export interface BankingErrorResponse {
     };
   };
 }
-
-const finicityAppTokenCache = singleton(
-  (): { value: CachedFinicityAppToken | null } => {
-    return { value: null };
-  },
-);
 
 function errorResponse(
   status: ErrorStatus,
@@ -168,88 +162,109 @@ async function fetchFinicityRaw(
   throw acceptedResponse.error;
 }
 
-async function getFinicityAppToken(
-  _signal: AbortSignal,
-): Promise<string | BankingErrorResponse> {
-  const cache = finicityAppTokenCache();
-  if (cache.value && cache.value.refreshAfterMs > now()) {
-    return cache.value.token;
-  }
+const finicityAppToken$ = command(
+  async (
+    { set },
+    signal: AbortSignal,
+  ): Promise<string | BankingErrorResponse> => {
+    const credentials = finicityCredentials();
+    if ("status" in credentials) {
+      return credentials;
+    }
+    // The copy outlives a deployment. A rotated key or secret needs its own token.
+    const credentialDigest = createHash("sha256")
+      .update(JSON.stringify([credentials.appKey, credentials.appSecret]))
+      .digest("hex");
+    const cacheKey = `finicity:${credentials.partnerId}:${credentialDigest}`;
+    const cached = await set(readProviderToken$, cacheKey, signal);
+    signal.throwIfAborted();
+    if (cached !== undefined) {
+      return cached;
+    }
 
-  const credentials = finicityCredentials();
-  if ("status" in credentials) {
-    return credentials;
-  }
-
-  const response = await fetchFinicityRaw(
-    `${FINICITY_BASE_URL}/aggregation/v2/partners/authentication`,
-    {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-        "Finicity-App-Key": credentials.appKey,
+    const response = await fetchFinicityRaw(
+      `${FINICITY_BASE_URL}/aggregation/v2/partners/authentication`,
+      {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          "Finicity-App-Key": credentials.appKey,
+        },
+        body: JSON.stringify({
+          partnerId: credentials.partnerId,
+          partnerSecret: credentials.appSecret,
+        }),
       },
-      body: JSON.stringify({
-        partnerId: credentials.partnerId,
-        partnerSecret: credentials.appSecret,
-      }),
+      [200],
+    );
+    signal.throwIfAborted();
+    const body = await readResponseBody(response);
+    signal.throwIfAborted();
+    if (!response.ok) {
+      return badGateway(finicityErrorMessage(body), "FINICITY_AUTH_FAILED");
+    }
+    if (!isRecord(body) || typeof body.token !== "string") {
+      return badGateway("Finicity authentication returned an invalid response");
+    }
+
+    await set(
+      storeProviderToken$,
+      {
+        key: cacheKey,
+        token: body.token,
+        expiresAt: new Date(now() + APP_TOKEN_REFRESH_MS),
+      },
+      signal,
+    );
+    return body.token;
+  },
+);
+
+export const fetchFinicityJson$ = command(
+  async (
+    { set },
+    request: {
+      readonly path: string;
+      readonly method?: "GET" | "POST";
+      readonly body?: unknown;
     },
-    [200],
-  );
-  const body = await readResponseBody(response);
-  if (!response.ok) {
-    return badGateway(finicityErrorMessage(body), "FINICITY_AUTH_FAILED");
-  }
-  if (!isRecord(body) || typeof body.token !== "string") {
-    return badGateway("Finicity authentication returned an invalid response");
-  }
+    signal: AbortSignal,
+  ): Promise<unknown | BankingErrorResponse> => {
+    const credentials = finicityCredentials();
+    if ("status" in credentials) {
+      return credentials;
+    }
+    const appToken = await set(finicityAppToken$, signal);
+    signal.throwIfAborted();
+    if (typeof appToken !== "string") {
+      return appToken;
+    }
 
-  cache.value = {
-    token: body.token,
-    refreshAfterMs: now() + APP_TOKEN_REFRESH_MS,
-  };
-  return body.token;
-}
-
-export async function fetchFinicityJson(
-  path: string,
-  signal: AbortSignal,
-  request: {
-    readonly method?: "GET" | "POST";
-    readonly body?: unknown;
-  } = {},
-): Promise<unknown | BankingErrorResponse> {
-  const credentials = finicityCredentials();
-  if ("status" in credentials) {
-    return credentials;
-  }
-  const appToken = await getFinicityAppToken(signal);
-  if (typeof appToken !== "string") {
-    return appToken;
-  }
-
-  const response = await fetchFinicityRaw(
-    `${FINICITY_BASE_URL}${path}`,
-    {
-      method: request.method ?? "GET",
-      headers: {
-        Accept: "application/json",
+    const response = await fetchFinicityRaw(
+      `${FINICITY_BASE_URL}${request.path}`,
+      {
+        method: request.method ?? "GET",
+        headers: {
+          Accept: "application/json",
+          ...(request.body === undefined
+            ? {}
+            : { "Content-Type": "application/json" }),
+          "Finicity-App-Key": credentials.appKey,
+          "Finicity-App-Token": appToken,
+        },
         ...(request.body === undefined
           ? {}
-          : { "Content-Type": "application/json" }),
-        "Finicity-App-Key": credentials.appKey,
-        "Finicity-App-Token": appToken,
+          : { body: JSON.stringify(request.body) }),
       },
-      ...(request.body === undefined
-        ? {}
-        : { body: JSON.stringify(request.body) }),
-    },
-    [200, 201, 202, 204],
-  );
-  const body = await readResponseBody(response);
-  return response.ok ? body : badGateway(finicityErrorMessage(body));
-}
+      [200, 201, 202, 204],
+    );
+    signal.throwIfAborted();
+    const body = await readResponseBody(response);
+    signal.throwIfAborted();
+    return response.ok ? body : badGateway(finicityErrorMessage(body));
+  },
+);
 
 function finicityCollection(
   body: unknown,
@@ -346,11 +361,10 @@ type AuthorizedBankingAccess = Extract<
 function createAuthorizedBankingReadCommand<TRequest, TResponse>(
   action: "accounts.read" | "balances.read" | "transactions.read",
   resolveAccountId: (body: TRequest) => string | undefined,
-  load: (
-    access: AuthorizedBankingAccess,
-    body: TRequest,
-    signal: AbortSignal,
-  ) => Promise<TResponse | BankingErrorResponse>,
+  load$: Command<
+    Promise<TResponse | BankingErrorResponse>,
+    [AuthorizedBankingAccess, TRequest, AbortSignal]
+  >,
 ) {
   return command(
     async (
@@ -375,7 +389,7 @@ function createAuthorizedBankingReadCommand<TRequest, TResponse>(
       if (accountId !== undefined && !auth.access.account) {
         return forbidden("Banking account is not active");
       }
-      const body = await load(auth.access, args.body, signal);
+      const body = await set(load$, auth.access, args.body, signal);
       signal.throwIfAborted();
       if (isBankingErrorResponse(body)) {
         return body;
@@ -403,47 +417,57 @@ export const bankingAccounts$ = createAuthorizedBankingReadCommand<
   () => {
     return undefined;
   },
-  async (access, _body, signal) => {
-    if (access.accounts.length === 0) {
+  command(
+    async (
+      { set },
+      access: AuthorizedBankingAccess,
+      _body: Record<string, never>,
+      signal: AbortSignal,
+    ): Promise<BankingAccountsResponse | BankingErrorResponse> => {
+      if (access.accounts.length === 0) {
+        return {
+          operation: "accounts",
+          provider: PROVIDER,
+          accounts: [],
+        };
+      }
+      const providerResult = await set(
+        fetchFinicityJson$,
+        {
+          path: `/aggregation/v1/customers/${encodeURIComponent(
+            access.providerCustomerId,
+          )}/accounts`,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (isBankingErrorResponse(providerResult)) {
+        return providerResult;
+      }
+      const allowedAccountIds = new Set(
+        access.accounts.map((account) => {
+          return account.providerAccountId;
+        }),
+      );
+      const providerAccounts = finicityCollection(
+        providerResult,
+        "accounts",
+      ).filter((account) => {
+        const id = providerRecordId(account);
+        return id !== null && allowedAccountIds.has(id);
+      });
       return {
         operation: "accounts",
         provider: PROVIDER,
-        accounts: [],
+        accounts: access.accounts.map((row) => {
+          return toBankingAccount(
+            row,
+            accountById(providerAccounts, row.providerAccountId),
+          );
+        }),
       };
-    }
-    const providerResult = await fetchFinicityJson(
-      `/aggregation/v1/customers/${encodeURIComponent(
-        access.providerCustomerId,
-      )}/accounts`,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (isBankingErrorResponse(providerResult)) {
-      return providerResult;
-    }
-    const allowedAccountIds = new Set(
-      access.accounts.map((account) => {
-        return account.providerAccountId;
-      }),
-    );
-    const providerAccounts = finicityCollection(
-      providerResult,
-      "accounts",
-    ).filter((account) => {
-      const id = providerRecordId(account);
-      return id !== null && allowedAccountIds.has(id);
-    });
-    return {
-      operation: "accounts",
-      provider: PROVIDER,
-      accounts: access.accounts.map((row) => {
-        return toBankingAccount(
-          row,
-          accountById(providerAccounts, row.providerAccountId),
-        );
-      }),
-    };
-  },
+    },
+  ),
 );
 
 export const bankingBalances$ = createAuthorizedBankingReadCommand<
@@ -454,30 +478,43 @@ export const bankingBalances$ = createAuthorizedBankingReadCommand<
   (body) => {
     return body.accountId;
   },
-  async (access, body, signal) => {
-    const providerResult = await fetchFinicityJson(
-      `/aggregation/v1/customers/${encodeURIComponent(
-        access.providerCustomerId,
-      )}/accounts`,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (isBankingErrorResponse(providerResult)) {
-      return providerResult;
-    }
-    const providerAccount = accountById(
-      finicityCollection(providerResult, "accounts"),
-      body.accountId,
-    );
-    if (!providerAccount || !access.account) {
-      return badGateway("Finicity account was not found", "FINICITY_NOT_FOUND");
-    }
-    return {
-      operation: "balances",
-      provider: PROVIDER,
-      balance: toBankingBalance(access.account, providerAccount),
-    };
-  },
+  command(
+    async (
+      { set },
+      access: AuthorizedBankingAccess,
+      body: BankingBalancesRequest,
+      signal: AbortSignal,
+    ): Promise<BankingBalancesResponse | BankingErrorResponse> => {
+      const providerResult = await set(
+        fetchFinicityJson$,
+        {
+          path: `/aggregation/v1/customers/${encodeURIComponent(
+            access.providerCustomerId,
+          )}/accounts`,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (isBankingErrorResponse(providerResult)) {
+        return providerResult;
+      }
+      const providerAccount = accountById(
+        finicityCollection(providerResult, "accounts"),
+        body.accountId,
+      );
+      if (!providerAccount || !access.account) {
+        return badGateway(
+          "Finicity account was not found",
+          "FINICITY_NOT_FOUND",
+        );
+      }
+      return {
+        operation: "balances",
+        provider: PROVIDER,
+        balance: toBankingBalance(access.account, providerAccount),
+      };
+    },
+  ),
 );
 
 export const bankingTransactions$ = createAuthorizedBankingReadCommand<
@@ -488,42 +525,53 @@ export const bankingTransactions$ = createAuthorizedBankingReadCommand<
   (body) => {
     return body.accountId;
   },
-  async (access, body, signal) => {
-    const fromDate = epochSecondsForDateOnly(body.from, false);
-    const toDate = epochSecondsForDateOnly(body.to, true);
-    if (fromDate > toDate) {
-      return badRequest("from must be before or equal to to");
-    }
-    const params = new URLSearchParams({
-      fromDate: String(fromDate),
-      toDate: String(toDate),
-      start: "1",
-      limit: String(body.limit),
-      sort: "desc",
-      includePending: "false",
-    });
-    const providerResult = await fetchFinicityJson(
-      `/aggregation/v3/customers/${encodeURIComponent(
-        access.providerCustomerId,
-      )}/accounts/${encodeURIComponent(body.accountId)}/transactions?${params.toString()}`,
-      signal,
-    );
-    signal.throwIfAborted();
-    if (isBankingErrorResponse(providerResult)) {
-      return providerResult;
-    }
-    return {
-      operation: "transactions",
-      provider: PROVIDER,
-      accountId: body.accountId,
-      transactions: finicityCollection(providerResult, "transactions").flatMap(
-        (transaction) => {
+  command(
+    async (
+      { set },
+      access: AuthorizedBankingAccess,
+      body: BankingTransactionsRequest,
+      signal: AbortSignal,
+    ): Promise<BankingTransactionsResponse | BankingErrorResponse> => {
+      const fromDate = epochSecondsForDateOnly(body.from, false);
+      const toDate = epochSecondsForDateOnly(body.to, true);
+      if (fromDate > toDate) {
+        return badRequest("from must be before or equal to to");
+      }
+      const params = new URLSearchParams({
+        fromDate: String(fromDate),
+        toDate: String(toDate),
+        start: "1",
+        limit: String(body.limit),
+        sort: "desc",
+        includePending: "false",
+      });
+      const providerResult = await set(
+        fetchFinicityJson$,
+        {
+          path: `/aggregation/v3/customers/${encodeURIComponent(
+            access.providerCustomerId,
+          )}/accounts/${encodeURIComponent(body.accountId)}/transactions?${params.toString()}`,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (isBankingErrorResponse(providerResult)) {
+        return providerResult;
+      }
+      return {
+        operation: "transactions",
+        provider: PROVIDER,
+        accountId: body.accountId,
+        transactions: finicityCollection(
+          providerResult,
+          "transactions",
+        ).flatMap((transaction) => {
           const mapped = toBankingTransaction(body.accountId, transaction);
           return mapped ? [mapped] : [];
-        },
-      ),
-    };
-  },
+        }),
+      };
+    },
+  ),
 );
 
 export function isBankingErrorResponse(

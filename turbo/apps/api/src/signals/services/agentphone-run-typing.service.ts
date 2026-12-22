@@ -1,10 +1,4 @@
-import {
-  liveExpiringEntry,
-  setBoundedExpiringEntry,
-  type ExpiringEntry,
-} from "../../lib/bounded-expiring-map";
 import { logger } from "../../lib/log";
-import { singleton } from "../../lib/singleton";
 import { now } from "../../lib/time";
 import {
   isAgentPhoneApiError,
@@ -16,8 +10,6 @@ import { onRejection } from "../utils";
 const L = logger("AgentPhoneRunTyping");
 
 export const AGENTPHONE_TYPING_REQUEST_TIMEOUT_MS = 3000;
-const TYPING_REPEAT_HOLD_MS = 1000;
-const MAX_TYPING_ENTRIES = 1000;
 
 interface TypingContext {
   readonly conversationId: string;
@@ -27,18 +19,9 @@ interface TypingContext {
   readonly runId?: string;
 }
 
-// Process-local only: independent API instances may each send once. Never
-// evict in-flight ownership; each request is bounded by its own timeout.
-const typingInFlight = singleton(() => {
-  return new Set<string>();
-});
-const recentTyping = singleton(() => {
-  return new Map<string, ExpiringEntry>();
-});
-
 function recordTypingOutcome(
   context: TypingContext,
-  outcome: "sent" | "skipped" | "failed",
+  outcome: "sent" | "failed",
   fields: {
     readonly durationMs?: number;
     readonly reason?: string;
@@ -72,21 +55,6 @@ export async function sendAgentPhoneRunTyping(
   signal: AbortSignal,
 ): Promise<void> {
   signal.throwIfAborted();
-  const inFlight = typingInFlight();
-  const recent = recentTyping();
-  const reason = inFlight.has(context.conversationId)
-    ? "in_flight"
-    : liveExpiringEntry(recent, context.conversationId)
-      ? "recent_success"
-      : inFlight.size >= MAX_TYPING_ENTRIES
-        ? "in_flight_capacity"
-        : undefined;
-  if (reason) {
-    recordTypingOutcome(context, "skipped", { reason });
-    return;
-  }
-
-  inFlight.add(context.conversationId);
   const startedAt = now();
   const typingSignal = AbortSignal.any([
     signal,
@@ -98,7 +66,6 @@ export async function sendAgentPhoneRunTyping(
       typingSignal,
     ),
     (error) => {
-      inFlight.delete(context.conversationId);
       const status = isAgentPhoneApiError(error) ? error.status : undefined;
       const timedOut =
         typingSignal.aborted &&
@@ -120,15 +87,6 @@ export async function sendAgentPhoneRunTyping(
         duration_ms: now() - startedAt,
       });
     },
-  );
-  inFlight.delete(context.conversationId);
-
-  // Install the short repeat hold only after the provider accepts the request.
-  setBoundedExpiringEntry(
-    recent,
-    context.conversationId,
-    { until: now() + TYPING_REPEAT_HOLD_MS },
-    MAX_TYPING_ENTRIES,
   );
   recordTypingOutcome(context, "sent", { durationMs: now() - startedAt });
 }

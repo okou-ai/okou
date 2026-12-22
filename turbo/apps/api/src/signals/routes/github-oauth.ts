@@ -28,7 +28,7 @@ import { queryOf } from "../context/request";
 import { authorization$, request$ } from "../context/hono";
 import { writeDb$ } from "../external/db";
 import { claimBuiltinConnectorOAuthState$ } from "../services/connector-oauth-state.service";
-import { publishMemberSignal } from "../external/realtime";
+import { publishMemberSignal$ } from "../external/realtime";
 import { env, optionalEnv } from "../../lib/env";
 import { getMemberRoleAndUpdateCache$ } from "../services/auth.service";
 import {
@@ -593,7 +593,11 @@ const connectGithubUserAfterSetup$ = command(
         "This GitHub account is already linked to the installation",
       );
     }
-    await publishMemberSignal({ userId, orgId: args.orgId }, "github:changed");
+    await set(
+      publishMemberSignal$,
+      { userId, orgId: args.orgId },
+      "github:changed",
+    );
     signal.throwIfAborted();
     return {
       ok: true,
@@ -754,7 +758,7 @@ const connectGithubUserOauth$ = command(
         );
       }
 
-      await publishMemberSignal(auth, "github:changed");
+      await set(publishMemberSignal$, auth, "github:changed");
       signal.throwIfAborted();
 
       return redirectResponse(appUrl("/workflows"));

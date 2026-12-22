@@ -1,38 +1,44 @@
 import type { WorkflowOwnerProfile } from "@okouai/api-contracts/contracts/workflows";
 import { userCache } from "@okouai/db/schema/user-cache";
-import { eq } from "drizzle-orm";
+import { workflowOwnerProfileCache } from "@okouai/db/schema/workflow-owner-profile-cache";
+import { and, eq, gt } from "drizzle-orm";
 import { command } from "ccstate";
 
-import {
-  createWorkflowOwnerProfileNegativeCache,
-  WORKFLOW_OWNER_PROFILE_CACHE_LIMIT,
-} from "../../lib/workflow-owner-profile-negative-cache";
-import { singleton } from "../../lib/singleton";
 import { now, nowDate } from "../../lib/time";
 import { clerk$, isClerkResourceNotFound } from "../external/clerk";
 import { db$, writeDb$ } from "../external/db";
-import { awaitWithSignal, settle } from "../utils";
+import { settle } from "../utils";
 
 const POSITIVE_TTL_MS = 15 * 60 * 1000;
 
-interface Refresh {
-  readonly controller: AbortController;
-  readonly promise: Promise<WorkflowOwnerProfile | null>;
-  consumers: number;
-}
+const MISSING_TTL_MS = 60 * 1000;
 
-// Display-only, process-local caches. Neither authorization nor fleet-wide
-// deduplication lives here. Expired negatives are pruned on access, oldest
-// negatives are evicted at capacity, and refreshes leave the map on settlement
-// or when their final request consumer aborts. Cold instances start empty.
-const ownerProfiles = singleton(() => {
-  return {
-    missing: createWorkflowOwnerProfileNegativeCache(),
-    refreshing: new Map<string, Refresh>(),
-  };
-});
+const storeOwnerProfile$ = command(
+  async (
+    { set },
+    userId: string,
+    profile: WorkflowOwnerProfile | null,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const row = {
+      found: profile !== null,
+      displayName: profile?.displayName ?? null,
+      imageUrl: profile?.imageUrl ?? null,
+      expiresAt: new Date(now() + (profile ? POSITIVE_TTL_MS : MISSING_TTL_MS)),
+    };
+    await set(writeDb$)
+      .insert(workflowOwnerProfileCache)
+      .values({ userId, ...row })
+      .onConflictDoUpdate({
+        target: workflowOwnerProfileCache.userId,
+        set: row,
+      });
+    signal.throwIfAborted();
+  },
+);
 
-const refreshProfile$ = command(
+/** Call only after workflow visibility is authorized. Null means no such user. */
+export const loadWorkflowOwnerProfile$ = command(
   async (
     { get, set },
     ownerUserId: string,
@@ -56,6 +62,22 @@ const refreshProfile$ = command(
       };
     }
 
+    const [stored] = await get(db$)
+      .select()
+      .from(workflowOwnerProfileCache)
+      .where(
+        and(
+          eq(workflowOwnerProfileCache.userId, ownerUserId),
+          gt(workflowOwnerProfileCache.expiresAt, nowDate()),
+        ),
+      );
+    signal.throwIfAborted();
+    if (stored) {
+      return stored.found
+        ? { displayName: stored.displayName, imageUrl: stored.imageUrl }
+        : null;
+    }
+
     // The direct lookup has an authoritative 404 and no list/count pagination.
     const result = await settle(
       get(clerk$).users.getUser(ownerUserId, undefined, signal),
@@ -66,7 +88,7 @@ const refreshProfile$ = command(
     }
     const user = result.ok ? result.value : null;
     if (!user) {
-      ownerProfiles().missing.record(ownerUserId, now());
+      await set(storeOwnerProfile$, ownerUserId, null, signal);
       return null;
     }
 
@@ -91,47 +113,10 @@ const refreshProfile$ = command(
           set: { email, name, imageUrl, cachedAt },
         });
       signal.throwIfAborted();
+      return { displayName: name ?? email, imageUrl };
     }
-    return { displayName: name ?? email, imageUrl };
-  },
-);
-
-/** Call only after workflow visibility is authorized. Undefined means busy. */
-export const loadWorkflowOwnerProfile$ = command(
-  async (
-    { get, set },
-    ownerUserId: string,
-    signal: AbortSignal,
-  ): Promise<WorkflowOwnerProfile | null | undefined> => {
-    // Preserve provider initialization before the shared-cache decision.
-    get(clerk$);
-    signal.throwIfAborted();
-    const cache = ownerProfiles();
-    if (cache.missing.has(ownerUserId, now())) {
-      return null;
-    }
-
-    let refresh = cache.refreshing.get(ownerUserId);
-    if (!refresh) {
-      // Bound retained refreshes as well as negative results. Reject excess work
-      // transiently; never evict another caller's active refresh or cache an error.
-      if (cache.refreshing.size >= WORKFLOW_OWNER_PROFILE_CACHE_LIMIT) {
-        return undefined;
-      }
-      const controller = new AbortController();
-      const promise = set(refreshProfile$, ownerUserId, controller.signal);
-      refresh = { controller, promise, consumers: 0 };
-      cache.refreshing.set(ownerUserId, refresh);
-    }
-    refresh.consumers += 1;
-    return await awaitWithSignal(refresh.promise, signal).finally(() => {
-      refresh.consumers -= 1;
-      if (refresh.consumers === 0) {
-        refresh.controller.abort();
-        if (cache.refreshing.get(ownerUserId) === refresh) {
-          cache.refreshing.delete(ownerUserId);
-        }
-      }
-    });
+    const profile = { displayName: name, imageUrl };
+    await set(storeOwnerProfile$, ownerUserId, profile, signal);
+    return profile;
   },
 );

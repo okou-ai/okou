@@ -40,7 +40,7 @@ import { discordMessageUrl } from "../../lib/discord-message";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { publishThreadListChanged } from "../external/realtime";
+import { publishThreadListChanged$ } from "../external/realtime";
 import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
 import {
   discordClient,
@@ -89,7 +89,7 @@ import {
   type PreparedDiscordIngress,
 } from "./discord-route-admission.service";
 import { authorizeDiscordSnapshot } from "./discord-provider-access";
-import { scheduleDiscordAdmissionTyping } from "./discord-run-typing.service";
+import { scheduleDiscordAdmissionTyping$ } from "./discord-run-typing.service";
 import { requireNonNullFields } from "./channel-chat-delivery.service";
 import {
   sendDiscordChatReply$,
@@ -891,7 +891,7 @@ const persistClaimedIngress$ = command(
     };
     const destinationChannelId = route.destinationChannelId ?? route.sessionKey;
     // Write access is established before history or attachment work begins.
-    scheduleDiscordAdmissionTyping({
+    set(scheduleDiscordAdmissionTyping$, {
       botToken: source.botToken,
       channelId: route.destinationChannelId ?? message.channel_id,
       ingressId: ingress.id,
@@ -1258,7 +1258,7 @@ const finishRecordedIngressFailure$ = command(
         signal,
       );
       signal.throwIfAborted();
-      await publishThreadListChanged(recorded.notification);
+      await set(publishThreadListChanged$, recorded.notification);
       signal.throwIfAborted();
     }
     if (recorded?.reply?.kind === "chat") {

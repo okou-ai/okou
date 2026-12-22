@@ -13,7 +13,7 @@ import {
 } from "../../lib/db-structured-result";
 import type { FinalizedUsageRelation } from "./finalized-usage-relation";
 import {
-  resolveUsageModelDisplayName,
+  usageModelDisplayNameResolver,
   type ModelCatalog,
 } from "./model-catalog.service";
 
@@ -72,14 +72,15 @@ export function buildUsageBreakdowns(
     Map<UsageRecordKind, Map<string, ProviderAccumulator>>
   >();
 
+  const displayNameOf = catalog && usageModelDisplayNameResolver(catalog);
   for (const row of rows) {
     const kinds = byKey.get(row.key) ?? new Map();
     const providers = kinds.get(row.kind) ?? new Map();
     let provider = providers.get(row.provider);
     if (!provider) {
       const displayName =
-        row.kind === "model" && catalog
-          ? resolveUsageModelDisplayName(catalog, row.provider)
+        row.kind === "model" && displayNameOf
+          ? displayNameOf(row.provider)
           : undefined;
       provider = {
         provider: row.provider,

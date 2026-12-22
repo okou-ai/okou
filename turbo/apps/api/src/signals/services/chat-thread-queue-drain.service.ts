@@ -8,7 +8,7 @@ import { and, eq, isNotNull, notExists, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { logger } from "../../lib/log";
 import { db$ } from "../external/db";
-import { publishActiveInputToRunnerGroup } from "../external/realtime";
+import { publishActiveInputToRunnerGroup$ } from "../external/realtime";
 import { settle, tapError } from "../utils";
 import type { AgentRunContextSignals } from "./agent-run-context.signals";
 import type { EnqueuedChatInputFacts } from "./chat-run-preparation-facts";
@@ -34,7 +34,11 @@ const L = logger("ChatThreadQueue");
  * startup and after its Ably subscription reconnects.
  */
 export const notifyRunningChatRunOfPendingInput$ = command(
-  async ({ get }, chatThreadId: string, signal: AbortSignal): Promise<void> => {
+  async (
+    { get, set },
+    chatThreadId: string,
+    signal: AbortSignal,
+  ): Promise<void> => {
     const database = get(db$);
     const [run] = await database
       .select({
@@ -89,7 +93,7 @@ export const notifyRunningChatRunOfPendingInput$ = command(
     }
     if (run.runnerGroup) {
       await tapError(
-        publishActiveInputToRunnerGroup(run.runnerGroup, run.id),
+        set(publishActiveInputToRunnerGroup$, run.runnerGroup, run.id),
         (error) => {
           L.warn("Failed to notify runner about active input", {
             chatThreadId,

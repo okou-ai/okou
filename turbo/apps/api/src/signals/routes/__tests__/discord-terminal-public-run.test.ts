@@ -133,8 +133,14 @@ test(
     const run = await startDiscordRun({ topLevel: true });
     const { provider, channelId, message } = run;
     const initialChannels = provider.channels.size;
+    await flushWaitUntilForTest();
+    const typingBeforeHeartbeat = [...provider.typingChannels];
+    expect(new Set(typingBeforeHeartbeat)).toStrictEqual(new Set([channelId]));
     await heartbeat(run);
-    expect(provider.typingChannels).toStrictEqual([channelId, channelId]);
+    expect(provider.typingChannels).toStrictEqual([
+      ...typingBeforeHeartbeat,
+      channelId,
+    ]);
     expect(provider.channels.size).toBe(initialChannels);
     expect(provider.channels.get(message.id)).toBeUndefined();
     expect(provider.sentMessages).toStrictEqual([]);

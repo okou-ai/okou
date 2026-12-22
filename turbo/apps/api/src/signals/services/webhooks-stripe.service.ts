@@ -2,7 +2,7 @@ import {
   billingTaskInvoiceOffers,
   billingPlanGrantReceipts,
 } from "@okouai/db/schema/billing-invoice-grant";
-import { notifyInvoiceRewardChanged } from "../external/realtime";
+import { notifyInvoiceRewardChanged$ } from "../external/realtime";
 import {
   priorTaskReward,
   taskCompletionIdentity,
@@ -1051,7 +1051,8 @@ const settleCreditGrant$ = command(
     }
     signal.throwIfAborted();
     if (invoice.metadata?.taskKey) {
-      await notifyInvoiceRewardChanged(
+      await set(
+        notifyInvoiceRewardChanged$,
         details.orgId,
         invoice.metadata.userId ?? null,
       );

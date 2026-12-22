@@ -11,7 +11,7 @@ import { chatThreads } from "@okouai/db/runtime/chat-thread";
 
 import { authRoute } from "../auth/auth-route";
 import { pathParamsOf } from "../context/request";
-import { publishChatThreadReadCursorUpdatedSafely } from "../external/realtime";
+import { publishChatThreadReadCursorUpdatedSafely$ } from "../external/realtime";
 import { notFound } from "../../lib/error";
 import type { RouteEntry } from "../route-entry";
 
@@ -41,7 +41,8 @@ const markUnreadInner$ = command(async ({ get, set }, signal: AbortSignal) => {
     "sync_push_badge",
     set(synchronizeUserPushBadge$, auth.userId, new AbortController().signal),
   );
-  await publishChatThreadReadCursorUpdatedSafely(
+  await set(
+    publishChatThreadReadCursorUpdatedSafely$,
     { userId: auth.userId, orgId: auth.orgId },
     {
       threadId: params.id,

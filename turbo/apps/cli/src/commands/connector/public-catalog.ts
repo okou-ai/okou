@@ -18,16 +18,6 @@ export function findConnectorStatusItem<T extends ConnectorCatalogItem>(
   );
 }
 
-export function availableConnectorSlugs(
-  connectors: readonly ConnectorCatalogItem[],
-): string {
-  return connectors
-    .map((connector) => {
-      return connector.slug;
-    })
-    .join(", ");
-}
-
 export function resolveManualGrantAuthMethod(
   connector: ConnectorCatalogItem,
   rawAuthMethod: string | undefined,

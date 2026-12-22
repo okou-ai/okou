@@ -28,8 +28,6 @@ import {
   type ConnectorCatalogFirewallRouting,
 } from "@okouai/connectors/connector-catalog/artifacts/relationships";
 
-import { singleton } from "../../lib/singleton";
-import type { ExternalCatalogIdentity } from "./connector-catalog-view";
 import type { ConnectorCatalogExecutionConnector } from "./connector-catalog-columns";
 
 export const DEFAULT_FIREWALL_SECRET_PLACEHOLDER =
@@ -122,48 +120,18 @@ interface AcceptedConnectorServerFirewallEntry {
     readonly firewall: HttpFirewall;
   };
   readonly runtimeMethods: () => readonly ConnectorAuthMethodRuntimeConfig[];
-  readonly catalogDerivations:
-    Map<ConnectorSlug, ConnectorFirewallDerivations> | undefined;
-  readonly shareExecutionMetadata: boolean;
   firewall: AcceptedServerFirewall | undefined;
   routing: ConnectorCatalogFirewallRouting | undefined;
-  permissionIndex: ConnectorServerFirewallPermissionIndex | undefined;
   executionMetadata: ConnectorServerFirewallExecutionMetadata | undefined;
   routingIndexMetadata: ConnectorServerFirewallRoutingIndexMetadata | undefined;
   routingMetadata: ConnectorServerFirewallRoutingMetadata | undefined;
 }
 
-interface ConnectorFirewallDerivations {
-  permissionIndex?: ConnectorServerFirewallPermissionIndex;
-  executionMetadata?: ConnectorServerFirewallExecutionMetadata;
-}
-
-const catalogFirewallDerivationCache = singleton(
-  (): {
-    key: string | undefined;
-    derivations: Map<ConnectorSlug, ConnectorFirewallDerivations>;
-  } => {
-    return { key: undefined, derivations: new Map() };
-  },
-);
-
-function firewallDerivationsForCatalog(
-  identity: ExternalCatalogIdentity,
-): Map<ConnectorSlug, ConnectorFirewallDerivations> {
-  const key = JSON.stringify([
-    identity.sourceId,
-    identity.schemaVersion,
-    identity.catalogDigest,
-    identity.capabilityDigest,
-  ]);
-  const cache = catalogFirewallDerivationCache();
-  if (cache.key !== key) {
-    cache.key = key;
-    // In-flight selections retain their captured generation.
-    cache.derivations = new Map();
-  }
-  return cache.derivations;
-}
+/** Lets catalogs built together from the same entries share one derivation. */
+export type ConnectorServerFirewallPermissionIndexes = Map<
+  ConnectorSlug,
+  ConnectorServerFirewallPermissionIndex
+>;
 
 export interface FirewallRoutingRouteMetadata {
   readonly permissionName: string;
@@ -393,8 +361,6 @@ function hasServerFirewall(
 
 function acceptedEntries(args: {
   readonly connectors: readonly ConnectorServerFirewallSource[];
-  readonly catalogIdentity: ExternalCatalogIdentity | undefined;
-  readonly shareExecutionMetadata: boolean | undefined;
   readonly runtimeMethodsForSlug: (
     connectorSlug: ConnectorSlug,
   ) => readonly ConnectorAuthMethodRuntimeConfig[];
@@ -403,9 +369,6 @@ function acceptedEntries(args: {
     ConnectorSlug,
     AcceptedConnectorServerFirewallEntry
   >();
-  const derivations = args.catalogIdentity
-    ? firewallDerivationsForCatalog(args.catalogIdentity)
-    : undefined;
   for (const connector of args.connectors) {
     if (!hasServerFirewall(connector)) {
       continue;
@@ -417,14 +380,11 @@ function acceptedEntries(args: {
     }
     entries.set(connector.slug, {
       connector,
-      catalogDerivations: derivations,
-      shareExecutionMetadata: args.shareExecutionMetadata ?? false,
       runtimeMethods: () => {
         return args.runtimeMethodsForSlug(connector.slug);
       },
       firewall: undefined,
       routing: undefined,
-      permissionIndex: undefined,
       executionMetadata: undefined,
       routingIndexMetadata: undefined,
       routingMetadata: undefined,
@@ -471,59 +431,28 @@ function acceptedEntryRouting(
   return routing;
 }
 
-function sharedFirewallDerivations(
-  entry: AcceptedConnectorServerFirewallEntry,
-): ConnectorFirewallDerivations | undefined {
-  const catalog = entry.catalogDerivations;
-  if (catalog === undefined) {
-    return undefined;
-  }
-  const slug = entry.connector.slug;
-  const cached = catalog.get(slug);
-  if (cached !== undefined) {
-    return cached;
-  }
-  const derivations: ConnectorFirewallDerivations = {};
-  catalog.set(slug, derivations);
-  return derivations;
-}
-
 function acceptedEntryPermissionIndex(
   entry: AcceptedConnectorServerFirewallEntry,
+  permissionIndexes: ConnectorServerFirewallPermissionIndexes,
 ): ConnectorServerFirewallPermissionIndex {
-  if (entry.permissionIndex !== undefined) {
-    return entry.permissionIndex;
+  const { slug, mcp } = entry.connector;
+  const existing = permissionIndexes.get(slug);
+  if (existing !== undefined) {
+    return existing;
   }
-  const shared = sharedFirewallDerivations(entry);
-  const permissionIndex =
-    shared?.permissionIndex ??
-    acceptedPermissionIndex(
-      acceptedEntryFirewall(entry),
-      entry.connector.mcp?.servers ?? [],
-    );
-  entry.permissionIndex = permissionIndex;
-  if (shared) {
-    shared.permissionIndex = permissionIndex;
-  }
+  const permissionIndex = acceptedPermissionIndex(
+    acceptedEntryFirewall(entry),
+    mcp?.servers ?? [],
+  );
+  permissionIndexes.set(slug, permissionIndex);
   return permissionIndex;
 }
 
 function acceptedEntryExecutionMetadata(
   entry: AcceptedConnectorServerFirewallEntry,
 ): ConnectorServerFirewallExecutionMetadata {
-  if (entry.executionMetadata !== undefined) {
-    return entry.executionMetadata;
-  }
-  const shared = entry.shareExecutionMetadata
-    ? sharedFirewallDerivations(entry)
-    : undefined;
-  const executionMetadata =
-    shared?.executionMetadata ?? acceptedExecutionMetadata(entry);
-  entry.executionMetadata = executionMetadata;
-  if (shared) {
-    shared.executionMetadata = executionMetadata;
-  }
-  return executionMetadata;
+  entry.executionMetadata ??= acceptedExecutionMetadata(entry);
+  return entry.executionMetadata;
 }
 
 function acceptedEntryRoutingIndexMetadata(
@@ -556,20 +485,18 @@ function acceptedEntryRoutingMetadata(
 
 export function createAcceptedConnectorServerFirewallCatalogFromConnectors(args: {
   readonly connectors: readonly ConnectorServerFirewallSource[];
-  readonly catalogIdentity?: ExternalCatalogIdentity;
-  /** Requires every capability-compatible executable method for each entry. */
-  readonly shareExecutionMetadata?: boolean;
+  readonly permissionIndexes?: ConnectorServerFirewallPermissionIndexes;
   readonly runtimeMethodsForSlug: (
     connectorSlug: ConnectorSlug,
   ) => readonly ConnectorAuthMethodRuntimeConfig[];
 }): ConnectorServerFirewallCatalog {
   const entries = acceptedEntries({
     connectors: args.connectors,
-    catalogIdentity: args.catalogIdentity,
-    shareExecutionMetadata: args.shareExecutionMetadata,
     runtimeMethodsForSlug: args.runtimeMethodsForSlug,
   });
   const connectorSlugs = [...entries.keys()].sort(compareStrings);
+  const permissionIndexes: ConnectorServerFirewallPermissionIndexes =
+    args.permissionIndexes ?? new Map();
   return {
     connectorSlugs,
     has: (connectorSlug) => {
@@ -592,7 +519,7 @@ export function createAcceptedConnectorServerFirewallCatalogFromConnectors(args:
     loadPermissionIndex: (connectorSlug) => {
       const entry = entries.get(connectorSlug);
       return Promise.resolve(
-        entry ? acceptedEntryPermissionIndex(entry) : null,
+        entry ? acceptedEntryPermissionIndex(entry, permissionIndexes) : null,
       );
     },
     getRoutingIndexMetadata: (connectorSlug) => {

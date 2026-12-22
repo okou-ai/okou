@@ -21,7 +21,7 @@ import {
 import {
   accessibleTemplatePreviewAssets,
   deleteOwnedPresentationTemplate$,
-  publishTemplateCatalogChangedSafely,
+  publishTemplateCatalogChangedSafely$,
   resolveCatalogPreviewAssets$,
   templatePreviewAssetsForRow,
   templateAuth,
@@ -94,7 +94,11 @@ const presentationTemplateSummaryResponse$ = command(
       })[0],
     );
     signal.throwIfAborted();
-    await publishTemplateCatalogChangedSafely(args.workspaceVisible, auth);
+    await set(
+      publishTemplateCatalogChangedSafely$,
+      args.workspaceVisible,
+      auth,
+    );
     signal.throwIfAborted();
     return {
       status: 200 as const,
@@ -268,7 +272,8 @@ const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!deleted) {
     return templateNotFound(params.templateId);
   }
-  await publishTemplateCatalogChangedSafely(
+  await set(
+    publishTemplateCatalogChangedSafely$,
     deleted.visibility === "public",
     auth,
   );
