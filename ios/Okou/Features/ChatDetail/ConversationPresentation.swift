@@ -26,7 +26,6 @@ final class ConversationPresentation {
   private let confirmHistory: @MainActor (ChatHistory?) -> Void
   private let replacePending: @MainActor ([PendingMessage]) -> Void
   private let didReconcileProjection: @MainActor () -> Void
-  private let clearStopIssue: @MainActor () -> Void
   private let cancelRecoverySend: @MainActor () -> Void
   private let report: @MainActor (Error) -> Void
   private var closed: Bool { isClosed() }
@@ -50,7 +49,6 @@ final class ConversationPresentation {
     confirmHistory: @escaping @MainActor (ChatHistory?) -> Void,
     replacePending: @escaping @MainActor ([PendingMessage]) -> Void,
     reconcileProjection: @escaping @MainActor () -> Void,
-    clearStopIssue: @escaping @MainActor () -> Void,
     cancelRecoverySend: @escaping @MainActor () -> Void,
     report: @escaping @MainActor (Error) -> Void
   ) {
@@ -72,7 +70,6 @@ final class ConversationPresentation {
     self.confirmHistory = confirmHistory
     self.replacePending = replacePending
     didReconcileProjection = reconcileProjection
-    self.clearStopIssue = clearStopIssue
     self.cancelRecoverySend = cancelRecoverySend
     self.report = report
     let readingState = readingState
@@ -192,7 +189,6 @@ final class ConversationPresentation {
           pending.removeAll { result.persistedEventIDs.contains($0.id) }
           reconcileProjection()
           historySyncError = nil
-          if !result.canStop { clearStopIssue() }
           await markVisibleDeliveryRead()?.value
         } catch is CancellationError {
           return
