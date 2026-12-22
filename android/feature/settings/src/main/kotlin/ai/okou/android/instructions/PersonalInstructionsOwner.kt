@@ -59,6 +59,7 @@ internal class PersonalInstructionsOwner(
     private val openPanels = mutableSetOf<Connection>()
     private var operation: Operation? = null
     private var pendingRefresh: Connection? = null
+    private var handoff: Connection? = null
     private var restored = false
     private var journalPresent = false
     private var pendingJournal: Deferred<InstructionsCommit>? = null
@@ -68,6 +69,7 @@ internal class PersonalInstructionsOwner(
     fun attach(next: WorkspaceIdentity, connection: Connection) {
         if (identity != next) {
             pendingRefresh = null
+            handoff = null
             store.forgetConfirmed(identity)
             connections.forEach(Connection::retire)
             openPanels.clear()
@@ -90,6 +92,7 @@ internal class PersonalInstructionsOwner(
 
     fun evictConfirmed() {
         pendingRefresh = null
+        handoff = null
         operation?.let(::interrupt)
         val state = mutable.value
         if (
@@ -227,6 +230,9 @@ internal class PersonalInstructionsOwner(
         if (pendingRefresh === connection || pendingRefresh?.current() == false) {
             pendingRefresh = null
         }
+        if (handoff === connection || handoff?.current() == false) {
+            handoff = null
+        }
         if (
             clearFeedback &&
                 openPanels.none { it.current() } &&
@@ -249,6 +255,7 @@ internal class PersonalInstructionsOwner(
             return
         }
         pendingRefresh = null
+        handoff = null
         startRefresh(connection, continuing = null)
     }
 
@@ -259,7 +266,7 @@ internal class PersonalInstructionsOwner(
         operation = op
         val background =
             if (continuing != null && continuing.request == InstructionsRequest.Reading) {
-                store.freshConfirmed(identity) != null
+                before.saved != null && store.freshConfirmed(identity) != null
             } else {
                 before.saved != null &&
                     (before.read == InstructionsRead.Ready ||
@@ -350,6 +357,7 @@ internal class PersonalInstructionsOwner(
         val attempt =
             checkNotNull(before.draft).copy(base = checkNotNull(before.saved), attempted = true)
         pendingRefresh = null
+        handoff = null
         val op = Operation(connection, before)
         val refresh = operation
         operation = op
@@ -449,7 +457,11 @@ internal class PersonalInstructionsOwner(
         requireCurrent(op)
         suspend fun attempt(): Exception? =
             try {
-                if (pendingRefresh === op.connection) pendingRefresh = null
+                val queued = pendingRefresh
+                if (queued != null) {
+                    if (queued !== op.connection) handoff = queued
+                    pendingRefresh = null
+                }
                 val saved = op.connection.service.personalInstructions()
                 requireCurrent(op)
                 acceptRead(saved)
@@ -472,6 +484,7 @@ internal class PersonalInstructionsOwner(
         val sessionFailure = error.isWorkspaceSessionFailure()
         if (sessionFailure || denied) {
             pendingRefresh = null
+            handoff = null
         } else if (pendingRefresh?.current() == true) {
             finish(op)
             return
@@ -513,8 +526,11 @@ internal class PersonalInstructionsOwner(
         val reading =
             state.request == InstructionsRequest.Reading ||
                 state.request == InstructionsRequest.Refreshing
-        val queued = if (reading) pendingRefresh else null
-        if (reading) pendingRefresh = null
+        val queued = if (reading) pendingRefresh ?: handoff.takeIf { interrupted } else null
+        if (reading) {
+            pendingRefresh = null
+            handoff = null
+        }
         operation = null
         if (queued != null && queued.current()) {
             startRefresh(queued, continuing = state)

@@ -497,4 +497,75 @@ class ForYouSingleShotReadRetryTest {
         runCurrent()
         assertTrue(model.state.value.sourceTitles.isEmpty())
     }
+
+    @Test
+    fun authorizationLossCancelsSiblingReadsAndEvictsBeforeSessionFailureCallback() {
+        var stateAtSessionFailure: ForYouState? = null
+        var modelRef: ForYouModel? = null
+        check(
+            sessionFailure = { stateAtSessionFailure = modelRef?.state?.value },
+        ) { service, model ->
+            modelRef = model
+            service.unreadRead = { 3L }
+            service.cardsRead = { cards(suggestion("live"), suggestion("other")) }
+            model.foreground(true)
+            model.visible(true)
+            runCurrent()
+            assertEquals(3L, model.state.value.unreadCount)
+            assertEquals(2, model.state.value.cards?.size)
+
+            // readDeck 403 cancels an in-flight summary so a late unread response cannot resurrect
+            // badge.
+            val heldSummary = CompletableDeferred<Long>()
+            service.unreadRead = { heldSummary.await() }
+            model.shown("live")
+            runCurrent()
+            service.cardsRead = { throw ApiFailure.Http(403, null, null, null) }
+            model.load()
+            runCurrent()
+            assertNull(model.state.value.cards)
+            assertTrue(model.state.value.readFailed)
+            assertEquals(0L, model.state.value.unreadCount)
+            val _ = heldSummary.complete(9L)
+            runCurrent()
+            assertEquals(0L, model.state.value.unreadCount)
+
+            // refreshSummary 403 evicts warm cards and cancels an in-flight deck without Snackbar.
+            service.unreadRead = { 2L }
+            service.cardsRead = { cards(suggestion("live"), suggestion("other")) }
+            model.foreground(false)
+            model.foreground(true)
+            runCurrent()
+            val heldDeck = CompletableDeferred<ForYouCards>()
+            service.cardsRead = { heldDeck.await() }
+            model.load()
+            runCurrent()
+            service.unreadRead = { throw ApiFailure.Http(403, null, null, null) }
+            model.selectPage("live", "other")
+            model.shown("other")
+            runCurrent()
+            assertNull(model.state.value.cards)
+            assertTrue(model.state.value.readFailed)
+            assertEquals(0L, model.state.value.unreadCount)
+            assertNull(model.state.value.refreshFailure)
+            val _ = heldDeck.complete(cards(suggestion("stale")))
+            runCurrent()
+            assertNull(model.state.value.cards)
+
+            // Session failure callback observes already-evicted state (cards == null, unreadCount
+            // == 0).
+            service.unreadRead = { 5L }
+            service.cardsRead = { cards(suggestion("live")) }
+            model.foreground(false)
+            model.foreground(true)
+            runCurrent()
+            service.cardsRead = { throw ApiFailure.Http(401, null, null, null) }
+            model.load()
+            runCurrent()
+            val observedAtCallback = checkNotNull(stateAtSessionFailure)
+            assertNull(observedAtCallback.cards)
+            assertTrue(observedAtCallback.readFailed)
+            assertEquals(0L, observedAtCallback.unreadCount)
+        }
+    }
 }

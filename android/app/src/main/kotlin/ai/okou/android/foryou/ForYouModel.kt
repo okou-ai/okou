@@ -179,11 +179,10 @@ internal constructor(
                             throw cancelled
                         } catch (error: Exception) {
                             if (error.isAuthorizationLostFailure()) {
-                                summaryDirty = false
-                                deckDirty = false
-                                mutable.update { it.copy(unreadCount = 0) }
+                                evictAuthorizationLost(error, owner)
+                            } else {
+                                report(error)
                             }
-                            report(error)
                         }
                     } while (summaryDirty && foreground && authorized())
                 } finally {
@@ -272,21 +271,8 @@ internal constructor(
                 }
             }
         if (error != null) {
-            if (error.isAuthorizationLostFailure() && authorized()) {
-                summaryDirty = false
-                deckDirty = false
-                report(error)
-                sourceReads.values.toList().forEach(Job::cancel)
-                sourceReads.clear()
-                mutable.value =
-                    pruneForDeck(emptyList())
-                        .copy(
-                            cards = null,
-                            readFailed = true,
-                            unreadCount = 0,
-                            refreshFailure = null,
-                            initialReadStartedAt = null,
-                        )
+            if (error.isAuthorizationLostFailure()) {
+                evictAuthorizationLost(error, currentCoroutineContext()[Job])
             } else if (canReadDeck() && !deckDirty) {
                 val state = mutable.value
                 mutable.value =
@@ -740,12 +726,38 @@ internal constructor(
         }
     }
 
+    private fun evictAuthorizationLost(error: Exception, callerJob: Job?) {
+        if (!authorized()) return
+        summaryDirty = false
+        deckDirty = false
+        if (summary !== callerJob) {
+            summary?.cancel()
+            summary = null
+        }
+        if (deck !== callerJob) {
+            deck?.cancel()
+            deck = null
+        }
+        sourceReads.values.toList().forEach(Job::cancel)
+        sourceReads.clear()
+        mutable.value =
+            pruneForDeck(emptyList())
+                .copy(
+                    cards = null,
+                    readFailed = true,
+                    unreadCount = 0,
+                    refreshFailure = null,
+                    initialReadStartedAt = null,
+                )
+        report(error)
+    }
+
     private fun report(error: Exception) {
-        if (error.isWorkspaceSessionFailure()) {
+        if (authorized() && error.isWorkspaceSessionFailure()) {
             summaryDirty = false
             deckDirty = false
             mutable.update { it.copy(unreadCount = 0) }
-            if (authorized()) sessionFailure(error)
+            sessionFailure(error)
         }
     }
 

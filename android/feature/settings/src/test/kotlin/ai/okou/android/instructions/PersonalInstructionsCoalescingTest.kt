@@ -82,6 +82,10 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
             runCurrent()
             assertEquals(1, service.reads)
             val _ = held.complete(service.saved)
+            connA.retire()
+            store.detach(identity, connA, owner)
+            connB.retire()
+            store.detach(identity, connB, owner)
         } finally {
             scopeA.cancel()
             scopeB.cancel()
@@ -342,6 +346,10 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
                         assertEquals("Recovered", owner.uiState.value.content)
                         assertEquals(InstructionsPhase.Ready, owner.uiState.value.phase)
                         val _ = held1.complete(service.saved)
+                        conn1.retire()
+                        store.detach(identity, conn1, owner)
+                        conn2.retire()
+                        store.detach(identity, conn2, owner)
                     } finally {
                         scope1.cancel()
                         scope2.cancel()
@@ -453,4 +461,215 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
             assertEquals(expectedSessionFailures, failures.size)
         }
     }
+
+    @Test
+    fun handoffDuringUnrestoredLoadWithFreshStoreCacheStaysInLoadingWithoutReadyFlash() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        val service = Service()
+        val store =
+            PersonalInstructionsDraftStore(
+                ApplicationProvider.getApplicationContext(),
+                temporary.newFolder(),
+                dispatcher,
+                nowMillis = { testScheduler.currentTime },
+            )
+        val storeSeed = ViewModelStore()
+        val storeA = ViewModelStore()
+        val storeB = ViewModelStore()
+        val observed = mutableListOf<PersonalInstructionsState>()
+        val collector = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher())
+        try {
+            fun createIn(owner: ViewModelStore) =
+                ViewModelProvider(
+                    owner,
+                    viewModelFactory {
+                        initializer {
+                            PersonalInstructionsModel(service, store, identity, { true }, {})
+                        }
+                    },
+                )[PersonalInstructionsModel::class.java]
+
+            // Populate store's 10-minute confirmed cache, then detach so the next attach starts
+            // unrestored.
+            val seed = createIn(storeSeed)
+            seed.open()
+            runCurrent()
+            assertEquals(service.saved, store.freshConfirmed(identity))
+            storeSeed.clear()
+            runCurrent()
+
+            val windowA = createIn(storeA)
+            val windowB = createIn(storeB)
+            collector.launch { windowB.uiState.collect { observed += it } }
+
+            // Start windowA.open() (unrestored, suspended before store.load() finishes), queue
+            // windowB,
+            // then retire windowA before store.load() runs.
+            val heldRead = service.holdRead()
+            windowA.open()
+            val startedAt = checkNotNull(windowA.state.initialReadStartedAt)
+            windowB.open()
+            windowB.refresh()
+            observed.clear()
+
+            storeA.clear()
+            assertEquals(InstructionsRequest.Reading, windowB.state.request)
+            assertEquals(InstructionsPhase.Loading, windowB.state.phase)
+            assertSame(startedAt, windowB.state.initialReadStartedAt)
+            assertTrue(
+                "Unexpected Ready or Failed flash before store.load(): $observed",
+                observed.none {
+                    it.phase == InstructionsPhase.Ready || it.phase == InstructionsPhase.Failed
+                },
+            )
+
+            runCurrent()
+            assertEquals(InstructionsRequest.Refreshing, windowB.state.request)
+            assertEquals(service.saved, windowB.state.saved)
+            val _ = heldRead.complete(service.saved.copy(content = "Fresh v2", version = "v2"))
+            runCurrent()
+            assertEquals("Fresh v2", windowB.state.content)
+            assertEquals(InstructionsPhase.Ready, windowB.state.phase)
+        } finally {
+            collector.cancel()
+            try {
+                storeSeed.clear()
+                storeA.clear()
+                storeB.clear()
+                runCurrent()
+            } finally {
+                withContext(NonCancellable) { store.close() }
+                Dispatchers.resetMain()
+            }
+        }
+    }
+
+    @Test
+    fun siblingRefreshDuringRetryBackoffKeepsThreeAttemptBudgetAndStillHandsOffOnInterrupt() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            Dispatchers.setMain(dispatcher)
+            val service = Service()
+            val store =
+                PersonalInstructionsDraftStore(
+                    ApplicationProvider.getApplicationContext(),
+                    temporary.newFolder(),
+                    dispatcher,
+                    nowMillis = { testScheduler.currentTime },
+                )
+            val storeA = ViewModelStore()
+            val storeB = ViewModelStore()
+            val storeC = ViewModelStore()
+            val observed = mutableListOf<PersonalInstructionsState>()
+            val collector = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher())
+            try {
+                fun createIn(owner: ViewModelStore) =
+                    ViewModelProvider(
+                        owner,
+                        viewModelFactory {
+                            initializer {
+                                PersonalInstructionsModel(service, store, identity, { true }, {})
+                            }
+                        },
+                    )[PersonalInstructionsModel::class.java]
+
+                val windowA = createIn(storeA)
+                val windowB = createIn(storeB)
+                windowA.open()
+                windowB.open()
+                runCurrent()
+
+                // 1) Sibling refresh during retry backoff keeps bounded retry capped at 3 attempts.
+                service.reads = 0
+                service.read = { throw httpError(503) }
+                windowA.refresh()
+                runCurrent()
+                assertEquals(1, service.reads)
+                testScheduler.advanceTimeBy(1_000)
+                runCurrent()
+                windowB.refresh()
+                testScheduler.advanceTimeBy(5_000)
+                runCurrent()
+                assertEquals(3, service.reads)
+                assertEquals(InstructionsRead.RefreshFailed, windowB.state.read)
+                assertNotNull(windowB.state.refreshFailure)
+
+                // 2) Sibling refresh during retry backoff avoids duplicate read when attempt 2
+                // succeeds.
+                service.reads = 0
+                service.read = {
+                    if (service.reads == 1) throw httpError(503)
+                    else service.saved.copy(content = "Attempt 2 fresh", version = "v2")
+                }
+                windowA.refresh()
+                runCurrent()
+                assertEquals(1, service.reads)
+                testScheduler.advanceTimeBy(1_000)
+                runCurrent()
+                windowB.refresh()
+                testScheduler.advanceTimeBy(2_000)
+                runCurrent()
+                assertEquals(2, service.reads)
+                assertEquals("Attempt 2 fresh", windowB.state.content)
+                assertEquals(InstructionsRequest.None, windowB.state.request)
+
+                // 3) Sibling refresh absorbed into attempt 2 still hands off cleanly if windowA
+                // detaches mid-attempt 2.
+                val windowC = createIn(storeC)
+                windowC.open()
+                runCurrent()
+                collector.launch { windowC.uiState.collect { observed += it } }
+                val heldAttempt2 = CompletableDeferred<PersonalInstructions>()
+                val heldHandoff = CompletableDeferred<PersonalInstructions>()
+                service.reads = 0
+                service.read = {
+                    when (service.reads) {
+                        1 -> throw httpError(503)
+                        2 -> heldAttempt2.await()
+                        else -> heldHandoff.await()
+                    }
+                }
+                windowA.refresh()
+                runCurrent()
+                assertEquals(1, service.reads)
+                testScheduler.advanceTimeBy(1_000)
+                runCurrent()
+                windowC.refresh()
+                testScheduler.advanceTimeBy(2_000)
+                runCurrent()
+                assertEquals(2, service.reads)
+
+                observed.clear()
+                storeA.clear()
+                runCurrent()
+                assertEquals(3, service.reads)
+                assertEquals(InstructionsRequest.Refreshing, windowC.state.request)
+                assertTrue(
+                    "Unexpected Failed flash on absorbed handoff: $observed",
+                    observed.none {
+                        it.read == InstructionsRead.Failed || it.request == InstructionsRequest.None
+                    },
+                )
+                val _ =
+                    heldHandoff.complete(
+                        service.saved.copy(content = "Handed off v3", version = "v3"),
+                    )
+                runCurrent()
+                assertEquals("Handed off v3", windowC.state.content)
+                assertEquals(InstructionsPhase.Ready, windowC.state.phase)
+                val _ = heldAttempt2.complete(service.saved)
+            } finally {
+                collector.cancel()
+                try {
+                    storeA.clear()
+                    storeB.clear()
+                    storeC.clear()
+                    runCurrent()
+                } finally {
+                    withContext(NonCancellable) { store.close() }
+                    Dispatchers.resetMain()
+                }
+            }
+        }
 }
