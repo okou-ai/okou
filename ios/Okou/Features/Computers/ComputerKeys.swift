@@ -102,13 +102,6 @@ struct ComputerKeys: View {
               .padding(.bottom, OkouSpace.xs)
           }
         }
-        .overlay(alignment: .topTrailing) {
-          if locked {
-            OkouIcon("lock", size: OkouIconSize.runningIndicator)
-              .foregroundStyle(OkouColor.primaryForeground)
-              .padding(.trailing, OkouSpace.xs).padding(.top, OkouSpace.two)
-          }
-        }
     }
     .accessibilityLabel(Text(verbatim: key.name))
     .accessibilityValue(value)
@@ -116,6 +109,15 @@ struct ComputerKeys: View {
     .accessibilityActions {
       if !locked {
         Button(computerText("Lock modifier")) { keys.lock(key) }
+      }
+    }
+    // Keep the badge separate from the accessible, tappable key.
+    .overlay(alignment: .topTrailing) {
+      if locked {
+        OkouIcon("lock", size: OkouIconSize.runningBadge)
+          .foregroundStyle(OkouColor.primaryForeground)
+          .padding(.trailing, OkouSpace.xs).padding(.top, OkouSpace.two)
+          .allowsHitTesting(false)
       }
     }
   }
