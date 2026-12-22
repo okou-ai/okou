@@ -72,6 +72,7 @@ internal data class ConversationShareLink(
 
 internal data class ConversationShareState(
     val rows: List<ConversationMessage> = emptyList(),
+    val inlineOptionsIds: Set<String> = emptySet(),
     val selected: Set<String> = emptySet(),
     val panel: ConversationSharePanel? = null,
     val audience: ConversationShareVisibilityAudience = ConversationShareVisibilityAudience.PRIVATE,
@@ -79,6 +80,13 @@ internal data class ConversationShareState(
     val problem: ConversationShareProblem? = null,
     val link: ConversationShareLink? = null,
 ) {
+    fun hasIncompletePreview(chatFormsEnabled: Boolean): Boolean = rows.any { row ->
+        val message = row.message
+        message.id in selected &&
+            (message.hasIncompleteSharePreview() ||
+                (chatFormsEnabled && message.id in inlineOptionsIds))
+    }
+
     val outcomeUnconfirmed: Boolean
         get() = problem == ConversationShareProblem.Unconfirmed
 
@@ -139,6 +147,14 @@ internal fun List<ConversationMessage>.sharedAttachmentNames(): Map<String, Stri
 }
 
 internal fun HistoryMessage.hasIncompleteSharePreview(): Boolean = blocks.needsPreviewWarning()
+
+// Preview shows a single choice, but a link can include the entire original message.
+private fun HistoryMessage.hasInlineOptions(): Boolean =
+    role == HistoryRole.Assistant &&
+        blocks.any { block ->
+            block.kind == HistoryBlockKind.Text &&
+                hasOptionsFence(block.text) { parseOptionsFencePayload(it) != null }
+        }
 
 private fun List<HistoryBlock>.needsPreviewWarning(): Boolean = indices.any { index ->
     val block = this[index]
@@ -230,15 +246,19 @@ internal class ConversationShareVisit(
     fun prepare() {
         val current = history()
         launch(ConversationShareProgress.Preparing) {
-            val rows =
+            val (rows, inlineOptionsIds) =
                 withContext(Dispatchers.Default) {
-                    current?.let { conversationShareRows(it, replyId) }.orEmpty()
+                    val rows = current?.let { conversationShareRows(it, replyId) }.orEmpty()
+                    rows to
+                        rows.mapNotNullTo(mutableSetOf()) { row ->
+                            row.message.id.takeIf { row.message.hasInlineOptions() }
+                        }
                 }
+            val prepared = mutable.value.copy(rows = rows, inlineOptionsIds = inlineOptionsIds)
             mutable.value =
-                if (replyId == null) mutable.value.copy(rows = rows)
+                if (replyId == null) prepared
                 else
-                    mutable.value.copy(
-                        rows = rows,
+                    prepared.copy(
                         selected = rows.mapTo(linkedSetOf()) { it.message.id },
                         panel = ConversationSharePanel.Review,
                         problem =

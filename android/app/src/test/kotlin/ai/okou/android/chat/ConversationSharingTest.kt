@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ConversationShareCreated
 import ai.okou.android.api.generated.ConversationShareVisibility
@@ -22,6 +23,55 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConversationSharingTest {
+    @Test
+    fun inlineOptionsWarnOnlyForSelectedCardsAndKeepTheOriginalShareRequest() = runTest {
+        val prompt = message(1, HistoryRole.User, PlanOptionsFence)
+        val text = "Before\n$PlanOptionsFence\nAfter\n$PlanOptionsFence"
+        val reply = message(2, HistoryRole.Assistant, text)
+        val history = transcript(prompt, reply)
+        val service = ShareService()
+        val picker = createVisit(service) { history }
+        picker.prepare()
+        val _ = picker.settled()
+        picker.toggle(prompt.id)
+        assertFalse(picker.state.value.hasIncompletePreview(chatFormsEnabled = true))
+        picker.toggle(reply.id)
+        picker.review()
+        assertTrue(picker.state.value.hasIncompletePreview(chatFormsEnabled = true))
+        assertFalse(picker.state.value.hasIncompletePreview(chatFormsEnabled = false))
+        picker.create()
+        assertEquals(ConversationSharePanel.Link, picker.settled().panel)
+        assertEquals(listOf(prompt.id, reply.id), service.attempts.single().eventIds)
+
+        val direct = createVisit(service, replyId = reply.id) { history }
+        direct.prepare()
+        assertTrue(direct.settled().hasIncompletePreview(chatFormsEnabled = true))
+    }
+
+    @Test
+    fun literalOptionsExamplesDoNotTriggerThePreviewWarning() = runTest {
+        val examples =
+            listOf(
+                "````markdown\n$PlanOptionsFence\n````",
+                PlanOptionsFence.prependIndent("> "),
+                "```okou-options\n{}\n```",
+                PlanOptionsFence.removeSuffix("```"),
+            )
+        val reply =
+            message(2, HistoryRole.Assistant)
+                .copy(
+                    blocks = examples.map { HistoryBlock(HistoryBlockKind.Text, it) },
+                )
+        val visit =
+            createVisit(ShareService(), replyId = reply.id) {
+                transcript(message(1, HistoryRole.User), reply)
+            }
+        visit.prepare()
+        val preview = visit.settled()
+        assertTrue(reply.id in preview.selected)
+        assertFalse(preview.hasIncompletePreview(chatFormsEnabled = true))
+    }
+
     @Test
     fun shareReplyIncludesTheSavedWorkflowButThePickerCanShareOnlyTheCard() = runTest {
         val question = message(1, HistoryRole.User)
@@ -344,7 +394,7 @@ class ConversationSharingTest {
         history: () -> HistoryTranscript?,
     ) =
         ConversationShareVisit(
-            "chat",
+            CHAT_PERSONAL,
             service,
             this,
             history,
@@ -372,12 +422,12 @@ class ConversationSharingTest {
     private fun transcript(vararg messages: HistoryMessage) =
         HistoryTranscript(messages.toList(), HistoryExecution.Completed, workSteps = 0)
 
-    private fun message(sequence: Long, role: HistoryRole) =
+    private fun message(sequence: Long, role: HistoryRole, text: String = "Message $sequence") =
         HistoryMessage(
             sequence.toString(),
             "run",
             role,
-            listOf(HistoryBlock(HistoryBlockKind.Text, "Message $sequence")),
+            listOf(HistoryBlock(HistoryBlockKind.Text, text)),
             sourceSeqId = sequence,
         )
 

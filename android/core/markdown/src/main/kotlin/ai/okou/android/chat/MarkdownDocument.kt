@@ -51,6 +51,7 @@ class MarkdownParseHooks(
     val classifyAction: ((destination: String, inTable: Boolean) -> Any?)? = null,
     val standaloneParagraphAction: ((destination: String) -> Any?)? = null,
     val resolveInlineImage: ((String) -> String?)? = null,
+    val linkLabelsOnly: Boolean = false,
     val optionsFence: ((json: String, index: Int) -> MarkdownContent?)? = null,
 ) {
     internal val hasActions: Boolean
@@ -624,6 +625,16 @@ private fun Node.matchedReadingBlock(path: String, range: IntRange): Pair<String
 
 // Only direct children of the reply count toward an Options receipt's occurrence index.
 fun FencedCodeBlock.isOptionsFence() = parent is Document && info?.trim() == "okou-options"
+
+fun hasOptionsFence(source: String, valid: (String) -> Boolean): Boolean =
+    ("~~~" in source || "```" in source) &&
+        ("options" in source || "&#" in source) &&
+        parseHistoryMarkdownDocument(source).children().any {
+            it is FencedCodeBlock &&
+                it.isOptionsFence() &&
+                it.closingFenceLength != null &&
+                valid(it.literal)
+        }
 
 fun markdownBlocks(
     source: String,
@@ -1244,6 +1255,10 @@ private fun renderMarkdownNode(
             }
 
             override fun visit(node: Link) {
+                if (parseHooks?.linkLabelsOnly == true) {
+                    visitChildren(node)
+                    return
+                }
                 val start = length
                 val imageCount = images?.size ?: 0
                 val copyCount = copiedImages
@@ -1369,6 +1384,10 @@ private fun renderMarkdownNode(
             }
 
             override fun visit(node: Image) {
+                if (parseHooks?.linkLabelsOnly == true) {
+                    visitChildren(node)
+                    return
+                }
                 val outer =
                     generateSequence(node.parent) { it.parent }
                         .filterIsInstance<Link>()

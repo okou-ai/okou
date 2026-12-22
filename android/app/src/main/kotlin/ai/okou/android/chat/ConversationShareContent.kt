@@ -364,10 +364,10 @@ internal fun ConversationShareSheet(
             state.rows.filter { it.message.id in state.selected }
         }
     val previewWarning =
-        remember(panel, selected) {
+        remember(panel, state.rows, state.selected, state.inlineOptionsIds, chatFormsEnabled) {
             R.string.conversation_share_incomplete.takeIf {
                 panel == ConversationSharePanel.Review &&
-                    selected.any { row -> row.message.hasIncompleteSharePreview() }
+                    state.hasIncompletePreview(chatFormsEnabled)
             }
         }
     val inputMode = LocalInputModeManager.current
