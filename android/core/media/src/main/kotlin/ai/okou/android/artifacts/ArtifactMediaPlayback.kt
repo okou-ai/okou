@@ -436,7 +436,8 @@ fun rememberArtifactMediaPlayer(
         durationMs = passiveFrame?.durationMs ?: durationMs,
         playbackSpeed = speed,
         muted = isMuted,
-        hasAudioTrack = passiveFrame?.hasAudioTrack ?: hasAudioTrack,
+        // A swipe can start while tracks are still unknown and finish after they resolve.
+        hasAudioTrack = if (passiveFrame != null) passiveFrame.hasAudioTrack else hasAudioTrack,
         requestPlay = {
             if (
                 playbackActive &&

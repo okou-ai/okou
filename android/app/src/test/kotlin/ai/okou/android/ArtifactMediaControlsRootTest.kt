@@ -302,6 +302,34 @@ internal class ArtifactMediaControlsRootTest : ComposeRuleFixture {
     }
 
     @Test
+    fun silentVideoKeepsItsMuteIconUntilTheSwipeIsCancelled() {
+        val players = FakeMediaPlayerRegistry(autoReady = false, hasAudioTrack = false)
+        app.mediaPlayerFactory = players.factory()
+        val paging = mutableStateOf(false)
+        val source = videoSource("https://cdn.example.test/silent-loop.mp4", "video:silent")
+        setMediaContent {
+            VideoViewerPage(
+                source = source,
+                description = "Silent loop",
+                modifier = Modifier.size(360.dp, 640.dp),
+                active = true,
+                paging = paging.value,
+                autoPlay = false,
+            )
+        }
+        val player = playAndAwaitPlayer(players)
+        val mute = desc(string(MediaR.string.artifact_mute))
+        mute.assertIsEnabled()
+        compose.runOnIdle { paging.value = true }
+        mute.assertIsNotEnabled()
+        compose.runOnIdle { player.emitReady() }
+        mute.assertIsDisplayed().assertIsNotEnabled()
+
+        compose.runOnIdle { paging.value = false }
+        desc(string(MediaR.string.artifact_no_audio_track)).assertIsDisplayed().assertIsNotEnabled()
+    }
+
+    @Test
     fun mixedPagerPreservesSpeedAndMutePerItemAcrossPlayerRecreationWithoutCrossItemLeak() {
         val players = FakeMediaPlayerRegistry()
         app.mediaPlayerFactory = players.factory()

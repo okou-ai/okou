@@ -86,6 +86,7 @@ access revocation) and the
   - *Mute:* A standard `IconButton` toggles player-level mute without changing
     system volume. When resolved tracks have no audio track, keep the button in
     place as a disabled `volume_off` control announcing `No audio track`.
+    If tracks resolve during a swipe, update the icon when the page settles.
   - *Responsive layout:* Single-row bar when width leaves `>= 160dp` for the
     progress slider; two-row bar on portrait phones (full-width slider above
     controls); dedicated time row below controls on narrow/large-font layouts
