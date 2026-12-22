@@ -64,7 +64,13 @@ function newestFirst(keys: {
   readonly chatThreadId: AnyPgColumn;
   readonly seqId: AnyPgColumn;
 }) {
-  return [desc(keys.createdAt), desc(keys.chatThreadId), desc(keys.seqId)];
+  // Match chat_event_search_messages_user_org_created_idx so an ordered
+  // scan can stop as soon as it has enough visible messages.
+  return [
+    sql`${desc(keys.createdAt)} NULLS LAST`,
+    desc(keys.chatThreadId),
+    desc(keys.seqId),
+  ];
 }
 
 function chatSearchKeys(args: ChatSearchInput, tsquery: string) {
