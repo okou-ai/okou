@@ -564,7 +564,6 @@ function recordAxiomRequest(
         axiomRequestLogEvent(context, timing.startedAt),
       ]);
     }
-    // Only the foreground event counts toward request RED.
     const { tasks, failureCount } = lifecycle;
     const lifecycleTimeMs = Math.max(
       0,
@@ -698,8 +697,7 @@ export function createAppWithRoutes({
     await observeWaitUntilLifecycle(
       async () => {
         const result = await settleIncludingAbort(next);
-        // Like existing request RED, this marks handler return, not the end
-        // of a streamed response body or its delivery to the client.
+        // Measure handler return separately from stream delivery and background work.
         timing.requestTimeMs = Math.max(0, now() - timing.startedAt);
         timing.foregroundTimeMs = Math.max(
           0,
@@ -709,9 +707,12 @@ export function createAppWithRoutes({
         if (!result.ok) {
           throw result.error;
         }
-        const flush = recordAxiomRequest(c, timing);
-        if (flush) {
-          waitUntil("flush_request_log", flush);
+        // Workers emit an invocation log even when the handler fails.
+        if (!currentRequestRuntime()) {
+          const flush = recordAxiomRequest(c, timing);
+          if (flush) {
+            waitUntil("flush_request_log", flush);
+          }
         }
       },
       (task) => {
