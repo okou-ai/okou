@@ -224,7 +224,7 @@ export const integrationsDiscordRoutes: readonly RouteEntry[] = [
   {
     route: integrationsDiscordContract.installLink,
     handler: authRoute(
-      { ...discordAuth, requiredCapability: "discord:read" },
+      { ...discordAuth, agentAccess: true },
       createDiscordInstallLink$,
     ),
   },

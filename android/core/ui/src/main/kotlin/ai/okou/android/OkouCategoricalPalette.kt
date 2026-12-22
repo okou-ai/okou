@@ -2,6 +2,7 @@ package ai.okou.android
 
 import androidx.compose.material3.ColorScheme
 import androidx.compose.ui.graphics.Color
+import kotlin.math.abs
 
 /**
  * Shared 12-color categorical palette registered in `android/design/shared/foundations.md`.
@@ -48,6 +49,16 @@ object OkouCategoricalPalette {
     fun colorForIndex(index: Int, dark: Boolean): Color {
         val palette = if (dark) this.dark else light
         return palette[Math.floorMod(index, palette.size)]
+    }
+
+    /** FNV-1a over UTF-16 code units, preserving the connector monogram colors. */
+    fun monogramColor(id: String, dark: Boolean): Color {
+        var hash = 0x811c9dc5.toInt()
+        for (char in id) {
+            hash = (hash xor char.code) * 0x01000193
+        }
+        val magnitude = if (id.isEmpty()) 0x811c9dc5L else abs(hash.toLong())
+        return colorForIndex((magnitude % size).toInt(), dark)
     }
 
     fun foregroundColor(dark: Boolean, colorScheme: ColorScheme): Color =

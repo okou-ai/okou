@@ -58,7 +58,7 @@ const artifactUnavailable = () => {
 const chatReadAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "chat-event:read",
+  agentAccess: true,
 } as const;
 
 const withPrivateHeaders = <T>(handler: Command<Promise<T>, [AbortSignal]>) => {
@@ -475,24 +475,10 @@ const read$ = command(async ({ get, set }, signal: AbortSignal) => {
     : published;
 });
 
-const authorizedRead$ = authRoute(
-  { requiredCapability: "artifact:read" },
-  read$,
-);
+const authorizedRead$ = authRoute({ agentAccess: true }, read$);
 
 const authorizedResolve$ = authRoute({}, resolve$);
-const authorizedFileResolve$ = authRoute(
-  { requiredCapability: "file:read" },
-  resolve$,
-);
-const authorizedHostedResolve$ = authRoute(
-  { requiredCapability: "host:read" },
-  resolve$,
-);
-const authorizedArtifactResolve$ = authRoute(
-  { requiredCapability: "artifact:read" },
-  resolve$,
-);
+const authorizedTypedResolve$ = authRoute({ agentAccess: true }, resolve$);
 
 export const artifactReferenceRoutes: readonly RouteEntry[] = [
   {
@@ -591,13 +577,7 @@ export const artifactReferenceRoutes: readonly RouteEntry[] = [
           }
         }
         return await set(
-          kind === "file"
-            ? authorizedFileResolve$
-            : kind === "html"
-              ? authorizedHostedResolve$
-              : kind === "artifact" || kind === "editable-file"
-                ? authorizedArtifactResolve$
-                : authorizedResolve$,
+          kind === undefined ? authorizedResolve$ : authorizedTypedResolve$,
           signal,
         );
       }),

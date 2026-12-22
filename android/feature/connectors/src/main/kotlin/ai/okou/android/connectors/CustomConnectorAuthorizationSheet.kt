@@ -132,7 +132,7 @@ internal fun rememberCustomConnectorAuthorizationSheetSpec(
         }
     val title =
         stringResource(
-            UiR.string.artifact_metadata,
+            UiR.string.okou_metadata,
             stringResource(actionLabel),
             connector.displayName,
         )
@@ -440,8 +440,8 @@ private fun BasicAuthHelperSection(
     readOnly: Boolean,
 ) {
     val expanded = draft.expanded
-    val expandedLabel = stringResource(R.string.connector_permissions_expanded)
-    val collapsedLabel = stringResource(R.string.connector_permissions_collapsed)
+    val expandedLabel = stringResource(UiR.string.okou_expanded)
+    val collapsedLabel = stringResource(UiR.string.okou_collapsed)
     val usernameInvalid = draft.username.text.contains(':')
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         ConversationTextAction(

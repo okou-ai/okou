@@ -1,6 +1,7 @@
 import { auditEventsContract } from "@okouai/api-contracts/contracts/audit-events";
 import {
   chatSearchContract,
+  chatThreadDraftContract,
   chatThreadSnapshotArchiveSchema,
   chatThreadMetadataContract,
   chatThreadUsageContract,
@@ -51,10 +52,7 @@ import {
   parseElicitationActionUrlParts,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
 import { SUPPORTED_CONNECTOR_CATALOG_SCHEMA_VERSION } from "@okouai/connectors/connector-catalog/artifacts/artifacts";
-import {
-  AUTO_RUN_PROVIDER,
-  PROACTIVE_USAGE_PRICING_PROVIDER,
-} from "@okouai/core/auto-run-model";
+import { AUTO_RUN_PROVIDER } from "@okouai/core/auto-run-model";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { createStore } from "ccstate";
 import { escapeUTF8 } from "entities";
@@ -597,6 +595,32 @@ describe("chat event snapshots", () => {
     await archive();
     const published = await accept(snapshot(), [200]);
     expect(published.body.lastEventId).toBe(rows.at(-1)?.id);
+    expect(published.body.lastSeqId).toBe(rows.at(-1)?.seqId);
+
+    const expired = await accept(
+      events(owner).rows({
+        headers,
+        params: { threadId },
+        query: { sinceSeqId: 0 },
+      }),
+      [410],
+    );
+    expect(expired.body.error.code).toBe("CHAT_EVENTS_EXPIRED");
+
+    const nextId = randomUUID();
+    await sendAuto(owner, {
+      threadId,
+      prompt: "After the snapshot",
+      clientEventId: nextId,
+      model: null,
+    });
+    await flushWaitUntilForTest();
+    const tail = await chat.listThreadEventRows(
+      owner,
+      threadId,
+      published.body,
+    );
+    expect(tail[0]).toMatchObject({ id: nextId, eventType: "input.prompt" });
 
     // A missing ID forces an archive read. UUID casing must work as it does in SQL.
     const created = await accept(
@@ -4808,12 +4832,16 @@ describe("proactive billing", () => {
         memberUsage: [],
       });
 
-      // 1. Sandbox JWT carries @preset/okou-proactive
+      // The Runner and the billing claims must agree on the proactive preset.
+      expect(claimed.piModelConfig).toMatchObject({
+        provider: "openrouter",
+        model: "@preset/okou-proactive",
+      });
       const claims = sandboxBillingClaimsSchema.parse(
         decodeSandboxClaims(claimed.sandboxToken),
       );
       expect(claims.modelBillable).toBeTruthy();
-      expect(claims.modelUsageProvider).toBe(PROACTIVE_USAGE_PRICING_PROVIDER);
+      expect(claims.modelUsageProvider).toBe("@preset/okou-proactive");
 
       // 2. At 0 credits, managed built-in OpenRouter model auth succeeds
       const managedSecret = MODEL_PROVIDER_TYPES[AUTO_RUN_PROVIDER].secretName;
@@ -5107,6 +5135,22 @@ describe("Morning Brief dispatch", () => {
         title: "Draft",
         model: null,
       });
+      const drafts = setupApp({ context, routes: chatThreadRoutes })(
+        chatThreadDraftContract,
+      );
+      await accept(
+        drafts.saveComposer({
+          headers,
+          params: { id: added.id },
+          body: {
+            draftUserMessage: {
+              version: 1,
+              parts: [{ type: "text", text: "Continue writing" }],
+            },
+          },
+        }),
+        [204],
+      );
       await chats.renameThread(actor, added.id, "Updated");
       await chats.requestSetThreadArchived(actor, added.id, true, [204]);
       await expect(compact()).resolves.toMatchObject({ scopes: 0 });
@@ -5142,6 +5186,11 @@ describe("Morning Brief dispatch", () => {
           id: added.id,
           title: "Updated",
           archived: true,
+          hasDraft: true,
+          renamedAt: expect.stringMatching(/\.\d{3}Z$/u),
+          sortAt: expect.stringMatching(/\.\d{3}Z$/u),
+          computerUseHostId: null,
+          cloudBrowserEnabled: true,
         }),
       );
       await chats.requestThreadEvents(
@@ -5439,6 +5488,7 @@ describe("Nightly Learning", () => {
         throw new Error("Expected the member's hidden Learning thread");
       }
       const run = await takeRun(learning.chatThreadId);
+      expect(run.piModelConfig?.model).toBe("@preset/okou-proactive");
       const content =
         "You often ask who will read a report before choosing the format. I'll start there next time.";
       const auth = { authorization: `Bearer ${run.sandboxToken}` };

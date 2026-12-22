@@ -55,7 +55,7 @@ const savedBuiltinSlugs$ = builtinConnectorAccountSlugs(
 export const connectorCatalogAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "connector:read",
+  agentAccess: true,
 } as const;
 
 function connectorCatalogNotFound() {

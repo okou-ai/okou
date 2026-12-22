@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.api.parseHttpsUrl
 import ai.okou.android.chat.ConversationLink
 import ai.okou.android.chat.conversationLink
 import android.graphics.Bitmap
@@ -162,7 +163,7 @@ class MessageArtifactResolutionTest {
         with(svc) {
             val r2 =
                 checkNotNull(
-                    artifactHttpsUrl(
+                    parseHttpsUrl(
                         "https://bucket.r2.cloudflarestorage.com/photo.png?X-Amz-Signature=example",
                     ),
                 )
@@ -639,7 +640,7 @@ class MessageArtifactResolutionTest {
                     assertEquals(
                         "$raw @ $w",
                         expected,
-                        checkNotNull(artifactHttpsUrl(raw))
+                        checkNotNull(parseHttpsUrl(raw))
                             .inlineThumbnail(w, "image/png")
                             ?.toString(),
                     )

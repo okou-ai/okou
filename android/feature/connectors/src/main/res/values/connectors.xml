@@ -26,12 +26,9 @@
     <string name="connector_permissions_other_endpoints">Other endpoints</string>
     <string name="connector_permissions_other_endpoints_copy">Requests that don’t match a listed permission.</string>
     <string name="connector_permissions_all">All permissions</string>
-    <string name="connector_permissions_ask">Ask each time</string>
     <string name="connector_permissions_allowed">Allowed</string>
     <string name="connector_permissions_denied">Denied</string>
     <string name="connector_permissions_mixed">Mixed</string>
-    <string name="connector_permissions_expanded">Expanded</string>
-    <string name="connector_permissions_collapsed">Collapsed</string>
     <string name="connector_permissions_group_actions">Change policies for %1$s</string>
     <string name="connector_permissions_reset">Reset to defaults</string>
     <string name="connector_permissions_apply">Apply</string>
@@ -125,11 +122,6 @@
     </plurals>
     <string name="connector_access_scope">Access policies apply to all your chats in this workspace.</string>
     <string name="connector_access_policy">Access policy</string>
-    <string name="connector_access_timed">Allowed · %1$s remaining</string>
-    <string name="connector_access_allow_always">Allow always</string>
-    <string name="connector_access_allow_hour">Allow for 1 hour</string>
-    <string name="connector_access_allow_day">Allow for 24 hours</string>
-    <string name="connector_access_allow_week">Allow for 7 days</string>
     <string name="chat_connector_save_failed">Couldn’t confirm the access policy change.</string>
     <string name="connector_device_denied">The provider denied authorization.</string>
     <string name="connector_device_expired">The device code expired. Start authorization again.</string>

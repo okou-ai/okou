@@ -15,10 +15,9 @@ import type { RouteEntry } from "../route-entry";
 
 function editorRoute<T>(
   handler: Command<T, [ArtifactEditorIdentity, AbortSignal]>,
-  capability: "artifact:read" | "artifact:write",
 ) {
   return authRoute(
-    { requiredCapability: capability },
+    { agentAccess: true },
     command(({ get, set }, signal: AbortSignal) => {
       set(setResHeader$, "Cache-Control", "private, no-store");
       set(setResHeader$, "Referrer-Policy", "no-referrer");
@@ -52,7 +51,6 @@ export const artifactContentEditRoutes: readonly RouteEntry[] = [
           );
         },
       ),
-      "artifact:read",
     ),
   },
   {
@@ -82,7 +80,6 @@ export const artifactContentEditRoutes: readonly RouteEntry[] = [
             : body.response;
         },
       ),
-      "artifact:write",
     ),
   },
   {
@@ -106,13 +103,12 @@ export const artifactContentEditRoutes: readonly RouteEntry[] = [
           );
         },
       ),
-      "artifact:write",
     ),
   },
   {
     route: artifactAccessContract.visitEditorLink,
     handler: authRoute(
-      { requireOrganization: true, requiredCapability: "artifact:read" },
+      { requireOrganization: true, agentAccess: true },
       command(async ({ get, set }, signal: AbortSignal) => {
         const { artifactId } = get(
           pathParamsOf(artifactAccessContract.visitEditorLink),

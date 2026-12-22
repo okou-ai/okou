@@ -47,7 +47,7 @@ const computerUseAuthOptions = {
 
 const computerUseHostListAuthOptions = {
   ...computerUseAuthOptions,
-  requiredCapability: "computer-use:write",
+  agentAccess: "computer-use:write",
 } as const;
 
 export const computerUseRoutes: readonly RouteEntry[] = [

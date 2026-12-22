@@ -57,6 +57,10 @@ export const mailReviewDraftSchema = object({
   accessStatus: zEnum(["ready", "reconnect"]).optional(),
   status: mailDraftStatusSchema,
   detailAvailable: boolean(),
+  // A Gmail review can require a separate read approval. Pending trash
+  // remains unavailable until Google confirms the single-message move.
+  gmailReview: zEnum(["ready", "approval", "trashing", "trashed"]).optional(),
+  gmailMessageId: string().optional(),
   /** Present only after a sent email bounced for at least one recipient. */
   bounces: array(mailBounceSchema).optional(),
 });

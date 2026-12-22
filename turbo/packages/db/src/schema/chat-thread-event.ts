@@ -74,7 +74,7 @@ export const chatThreadEvents = pgTable(
     muted: boolean("muted"),
     /** Omitted for events that leave the owner's draft indicator unchanged. */
     hasDraft: boolean("has_draft"),
-    /** NULL leaves visibility unchanged; sort_touched carries policy updates. */
+    /** New events carry visibility only at creation. Older events can include policy updates. */
     hidden: boolean("hidden"),
     selectedModel: varchar("selected_model", { length: 255 }),
     /** Full map for created events. */

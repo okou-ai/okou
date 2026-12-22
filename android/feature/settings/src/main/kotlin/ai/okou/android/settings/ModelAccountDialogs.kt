@@ -95,7 +95,7 @@ internal fun ConnectModelAccountRow(
     connect: () -> Unit,
 ) {
     val label = stringResource(R.string.settings_account_connect)
-    val description = stringResource(UiR.string.artifact_metadata, label, provider)
+    val description = stringResource(UiR.string.okou_metadata, label, provider)
     val limitMessage =
         if (atLimit) {
             stringResource(

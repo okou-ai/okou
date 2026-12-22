@@ -85,7 +85,7 @@ export const billingStatusRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "billing:read",
+        agentAccess: true,
       },
       getBillingStatusInner$,
     ),

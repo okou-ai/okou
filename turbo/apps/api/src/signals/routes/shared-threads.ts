@@ -33,7 +33,7 @@ const createSharedThreadHandler = (
     | typeof sharedThreadVisibilityContract.create,
 ) => {
   return authRoute(
-    sharedThreadAuth("chat-event:read"),
+    sharedThreadAuth,
     command(async ({ get, set }, signal: AbortSignal) => {
       const parsed = await get(bodyResultOf(route));
       signal.throwIfAborted();
@@ -48,15 +48,11 @@ const createSharedThreadHandler = (
   );
 };
 
-const sharedThreadAuth = (
-  requiredCapability: "chat-event:read" | "chat-thread:write",
-) => {
-  return {
-    requireOrganization: true,
-    missingOrganizationStatus: 401 as const,
-    requiredCapability,
-  };
-};
+const sharedThreadAuth = {
+  requireOrganization: true,
+  missingOrganizationStatus: 401,
+  agentAccess: true,
+} as const;
 
 const createSharedThreadResponse$ = command(
   async (
@@ -79,9 +75,6 @@ const createSharedThreadResponse$ = command(
         eventIds: body.eventIds,
         ...(body.audience === undefined ? {} : { audience: body.audience }),
         ...(body.id === undefined ? {} : { id: body.id }),
-        canReadAttachments:
-          auth.tokenType !== "agent" ||
-          auth.capabilities?.includes("file:read") === true,
       },
       signal,
     );
@@ -112,17 +105,6 @@ const createSharedThreadResponse$ = command(
           },
         };
       }
-      case "attachments-forbidden": {
-        return {
-          status: 403 as const,
-          body: {
-            error: {
-              message: "Sharing attachments requires file:read capability",
-              code: "FORBIDDEN" as const,
-            },
-          },
-        };
-      }
       case "artifact-unavailable": {
         return badRequestMessage(
           "A selected artifact or hosted dependency is unavailable for sharing",
@@ -143,11 +125,7 @@ const getSharedThread$ = command(async ({ get, set }, signal: AbortSignal) => {
   set(setResHeader$, "Cache-Control", "no-store");
   const auth =
     get(authorization$) || get(cookie$)
-      ? await set(
-          requiredAuthContext$,
-          { requiredCapability: "chat-event:read" },
-          signal,
-        )
+      ? await set(requiredAuthContext$, { agentAccess: true }, signal)
       : null;
   const row = await set(
     readSharedThread$,
@@ -241,21 +219,15 @@ export const sharedThreadRoutes: readonly RouteEntry[] = [
   },
   {
     route: sharedThreadVisibilityContract.get,
-    handler: authRoute(sharedThreadAuth("chat-thread:write"), getVisibility$),
+    handler: authRoute(sharedThreadAuth, getVisibility$),
   },
   {
     route: sharedThreadVisibilityContract.update,
-    handler: authRoute(
-      sharedThreadAuth("chat-thread:write"),
-      updateVisibility$,
-    ),
+    handler: authRoute(sharedThreadAuth, updateVisibility$),
   },
   {
     route: sharedThreadsContract.delete,
-    handler: authRoute(
-      sharedThreadAuth("chat-thread:write"),
-      deleteSharedThreadInner$,
-    ),
+    handler: authRoute(sharedThreadAuth, deleteSharedThreadInner$),
   },
   {
     route: sharedThreadsContract.create,

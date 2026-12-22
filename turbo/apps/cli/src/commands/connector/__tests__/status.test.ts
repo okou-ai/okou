@@ -184,7 +184,7 @@ describe("okou connector status command", () => {
   });
 
   it("reports unavailable account context in a Run", async () => {
-    vi.stubEnv("OKOU_TOKEN", capturedRunToken(["connector:read"]));
+    vi.stubEnv("OKOU_TOKEN", capturedRunToken());
     await statusCommand.parseAsync(["node", "cli", "github", "--json"]);
     expect(
       JSON.parse(mockConsoleLog.mock.calls.flat().join("\n")),

@@ -72,7 +72,7 @@ const serverDeliver$ = command(async ({ get, set }, signal: AbortSignal) => {
 const slackWriteAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "slack:write",
+  agentAccess: true,
 } as const;
 
 export const integrationsSlackUploadMaterializeRoutes: readonly RouteEntry[] = [

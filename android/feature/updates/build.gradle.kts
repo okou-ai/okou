@@ -14,9 +14,9 @@ android {
 }
 
 dependencies {
-    api(project(":core:api"))
     api(project(":core:network"))
     api(project(":core:ui"))
+    implementation(project(":core:api"))
     implementation(libs.core.ktx)
     implementation(libs.coroutines.android)
     implementation(libs.retrofit.serialization)

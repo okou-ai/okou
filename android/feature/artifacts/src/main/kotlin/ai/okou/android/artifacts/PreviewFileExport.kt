@@ -1,5 +1,6 @@
 package ai.okou.android.artifacts
 
+import ai.okou.android.api.FALLBACK_BINARY_MIME_TYPE
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 

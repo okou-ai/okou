@@ -23,7 +23,7 @@ Notes:
   - Archived channels are excluded. This command does not list DMs or join channels.
   - To make another channel readable, add Okou via the channel name > Agents & apps.
   - Use the returned channel ID with okou slack message history --channel <id>.
-  - Requires slack:read. Each call reads one page; an empty page can still have a nextCursor.`,
+  - Each call reads one page. An empty page can still have a nextCursor.`,
   )
   .action(
     withErrorHandler(

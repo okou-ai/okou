@@ -6,11 +6,9 @@ import type { RunUsageCliOutcome, RunUsageResult } from "./protocol";
 import { queryRunUsage } from "./rpc";
 import { createRunMarkCommand } from "./mark";
 
-function requireCapability(): void {
-  if (!decodeSandboxTokenPayload()?.capabilities.includes("run-usage:read")) {
-    throw new Error(
-      "This command requires a current Run token with run-usage:read. Start a new Run to receive the capability.",
-    );
+function requireCurrentRun(): void {
+  if (!decodeSandboxTokenPayload()) {
+    throw new Error("This command requires a current Run token.");
   }
 }
 
@@ -113,7 +111,7 @@ Values are observations, not billing or settlement. Partial values are lower bou
   )
   .action(
     withErrorHandler(async (options: { readonly json?: boolean }) => {
-      requireCapability();
+      requireCurrentRun();
       const outcome = await queryRunUsage();
       if (options.json) {
         console.log(JSON.stringify(outcome));

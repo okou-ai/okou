@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.122.0](https://github.com/okou-ai/okou/compare/ios-v0.121.0...ios-v0.122.0) (2026-12-22)
+
+
+### Features
+
+* recognize restricted android node hosts across device directories ([#58417](https://github.com/okou-ai/okou/issues/58417)) ([35c7303](https://github.com/okou-ai/okou/commit/35c7303e6c0ef5cbfcd4bad4930e6d0d62d5253d))
+
+
+### Bug Fixes
+
+* **ios:** finish notification chat navigation when the account is ready ([#58490](https://github.com/okou-ai/okou/issues/58490)) ([e59442f](https://github.com/okou-ai/okou/commit/e59442f78e5af80e5aa8bf313d3a411f15279ac9))
+
+
+### Refactoring
+
+* **api:** use worker invocation logs and simplify dispatch telemetry ([#58463](https://github.com/okou-ai/okou/issues/58463)) ([d935c3a](https://github.com/okou-ai/okou/commit/d935c3a837297d91aafbb56e5b1fa38431c8dfd7))
+
 ## [0.121.0](https://github.com/okou-ai/okou/compare/ios-v0.120.0...ios-v0.121.0) (2026-12-22)
 
 

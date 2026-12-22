@@ -353,6 +353,7 @@ internal class ComposerWorkflowRootTest : ChatComposerRootTestFixture() {
         }
         releaseLatches(release) {
             compose.onNodeWithContentDescription("Chat actions").performClick()
+            text("Manage chat").performClick()
             compose.onNode(hasText("Mark as read") or hasText("Mark as unread")).performClick()
             compose.waitUntil(8_000) { requested.count == 0L }
             input.performClick().assertIsFocused()

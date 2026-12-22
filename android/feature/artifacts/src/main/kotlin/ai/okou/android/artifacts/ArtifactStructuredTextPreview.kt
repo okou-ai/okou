@@ -474,7 +474,7 @@ private fun ArtifactCodePreview(
                                         else Modifier.clearAndSetSemantics {},
                                 ) {
                                     Icon(
-                                        painterResource(R.drawable.ic_wrap_text),
+                                        painterResource(R.drawable.okou_ic_wrap_text),
                                         stringResource(R.string.artifact_wrap_lines),
                                         Modifier.size(24.dp),
                                     )

@@ -11,7 +11,7 @@ import type { RouteEntry } from "../route-entry";
 
 const githubReadAuth = {
   requireOrganization: true,
-  requiredCapability: "github:read",
+  agentAccess: true,
 } as const;
 
 const connectUserBody$ = bodyResultOf(integrationsGithubContract.connectUser);

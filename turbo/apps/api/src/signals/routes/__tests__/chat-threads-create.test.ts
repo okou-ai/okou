@@ -647,7 +647,7 @@ describe("POST /api/chat-threads", () => {
   );
 
   it(
-    "chat-threads-create-013 creates a titled thread with an Okou run token carrying chat-thread:write",
+    "chat-threads-create-013 creates a titled thread with an Okou run token",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const actor = createBddApi(context).user();

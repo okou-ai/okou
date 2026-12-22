@@ -896,7 +896,7 @@ private fun WorkspaceSettingsContent(
                         )
                         HorizontalDivider()
                         SettingsRow(
-                            stringResource(SettingsR.string.settings_credit_usage),
+                            stringResource(UiR.string.okou_credit_usage),
                             leading = { SettingsIcon(UiR.drawable.okou_ic_history) },
                             modifier = focusFor(SettingsDestination.CreditUsage),
                             onClick = { openPage(SettingsDestination.CreditUsage) },

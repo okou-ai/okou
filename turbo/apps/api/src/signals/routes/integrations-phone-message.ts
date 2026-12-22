@@ -159,7 +159,7 @@ const sendMessage$ = command(async ({ get, set }, signal: AbortSignal) => {
 const phoneWriteAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "phone:write",
+  agentAccess: true,
 } as const;
 
 const reactionBody$ = bodyResultOf(

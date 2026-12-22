@@ -32,6 +32,48 @@ import org.junit.Test
 
 class MailDraftBindingsTest {
     @Test
+    fun gmailPreviewAndTrashUseSeparateReviewedActionsForTheSameRevision() =
+        withMailService { server, service ->
+            val id = "aa9b63e4-1b2c-41c3-8b45-3fc523c23111"
+            val identity = """"provider":"gmail","gmailMessageId":"revision""""
+            val ready =
+                mailDraftJson(
+                    "a@example.com",
+                    "Subject",
+                    "Body",
+                    status = "draft",
+                    extra =
+                        """$identity,"gmailReview":"ready","gmailAttachmentMetadata":[{"filename":"spec.pdf"}]""",
+                )
+            server.enqueue(MockResponse().setBody("""{"mailDraftId":"$id","mailDraft":$ready}"""))
+            val preview =
+                (service.reviewGmail(id, "revision", null, GmailAction.Read)
+                        as GmailSendResult.Updated)
+                    .draft
+            assertEquals("/api/mail/drafts/$id/read-reviewed", server.requireRequest().path)
+            assertEquals(listOf("spec.pdf"), preview.gmailAttachmentNames)
+            assertTrue(preview.attachments.isEmpty())
+            assertEquals("revision", preview.toReviewDraft().gmailMessageId)
+            val trashed =
+                mailDraftJson(
+                    "a@example.com",
+                    "Subject",
+                    "",
+                    status = "deleted",
+                    extra = """$identity,"gmailReview":"trashed"""",
+                )
+            server.enqueue(MockResponse().setBody("""{"mailDraftId":"$id","mailDraft":$trashed}"""))
+            val result =
+                service.reviewGmail(id, "revision", null, GmailAction.Trash)
+                    as GmailSendResult.Updated
+            assertEquals(GmailReviewState.TRASHED, result.draft.gmailReview)
+            val trash = server.requireRequest()
+            assertEquals("POST", trash.method)
+            assertEquals("/api/mail/drafts/$id/trash-reviewed", trash.path)
+            assertEquals("""{"messageId":"revision"}""", trash.body.readUtf8())
+        }
+
+    @Test
     fun reviewedWriteDecodesEachStatusAndUsesOnlyOfferedGoogleChoices() =
         withMailService { server, service ->
             val id = "aa9b63e4-1b2c-41c3-8b45-3fc523c23111"
@@ -39,7 +81,9 @@ class MailDraftBindingsTest {
             val prompt =
                 """{"requestId":"$requestId","payload":{"v":1,"source":"gmail","message":"Send?","requestedSchema":{"type":"object","properties":{"approval_choice":{"type":"string","enum":["ALLOW_ONCE","DENY_ONCE","ALLOW_OWNER_ALWAYS"],"enumNames":["Once","Deny","Always for owner"]}}}}}"""
             server.enqueue(MockResponse().setResponseCode(202).setBody(prompt))
-            val approval = service.sendReviewed(id, "revision", null) as GmailSendResult.Approval
+            val approval =
+                service.reviewGmail(id, "revision", null, GmailAction.Send)
+                    as GmailSendResult.Approval
             assertEquals("Always for owner", approval.persistent.single().label)
             val request = server.requireRequest()
             assertEquals("POST", request.method)
@@ -48,10 +92,11 @@ class MailDraftBindingsTest {
             server.enqueue(MockResponse().setResponseCode(204))
             assertEquals(
                 GmailSendResult.Declined,
-                service.sendReviewed(
+                service.reviewGmail(
                     id,
                     "revision",
                     GmailAnswer(approval.requestId, approval.deny.value),
+                    GmailAction.Send,
                 ),
             )
             assertEquals(
@@ -71,7 +116,8 @@ class MailDraftBindingsTest {
             server.enqueue(MockResponse().setBody("""{"mailDraftId":"$id","mailDraft":$draft}"""))
             assertEquals(
                 MailDraftStatus.SENT,
-                (service.sendReviewed(id, "revision", null) as GmailSendResult.Updated)
+                (service.reviewGmail(id, "revision", null, GmailAction.Send)
+                        as GmailSendResult.Updated)
                     .draft
                     .status,
             )
@@ -81,7 +127,7 @@ class MailDraftBindingsTest {
                     .setBody(prompt.replace("ALLOW_OWNER_ALWAYS", "ALLOW_ALL")),
             )
             expectFailure<ApiFailure.IncompatibleResponse> {
-                service.sendReviewed(id, "revision", null)
+                service.reviewGmail(id, "revision", null, GmailAction.Send)
             }
         }
 

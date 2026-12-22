@@ -457,8 +457,7 @@ private fun MemberCreditBalanceCard(
                 )
             val expansionState =
                 stringResource(
-                    if (expanded) R.string.settings_credit_additions_expanded
-                    else R.string.settings_credit_additions_collapsed,
+                    if (expanded) UiR.string.okou_expanded else UiR.string.okou_collapsed,
                 )
             Row(
                 modifier =
@@ -731,7 +730,8 @@ internal fun MemberMonogramAvatar(
 ) {
     val dark = LocalOkouDarkMode.current
     val colors = MaterialTheme.colorScheme
-    val background = remember(memberId, dark) { memberMonogramColor(memberId, dark) }
+    val background =
+        remember(memberId, dark) { OkouCategoricalPalette.monogramColor(memberId, dark) }
     val foreground = OkouCategoricalPalette.foregroundColor(dark, colors)
     val initial = remember(displayName, email) { memberMonogramInitial(displayName, email) }
     OkouMonogramAvatar(
@@ -799,7 +799,7 @@ private fun workspaceBreakdownDescriptionRes(
 
 @Composable
 internal fun formatShortDate(iso: String): String? {
-    val instant = remember(iso) { parseIsoInstantOrNull(iso) } ?: return null
+    val instant = remember(iso) { Instant.parseOrNull(iso) } ?: return null
     return formatShortDate(instant)
 }
 

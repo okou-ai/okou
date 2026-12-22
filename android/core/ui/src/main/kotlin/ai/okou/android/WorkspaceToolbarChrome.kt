@@ -395,6 +395,7 @@ private val WorkspaceMenuExitingProperties =
 private data class WorkspaceMenuSnapshot(
     val items: List<WorkspaceMenuItem>,
     val filter: Boolean,
+    val submenu: Boolean,
     val separatorBefore: Int?,
     val separatorsBefore: Set<Int>,
     val showSelectedOnOpen: Boolean,
@@ -415,6 +416,7 @@ fun WorkspaceMenu(
     separatorBefore: Int? = null,
     separatorsBefore: Set<Int> = emptySet(),
     showSelectedOnOpen: Boolean = false,
+    submenu: Boolean = false,
     back: () -> Unit = close,
 ) {
     val resumed = rememberDestinationResumed()
@@ -434,6 +436,7 @@ fun WorkspaceMenu(
             WorkspaceMenuSnapshot(
                 items,
                 filter,
+                submenu,
                 separatorBefore,
                 separatorsBefore,
                 showSelectedOnOpen,
@@ -495,7 +498,7 @@ fun WorkspaceMenu(
             tonalElevation = MenuDefaults.TonalElevation,
             shadowElevation = MenuDefaults.ShadowElevation,
         ) {
-            key(visit, rendered.filter) {
+            key(visit, rendered.filter, rendered.submenu) {
                 WorkspaceMenuItems(
                     rendered.items,
                     rendered.filter,

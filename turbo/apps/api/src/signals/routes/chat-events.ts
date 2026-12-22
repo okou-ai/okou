@@ -28,10 +28,7 @@ import {
   handleSendChatEvent$,
   startNormalSendBootstrap$,
 } from "../services/chat-events.command";
-import {
-  canAccessPersonalProjects,
-  captureProjectReferences,
-} from "../services/project-reference.service";
+import { captureProjectReferences } from "../services/project-reference.service";
 import { userMessageReferences } from "../services/chat-user-message.service";
 import {
   projectDestinationUnavailable,
@@ -166,11 +163,7 @@ export const sendValidatedChatEvent$ = command(
       }
       if (
         hasArtifactReferences &&
-        (!bootstrap ||
-          firstInputDestination?.kind === "new_project" ||
-          !canAccessPersonalProjects(auth) ||
-          (auth.tokenType === "agent" &&
-            !auth.capabilities.includes("artifact:read")))
+        (!bootstrap || firstInputDestination?.kind === "new_project")
       ) {
         return resourceUnavailable("Artifact reference is unavailable");
       }
@@ -271,7 +264,7 @@ const authenticatedSendChatEvent$ = authRoute(
   {
     requireOrganization: true,
     missingOrganizationStatus: 401,
-    requiredCapability: "chat-event:write",
+    agentAccess: true,
     oauthScope: ["okou:chat:send", "okou:run:cancel"],
   },
   sendChatEventInner$,

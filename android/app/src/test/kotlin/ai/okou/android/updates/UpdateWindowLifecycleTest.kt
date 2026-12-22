@@ -2,7 +2,6 @@ package ai.okou.android.updates
 
 import ai.okou.android.MainActivity
 import ai.okou.android.TestOkouApplication
-import ai.okou.android.api.generated.AndroidUpdates
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -26,7 +25,7 @@ class UpdateWindowLifecycleTest {
         val scheduler = TestCoroutineScheduler()
         val service =
             ControlledUpdates().apply {
-                response = AndroidUpdates(null, updateRelease(app.installedVersion.name))
+                response = UpdateInfo(null, updateRelease(app.installedVersion.name))
             }
         AppUpdates(
                 service,

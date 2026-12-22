@@ -494,8 +494,7 @@ private fun PermissionGroupHeader(
 ) {
     val expansion =
         stringResource(
-            if (expanded) R.string.connector_permissions_expanded
-            else R.string.connector_permissions_collapsed,
+            if (expanded) UiR.string.okou_expanded else UiR.string.okou_collapsed,
         )
     Row(Modifier.padding(top = topPadding), verticalAlignment = Alignment.CenterVertically) {
         ConnectorNavigationRow(
@@ -559,7 +558,7 @@ private fun PermissionRow(
             rule.choice != null -> stringResource(rule.choice.label)
             rule.expiresAt != null && rule.policy == ConnectorFirewallPolicy.Allow ->
                 stringResource(
-                    R.string.connector_access_timed,
+                    UiR.string.okou_access_timed,
                     formatRemainingDuration(
                         LocalConfiguration.current.locales[0],
                         rule.expiresAt - now,
@@ -568,9 +567,9 @@ private fun PermissionRow(
             else ->
                 stringResource(
                     when (rule.policy) {
-                        ConnectorFirewallPolicy.Allow -> R.string.connector_access_allow_always
+                        ConnectorFirewallPolicy.Allow -> UiR.string.okou_access_allow_always
                         ConnectorFirewallPolicy.Deny -> UiR.string.access_deny
-                        ConnectorFirewallPolicy.Ask -> R.string.connector_permissions_ask
+                        ConnectorFirewallPolicy.Ask -> UiR.string.okou_access_ask_each_time
                     },
                 )
         }
@@ -680,10 +679,10 @@ private val ConnectorFirewallChoice.label: Int
     @StringRes
     get() =
         when (this) {
-            ConnectorFirewallChoice.AllowAlways -> R.string.connector_access_allow_always
-            ConnectorFirewallChoice.AllowHour -> R.string.connector_access_allow_hour
-            ConnectorFirewallChoice.AllowDay -> R.string.connector_access_allow_day
-            ConnectorFirewallChoice.AllowWeek -> R.string.connector_access_allow_week
+            ConnectorFirewallChoice.AllowAlways -> UiR.string.okou_access_allow_always
+            ConnectorFirewallChoice.AllowHour -> UiR.string.okou_access_allow_hour
+            ConnectorFirewallChoice.AllowDay -> UiR.string.okou_access_allow_day
+            ConnectorFirewallChoice.AllowWeek -> UiR.string.okou_access_allow_week
             ConnectorFirewallChoice.Deny -> UiR.string.access_deny
         }
 
@@ -695,7 +694,7 @@ private fun policySummary(
     when (names.map { rules.getValue(it).policy }.distinct().singleOrNull()) {
         ConnectorFirewallPolicy.Allow -> R.string.connector_permissions_allowed
         ConnectorFirewallPolicy.Deny -> R.string.connector_permissions_denied
-        ConnectorFirewallPolicy.Ask -> R.string.connector_permissions_ask
+        ConnectorFirewallPolicy.Ask -> UiR.string.okou_access_ask_each_time
         null -> R.string.connector_permissions_mixed
     }
 

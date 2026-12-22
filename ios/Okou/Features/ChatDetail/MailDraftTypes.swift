@@ -47,7 +47,10 @@ struct MailDraftReviewSnapshot: Equatable {
       self = .confirmed(nil)
       return (.deleted, false)
     }
-    let resetSource = draft != nil && draft?.status != nextSummary.status
+    let resetSource =
+      draft != nil
+      && (draft?.status != nextSummary.status
+        || (nextSummary.gmailReview != nil && summary != nextSummary))
     if resetSource { draft = nil }
     summary = nextSummary
     loadFailed = false
@@ -296,5 +299,35 @@ final class MailDraftReadLimit: Sendable {
       return state.waiters.remove(at: index)
     }
     waiter?.continuation.resume(throwing: CancellationError())
+  }
+}
+
+extension ChatMailDraft.GmailReview {
+  var reviewNotice: String? {
+    switch self {
+    case .ready: nil
+    case .approval:
+      String(localized: "Google needs your approval to show this email.", table: "MailBatch")
+    case .trashing:
+      String(
+        localized: "Check Gmail to see whether this draft moved to Trash. Do not retry.",
+        table: "MailBatch")
+    case .trashed: String(localized: "Moved to Trash", table: "MailBatch")
+    }
+  }
+}
+
+extension ChatMailDraft {
+  var gmailURL: URL? {
+    var link = URLComponents(string: "https://mail.google.com/mail/")
+    link?.queryItems = [URLQueryItem(name: "authuser", value: from)]
+    if gmailReview == .trashed || gmailReview == .trashing {
+      link?.fragment = "trash"
+    } else if status == .sent, let gmailThreadId {
+      link?.fragment = "all/" + gmailThreadId
+    } else {
+      link?.fragment = "drafts"
+    }
+    return link?.url
   }
 }

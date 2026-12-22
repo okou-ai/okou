@@ -221,7 +221,7 @@ private fun WorkspaceNameFormBody(
     submit: (() -> Unit)? = null,
     inputTransformation: InputTransformation? = null,
 ) {
-    val requiredMessage = stringResource(R.string.chat_rename_required)
+    val requiredMessage = stringResource(UiR.string.okou_name_required)
     val lengthMessage =
         if (projectName) stringResource(R.string.chat_project_name_too_long, ProjectNameLimit)
         else null

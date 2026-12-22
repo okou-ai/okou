@@ -80,11 +80,6 @@ internal enum class SearchRoute {
 }
 
 @Composable
-internal fun rememberUpdateDetailsOpen(): MutableState<Boolean> = rememberSaveable {
-    mutableStateOf(false)
-}
-
-@Composable
 internal fun rememberWorkspaceSwitchTarget(): MutableState<String?> = rememberSaveable {
     mutableStateOf(null)
 }

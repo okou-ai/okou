@@ -394,7 +394,7 @@ describe("okou artifact", () => {
           {
             error: {
               code: "FORBIDDEN",
-              message: "Missing required capability: artifact:write",
+              message: "Only the owner can change visibility",
             },
           },
           { status: 403 },
@@ -406,7 +406,9 @@ describe("okou artifact", () => {
         from: "user",
       }),
     ).rejects.toThrow("CLI exit");
-    expect(error.mock.calls.flat().join("\n")).toContain("artifact:write");
+    expect(error.mock.calls.flat().join("\n")).toContain(
+      "Only the owner can change visibility",
+    );
     expect(writes).toBe(1);
     expect(log).not.toHaveBeenCalled();
     expect(exit).toHaveBeenCalledWith(1);

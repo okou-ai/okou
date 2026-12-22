@@ -122,7 +122,7 @@ function copiedThreadClauses(
       statement: binding,
       condition: sql`${exists(sql`(SELECT 1 FROM copied_binding)`)} AND ${beforeEvent}`,
     },
-    events: [{ kind: "created", hidden: thread.values.hidden }],
+    events: [{ kind: "created" }],
   });
   return {
     clauses: [mutation.sql],

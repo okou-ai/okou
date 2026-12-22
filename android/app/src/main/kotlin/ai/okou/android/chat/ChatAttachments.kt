@@ -1,8 +1,8 @@
 package ai.okou.android.chat
 
+import ai.okou.android.api.FALLBACK_BINARY_MIME_TYPE
 import ai.okou.android.api.MaxChatAttachmentBytes
 import ai.okou.android.artifacts.ArtifactDocumentFormat
-import ai.okou.android.artifacts.FALLBACK_BINARY_MIME_TYPE
 import ai.okou.android.artifacts.archiveFormatForFilename
 import ai.okou.android.artifacts.artifactDocumentFormat
 import ai.okou.android.artifacts.artifactFileTypeForFilename

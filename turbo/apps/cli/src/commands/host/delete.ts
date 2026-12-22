@@ -38,7 +38,7 @@ Examples:
   Machine readable:  okou host delete my-product-demo --json
 
 Notes:
-  - Authenticates via OKOU_TOKEN and requires host:write
+  - Authenticates via OKOU_TOKEN
   - Only the site's owner can delete it, from any chat in the organization that published it
   - The site URL and every version URL stop serving immediately
   - Files are kept: current-domain sites can be redeployed with okou host <dir> --site <slug> --title "<display title>" from the chat that published the site

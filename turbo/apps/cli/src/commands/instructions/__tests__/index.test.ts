@@ -21,7 +21,7 @@ function runToken(): string {
       userId: saved.userId,
       orgId: saved.orgId,
       runId: "run-one",
-      capabilities: ["instructions:read", "instructions:write"],
+      capabilities: [],
     }),
   ).toString("base64url")}.signature`;
 }

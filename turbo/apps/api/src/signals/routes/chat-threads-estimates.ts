@@ -40,7 +40,7 @@ export const chatThreadEstimatesRoutes: readonly RouteEntry[] = [
       {
         requireOrganization: true,
         missingOrganizationStatus: 401,
-        requiredCapability: "chat-event:read",
+        agentAccess: true,
       },
       readEstimates$,
     ),

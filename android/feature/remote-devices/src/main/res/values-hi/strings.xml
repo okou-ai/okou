@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_action_allow_hour">1 घंटे के लिए अनुमति दें</string>
     <string name="chat_remote_access">रिमोट डिवाइस का ऐक्सेस</string>
     <string name="chat_remote_approval_failed">ऐक्सेस की अनुमति नहीं दी जा सकी।</string>
     <string name="chat_remote_allowed">ऐक्सेस की अनुमति दी गई</string>
@@ -87,20 +86,14 @@
     <string name="computers_update_manual_desktop">इस कंप्यूटर पर सीधे Okou Desktop ऐप से अपडेट करें।</string>
     <string name="computers_update_manual_node">इस कंप्यूटर पर सीधे Okou Node अपडेट करें।</string>
     <string name="computers_agent_access">एजेंट एक्सेस</string>
-    <string name="computers_policy_ask">हर बार पूछें</string>
     <string name="computers_policy_stop_and_ask">एक्सेस रोकें और हर बार पूछें</string>
-    <string name="computers_policy_allow_always">हमेशा अनुमति दें</string>
-    <string name="computers_policy_allow_24h">24 घंटे के लिए अनुमति दें</string>
-    <string name="computers_policy_allow_7d">7 दिन के लिए अनुमति दें</string>
     <string name="computers_policy_allow_14d">14 दिन के लिए अनुमति दें</string>
     <string name="computers_policy_allow_30d">30 दिन के लिए अनुमति दें</string>
-    <string name="computers_policy_allowed_remaining">अनुमत · %1$s शेष</string>
     <string name="computers_policy_active">एक्सेस सक्रिय</string>
     <string name="computers_policy_blocked">अवरुद्ध</string>
     <string name="computers_policy_block">एक्सेस रोकें</string>
     <string name="computers_policy_stop_network">नेटवर्क एक्सेस रोकें</string>
     <string name="computers_sharing">साझाकरण</string>
-    <string name="computers_sharing_only_me">केवल मैं</string>
     <string name="computers_sharing_organization">पूरा संगठन</string>
     <string name="computers_sharing_specific_members">विशिष्ट सदस्य</string>
     <string name="computers_sharing_choose_members">सदस्य चुनें</string>
@@ -111,13 +104,10 @@
     <string name="computers_connections_empty">कोई कनेक्शन नहीं</string>
     <string name="computers_rename">नाम बदलें</string>
     <string name="computers_rename_label">कंप्यूटर का नाम</string>
-    <string name="computers_rename_required">कृपया नाम दर्ज करें।</string>
     <string name="computers_rename_too_long">नाम बहुत लंबा है।</string>
     <string name="computers_delete">कंप्यूटर हटाएँ</string>
     <string name="computers_delete_title">कंप्यूटर हटाएँ?</string>
     <string name="computers_delete_body">“%1$s” को हटाने से इस वर्कस्पेस से एजेंट एक्सेस रद्द हो जाएगा।</string>
-    <string name="computers_delete_confirm">हटाएँ</string>
-    <string name="computers_deleting">हटाया जा रहा है…</string>
     <string name="computers_feedback_access_limit">कम एक्सेस अवधि चुनें।</string>
     <string name="computers_feedback_revocation_pending">पिछला एक्सेस अभी बंद हो रहा है। थोड़ी देर में फिर प्रयास करें।</string>
     <string name="computers_feedback_policy_failed">एक्सेस नीति परिवर्तन सहेजा नहीं जा सका।</string>
