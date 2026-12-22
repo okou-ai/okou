@@ -110,7 +110,11 @@ private func replySessionRequest(_ connection: SessionURLProtocol) {
         "email": .string("member@example.test"),
       ]))
   case "/api/org":
-    connection.reply(.object(["id": .string(org), "name": .string("Loaded workspace")]))
+    connection.reply(
+      .object([
+        "id": .string(org), "name": .string("Loaded workspace"), "role": .string("member"),
+        "tier": .string("pro"), "computerLimit": .number(5),
+      ]))
   case "/api/feature-switches/enabled":
     connection.reply(
       .object([

@@ -93,7 +93,7 @@ export const orgContract = c.router({
     headers: authHeadersSchema,
     body: updateOrgRequestSchema,
     responses: {
-      200: orgResponseSchema,
+      200: orgResponseSchema.pick({ id: true, name: true, tier: true }),
       400: apiErrorSchema,
       401: apiErrorSchema,
       403: apiErrorSchema,

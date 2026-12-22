@@ -3711,8 +3711,6 @@ describe("member additions", () => {
     mockNow(Date.parse("2035-01-16T00:00:00.000Z"));
     stripePrices(2500, 7000, PRICE_50);
 
-    const before = await readManagement(plan.owner);
-    expect(before.supportsMemberAdditions).toBeTruthy();
     const preview = await accept(
       plan.management().previewSubscriptionChange({
         headers,

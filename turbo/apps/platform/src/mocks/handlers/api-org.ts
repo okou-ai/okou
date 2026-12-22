@@ -9,13 +9,17 @@ import { http, HttpResponse } from "msw";
 import { mockApi } from "../msw-contract.ts";
 
 // Mock org data — default to admin role and pro tier (matching defaultBillingStatus)
-let mockOrg: OrgResponse = {
-  id: "org_1",
-  name: "User 12345678",
-  tier: "pro",
-  role: "admin",
-};
+function defaultOrg(): OrgResponse {
+  return {
+    id: "org_1",
+    name: "User 12345678",
+    tier: "pro",
+    computerLimit: 5,
+    role: "admin",
+  };
+}
 
+let mockOrg = defaultOrg();
 let mockLogoUrl: string | null = null;
 let mockOpenrouterPreset: string | null = null;
 
@@ -25,12 +29,7 @@ export function setMockOrg(overrides: Partial<OrgResponse>): void {
 
 export function resetMockOrg(): void {
   mockOpenrouterPreset = null;
-  mockOrg = {
-    id: "org_1",
-    name: "User 12345678",
-    tier: "pro",
-    role: "admin",
-  };
+  mockOrg = defaultOrg();
 }
 
 export function resetMockOrgLogo(): void {
@@ -66,7 +65,8 @@ export const apiOrgHandlers = [
 
   mockApi(orgContract.update, ({ body, respond }) => {
     mockOrg = { ...mockOrg, ...body };
-    return respond(200, mockOrg);
+    const { id, name, tier } = mockOrg;
+    return respond(200, { id, name, tier });
   }),
 
   mockApi(orgLeaveContract.leave, ({ respond }) => {

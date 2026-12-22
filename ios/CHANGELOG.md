@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.118.0](https://github.com/okou-ai/okou/compare/ios-v0.117.1...ios-v0.118.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** control selected chrome profiles through okou desktop ([#58272](https://github.com/okou-ai/okou/issues/58272)) ([7f1b4ce](https://github.com/okou-ai/okou/commit/7f1b4ce7da156d72b1eede6aa092b63bb0b9ed7e))
+* **ios:** render remote terminals with native ghostty ([#58304](https://github.com/okou-ai/okou/issues/58304)) ([d43461d](https://github.com/okou-ai/okou/commit/d43461d3b3610a3f03de892f84ffc2b50c3ebc37))
+
+
+### Refactoring
+
+* remove mail batch send and bounce status feature switches ([#58094](https://github.com/okou-ai/okou/issues/58094)) ([11d16d6](https://github.com/okou-ai/okou/commit/11d16d6c1055b23c762a57ff08b96cee2a68a7d7))
+
 ## [0.117.1](https://github.com/okou-ai/okou/compare/ios-v0.117.0...ios-v0.117.1) (2026-12-21)
 
 

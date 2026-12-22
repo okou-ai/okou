@@ -80,6 +80,7 @@ export function serveGrantedPublication(
       size: files.reduce((size, file) => {
         return size + file.bytes.length;
       }, 0),
+      manifestHash: "a".repeat(64),
       downloadExpiresAt: new Date(now() + 300_000).toISOString(),
       files: files.map((file) => {
         return {

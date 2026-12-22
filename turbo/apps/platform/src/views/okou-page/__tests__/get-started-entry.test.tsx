@@ -113,7 +113,12 @@ async function home(admin = true) {
     name: "Workshop",
   };
   context.mocks.api(orgContract.get, ({ respond }) => {
-    return respond(200, { ...org, role: admin ? "admin" : "member" });
+    return respond(200, {
+      ...org,
+      role: admin ? "admin" : "member",
+      tier: "pro",
+      computerLimit: 5,
+    });
   });
   await setupPage({
     context,

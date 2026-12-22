@@ -358,7 +358,8 @@ class ApiClientTest {
 
     @Test
     fun streamsLargeKnownLengthChunkedAndCompressedCanonicalResponses() = runTest {
-        val oversized = """{"id":"org_large","name":"${"x".repeat(2 * 1024 * 1024)}"}"""
+        val oversized =
+            """{"id":"org_large","role":"admin","tier":"pro","computerLimit":5,"name":"${"x".repeat(2 * 1024 * 1024)}"}"""
         client().use { api ->
             for (mock in
                 listOf(
@@ -453,7 +454,7 @@ class ApiClientTest {
 
     private companion object {
         const val organization =
-            """{"id":"org_one","name":"Workspace","role":"admin","futureField":true}"""
+            """{"id":"org_one","name":"Workspace","role":"admin","tier":"pro","computerLimit":5,"futureField":true}"""
         const val error = """{"error":{"code":"FIXTURE_ERROR","message":"Try again"}}"""
         const val shareVisibility =
             """{"id":"share-1","audience":"private","revision":null,"organization":{"id":"org_one","name":"Workspace"}}"""

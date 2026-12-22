@@ -102,7 +102,6 @@ test.each([50, 100, 200] as const)(
     context.mocks.api(billingUsagePackManagementContract.get, ({ respond }) => {
       return respond(200, {
         tier: "pro",
-        supportsMemberAdditions: true,
         currentPeriodEnd: null,
         allocations: current.map((item) => {
           return {

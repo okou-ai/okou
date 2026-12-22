@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { generateKeyPairSync } from "node:crypto";
+import { Buffer } from "node:buffer";
+import { createHash, generateKeyPairSync } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -265,6 +266,93 @@ test("Worker authenticates Google Pub/Sub pushes with the configured audience", 
   const rejected = await push("gmail", forms);
   assert.equal(rejected.status, 401);
   assert.deepEqual(await rejected.json(), { error: "Unauthorized" });
+});
+
+test("Worker sends the signed content length on streamed prefill PUTs", async (t) => {
+  const bytes = Buffer.from("prefill attachment");
+  const digest = createHash("sha256").update(bytes).digest();
+  const { outputFiles } = await build({
+    ...workerBuildOptions(apiRoot),
+    write: false,
+    stdin: {
+      resolveDir: apiRoot,
+      contents: `
+        import { createStore } from "ccstate";
+        import { streamPrivateAttachment$ } from "./src/signals/external/s3";
+        export default {
+          async fetch({ signal }) {
+            await createStore().set(streamPrivateAttachment$, {
+              previouslyReserved: false,
+              sourceBucket: "prefills", sourceKey: "files/0",
+              destination: { bucket: "private", key: "file", metadata: {} },
+              contentType: "text/plain",
+              size: ${bytes.length},
+              sha256: "${digest.toString("hex")}",
+            }, signal);
+            return new Response("ok");
+          },
+        };
+      `,
+    },
+  });
+  const puts = [];
+  const runtime = new Miniflare(
+    convertV4MiniflareOptions({
+      name: "prefill-transfer",
+      compatibilityDate: "2026-09-02",
+      compatibilityFlags: ["nodejs_compat"],
+      cf: false,
+      telemetry: { enabled: false },
+      modules: true,
+      script: outputFiles[0].text,
+      bindings: {
+        API_VALIDATED_ENV: JSON.stringify({
+          ENV: "preview",
+          GIT_COMMIT_SHA: "worker-test",
+          S3_ENDPOINT: "https://storage.test",
+          S3_FORCE_PATH_STYLE: "true",
+          R2_PREFILL_BUCKET_NAME: "prefills",
+          R2_PREFILL_ACCESS_KEY_ID: "reader",
+          R2_PREFILL_SECRET_ACCESS_KEY: "reader-secret",
+          R2_PRIVATE_ARTIFACTS_BUCKET_NAME: "private",
+          R2_PRIVATE_ARTIFACTS_ACCESS_KEY_ID: "writer",
+          R2_PRIVATE_ARTIFACTS_SECRET_ACCESS_KEY: "writer-secret",
+        }),
+      },
+      async outboundService(request) {
+        if (request.method === "GET") {
+          // A checksum makes the SDK wrap the GET body in a validation stream.
+          return new globalThis.Response(bytes, {
+            headers: {
+              "content-length": String(bytes.length),
+              "x-amz-checksum-sha256": digest.toString("base64"),
+            },
+          });
+        }
+        assert.equal(request.method, "PUT");
+        puts.push({
+          headers: request.headers,
+          body: Buffer.from(await request.arrayBuffer()),
+        });
+        return new globalThis.Response(null);
+      },
+    }),
+  );
+  t.after(() => {
+    return runtime.dispose();
+  });
+  const response = await runtime.dispatchFetch("https://api.test/import");
+  assert.equal(response.status, 200, await response.text());
+  assert.equal(puts.length, 1);
+  const [{ headers, body }] = puts;
+  assert.match(
+    headers.get("authorization"),
+    /SignedHeaders=[^,]*;content-length;/,
+  );
+  assert.equal(headers.get("content-length"), String(bytes.length));
+  assert.equal(headers.get("x-amz-checksum-sha256"), digest.toString("base64"));
+  assert.equal(headers.get("if-none-match"), "*");
+  assert.deepEqual(body, bytes);
 });
 
 test("Worker keeps same-key objects isolated in all four R2 buckets", async (t) => {

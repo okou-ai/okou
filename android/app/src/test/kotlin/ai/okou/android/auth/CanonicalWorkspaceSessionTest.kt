@@ -111,20 +111,22 @@ class CanonicalWorkspaceSessionTest {
 
     @Test
     fun organizationMustMatchTheActiveWorkspace() = runTest {
-        enqueueBody("""{"id":"org-b","name":"Other"}""")
+        enqueueBody(
+            """{"id":"org-b","name":"Other","tier":"pro","role":"member","computerLimit":5}""",
+        )
         owner().use {
             assertTrue(
                 runCatching { it.organization() }.exceptionOrNull() is ApiFailure.Unauthenticated,
             )
         }
         assertEquals("/api/org", server.requireRequest().path)
-        enqueueBody("""{"id":"org-a","name":"A"}""")
+        enqueueBody("""{"id":"org-a","name":"A","tier":"pro","role":"member","computerLimit":5}""")
         owner().use { assertEquals("org-a", it.organization().id) }
     }
 
     @Test
     fun closingWorkspaceImmediatelyRejectsFurtherRequests() = sessionTest { session ->
-        enqueueBody("""{"id":"org-a","name":"A"}""")
+        enqueueBody("""{"id":"org-a","name":"A","tier":"pro","role":"member","computerLimit":5}""")
         assertEquals("org-a", session.organization().id)
         session.close()
         assertTrue(

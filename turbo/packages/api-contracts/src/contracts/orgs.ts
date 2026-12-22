@@ -28,8 +28,8 @@ export function isOrgTier(value: string | null | undefined): value is OrgTier {
 export const orgResponseSchema = object({
   id: string(),
   name: string(),
-  tier: string().optional(),
-  computerLimit: number().int().nonnegative().optional(),
+  tier: string(),
+  computerLimit: number().int().nonnegative(),
   computerUpgrade: object({
     tier: zEnum(["pro", "team"]),
     limit: number().int().positive(),
@@ -37,7 +37,7 @@ export const orgResponseSchema = object({
   // Omitted when this organization cannot manage reverification.
   requireReverification: boolean().optional(),
   computerAccessLimit: computerAccessDurationSchema.optional(),
-  role: orgRoleSchema.optional(),
+  role: orgRoleSchema,
   createdBy: string().optional(),
 });
 

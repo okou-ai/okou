@@ -7423,12 +7423,12 @@ enum class OrganizationRole {
 data class Organization(
     val `id`: String,
     val `name`: String,
-    val `tier`: String? = null,
-    val `computerLimit`: Long? = null,
+    val `tier`: String,
+    val `computerLimit`: Long,
     val `computerUpgrade`: OrganizationComputerUpgrade? = null,
     val `requireReverification`: Boolean? = null,
     val `computerAccessLimit`: OrganizationComputerAccessLimit? = null,
-    val `role`: OrganizationRole? = null,
+    val `role`: OrganizationRole,
     val `createdBy`: String? = null,
 )
 

@@ -1,4 +1,5 @@
 import { orgContract } from "@okouai/api-contracts/contracts/org-routes";
+import type { OrgResponse } from "@okouai/api-contracts/contracts/orgs";
 import { orgLogoContract } from "@okouai/api-contracts/contracts/org-logo";
 import { cleanup, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -49,15 +50,16 @@ function existingLogo() {
 }
 test("org-general-tab-005 A discarded rename leaves the published profile intact until Save", async () => {
   existingLogo();
-  let profile = { ...workspace, name: "Old Name" };
+  let profile: OrgResponse = { ...workspace, tier: "pro", computerLimit: 5 };
   const edits: string[] = [];
   context.mocks.api(orgContract.get, ({ respond }) => {
     return respond(200, profile);
   });
   context.mocks.api(orgContract.update, ({ body, respond }) => {
-    edits.push(body.name ?? "");
-    profile = { ...profile, name: body.name ?? profile.name };
-    return respond(200, profile);
+    edits.push(body.name);
+    profile = { ...profile, name: body.name };
+    const { id, name, tier } = profile;
+    return respond(200, { id, name, tier });
   });
   const field = await visitGeneral(context);
   expect(field).toHaveValue("Old Name");

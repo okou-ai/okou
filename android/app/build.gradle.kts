@@ -189,13 +189,11 @@ tasks.withType<Test>().configureEach {
             }
             val shardOverrides =
                 if (shardCount == 3) {
-                    // Spread the slow Compose suites that hash to shard 1 across the other runners.
+                    // Spread slow Compose suites that hash to shards 1 and 2 onto shard 0.
                     mapOf(
+                        "ai.okou.android.ArtifactCatalogAccessRootTest" to 0,
                         "ai.okou.android.ArtifactMarkdownRootTest" to 0,
-                        "ai.okou.android.ConversationShareRootTest" to 0,
-                        "ai.okou.android.ArtifactLinkRootTest" to 2,
-                        "ai.okou.android.ChatListRootTest" to 2,
-                        "ai.okou.android.WorkflowRuleRootTest" to 2,
+                        "ai.okou.android.AdaptivePanelAndIconBaselineTest" to 0,
                     )
                 } else {
                     emptyMap()

@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.38.0](https://github.com/okou-ai/okou/compare/desktop-v1.37.4...desktop-v1.38.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** control selected chrome profiles through okou desktop ([#58272](https://github.com/okou-ai/okou/issues/58272)) ([7f1b4ce](https://github.com/okou-ai/okou/commit/7f1b4ce7da156d72b1eede6aa092b63bb0b9ed7e))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.37.4](https://github.com/okou-ai/okou/compare/desktop-v1.37.3...desktop-v1.37.4) (2026-12-21)
 
 

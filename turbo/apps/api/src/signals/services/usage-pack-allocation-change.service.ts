@@ -534,7 +534,6 @@ function usagePackManagementResponse(
     tier: context.subscription.tier,
     currentPeriodEnd:
       context.subscription.currentPeriodEnd?.toISOString() ?? null,
-    supportsMemberAdditions: true,
     allocations: activeMemberAllocations(context.allocations).map(
       (allocation) => {
         const change = changesByUserId.get(allocation.userId ?? "");

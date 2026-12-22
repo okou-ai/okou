@@ -573,6 +573,7 @@ function publication(
     deploymentId,
     publicSlug: "launch-site",
     url: site,
+    manifestHash: "a".repeat(64),
     downloadExpiresAt: new Date(now() + 300_000).toISOString(),
     fileCount: members.length,
     size: members.reduce((sum, file) => {
