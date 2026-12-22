@@ -301,6 +301,63 @@ internal class VoiceInputTest : VoiceInputTestFixture() {
         }
 
     @Test
+    fun convertingAClipWaitsForTheEditorToMatchTheRefreshedDraft() = check { service, _, create ->
+        val skill =
+            ComposerMentionTarget.WorkspaceSkill(CHAT_PERSONAL, "plan", "plan/SKILL.md", "personal")
+        val mentions = listOf(ComposerInlineMention(0, 5, skill))
+        service.drafts[existingRemote] =
+            plainDraftDocument("/plan", listOf(sampleClip), mentions = mentions)
+        val model = openIdle(create)
+        val recording = model.attachments().single()
+        val editor = JournalEditor(TextFieldState("@re", TextRange(3)))
+        var reads = 0
+        val speech =
+            Speech(
+                transcript = { "!" },
+                clip = {
+                    reads++
+                    wave
+                },
+            )
+        val voice = voiceInput(model, editor = editor, speech = speech)
+
+        voice.convert(recording)
+        advanceUntilIdle()
+        assertEquals(0, reads)
+        assertEquals(R.string.voice_changed, voice.error)
+        assertEquals(listOf(recording), model.attachments())
+        assertEquals("/plan", model.entry().text)
+
+        editor.adoptExternal("/plan", TextRange(5))
+        voice.convert(recording)
+        advanceUntilIdle()
+        assertEquals(1, reads)
+        assertEquals("/plan!", editor.text)
+        assertEquals(mentions, model.uiState.value.mentions(existing))
+        assertTrue(model.attachments().isEmpty())
+        assertTrue(service.requests.isEmpty())
+    }
+
+    @Test
+    fun dictatingDuringARefreshKeepsTheRecordingAndTheNewReference() = check { service, _, create ->
+        service.enableAttachments()
+        val model = openModel(create)
+        val report = ComposerMentionTarget.Artifact(CHAT_PERSONAL, "Report")
+        val remote = ComposerInlineContent("Report", listOf(ComposerInlineMention(0, 6, report)))
+        model.edit(existing, remote)
+        val editor = JournalEditor(TextFieldState("@re", TextRange(3)))
+        val voice = voiceInput(model, editor = editor, record = waveRecord())
+
+        voice.start(false)
+        val clip = model.awaitUploaded().attachments(existing).single()
+        assertEquals(R.string.voice_changed, voice.error)
+        assertTrue(clip.voice)
+        assertTrue(model.attachmentFile(clip.key).readBytes().contentEquals(wave))
+        assertEquals(remote, model.uiState.value.inlineContent(existing))
+        assertTrue(service.requests.isEmpty())
+    }
+
+    @Test
     fun editingDuringConversionKeepsTheClipAndRetryPreservesFilesAndMentions() =
         check { service, _, create ->
             val mention =

@@ -111,16 +111,18 @@ internal class VoiceInput(
         pending?.cancel()
     }
 
-    private fun snapshot(target: ComposerTarget = this.target): VoiceEditorSnapshot {
+    private fun snapshot(target: ComposerTarget = this.target): VoiceEditorSnapshot? {
         val currentEditor = activeEditor()
         currentEditor.synchronize()
         val state = model.uiState.value
         val content = currentEditor.committedContent(state, target)
+        // The selection and the spans used to snap it must belong to the same text.
+        if (content.text != currentEditor.editor.text) return null
         val entry = state.entry(target)
         val voiceKey = entry.voiceKey(state.draftKey(target))
         return VoiceEditorSnapshot(
             currentEditor.blockId,
-            content.copy(text = currentEditor.editor.text),
+            content,
             snapMentionSelection(currentEditor.editor.selection, null, content.mentions),
             entry.sendDestination.takeIf { voiceKey == "new:" },
             voiceKey,
@@ -186,7 +188,7 @@ internal class VoiceInput(
                     }
                     VoiceAction.Send -> {
                         val key = save(draft, result.wav) ?: return@launch
-                        sendAfterUpload(key, input)
+                        if (input != null) sendAfterUpload(key, input)
                     }
                 }
             }
@@ -252,8 +254,11 @@ internal class VoiceInput(
         }
     }
 
+    private val textChangedError
+        get() = if (dictationOnly) R.string.dictation_changed else R.string.voice_changed
+
     private suspend fun dictate(
-        input: VoiceEditorSnapshot,
+        input: VoiceEditorSnapshot?,
         draft: DraftInput,
         recording: ByteArray?,
         clip: DraftChatAttachment?,
@@ -265,6 +270,10 @@ internal class VoiceInput(
         pending = currentCoroutineContext().job
         var settled = false
         try {
+            if (input == null) {
+                error = textChangedError
+                return
+            }
             val wav =
                 recording
                     ?: voiceService.readClip(
@@ -297,7 +306,7 @@ internal class VoiceInput(
                     snapshot(destination) != input ||
                     (clip != null && current.attachments(destination).none { it.key == clip.key })
             ) {
-                error = if (dictationOnly) R.string.dictation_changed else R.string.voice_changed
+                error = textChangedError
                 return
             }
             currentEditor.applyEdit(input.content.replaceSelection(range, transcript), destination)

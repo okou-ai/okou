@@ -84,8 +84,11 @@ New Chat, Project New Chat, conversation replies, reply forks, and For You
   retry (up to 32 clips / `25 MiB` audio per message; pause send/draft sync
   with a limit notice if a restored rejection + new clips exceed the limit).
   Preserve full-length synced recordings and segment long recordings cleanly
-  during transcription. If Android evicts a failed local recording, keep the
-  row removable while disabling playback, `To text`, and retry.
+  during transcription. If a refresh has replaced the text and the editor
+  still shows the old selection, keep the audio and let the user retry
+  `To text` after the editor catches up. If Android evicts a failed local
+  recording, keep the row removable while disabling playback, `To text`,
+  and retry.
 - **Voice transitions:** Fade inline recorder/transcription/drafts/summary over
   `150ms` and resize from bottom over `250ms` standard easing. Hold-to-record
   expands a clipped circle from the mic over `400ms` fast-out-slow-in
