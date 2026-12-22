@@ -85,10 +85,6 @@ interface PreRunFailureInput {
   readonly automation: AutomationRow;
   readonly failure: PreRunFailure;
   readonly stillDueAt?: Date;
-  readonly rejectedCronInput?: {
-    readonly id: string;
-    readonly triggeredAt: Date;
-  };
   readonly recurringScheduleClaim?: WorkflowRecurringScheduleClaim;
 }
 
@@ -220,10 +216,6 @@ export const recordPreRunFailure$ = command(
           ...(failure.isCreditError
             ? { nextRunAt }
             : scheduleFailurePauseValues(threshold, nextRunAt)),
-          // A credit rejection during queue drain already posted the first notice.
-          lastCreditSkipAt: failure.isCreditError
-            ? args.rejectedCronInput?.triggeredAt
-            : undefined,
           lastRunAt:
             automation.scheduleType === "loop"
               ? recurringScheduleClaim?.claimedAt
@@ -239,9 +231,6 @@ export const recordPreRunFailure$ = command(
           automation.scheduleType === "once"
             ? undefined
             : eq(workflowAutomations.enabled, true),
-          args.rejectedCronInput
-            ? eq(workflowAutomations.lastCronInputId, args.rejectedCronInput.id)
-            : undefined,
           stillDueAt
             ? eq(workflowAutomations.nextRunAt, stillDueAt)
             : undefined,
@@ -295,7 +284,6 @@ export const settleRejectedAutomationInput$ = command(
       .select({
         automation: workflowAutomationColumns(),
         claimId: morningBriefScheduleClaims.id,
-        triggeredAt: chatAutomationContext.createdAt,
       })
       .from(chatAutomationContext)
       .innerJoin(
@@ -334,15 +322,7 @@ export const settleRejectedAutomationInput$ = command(
     } else {
       await set(
         recordPreRunFailure$,
-        {
-          automation: target.automation,
-          failure,
-          rejectedCronInput:
-            target.automation.scheduleType === "cron" &&
-            target.automation.lastCronInputId
-              ? { id: args.queueEventId, triggeredAt: target.triggeredAt }
-              : undefined,
-        },
+        { automation: target.automation, failure },
         signal,
       );
     }

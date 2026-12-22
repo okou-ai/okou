@@ -179,7 +179,6 @@ export function workflowInputCommitSql(args: {
       ...consumeRecurringWorkflowScheduleCtes(
         binding,
         claim,
-        plan.row.id,
         isAutoSelectedModel(plan.row.modelSelection?.selectedModel)
           ? sql`${accepted} AND ${workflowScheduleHasCredits(currentTime)}`
           : accepted,

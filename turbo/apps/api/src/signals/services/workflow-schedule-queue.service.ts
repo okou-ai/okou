@@ -1,11 +1,13 @@
 import { workflowAutomations } from "@okouai/db/runtime/workflow-automation";
 import { chatEvents } from "@okouai/db/schema/chat-event";
 import { command } from "ccstate";
-import { eq, not, sql, type SQL } from "drizzle-orm";
+import { and, eq, not, notExists, sql, type SQL } from "drizzle-orm";
+import { QueryBuilder } from "drizzle-orm/pg-core";
 import { object, uuid } from "zod";
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
+import { canonicalChatEventError } from "./canonical-chat-event-read.service";
 import { canonicalChatEventAppendCtes } from "./chat-event-append.service";
 import { prepareChatEvent } from "./chat-event.service";
 import { publishChatThreadMessageCreated$ } from "./chat-event-publication.service";
@@ -53,12 +55,11 @@ function previousCronStart({ automation }: WorkflowAutomationBinding) {
 export function consumeRecurringWorkflowScheduleCtes(
   binding: WorkflowAutomationBinding,
   claim: WorkflowRecurringScheduleClaim,
-  inputId: string,
   eligibility: SQL,
 ) {
   const occurrence =
     binding.automation.scheduleType === "cron"
-      ? sql`last_cron_input_id = ${inputId}::uuid, last_credit_skip_at = NULL,
+      ? sql`last_cron_input_id = (SELECT id FROM inserted), last_credit_skip_at = NULL,
           last_run_at = ${previousCronStart(binding)}`
       : sql`last_run_at = ${sql.param(claim.claimedAt, workflowAutomations.lastRunAt)}`;
   return [
@@ -73,6 +74,30 @@ export function consumeRecurringWorkflowScheduleCtes(
       RETURNING ${workflowAutomations.id}
     )`,
   ];
+}
+
+/**
+ * When credits expire in the queue, rejection writes its own notice before
+ * schedule settlement. Use that durable event even if settlement is delayed.
+ */
+function needsCreditNotice({ automation }: WorkflowAutomationBinding) {
+  if (!automation.lastCronInputId) {
+    return sql`true`;
+  }
+  return notExists(
+    new QueryBuilder()
+      .select({ id: chatEvents.id })
+      .from(chatEvents)
+      .where(
+        and(
+          eq(chatEvents.revokesEventId, automation.lastCronInputId),
+          eq(chatEvents.orgId, automation.orgId),
+          eq(chatEvents.userId, automation.ownerUserId),
+          eq(chatEvents.eventType, "input.rejected"),
+          eq(canonicalChatEventError(), "insufficient_credits"),
+        ),
+      ),
+  );
 }
 
 /** Advance a calendar slot without submitting a queued input or awarding a task. */
@@ -95,8 +120,8 @@ export const skipUnfundedCron$ = command(
     );
     // The observation includes xmin. Only the winner of the first missed
     // occurrence can advance this row and reserve a chat sequence for it.
-    const notify = automation.lastCreditSkipAt === null;
-    const notice = notify
+    const checkNotice = automation.lastCreditSkipAt === null;
+    const notice = checkNotice
       ? sql`, ${canonicalChatEventAppendCtes(
           [
             prepareChatEvent({
@@ -111,7 +136,7 @@ export const skipUnfundedCron$ = command(
             }).row,
           ],
           "none",
-          sql`EXISTS (SELECT 1 FROM skipped)`,
+          sql`EXISTS (SELECT 1 FROM skipped) AND ${needsCreditNotice(binding)}`,
         )}`
       : sql.empty();
     const statement = sql`WITH ${currentSchedule(binding, claim, not(workflowScheduleHasCredits(at)))},
@@ -126,14 +151,14 @@ export const skipUnfundedCron$ = command(
         WHERE ${workflowAutomations.id} = workflow_current_schedule.id
         RETURNING ${workflowAutomations.id}
       )${notice}
-      SELECT id FROM skipped`;
+      SELECT ${checkNotice ? sql`(SELECT id FROM inserted)` : sql`NULL::uuid`} AS "noticeId" FROM skipped`;
     const db = set(writeDb$);
     const [skipped] = parseRawRows(
-      object({ id: uuid() }),
+      object({ noticeId: uuid().nullable() }),
       await db.execute(statement),
     );
     signal.throwIfAborted();
-    if (skipped && notify) {
+    if (skipped?.noticeId) {
       await set(
         publishChatThreadMessageCreated$,
         {
