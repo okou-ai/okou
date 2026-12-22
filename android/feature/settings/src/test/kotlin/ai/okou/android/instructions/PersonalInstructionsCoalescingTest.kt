@@ -1243,25 +1243,38 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
 
                     // 1) Pre-execution scopeA.cancel() before runCurrent() hands off queued open
                     // to joining connB without flashing Failed or deadlocking.
-                    owner.open(connA, restoring = false)
-                    val startedAt = checkNotNull(owner.uiState.value.initialReadStartedAt)
-                    owner.open(connB, restoring = false)
-                    observed.clear()
+                    val heldHandoff = service.holdRead()
+                    try {
+                        owner.open(connA, restoring = false)
+                        val startedAt = checkNotNull(owner.uiState.value.initialReadStartedAt)
+                        owner.open(connB, restoring = false)
+                        observed.clear()
 
-                    scopeA.cancel()
-                    assertEquals(InstructionsRequest.Reading, owner.uiState.value.request)
-                    assertSame(startedAt, owner.uiState.value.initialReadStartedAt)
-                    assertTrue(
-                        "Unexpected Failed or None flash on pre-execution open cancel: $observed",
-                        observed.none {
-                            it.read == InstructionsRead.Failed ||
-                                it.request == InstructionsRequest.None
-                        },
-                    )
-                    runCurrent()
-                    assertEquals(1, service.reads)
-                    assertEquals(InstructionsPhase.Ready, owner.uiState.value.phase)
-                    assertEquals(service.saved.content, owner.uiState.value.content)
+                        scopeA.cancel()
+                        runCurrent()
+                        assertEquals(1, service.reads)
+                        assertEquals(InstructionsRequest.Reading, owner.uiState.value.request)
+                        assertSame(startedAt, owner.uiState.value.initialReadStartedAt)
+                        assertTrue(
+                            "Unexpected Failed or None flash on pre-execution open cancel: $observed",
+                            observed.none {
+                                it.read == InstructionsRead.Failed ||
+                                    it.request == InstructionsRequest.None
+                            },
+                        )
+
+                        val _ = heldHandoff.complete(service.saved)
+                        runCurrent()
+                        assertEquals(InstructionsPhase.Ready, owner.uiState.value.phase)
+                        assertEquals(service.saved.content, owner.uiState.value.content)
+                        assertTrue(
+                            "Unexpected Failed flash while settling pre-execution handoff: $observed",
+                            observed.none { it.read == InstructionsRead.Failed },
+                        )
+                    } finally {
+                        heldHandoff.cancel()
+                        service.read = { service.saved }
+                    }
 
                     // 2) Pre-execution scopeC.cancel() before runCurrent() unfreezes queued save
                     // in Preparing, restores the pre-save draft, and lets connB save cleanly.
