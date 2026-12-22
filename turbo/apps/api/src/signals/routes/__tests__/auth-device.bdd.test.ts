@@ -797,7 +797,7 @@ describe("MODEL-PROVIDER: device auth boundaries", () => {
       {
         anthropicBeta: null,
         cacheControl: "no-cache",
-        userAgent: "claude-code/2.1.353",
+        userAgent: "claude-code/2.1.354",
       },
     ]);
     const listed = await support.listPersonalModelProviders(user, [200]);
