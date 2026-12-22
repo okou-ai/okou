@@ -27,51 +27,13 @@ permissions:
   contents: read
 
 jobs:
-  # Capture and Release Please can select a different commit from the workflow.
-  # Its Gradle configuration checks every ABI that its native builder declares.
-  source-abis:
-    if: inputs.source_sha != github.sha
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      abis: ${{ steps.resolve.outputs.abis }}
-    steps:
-      - id: resolve
-        env:
-          SOURCE_SHA: ${{ inputs.source_sha }}
-          GH_TOKEN: ${{ github.token }}
-        shell: python
-        run: |
-          import ast, json, os, re, subprocess
-
-          sha = os.environ["SOURCE_SHA"]
-          if not re.fullmatch("[0-9a-f]{40}", sha):
-              raise SystemExit("source_sha must be a full lowercase commit SHA")
-          path = f"repos/{os.environ['GITHUB_REPOSITORY']}/contents/android/scripts/build-node.py?ref={sha}"
-          source = subprocess.check_output(["gh", "api", "-H", "Accept: application/vnd.github.raw+json", path])
-          # Read the pinned target table as data. Never import the target's code here.
-          table, = (
-              stmt.value for stmt in ast.parse(source).body
-              if isinstance(stmt, ast.Assign)
-              and any(isinstance(t, ast.Name) and t.id == "TARGETS" for t in stmt.targets)
-          )
-          targets = ast.literal_eval(table)
-          allowed = {"arm64-v8a", "armeabi-v7a", "x86_64", "x86"}
-          if not isinstance(targets, dict) or not targets or targets.keys() - allowed:
-              raise SystemExit("Invalid Android native ABI table")
-          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              print("abis=" + json.dumps(list(targets)), file=output)
-
   build:
-    needs: source-abis
-    # A same-revision build skips the lookup and starts the matrix immediately.
-    if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        abi: ${{ fromJSON(inputs.source_sha == github.sha && '["arm64-v8a","armeabi-v7a","x86_64"]' || needs.source-abis.outputs.abis) }}
+        abi: [arm64-v8a, armeabi-v7a, x86_64]
     env:
       ABI: ${{ matrix.abi }}
     steps:
