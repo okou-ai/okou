@@ -14,6 +14,7 @@ import {
 import { gmailAttachmentInputId } from "@okouai/api-contracts/validators/gmail-attachments";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 
@@ -258,15 +259,20 @@ test.each(["add", "reconnect", "revoked", "cancel"] as const)(
         : { intent: "reconnect" as const, connectionId };
     const required = {
       kind: "connect" as const,
-      email: "work@example.com",
+      email: "alexandra.smith@company.example",
       account,
     };
-    context.mocks.api(webFilesContract.gmailAttachmentAccess, ({ respond }) => {
-      return respond(
-        200,
-        scenario === "revoked" ? { kind: "ready" } : required,
-      );
-    });
+    const lookup = context.mocks.deferred<void>();
+    context.mocks.api(
+      webFilesContract.gmailAttachmentAccess,
+      async ({ respond }) => {
+        await lookup.promise;
+        return respond(
+          200,
+          scenario === "revoked" ? { kind: "ready" } : required,
+        );
+      },
+    );
     const popup = Object.assign(context.mocks.browser.authWindow(), {
       location: { href: "about:blank" },
     });
@@ -331,15 +337,25 @@ test.each(["add", "reconnect", "revoked", "cancel"] as const)(
     });
     await readyChat();
     const approve = await findButton("Allow once and continue");
+    expect(approve).toBeDisabled();
+    expect(opened.calls).toHaveLength(0);
+    lookup.resolve();
     await waitFor(() => {
       return expect(approve).toBeEnabled();
     });
     if (scenario !== "revoked") {
-      await screen.findByText(/Connect Gmail for work@example.com/u);
+      await screen.findByText(
+        /Connect Gmail for alexandra\.smith@company\.example/u,
+      );
     }
     expect(opened.calls).toHaveLength(0);
-    click(approve);
-    fireEvent.click(approve);
+    if (scenario === "add") {
+      approve.focus();
+      await userEvent.setup().keyboard("{Enter}");
+    } else {
+      click(approve);
+      fireEvent.click(approve);
+    }
     await waitFor(() => {
       return expect(popup.location.href).toBe(auth);
     });
@@ -360,6 +376,9 @@ test.each(["add", "reconnect", "revoked", "cancel"] as const)(
       );
     });
     expect(approved).toStrictEqual(scenario === "cancel" ? [] : [connectionId]);
+    expect(
+      screen.queryByText(/alexandra\.smith@company\.example/u) !== null,
+    ).toBe(scenario === "cancel");
     expect(opened.calls).toHaveLength(1);
   },
 );

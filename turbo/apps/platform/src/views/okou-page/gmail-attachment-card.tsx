@@ -60,10 +60,12 @@ function GmailAttachmentNotice({
   const { done, failed, connecting, unavailable } = approval;
   const showConnection = !done && !failed && connecting;
   return (
-    <div className="grid min-w-0 text-sm leading-5">
+    <div className="relative grid min-w-0 wrap-anywhere text-sm leading-5">
+      {/* Reserve one extra line for the account before the lookup enables
+          approval. Long addresses can scroll without moving the buttons. */}
       <p
         className={cn(
-          "col-start-1 row-start-1 text-muted-foreground",
+          "pb-5 text-muted-foreground",
           (failed || showConnection) && "invisible",
         )}
       >
@@ -71,13 +73,8 @@ function GmailAttachmentNotice({
           return $.chat.gmailAttachment.review;
         })}
       </p>
-      {connecting && (
-        <p
-          className={cn(
-            "col-start-1 row-start-1 min-w-0 break-words text-muted-foreground",
-            !showConnection && "invisible",
-          )}
-        >
+      {showConnection && (
+        <p className="absolute inset-0 overflow-y-auto text-muted-foreground">
           {t(
             ($) => {
               return $.chat.gmailAttachment.connect;
@@ -87,7 +84,10 @@ function GmailAttachmentNotice({
         </p>
       )}
       {failed && (
-        <p className="col-start-1 row-start-1 text-destructive" role="alert">
+        <p
+          className="absolute inset-0 overflow-y-auto text-destructive"
+          role="alert"
+        >
           {t(($) => {
             return unavailable
               ? $.chat.gmailAttachment.unavailable
@@ -147,7 +147,7 @@ export function GmailAttachmentCard({
         })}
       </ul>
       <GmailAttachmentNotice approval={approval} />
-      <div className="grid items-center">
+      <div className="grid min-h-10 items-center">
         <div
           inert={done}
           className={cn(
