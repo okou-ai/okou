@@ -91,10 +91,10 @@ private fun elicitationTextEditors(
 
 internal data class ElicitationEditor(
     val request: ElicitationActionRequest,
-    val draft: Map<String, JsonElement>,
+    val payload: McpElicitationPayload = request.payload,
+    val draft: Map<String, JsonElement> = initialElicitationDraft(payload.schema),
     val showValidation: Boolean = false,
     val validationAttempt: Int = 0,
-    val payload: McpElicitationPayload = request.payload,
     val textInputs: Map<String, ElicitationTextEditor> =
         elicitationTextEditors(payload.schema, draft),
     val writeIns: Map<String, TextFieldState> =
@@ -392,9 +392,9 @@ internal constructor(
             if (request.payload.isChatQuestion && request.payload.schema.inlineChoice != null) {
                 mutable.update { current ->
                     if (current.inlineEditor(request) != null) return@update current
-                    val editor =
-                        ElicitationEditor(request, initialElicitationDraft(request.payload.schema))
-                    current.copy(inlineChoices = current.inlineChoices + (key to editor))
+                    current.copy(
+                        inlineChoices = current.inlineChoices + (key to ElicitationEditor(request)),
+                    )
                 }
             }
             if (key.member) loadMemberConfirmation(key) else refreshStatus(key)
@@ -588,16 +588,7 @@ internal constructor(
             }
         val schema = payload.schema
         if (schema.fields.isEmpty() || schema.inlineChoice != null) return false
-        mutable.update {
-            it.copy(
-                editor =
-                    ElicitationEditor(
-                        request = request,
-                        draft = initialElicitationDraft(schema),
-                        payload = payload,
-                    ),
-            )
-        }
+        mutable.update { it.copy(editor = ElicitationEditor(request, payload)) }
         return true
     }
 
@@ -625,7 +616,7 @@ internal constructor(
                             ?.key
                     else -> request.payload.schema.inlineChoice?.key
                 } ?: return@update current
-            val editor = current.inlineEditor(request) ?: ElicitationEditor(request, emptyMap())
+            val editor = current.inlineEditor(request) ?: ElicitationEditor(request)
             current.copy(
                 inlineChoices = current.inlineChoices + (key to editor.withValue(field, value)),
             )
@@ -690,7 +681,8 @@ internal constructor(
         val selection = mapOf("approval_choice" to JsonPrimitive(option.value))
         mutable.update {
             it.copy(
-                inlineChoices = it.inlineChoices + (key to ElicitationEditor(request, selection)),
+                inlineChoices =
+                    it.inlineChoices + (key to ElicitationEditor(request, draft = selection)),
             )
         }
         submitDraft(request, pending.payload.schema, selection, labels)
@@ -872,28 +864,34 @@ internal constructor(
         readStatus: ElicitationReadStatus? = null,
     ) {
         val discardInput = entry.isReceipt || readStatus == ElicitationReadStatus.Unavailable
-        var removedEditor: ElicitationEditor? = null
-        mutable.update { current ->
-            val dropEditor =
-                (discardInput || closeEditor) && current.editor?.request?.receiptKey == key
-            removedEditor = if (dropEditor) current.editor else null
+        fun shouldClose(editor: ElicitationEditor) =
+            (discardInput || closeEditor) && editor.request.receiptKey == key
+
+        val previous = mutable.getAndUpdate { current ->
+            val inline = current.inlineChoices[key]
             current.copy(
                 entries = current.entries + (key to entry),
                 readStatuses =
                     if (readStatus != null) current.readStatuses + (key to readStatus)
                     else current.readStatuses,
                 inlineChoices =
-                    if (discardInput) current.inlineChoices - key else current.inlineChoices,
+                    when {
+                        !discardInput || inline == null -> current.inlineChoices
+                        entry.isReceipt -> current.inlineChoices - key
+                        // A visible card can regain access on resync without another activate().
+                        else -> current.inlineChoices + (key to ElicitationEditor(inline.request))
+                    },
                 pendingActions =
                     if (entry == FollowupState.Sending && pendingAction != null) {
                         current.pendingActions + (key to pendingAction)
                     } else {
                         current.pendingActions - key
                     },
-                editor = if (dropEditor) null else current.editor,
+                editor = current.editor?.takeUnless(::shouldClose),
             )
         }
-        removedEditor?.clearTextInputs()
+        if (discardInput) previous.inlineChoices[key]?.clearTextInputs()
+        previous.editor?.takeIf(::shouldClose)?.clearTextInputs()
     }
 
     private fun setMemberConfirmation(

@@ -351,6 +351,8 @@ Ordinary and provider forms use these controls.
   - Ignore blank input. Retain the text and selections after a failed send.
     Show known answers by label and other answers as trimmed text in the
     submitted message and conversation history.
+  - If a status check restores access while the card is visible, show the
+    empty write-in field again alongside the original choices and defaults.
 - **Optional chat questions.** Use `Clear` below a selected radio group or
   dropdown to remove only that answer. Keep other edits intact. When all
   questions are optional and the form is valid with no answers, replace

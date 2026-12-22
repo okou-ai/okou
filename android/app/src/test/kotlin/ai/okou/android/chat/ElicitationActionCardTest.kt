@@ -755,6 +755,39 @@ internal class ElicitationQuestionTest : ElicitationActionCardFixture() {
     }
 
     @Test
+    fun inlineWriteInReturnsEmptyWhenResyncRestoresAccessWithoutRemounting() {
+        switches.value = chatForms
+        val form =
+            elicitationFixtureRequest(
+                """"region":{"type":"string","title":"Region","enum":["Europe","USA"]}""",
+                """"region"""",
+            )
+        val cards = renderQuestion(form)
+        await("Europe")
+        node(singleWriteIn).performTextInput("Japan")
+        text("Submit").assertIsEnabled()
+        val observe = api.observe
+        compose.runOnIdle {
+            api.observe = { _, _ -> throw ApiFailure.Http(403, null, null, null) }
+            cards.onChatChanges(ChatChanges(resync = true))
+        }
+        await("Action unavailable")
+        node(singleWriteIn).assertDoesNotExist()
+
+        compose.runOnIdle {
+            api.observe = observe
+            cards.onChatChanges(ChatChanges(resync = true))
+        }
+        await("Europe")
+        text("Japan").assertDoesNotExist()
+        text("Submit").assertIsNotEnabled()
+        node(singleWriteIn).performTextInput("Canada")
+        text("Submit").performClick()
+        checkQuestionReceipt("accept", """{"region":"Canada"}""")
+        text("Canada").assertIsDisplayed()
+    }
+
+    @Test
     fun choosingADropdownOptionRemovesTheTypedAnswer() {
         switches.value = chatForms
         val form =
