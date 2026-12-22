@@ -577,6 +577,51 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     clearMockNow();
   });
 
+  it("honors a host-observed Retry-After across heartbeats and automatic API reads", async () => {
+    const start = Date.UTC(2030, 6, 2);
+    mockNow(start);
+    const { actor, tokens } = await setupSubscriptionRunEnvironment();
+    let calls = 0;
+    server.use(
+      http.get(DIRECT_USAGE_URL, () => {
+        calls += 1;
+        return new HttpResponse(null, { status: 503 });
+      }),
+    );
+    const account = await createCodexAccount(actor, "ws-throttled");
+    const run = await launchCodexRun(actor, tokens, "Throttled account");
+    const grant = { ok: true, fetchSubscriptionUsage: true };
+    await expect(heartbeat(run)).resolves.toStrictEqual(grant);
+    calls = 0;
+
+    const report = async (retryAfter: string) => {
+      const res = await accept(
+        app()(webhookSubscriptionUsageContract).publish({
+          headers: {
+            authorization: `Bearer ${run.execution.firewallToken}`,
+            "x-upstream-retry-after": retryAfter,
+          },
+          body: {
+            accountId: account.providerId,
+            endpoint: "codex_usage",
+            observedAtMs: now(),
+            httpStatus: 429,
+          },
+        }),
+        [200],
+      );
+      return res.body.status;
+    };
+    await expect(report("1800")).resolves.toBe("published");
+    mockNow(start + FIVE_MINUTES_MS);
+    await expect(report("60")).resolves.toBe("ignored");
+    await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+    await listSubscription(actor, account.providerId);
+    expect(calls).toBe(0);
+    mockNow(start + 1_800_000);
+    await expect(heartbeat(run)).resolves.toStrictEqual(grant);
+  });
+
   it("shares a failed refresh cooldown across concurrent runs and automatic API reads", async () => {
     const start = Date.UTC(2030, 6, 2);
     mockNow(start);

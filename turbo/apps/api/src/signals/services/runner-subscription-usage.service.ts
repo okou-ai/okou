@@ -21,7 +21,10 @@ import {
 import { parseClaudeCodeUsageResponseJson } from "./claude-code-usage.service";
 import { invalidateCodexResetCreditExpiry } from "./codex-reset-credit-expiry.service";
 import { parseCodexUsageResponseJson } from "./codex-usage.service";
-import { usageAuthRetryAfterMs } from "./subscription-usage-backoff";
+import {
+  usageAuthRetryAfterMs,
+  usageRateLimitRetryAfterMs,
+} from "./subscription-usage-backoff";
 import { connectedPersonalAccounts } from "./model-provider-account.service";
 import {
   SUBSCRIPTION_USAGE_CACHE_TTL_MS,
@@ -116,6 +119,12 @@ type ParsedUsageObservation =
       readonly freshnessScope: FreshnessScope;
       readonly observed: ObservedSubscription;
       readonly invalidateResetCreditExpiryOnZero?: boolean;
+    }
+  | {
+      readonly kind: "rate_limited";
+      readonly effectiveObservedAtMs: number;
+      readonly freshnessScope: FreshnessScope;
+      readonly retryAfterMs: number;
     }
   | {
       readonly kind: "auth_rejected";
@@ -274,7 +283,23 @@ function parseUsageWebhook(
   body: WebhookSubscriptionUsageRequest,
   effectiveObservedAtMs: number,
   nowMs: number,
+  retryAfter: string | undefined,
 ): ParsedUsageObservation | null {
+  if (body.httpStatus === 429 && retryAfter) {
+    return {
+      kind: "rate_limited",
+      effectiveObservedAtMs,
+      freshnessScope:
+        body.endpoint === "antigravity_load_code_assist" ||
+        body.endpoint === "codex_usage"
+          ? "both"
+          : "quota",
+      retryAfterMs: usageRateLimitRetryAfterMs(
+        retryAfter,
+        effectiveObservedAtMs,
+      ),
+    };
+  }
   if (body.httpStatus !== 200) {
     return parseAuthRejectedWebhook(body, effectiveObservedAtMs);
   }
@@ -398,9 +423,13 @@ function shouldIgnoreRunObservation(
     return true;
   }
   const stored = storedSubscription(account);
+  const retryAfterMs = stored.snapshot?.usageRetryAfterMs ?? 0;
+  if (parsed.kind === "auth_rejected" && retryAfterMs > nowMs) {
+    return true;
+  }
   if (
-    parsed.kind === "auth_rejected" &&
-    (stored.snapshot?.usageRetryAfterMs ?? 0) > nowMs
+    parsed.kind === "rate_limited" &&
+    parsed.retryAfterMs <= Math.max(nowMs, retryAfterMs)
   ) {
     return true;
   }
@@ -432,6 +461,7 @@ function notifyPersistedUsageObservation(args: {
     return;
   }
   if (
+    parsed.kind === "published" &&
     parsed.invalidateResetCreditExpiryOnZero &&
     (updated.subscriptionUsageCache?.subscriptionResetCredits ?? 0) <= 0
   ) {
@@ -458,7 +488,9 @@ const persistUsageObservation$ = command(
     const retryAfterMs =
       parsed.kind === "auth_rejected"
         ? usageAuthRetryAfterMs(nowMs)
-        : undefined;
+        : parsed.kind === "rate_limited"
+          ? parsed.retryAfterMs
+          : undefined;
     const clearTokenExpiresAt =
       parsed.kind === "auth_rejected" && parsed.clearTokenExpiresAt === true;
     const cache = modelProviderAccounts.subscriptionUsageCache;
@@ -517,7 +549,9 @@ const persistUsageObservation$ = command(
         accountId: account.id,
         updated,
       });
-      return { status: parsed.kind };
+      return {
+        status: parsed.kind === "auth_rejected" ? "auth_rejected" : "published",
+      };
     }
 
     return { status: "ignored" };
@@ -530,6 +564,7 @@ export const publishSubscriptionUsageWebhook$ = command(
     args: {
       readonly auth: FirewallAuth;
       readonly body: WebhookSubscriptionUsageRequest;
+      readonly retryAfter: string | undefined;
     },
     signal: AbortSignal,
   ): Promise<WebhookSubscriptionUsageResponse> => {
@@ -542,7 +577,12 @@ export const publishSubscriptionUsageWebhook$ = command(
       return { status: "ignored" };
     }
 
-    const parsed = parseUsageWebhook(args.body, effectiveObservedAtMs, nowMs);
+    const parsed = parseUsageWebhook(
+      args.body,
+      effectiveObservedAtMs,
+      nowMs,
+      args.retryAfter,
+    );
     if (!parsed) {
       return { status: "ignored" };
     }

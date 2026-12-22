@@ -246,6 +246,9 @@ account table. The API still enforces the shared interval across Runs.
 The heartbeat loop owns a single background task for these reads. It sends
 fixed HTTPS requests with placeholders through the host proxy, which injects
 credentials and reports responses through the subscription usage webhook.
+For a 429 with a Retry-After header, the proxy forwards the bounded header
+without the error body. The API applies the same account backoff as for
+direct reads. A shorter retry hint cannot reduce an existing deadline.
 The whole read has an eight-second deadline, including both Antigravity
 requests. All reads run in process. Failures leave the control heartbeat
 result unchanged. Dropping the loop cancels the task.

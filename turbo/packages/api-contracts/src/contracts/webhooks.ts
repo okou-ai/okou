@@ -824,7 +824,9 @@ export const webhookSubscriptionUsageContract = c.router({
   publish: {
     method: "POST",
     path: "/api/webhooks/subscription-usage",
-    headers: authHeadersSchema,
+    headers: authHeadersSchema.extend({
+      "x-upstream-retry-after": string().max(128).optional(),
+    }),
     body: webhookSubscriptionUsageBodySchema,
     responses: {
       200: webhookSubscriptionUsageResponseSchema,
