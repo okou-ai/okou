@@ -649,6 +649,7 @@ interface ControllerLinks {
 function createControllerAtoms(canvas: HTMLCanvasElement) {
   const resetOwner$ = resetSignal();
   const resetSelection$ = resetSignal();
+  const resetReloadReceipt$ = resetSignal();
   const resetCreate$ = resetSignal();
   const sink = createCanvasRenderer(canvas);
   const clientState$ = state<CdpClient | null>(null);
@@ -687,6 +688,7 @@ function createControllerAtoms(canvas: HTMLCanvasElement) {
   return {
     resetOwner$,
     resetSelection$,
+    resetReloadReceipt$,
     resetCreate$,
     sink,
     clientState$,
@@ -778,9 +780,14 @@ function createControllerState(
   canvas: HTMLCanvasElement,
   owner: ControllerOwner,
 ) {
-  const { authority$, nativeHost, preferredTargetId, selectionChanged$ } =
-    owner;
+  const { authority$, nativeHost, preferredTargetId } = owner;
   const atoms = createControllerAtoms(canvas);
+  // A sent reload belongs to the selected tab across temporary loss of visibility
+  // or authority. A new selection must release it before recovering another tab.
+  const selectionChanged$ = command(({ set }) => {
+    set(atoms.resetReloadReceipt$);
+    set(owner.selectionChanged$);
+  });
   const {
     clientState$,
     connectedState$,
@@ -4154,15 +4161,21 @@ function createTabClosingGraph(
   return { closeTab$ };
 }
 
+type NavigationContext = ControllerContext<
+  | "assertAvailable$"
+  | "available$"
+  | "clientState$"
+  | "connected$"
+  | "crashed$"
+  | "crashedSelection$"
+  | "directory$"
+  | "resetReloadReceipt$"
+  | "resetSelection$"
+  | "selectionChanged$"
+>;
+
 function createCrashedPageReload(
-  context: ControllerContext<
-    | "assertAvailable$"
-    | "clientState$"
-    | "crashed$"
-    | "directory$"
-    | "resetSelection$"
-    | "selectionChanged$"
-  >,
+  context: NavigationContext,
   links$: ControllerDependencies<"selectTab$" | "waitRetirement$">,
 ) {
   const {
@@ -4176,9 +4189,10 @@ function createCrashedPageReload(
     async (
       { get, set },
       crash: PageCrash,
-      signal: AbortSignal,
+      receipt: AbortSignal,
     ): Promise<void> => {
-      set(assertAvailable$, signal);
+      // Preparation can be cancelled until Page.reload is sent.
+      const signal = set(resetSelection$, receipt);
       const targetId = crash.owner.targetId;
       const client = get(clientState$)!;
       const directory = get(directory$)!;
@@ -4195,14 +4209,6 @@ function createCrashedPageReload(
       const membership = { targetId, onChange: "recheck" } as const;
       await set(directory.assertMember$, membership, signal);
       current();
-      let sessionId: string | null = null;
-      using _attachment = {
-        [Symbol.dispose]: () => {
-          if (sessionId) {
-            client.notify("Target.detachFromTarget", { sessionId });
-          }
-        },
-      };
       const attached: unknown = await client.request(
         "Target.attachToTarget",
         { targetId, flatten: true },
@@ -4212,10 +4218,15 @@ function createCrashedPageReload(
         },
         signal,
       );
-      sessionId = attachmentSessionId(
+      const sessionId = attachmentSessionId(
         attached,
         "The browser returned an invalid recovery session.",
       );
+      using _attachment = {
+        [Symbol.dispose]: () => {
+          client.notify("Target.detachFromTarget", { sessionId });
+        },
+      };
       current();
       await set(directory.assertMember$, membership, signal);
       current();
@@ -4226,11 +4237,8 @@ function createCrashedPageReload(
         undefined,
         sessionId,
         undefined,
-        signal,
+        receipt,
       );
-      current();
-      client.notify("Target.detachFromTarget", { sessionId });
-      sessionId = null;
     },
   );
   return command(
@@ -4240,34 +4248,31 @@ function createCrashedPageReload(
       if (!crash) {
         throw cancelled();
       }
-      const operation = set(resetSelection$, get(clientState$)!.signal, signal);
-      await set(reload$, crash, operation);
+      const receipt = set(
+        context.resetReloadReceipt$,
+        get(clientState$)!.signal,
+        signal,
+      );
+      await set(reload$, crash, receipt);
       signal.throwIfAborted();
-      operation.throwIfAborted();
-      if (get(crashed$) !== crash) {
+      receipt.throwIfAborted();
+      if (!get(context.connected$) || get(crashed$) !== crash) {
         throw cancelled();
       }
-      // Reload keeps the target ID but starts a new acquisition that can fail
-      // before its first frame. Retire the previous crash before reattaching.
+      // Consume the acknowledgement once. If admission is suspended, the usual
+      // resume or authority refresh will reattach without replaying Page.reload.
       set(context.selectionChanged$);
-      // Normal selection replaces the recovery lifetime. It inherits the caller,
-      // so retiring recovery cannot cancel its own fresh page attachment.
-      await set(get(links$).selectTab$, crash.owner.targetId, signal);
+      set(context.crashedSelection$, null);
+      if (get(context.available$)) {
+        await set(get(links$).selectTab$, crash.owner.targetId, signal);
+      }
       return { kind: "ack" };
     },
   );
 }
 
 function createNavigationGraph(
-  context: ControllerContext<
-    | "assertAvailable$"
-    | "available$"
-    | "clientState$"
-    | "crashed$"
-    | "directory$"
-    | "resetSelection$"
-    | "selectionChanged$"
-  >,
+  context: NavigationContext,
   links$: ControllerDependencies<
     "input$" | "selectTab$" | "selectedSession$" | "waitRetirement$"
   >,

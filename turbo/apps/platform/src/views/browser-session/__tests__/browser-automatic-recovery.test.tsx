@@ -533,6 +533,66 @@ test("browser-automatic-recovery-106 Closing the last tab during revalidation ke
   live.cdp.event("Target.targetDestroyed", { targetId: notes.targetId });
   await expectSuccessor(live, sibling);
 });
+async function pendingLedgerReload() {
+  const live = await online();
+  live.cdp.crash(primary.targetId, "both");
+  const reply = live.cdp.holdNext("Page.reload", primary.targetId);
+  click(await screen.findByText("Reload", { selector: "button" }));
+  await reply.received;
+  return { live, reply };
+}
+async function expectReloadedLedger(live: Live) {
+  await expectStreamingAt(primary.url);
+  await write(live, "r");
+  expect(
+    live.cdp.requests.filter((request) => {
+      return request.method === "Page.reload";
+    }),
+  ).toHaveLength(1);
+  expect(live.errors.reports).toMatchObject([crashReport]);
+}
+test("browser-automatic-recovery-109 A successful Reload while hidden restores Ledger on return", async () => {
+  const visibility = context.mocks.browser.visibilityState("visible");
+  const { live, reply } = await pendingLedgerReload();
+  visibility.changeTo("hidden");
+  await screen.findByText("Viewing paused");
+  const reload = live.cdp.requests.find((request) => {
+    return request.method === "Page.reload";
+  });
+  await reply.release();
+  await waitFor(() => {
+    expect(live.cdp.detached).toContain(reload?.sessionId);
+  });
+  expect(proxy()).toBeDisabled();
+  visibility.changeTo("visible");
+  await expectReloadedLedger(live);
+});
+test("browser-automatic-recovery-110 Confirming the same connection keeps Reload pending until the browser replies", async () => {
+  const { live, reply } = await pendingLedgerReload();
+  const descriptor = refresh(live, "same");
+  await descriptor.arrived;
+  await screen.findByText("Connecting to browser…");
+  await descriptor.release();
+  const reload = await screen.findByText("Reload", { selector: "button" });
+  expect(reload).toBeDisabled();
+  await reply.release();
+  await expectReloadedLedger(live);
+});
+test("browser-automatic-recovery-111 Other can recover before Ledger's delayed Reload reply", async () => {
+  const { live, reply } = await pendingLedgerReload();
+  click(pageTab(sibling.title));
+  await expectStreamingAt(sibling.url);
+  live.cdp.crash(sibling.targetId, "both");
+  const reload = await screen.findByText("Reload", { selector: "button" });
+  await waitFor(() => {
+    expect(reload).toBeEnabled();
+  });
+  click(reload);
+  await expectStreamingAt(sibling.url);
+  await reply.release();
+  await write(live, "s", sibling.targetId);
+  expect(live.errors.reports).toMatchObject([crashReport, crashReport]);
+});
 async function waitForReloadAfterDelay(live: Live) {
   const reload = screen.getByText("Reload", { selector: "button" });
   expect(reload).toBeDisabled();
