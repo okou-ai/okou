@@ -8,7 +8,9 @@ import android.os.PersistableBundle
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -89,17 +91,10 @@ internal class ComputerToolsUiTest {
                 }
             }
         }
-        val failureText = "This device can’t open this type of session."
-        val layouts = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(failureText).performSemanticsAction(
-            SemanticsActions.GetTextLayoutResult,
-        ) {
-            assertTrue(it(layouts))
-        }
-        assertEquals(
-            resolvePalette(OkouColorPalette.DEFAULT, dark = false).onSurfaceVariant,
-            layouts.single().layoutInput.style.color,
-        )
+        val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
+        compose
+            .onNodeWithText("This device can’t open this type of session.")
+            .assertTextColor(colors.onSurfaceVariant)
         compose.onNodeWithText("Try again").performClick()
         compose.onNodeWithText("42%").assertExists()
     }
@@ -173,5 +168,12 @@ internal class ComputerToolsUiTest {
         val multiple = ClipData.newPlainText(null, "first")
         multiple.addItem(ClipData.Item("second"))
         assertTrue(runCatching { multiple.singleClipboardItem() }.isFailure)
+    }
+
+    private fun SemanticsNodeInteraction.assertTextColor(expected: Color) {
+        val layouts = mutableListOf<TextLayoutResult>()
+        performSemanticsAction(SemanticsActions.GetTextLayoutResult) { assertTrue(it(layouts)) }
+        val layout = layouts.single().layoutInput
+        assertEquals(layout.text.text, expected, layout.style.color)
     }
 }

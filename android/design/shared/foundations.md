@@ -190,14 +190,14 @@ directional navigation). For vector bundling and license rules, see
 
 ### Core cross-app symbols
 
-| Use                                                         | Material Symbol Outlined                                                       |
-| ----------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Navigation, disclosure, and match stepping                  | `arrow_back`, `arrow_forward`, `chevron_left`, `chevron_right`, `expand_more`, `keyboard_arrow_up`, `keyboard_arrow_down` |
-| Toolbar, menus, search, and filtering                       | `search`, `filter_list`, `settings`, `more_horiz`, `more_vert`, `close`, `add` |
-| Creation, editing, sharing, copying, and deletion           | `edit_square`, `edit`, `content_copy`, `share`, `delete`, `open_in_new`, `info` |
-| Fullscreen, media, and external launch                      | `fullscreen`, `fullscreen_exit`, `play_arrow`, `pause`, `volume_up`, `volume_off`, `mic` |
-| Workspace hubs and common objects                           | `chat`, `chat_bubble`, `folder`, `folder_open`, `account_tree`, `extension`, `computer`, `group`, `description` |
-| Status and outcomes                                         | `check`, `check_circle`, `schedule`, `error`, `block`                          |
+| Use                                               | Material Symbol Outlined                                                                                                   |
+| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Navigation, direction, disclosure, and stepping   | `arrow_back`, `arrow_forward`, `arrow_upward`, `arrow_downward`, `chevron_left`, `chevron_right`, `expand_more`, `keyboard_arrow_up`, `keyboard_arrow_down` |
+| Toolbar, menus, search, and filtering             | `search`, `filter_list`, `settings`, `more_horiz`, `more_vert`, `close`, `add`                                             |
+| Creation, editing, sharing, copying, and deletion | `edit_square`, `edit`, `content_copy`, `share`, `delete`, `open_in_new`, `info`, `visibility`, `visibility_off`            |
+| Fullscreen, media, and notifications              | `fullscreen`, `fullscreen_exit`, `play_arrow`, `pause`, `volume_up`, `volume_off`, `mic`, `notifications`, `notifications_off` |
+| Workspace hubs and common objects                 | `chat`, `chat_bubble`, `folder`, `folder_open`, `account_tree`, `extension`, `computer`, `group`, `description`            |
+| Status and outcomes                               | `check`, `check_circle`, `schedule`, `error`, `block`                                                                      |
 
 ### Launcher icon
 

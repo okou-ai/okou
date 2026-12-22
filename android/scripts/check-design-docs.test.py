@@ -59,14 +59,20 @@ class DesignDocsAuditTest(unittest.TestCase):
                     "# Sample\n\n"
                     "Bad file [x](missing.md) and bad anchor [y](sample.md#nope).\n"
                 ),
-                "android/README.md": "Stale [link](design/features/sample.md#removed).\n",
+                "android/README.md": (
+                    "Stale [anchor](design/features/sample.md#removed) and "
+                    "[file](design/features/deleted.md).\n"
+                ),
+                "docs/android/guide.md": "Guide [bad](../../android/design/features/ghost.md).\n",
             }
         )
         errors = audit.violations(root)
-        self.assertEqual(3, len(errors))
+        self.assertEqual(5, len(errors))
         self.assertTrue(any("missing.md" in e for e in errors))
         self.assertTrue(any("sample.md#nope" in e for e in errors))
         self.assertTrue(any("android/README.md:1" in e and "#removed" in e for e in errors))
+        self.assertTrue(any("android/README.md:1" in e and "deleted.md" in e for e in errors))
+        self.assertTrue(any("docs/android/guide.md:1" in e and "ghost.md" in e for e in errors))
 
     def test_detects_unindexed_chapters(self):
         root = self.make_repo(
@@ -86,7 +92,7 @@ class DesignDocsAuditTest(unittest.TestCase):
                 "android/design/features/f.md": (
                     "# Feature\n\n"
                     "Open AuthenticatedWebActivity at `/browsers/123` with `java.util.zip`.\n"
-                    "Gate behind `_googleOAuthRemediation` or `chatForms`, not `banking`.\n"
+                    "Gate behind `_googleOAuthRemediation` or chatForms, not `banking`.\n"
                 ),
                 "turbo/packages/core/src/feature-switch-key.ts": (
                     'export enum FeatureSwitchKey {\n'
@@ -112,7 +118,8 @@ class DesignDocsAuditTest(unittest.TestCase):
                 "android/design/README.md": "# Design\n\n- [C](features/computers.md)\n",
                 "android/design/features/computers.md": (
                     "# Computers\n\n"
-                    "See [self](computers.md#computers).\n\n"
+                    "## Read & Write\n\n"
+                    "See [self](computers.md#read--write).\n\n"
                     "```text\n"
                     "AuthenticatedWebActivity /api/example\n"
                     "```\n"
@@ -120,6 +127,21 @@ class DesignDocsAuditTest(unittest.TestCase):
             }
         )
         self.assertEqual([], audit.violations(root))
+
+    def test_rejects_collapsed_hyphen_anchor_for_spaced_punctuation_heading(self):
+        root = self.make_repo(
+            {
+                "android/design/README.md": "# Design\n\n- [C](features/c.md)\n",
+                "android/design/features/c.md": (
+                    "# C\n\n"
+                    "## Read & Write\n\n"
+                    "Broken [link](c.md#read-write).\n"
+                ),
+            }
+        )
+        errors = audit.violations(root)
+        self.assertEqual(1, len(errors))
+        self.assertIn("c.md#read-write", errors[0])
 
 
 if __name__ == "__main__":

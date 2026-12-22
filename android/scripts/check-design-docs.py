@@ -44,7 +44,7 @@ def heading_slug(text: str) -> str:
     """Compute a GitHub-compatible Markdown heading anchor slug."""
     cleaned = re.sub(r"[`*_~]", "", text).strip().lower()
     cleaned = re.sub(r"[^\w\s-]", "", cleaned)
-    return re.sub(r"\s+", "-", cleaned).strip("-")
+    return re.sub(r"[ \t]", "-", cleaned).strip("-")
 
 
 def markdown_anchors(text: str) -> set[str]:
@@ -182,7 +182,7 @@ def violations(repo_root: Path) -> list[str]:
     # 4. Reject explicit Android/SDK plumbing, raw routes, and internal feature-switch keys
     switch_keys = load_internal_switch_keys(repo_root)
     switch_re = (
-        re.compile(r"`(" + "|".join(sorted(map(re.escape, switch_keys))) + r")`")
+        re.compile(r"\b(" + "|".join(sorted(map(re.escape, switch_keys))) + r")\b")
         if switch_keys
         else None
     )

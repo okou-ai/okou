@@ -186,8 +186,9 @@ chevron.
 ## Chat options and references
 
 `+` opens the shared adaptive panel titled `Chat options`, grouped in order:
-**Attachments** (`Photos and videos`, `Take photo` when camera exists, `Files`,
-`Record voice`), **References** (`Workflows`), and **Chat settings**
+**Attachments** (`Photos and videos` `image`, `Take photo` `photo_camera` when
+camera exists, `Files` `folder`, `Record voice` `mic`), **References**
+(`Workflows`), and **Chat settings**
 (`Model`—hidden when `Okou` is the sole selectable choice and selected; omitted
 in For You).
 

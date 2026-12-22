@@ -178,9 +178,10 @@ touch targets:
   resumed), `Access active` (partial subset allowed), or `Blocked`.
 - Menu choices follow workspace-permitted durations: `Ask each time` (or `Stop
   access and ask each time` when access is active), permitted allow durations
-  (`1 hour`, `24 hours`, `7 days`, `14 days`, `30 days`, `Always`), a divider
-  before destructive `Block access`, and—whenever TCP network forwarding is
-  allowed—a divider before `Stop network access`.
+  (`Allow for 1 hour`, `Allow for 24 hours`, `Allow for 7 days`,
+  `Allow for 14 days`, `Allow for 30 days`, `Allow always`), a divider before
+  destructive `Block access`, and—whenever TCP network forwarding is allowed—a
+  divider before `Stop network access`.
 - Granting access triggers workspace reverification when required; revoking
   access (`Ask`, `Block`, `Stop network access`) does not. Check-mark permanent
   states only (`Ask`, `Allow always`, `Blocked`), leaving timed choices
