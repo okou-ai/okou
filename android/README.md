@@ -1199,6 +1199,14 @@ or download, the new process releases uncommitted self-update sessions so
 their staged copies do not consume space needed for a replacement download.
 Android retains control of submitted sessions.
 
+Android normally kills the old process during a full APK replacement. The
+new build receives `MY_PACKAGE_REPLACED` and requests a normal launcher start
+only when Android attributes the update to Okou. Android 11 and later report
+the [initiating package](https://developer.android.com/reference/android/content/pm/InstallSourceInfo#getInitiatingPackageName()).
+Android 9 and 10 expose only the installer of record.
+[Background activity restrictions](https://developer.android.com/guide/components/activities/background-starts)
+can keep Okou closed. The app does not retry a blocked start.
+
 After validating the release tag against the checked-out source,
 `publish-android-update.py` publishes the verified APK bytes and a conditional,
 monotonic manifest through the existing production static R2 configuration.
