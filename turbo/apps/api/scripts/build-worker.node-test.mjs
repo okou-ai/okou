@@ -9,6 +9,7 @@ import process from "node:process";
 import { test } from "node:test";
 
 import { build } from "esbuild";
+import { createSHA256 } from "hash-wasm";
 import { SignJWT } from "jose";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { getResponse, http, HttpResponse } from "msw";
@@ -178,6 +179,86 @@ test("Worker SDK imports load each real module on first synchronous use", async 
   assert.deepEqual(await response.json(), ["function", "function", true]);
 });
 
+function workerModules(files) {
+  const scripts = [];
+  const wasm = [];
+  for (const { path, contents } of files) {
+    if (path.endsWith(".js")) {
+      scripts.push({ type: "ESModule", path, contents });
+    } else if (path.endsWith(".wasm")) {
+      wasm.push({ type: "CompiledWasm", path, contents });
+    }
+  }
+  // Miniflare treats the first module as the entry point.
+  return [...scripts, ...wasm];
+}
+
+test("Worker resumes user export SHA-256 checkpoints across runtimes", async (t) => {
+  const { outputFiles } = await build({
+    ...workerBuildOptions(apiRoot),
+    outfile: resolve(apiRoot, "dist-worker/worker.js"),
+    write: false,
+    stdin: {
+      resolveDir: apiRoot,
+      contents: `
+        import { createSHA256 } from "hash-wasm";
+        import { Buffer } from "node:buffer";
+        export default {
+          async fetch(request) {
+            const hash = await createSHA256();
+            hash.load(Buffer.from(request.headers.get("checkpoint"), "base64"));
+            hash.update(new Uint8Array(await request.arrayBuffer()));
+            return Response.json({
+              checkpoint: Buffer.from(hash.save()).toString("base64"),
+              digest: hash.digest("hex"),
+            });
+          },
+        };
+      `,
+    },
+  });
+  const runtime = new Miniflare(
+    convertV4MiniflareOptions({
+      name: "user-export",
+      compatibilityDate: "2026-09-02",
+      compatibilityFlags: ["nodejs_compat", "global_fetch_strictly_public"],
+      cf: false,
+      telemetry: { enabled: false },
+      modulesRoot: resolve(apiRoot, "dist-worker"),
+      modules: workerModules(outputFiles),
+    }),
+  );
+  t.after(() => {
+    return runtime.dispose();
+  });
+  const prefix = "first inventory page\n";
+  const original = (await createSHA256()).update(prefix);
+  const expected = createHash("sha256").update(prefix);
+  let checkpoint = Buffer.from(original.save()).toString("base64");
+  for (const body of [
+    Buffer.alloc(4 * 1024 * 1024, 0xab),
+    Buffer.from("end"),
+  ]) {
+    const response = await runtime.dispatchFetch("https://worker.test/", {
+      method: "POST",
+      headers: { checkpoint },
+      body,
+    });
+    assert.equal(
+      response.status,
+      200,
+      response.ok ? undefined : await response.text(),
+    );
+    const result = await response.json();
+    assert.equal(result.digest, expected.update(body).copy().digest("hex"));
+    checkpoint = result.checkpoint;
+  }
+  const restored = (await createSHA256()).load(
+    Buffer.from(checkpoint, "base64"),
+  );
+  assert.equal(restored.digest("hex"), expected.digest("hex"));
+});
+
 test("Worker authenticates Google Pub/Sub pushes with the configured audience", async (t) => {
   const { outputFiles } = await bundleWorker(apiRoot, [workerSchemas]);
   const { privateKey, publicKey } = generateKeyPairSync("rsa", {
@@ -201,17 +282,7 @@ test("Worker authenticates Google Pub/Sub pushes with the configured audience", 
       cf: false,
       telemetry: { enabled: false },
       modulesRoot: resolve(apiRoot, "dist-worker"),
-      modules: outputFiles
-        .filter((file) => {
-          return file.path.endsWith(".js");
-        })
-        .map((file) => {
-          return {
-            type: "ESModule",
-            path: file.path,
-            contents: file.text,
-          };
-        }),
+      modules: workerModules(outputFiles),
       bindings: {
         API_ENV_JSON_PARTS: "1",
         API_ENV_JSON_0: JSON.stringify({
