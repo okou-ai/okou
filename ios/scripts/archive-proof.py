@@ -156,8 +156,11 @@ def validate_archive(archive, version):
         "NSExtensionPointIdentifier": "com.apple.share-services",
         "NSExtensionPrincipalClass": "OkouShare.ShareViewController",
         "NSExtensionAttributes": {"NSExtensionActivationRule": {
-            f"NSExtensionActivationSupports{kind}WithMaxCount": 10
-            for kind in ("File", "Image", "Movie")
+            "NSExtensionActivationDictionaryVersion": 2,
+            "NSExtensionActivationSupportsFileWithMaxCount": 10,
+            "NSExtensionActivationSupportsImageWithMaxCount": 10,
+            "NSExtensionActivationSupportsMovieWithMaxCount": 10,
+            "NSExtensionActivationSupportsWebURLWithMaxCount": 1,
         }},
     })
     archive_info = read_plist(archive / "Info.plist")

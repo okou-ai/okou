@@ -118,6 +118,7 @@ class ArchiveProofTests(unittest.TestCase):
         symbols.parent.mkdir(parents=True)
         symbols.write_bytes(b"widgets symbols")
         self.share = self.app / "PlugIns/OkouShare.appex"
+        share_plist = plistlib.loads((SCRIPT.parents[1] / "Share/Info.plist").read_bytes())
         self.share_info = {
             "CFBundleIdentifier": "ai.okou.ios.share",
             "CFBundleShortVersionString": VERSION,
@@ -127,10 +128,7 @@ class ArchiveProofTests(unittest.TestCase):
             "NSExtension": {
                 "NSExtensionPointIdentifier": "com.apple.share-services",
                 "NSExtensionPrincipalClass": "OkouShare.ShareViewController",
-                "NSExtensionAttributes": {"NSExtensionActivationRule": {
-                    f"NSExtensionActivationSupports{kind}WithMaxCount": 10
-                    for kind in ("File", "Image", "Movie")
-                }},
+                "NSExtensionAttributes": share_plist["NSExtension"]["NSExtensionAttributes"],
             },
         }
         write_plist(self.share / "Info.plist", self.share_info)
@@ -460,6 +458,22 @@ class ArchiveProofTests(unittest.TestCase):
                 write_plist(self.widgets / "Info.plist", {**self.widgets_info, **changes})
                 self.invoke("prepare", success=False)
                 self.assertFalse(self.destination.exists())
+
+    def test_prepare_requires_single_web_link_sharing(self):
+        attributes = self.share_info["NSExtension"]["NSExtensionAttributes"]
+        rules = attributes["NSExtensionActivationRule"]
+        key = "NSExtensionActivationSupportsWebURLWithMaxCount"
+        for count in (None, 2):
+            with self.subTest(count=count):
+                if count is None:
+                    del rules[key]
+                else:
+                    rules[key] = count
+                write_plist(self.share / "Info.plist", self.share_info)
+                self.assertIn(
+                    "Unexpected extension configuration for OkouShare",
+                    self.invoke("prepare", success=False),
+                )
 
     def test_export_rejects_unsigned_or_mismatched_widget_extension(self):
         self.assertIn(

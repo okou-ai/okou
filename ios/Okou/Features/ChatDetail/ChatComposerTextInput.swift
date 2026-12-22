@@ -19,6 +19,7 @@ struct ChatComposerTextInput: UIViewRepresentable {
   var searchableRanges: (@MainActor () -> [NSRange])?
   var focusRequested: (@MainActor () -> Void)?
   var inputReady: (@MainActor () -> Void)?
+  var startsAtEnd = false
   var placeholder = ""
   var followup: String?
   var identifier = "message-input"
@@ -43,6 +44,9 @@ struct ChatComposerTextInput: UIViewRepresentable {
     view.accessibilityLabel = String(localized: "Message Okou")
     container.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     updateUIView(container, context: context)
+    if startsAtEnd {
+      view.selectedRange = NSRange(location: view.textStorage.length, length: 0)
+    }
     return container
   }
 
