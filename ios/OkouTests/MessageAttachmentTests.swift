@@ -58,7 +58,7 @@ final class MessageAttachmentTests: XCTestCase {
         for await _ in nextGate.stream { break }
       default: throw URLError(.unsupportedURL)
       }
-      return ChatHTTPResponse(status: 403, body: "{\"error\":{\"message\":\"Retired\"}}")
+      return ChatHTTPResponse(status: 403, errorCode: "FORBIDDEN", message: "Retired")
     }
     let commands = ChatCommands(client: fixture.client, sync: ChatSync(client: fixture.client))
     defer { commands.closeFileCache() }

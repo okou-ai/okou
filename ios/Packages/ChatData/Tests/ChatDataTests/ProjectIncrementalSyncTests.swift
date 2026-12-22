@@ -47,7 +47,8 @@ final class ProjectIncrementalSyncTests: XCTestCase {
         let cursor = try listEventsCursor(request, path: "/api/projects/events")
         reads.withLock { $0.append("events since \(cursor)") }
         if expired.withLock({ $0 }), cursor == 1 {
-          return ChatHTTPResponse(status: 410, body: #"{"error":{"message":"Snapshot required"}}"#)
+          return ChatHTTPResponse(
+            status: 410, errorCode: "PROJECT_EVENTS_EXPIRED", message: "Snapshot required")
         }
         return projectPage(cursor == 5 ? [projectEvent(6, name: "Recovered")] : [])
       default: throw URLError(.unsupportedURL)

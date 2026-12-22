@@ -78,7 +78,7 @@ final class ChatClientTests: XCTestCase {
           request, method: "GET", path: "/api/chat-threads/\(fixtureThread)/event-snapshot")
       else { throw URLError(.unsupportedURL) }
       return ChatHTTPResponse(
-        status: 426, body: "{\"error\":{\"message\":\"Client update required\"}}")
+        status: 426, errorCode: "IOS_UPDATE_REQUIRED", message: "Client update required")
     }
     do {
       _ = try await ChatSync(client: fixture.client).eventHistory(threadID: fixtureThread)
@@ -242,7 +242,8 @@ final class ChatCursorRecoveryTests: XCTestCase {
           return ChatHTTPResponse(body: "{\"chatThreads\":[\(thread)]}")
         case "/api/chat-threads/events":
           if current == 2 && since == "10" {
-            return ChatHTTPResponse(status: 410, body: "{\"error\":{\"message\":\"Expired\"}}")
+            return ChatHTTPResponse(
+              status: 410, errorCode: "CHAT_THREAD_EVENTS_EXPIRED", message: "Expired")
           }
           if current == 2 && since == "20" {
             return ChatHTTPResponse(
@@ -263,7 +264,8 @@ final class ChatCursorRecoveryTests: XCTestCase {
           return Self.historySnapshot(generation: current)
         case "/api/chat-threads/\(fixtureThread)/event-rows":
           if current == 2 && since == "1" {
-            return ChatHTTPResponse(status: 410, body: #"{"error":{"message":"Expired"}}"#)
+            return ChatHTTPResponse(
+              status: 410, errorCode: "CHAT_EVENTS_EXPIRED", message: "Expired")
           }
           let sequence = current == 1 ? 1 : 3
           let rows = current == 1 ? [] : [eventJSON(seq: 4, type: "run.completed")]
@@ -359,7 +361,7 @@ final class ChatCursorRecoveryTests: XCTestCase {
           return $0.tailCount
         }
         if count == 3 {
-          return ChatHTTPResponse(status: 410, body: "{\"error\":{\"message\":\"Expired\"}}")
+          return ChatHTTPResponse(status: 410, errorCode: "CHAT_EVENTS_EXPIRED", message: "Expired")
         }
         let sequence = count <= 3 ? 2 : 4
         return ChatHTTPResponse(

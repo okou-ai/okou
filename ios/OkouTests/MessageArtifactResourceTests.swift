@@ -202,7 +202,9 @@ private struct ArtifactReadFixture {
       {
         let status = state.value.withLock { $0.detailStatus }
         await beforeDetail(link)
-        if status != 200 { return failure(status) }
+        if status != 200 {
+          return try ChatHTTPResponse.accessFailure(status, message: "Fixture rejection")
+        }
         return ChatHTTPResponse(
           body: """
             {"filename":"\(name)","contentType":"\(contentType)","size":100,"preview":{"kind":"\(ChatArtifact(source: .reference("id", fragment: ""), filename: name, contentType: contentType).kind.rawValue)"}}
@@ -229,10 +231,6 @@ private struct ArtifactReadFixture {
       http.session.invalidateAndCancel()
     }
     return ArtifactReadFixture(viewer: viewer, state: state)
-  }
-
-  private nonisolated static func failure(_ status: Int) -> ChatHTTPResponse {
-    ChatHTTPResponse(status: status, body: "{\"error\":{\"message\":\"Fixture rejection\"}}")
   }
 }
 

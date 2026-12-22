@@ -17,6 +17,30 @@ public struct ChatHTTPResponse: Sendable {
     self.headers = headers
   }
 
+  public init(status: Int, errorCode: String, message: String) {
+    struct Failure: Encodable {
+      let error: [String: String]
+      let minimumSupportedVersion: String?
+    }
+    let failure = Failure(
+      error: ["code": errorCode, "message": message],
+      minimumSupportedVersion: status == 426 ? "5.0.0" : nil)
+    // All fields are strings, including the compatibility middleware's version.
+    try! self.init(status: status, json: failure)
+  }
+
+  public static func accessFailure(_ status: Int, message: String) throws -> Self {
+    let code: String
+    switch status {
+    case 401: code = "UNAUTHORIZED"
+    case 403: code = "FORBIDDEN"
+    case 404: code = "NOT_FOUND"
+    case 426: code = "IOS_UPDATE_REQUIRED"
+    default: throw URLError(.unsupportedURL)
+    }
+    return Self(status: status, errorCode: code, message: message)
+  }
+
   public init<Value: Encodable>(
     status: Int = 200, didDeliver: (@Sendable () -> Void)? = nil, json: Value,
     headers: [String: String] = ["Content-Type": "application/json"]

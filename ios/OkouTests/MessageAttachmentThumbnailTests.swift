@@ -22,7 +22,7 @@ final class MessageAttachmentThumbnailTests: XCTestCase {
           request, method: "GET", path: "/api/web/file-url", query: ["file_id": "image"])
       else { throw URLError(.unsupportedURL) }
       if denied.withLock({ $0 }) {
-        return ChatHTTPResponse(status: 403, body: "{\"error\":{\"message\":\"Forbidden\"}}")
+        return ChatHTTPResponse(status: 403, errorCode: "FORBIDDEN", message: "Forbidden")
       }
       return ChatHTTPResponse(
         body: """

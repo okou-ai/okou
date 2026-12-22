@@ -89,7 +89,7 @@ final class ConversationHistoryFixture: Sendable {
           if let send { return try await send(request) }
           try requireChatEventTarget(request, threadID: Self.threadID)
           return ChatHTTPResponse(
-            status: 503, body: "{\"error\":{\"message\":\"Delivery unavailable\"}}")
+            status: 503, errorCode: "EVENT_DELIVERY_UNAVAILABLE", message: "Delivery unavailable")
         default:
           return try await Self.fallbackResponse(
             request, path: path, followup: followup, additional: additional)
@@ -171,8 +171,7 @@ final class ConversationHistoryFixture: Sendable {
     rows: HistoryRows, page: (after: Int, limit: Int), status: Int
   ) throws -> ChatHTTPResponse {
     if status != 200 {
-      return ChatHTTPResponse(
-        status: status, body: #"{"error":{"message":"History unavailable"}}"#)
+      return try ChatHTTPResponse.accessFailure(status, message: "History unavailable")
     }
     return try rows.values.withLock { values in
       let last = min(values.count, page.after + page.limit)

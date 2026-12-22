@@ -183,7 +183,8 @@ final class ComposerDraftTests: XCTestCase {
       composer.text = "Retain the rejected draft"
       server.state.value.withLock {
         $0.rejection = ChatHTTPResponse(
-          status: status, body: "{\"error\":{\"message\":\"Draft rejected\"}}")
+          status: status, errorCode: status == 403 ? "FORBIDDEN" : "INTERNAL_SERVER_ERROR",
+          message: "Draft rejected")
       }
       await composer.synchronize()
       XCTAssertTrue(composer.syncWarning?.contains("has not synced") == true)
