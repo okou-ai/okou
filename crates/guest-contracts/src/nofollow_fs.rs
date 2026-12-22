@@ -132,6 +132,18 @@ impl Dir {
         ))
     }
 
+    /// Check the pinned filesystem is tmpfs and measure its allocated bytes.
+    pub fn tmpfs_used_bytes(&self) -> io::Result<u64> {
+        let stats = rustix::fs::fstatfs(&self.0)?;
+        if stats.f_type != libc::TMPFS_MAGIC {
+            return Err(io::Error::other("expected a tmpfs mount"));
+        }
+        Ok(stats
+            .f_blocks
+            .saturating_sub(stats.f_bfree)
+            .saturating_mul(stats.f_bsize as u64))
+    }
+
     /// Open a direct child directory without following symlinks.
     pub fn open_child_dir(&self, name: &OsStr) -> io::Result<Self> {
         open_child(
