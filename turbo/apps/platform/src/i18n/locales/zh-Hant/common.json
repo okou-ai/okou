@@ -90,8 +90,8 @@
         "blurComposer": "退出輸入框",
         "changeIcon": "更換圖示",
         "clearIcon": "清除圖示",
-        "collapseProject": "收合 Project",
-        "expandProject": "展開 Project",
+        "collapseProject": "收合專案",
+        "expandProject": "展開專案",
         "newChat": "新建聊天",
         "nextThread": "下一個對話",
         "openFirstThread": "開啟第一個對話",
@@ -1112,7 +1112,7 @@
     },
     "sidebar": {
       "description": "更多積分和雲端電腦",
-      "getPlan": "獲取{{plan}}",
+      "getPlan": "升級至 {{plan}}",
       "topUpFrom": "{{amount}} 起儲值"
     },
     "toasts": {
@@ -1583,39 +1583,39 @@
       "uncertainDescription": "瀏覽器可能已收到這些資訊。請讓代理檢查結果。"
     },
     "capabilityHome": {
-      "back": "所有能力",
-      "capabilities": "探索 Okou 的能力",
+      "back": "返回所有功能",
+      "capabilities": "Okou 能做什麼",
       "create": {
-        "description": "從一個想法，到可以分享的作品。",
+        "description": "把想法變成可以分享的作品",
         "documentFormats": "文件 · PDF · 試算表",
         "title": "創作"
       },
-      "explore": "探索",
-      "exploreWhatsNew": "看看有什麼新功能",
+      "explore": "查看範例",
+      "exploreWhatsNew": "瞭解新功能",
       "research": {
-        "description": "流量、廣告、產品、話題",
+        "description": "分析流量和廣告，研究產品和話題",
         "items": {
-          "ads": "探索廣告創意",
+          "ads": "分析廣告創意",
           "products": "研究產品",
-          "searchOpportunities": "發現搜尋機會",
-          "tools": "比較工具",
-          "topic": "研究一個主題",
+          "searchOpportunities": "找出搜尋機會",
+          "tools": "比較不同工具",
+          "topic": "深入瞭解某個主題",
           "traffic": "比較網站流量"
         },
-        "prompt": "{{task}}。先確認我想了解什麼，再比較證據並總結關鍵發現，附上來源。",
+        "prompt": "{{task}}。先確認我想瞭解什麼，再比對各方資料，整理主要發現並註明來源。",
         "title": "研究"
       },
       "search": {
-        "description": "客戶、創作者、決策者",
+        "description": "篩選潛在客戶、創作者和決策者",
         "items": {
           "affiliates": "聯盟行銷計畫",
-          "creators": "創作者合作",
+          "creators": "適合合作的創作者",
           "customers": "潛在客戶",
           "decisionMakers": "決策者",
-          "podcasts": "可投稿的 Podcast",
+          "podcasts": "適合投稿的 Podcast",
           "speakers": "活動講者"
         },
-        "prompt": "幫我尋找{{task}}。先向我確認目標、篩選條件和範圍，再提供包含相關資訊和來源連結的精選名單。",
+        "prompt": "幫我找{{task}}。先確認我的目標、篩選條件和範圍，再列出推薦名單，附上相關資料和來源連結。",
         "title": "找人"
       },
       "workflow": {
@@ -1629,15 +1629,15 @@
           "description": "在合適的時間自動執行。",
           "items": {
             "once": "在指定時間執行一次",
-            "recurring": "按計畫重複執行"
+            "recurring": "依排程重複執行"
           },
           "prompt": "{{task}}。先確認要做什麼、執行時間和時區。",
-          "setupTitle": "安排任務",
-          "shortTitle": "定時",
-          "title": "定時任務"
+          "setupTitle": "設定排程任務",
+          "shortTitle": "排程任務",
+          "title": "排程任務"
         },
         "suggestions": "從一條建議開始，按你的需要調整。",
-        "summary": "依排程或觸發器自動執行",
+        "summary": "依排程執行，或由事件觸發",
         "triggers": {
           "description": "事件發生時自動開始。",
           "eventPrompt": "幫我使用 {{source}} 設定「{{task}}」。流程：{{event}} → {{action}} → {{result}}。先確認具體來源、篩選條件和輸出位置，準備工作流程草稿，確認設定後再啟用。",
@@ -1680,8 +1680,8 @@
             }
           },
           "monitorPrompt": "幫我使用 {{source}} 設定「{{task}}」。流程：{{event}} → {{action}} → {{result}}。先確認要追蹤的訂閱來源、主題或帳號、檢查頻率和摘要儲存位置。定期檢查，只處理尚未處理的新內容，確認設定後再啟用。",
-          "shortTitle": "觸發",
-          "title": "觸發器"
+          "shortTitle": "事件觸發",
+          "title": "事件觸發"
         }
       }
     },
@@ -2459,7 +2459,7 @@
       "inMotion": "流動光影",
       "motionBadge": "動態",
       "presentationTemplates": "簡報模板",
-      "removeTask": "移除{{task}}",
+      "removeTask": "移除「{{task}}」",
       "shelf": {
         "document": "文件模板",
         "image": "圖片風格",
@@ -2470,15 +2470,15 @@
       "signatureStyles": "風格精選",
       "tasks": {
         "document": "文件",
-        "image": "圖片",
+        "image": "圖片生成",
         "presentation": "簡報",
-        "visualization": "視覺化",
+        "visualization": "圖表",
         "website": "網站",
         "workflow": "工作流"
       },
       "visualization": {
         "allCharts": "全部圖表",
-        "back": "返回視覺化選項",
+        "back": "返回圖表選項",
         "categories": {
           "all": "全部",
           "comparison": "對比",
@@ -2559,7 +2559,7 @@
         "chooseCharts": "選擇圖表",
         "chooseOne": "選一項",
         "close": "關閉",
-        "description": "只有你有偏好時再選。",
+        "description": "可依需求選擇。",
         "done": "完成",
         "featuredCharts": {
           "bar": "柱狀圖",
@@ -2567,8 +2567,8 @@
           "line": "折線圖",
           "scatter": "散點圖"
         },
-        "libraryHint": "在你選擇之前，不會使用任何圖表。",
-        "libraryResult": "顯示 {{visible}}/{{total}} 種圖表型別 · 只是偏好，不是硬性要求",
+        "libraryHint": "預設不選取任何圖表。",
+        "libraryResult": "顯示 {{visible}}/{{total}} 種圖表 · 選取的圖表僅供參考",
         "messageCharts": "圖表",
         "methodHint": "至少選一項 · 可自由組合",
         "methods": {
@@ -2586,7 +2586,7 @@
           "spreadsheet": "電子表格",
           "website": "網站"
         },
-        "panelLabel": "視覺化選項",
+        "panelLabel": "圖表選項",
         "preferredCharts": "偏好的圖表",
         "recommendedForData": "匹配你的資料",
         "recommendedFrom": "根據 {{filename}} 推薦",
@@ -5091,53 +5091,53 @@
   "projects": {
     "back": "返回",
     "clearLocalFolder": "清除資料夾",
-    "close": "Close",
+    "close": "關閉",
     "collapse": "收合",
     "confirmDeleteThreads": "永久刪除",
-    "create": "创建 Project",
+    "create": "建立專案",
     "createAction": "建立專案",
-    "delete": "删除",
-    "deleteChoiceDescription": "可以只刪除 Project 並保留對話，也可以同時刪除其中的對話。",
-    "deleteProjectAndThreads_other": "刪除 Project 和 {{count}} 個對話",
-    "deleteProjectOnly": "僅刪除 Project",
-    "deleteThreadsDescription_other": "永久刪除此 Project 和 {{count}} 個對話，包括封存對話及其歷史記錄。正在執行的任務會停止，關聯的自動化會暫停。此操作無法復原。",
-    "deleteThreadsError": "刪除已停止。部分對話可能已被永久刪除，請檢查 Project 和剩餘對話後再繼續。",
-    "deleteThreadsTitle": "刪除 Project 及其中的對話？",
-    "deleteTitle": "删除 Project？",
+    "delete": "刪除",
+    "deleteChoiceDescription": "可以只刪除專案並保留對話，也可以同時刪除其中的對話。",
+    "deleteProjectAndThreads_other": "刪除專案和 {{count}} 個對話",
+    "deleteProjectOnly": "僅刪除專案",
+    "deleteThreadsDescription_other": "永久刪除此專案和 {{count}} 個對話，包括封存對話及其歷史記錄。正在執行的任務會停止，關聯的自動化會暫停。此操作無法復原。",
+    "deleteThreadsError": "刪除已停止。部分對話可能已被永久刪除，請檢查專案和剩餘對話後再繼續。",
+    "deleteThreadsTitle": "刪除專案及其中的對話？",
+    "deleteTitle": "刪除專案？",
     "deletingThreads": "正在刪除…",
     "description": "將相關的聊天集中在同一個專案。",
-    "empty": "暂无聊天",
+    "empty": "尚無聊天",
     "expand": "展開",
-    "fromChat": "从此聊天创建 Project",
+    "fromChat": "從目前的聊天建立專案",
     "hidePath": "隱藏路徑",
     "localFolder": "本機資料夾（選填）",
-    "move": "移至 Project",
-    "moveError": "无法移动聊天",
-    "moveTitle": "移动聊天",
+    "move": "移至專案",
+    "moveError": "無法移動聊天",
+    "moveTitle": "移動聊天",
     "moveTo": "移至 {{name}}",
-    "name": "Project 名称",
+    "name": "專案名稱",
     "new": "新增專案",
     "noMatches": "找不到相符的專案",
     "noProject": "不關聯專案",
     "openHome": "在 {{name}} 中新增聊天",
-    "options": "Options for {{name}}",
-    "project": "Project",
-    "projects": "Projects",
-    "remove": "移出 Project",
-    "rename": "重命名",
-    "renameProject": "重命名 Project",
-    "save": "保存",
-    "saveError": "无法保存 Project",
-    "saving": "正在保存…",
-    "search": "Search projects…",
+    "options": "「{{name}}」的選項",
+    "project": "專案",
+    "projects": "專案",
+    "remove": "移出專案",
+    "rename": "重新命名",
+    "renameProject": "重新命名專案",
+    "save": "儲存",
+    "saveError": "無法儲存專案",
+    "saving": "正在儲存…",
+    "search": "搜尋專案…",
     "searchLocation": "搜尋專案、裝置或資料夾",
     "selectFolder": "選擇資料夾",
     "selectNamedFolder": "選擇「{{name}}」",
     "selectProject": "選擇專案",
     "showPath": "顯示完整路徑",
-    "threadsChanged": "此 Project 中的對話已發生變化，請檢查更新後的清單並再次確認。",
-    "toggle": "Show or hide chats in {{name}}",
-    "unavailable": "Project 不可用",
+    "threadsChanged": "此專案中的對話已發生變化，請檢查更新後的清單並再次確認。",
+    "toggle": "展開或收合「{{name}}」中的聊天",
+    "unavailable": "專案不可用",
     "untitledThread": "未命名對話"
   },
   "queue": {
