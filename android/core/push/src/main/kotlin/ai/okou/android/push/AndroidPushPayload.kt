@@ -1,8 +1,8 @@
 package ai.okou.android.push
 
+import ai.okou.android.api.OkouJson
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerializationException
-import kotlinx.serialization.json.Json
 
 enum class AndroidPushRunStatus(val wireValue: String) {
     Completed("completed"),
@@ -38,13 +38,11 @@ object AndroidPushPayloadParser {
     const val DATA_KEY = "okou"
     const val SUPPORTED_VERSION = 1
 
-    private val json = Json { ignoreUnknownKeys = true }
-
     fun parse(raw: String?): AndroidPushPayload? {
         if (raw.isNullOrBlank()) return null
         val wire =
             try {
-                json.decodeFromString<WireAndroidPushPayload>(raw)
+                OkouJson.decodeFromString<WireAndroidPushPayload>(raw)
             } catch (_: SerializationException) {
                 return null
             } catch (_: IllegalArgumentException) {

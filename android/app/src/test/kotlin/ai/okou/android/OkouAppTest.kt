@@ -2,7 +2,6 @@ package ai.okou.android
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.WorkspaceTokenProvider
-import ai.okou.android.api.generated.AndroidUpdates
 import ai.okou.android.api.generated.ChatEvents
 import ai.okou.android.api.generated.HistorySnapshot
 import ai.okou.android.api.generated.Indicators
@@ -34,6 +33,7 @@ import ai.okou.android.settings.DefaultModelSetting
 import ai.okou.android.settings.DefaultModelSettings
 import ai.okou.android.settings.settingsRefreshError
 import ai.okou.android.state.SettingsDestination
+import ai.okou.android.updates.UpdateInfo
 import ai.okou.android.updates.UpdateTransfer
 import ai.okou.android.updates.UpdateUiState
 import ai.okou.android.updates.updateRelease
@@ -138,7 +138,7 @@ class OkouAppTest {
     private val availableUpdate =
         UpdateUiState(
             installedVersion = "0.31.0",
-            info = AndroidUpdates(null, release),
+            info = UpdateInfo(null, release),
             transfer = UpdateTransfer.Idle,
             sdk = 35,
         )

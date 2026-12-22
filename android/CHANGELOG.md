@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.195.0](https://github.com/okou-ai/okou/compare/android-v0.194.0...android-v0.195.0) (2026-12-22)
+
+
+### Features
+
+* **android:** show playback progress in tappable voice bubbles ([#58453](https://github.com/okou-ai/okou/issues/58453)) ([b48748e](https://github.com/okou-ai/okou/commit/b48748e3454ba266e7f8a3eea4fda0983db68426))
+* recognize restricted android node hosts across device directories ([#58417](https://github.com/okou-ai/okou/issues/58417)) ([35c7303](https://github.com/okou-ai/okou/commit/35c7303e6c0ef5cbfcd4bad4930e6d0d62d5253d))
+
+
+### Refactoring
+
+* **android:** consolidate shared utilities, resources and module dependencies ([#58475](https://github.com/okou-ai/okou/issues/58475)) ([4522c18](https://github.com/okou-ai/okou/commit/4522c18f355e9ff5ffce74d773890e6440a073b6))
+
+
+### Performance Improvements
+
+* **android:** enable r2 sccache and tighten cache key for node ci job ([#58503](https://github.com/okou-ai/okou/issues/58503)) ([50eb940](https://github.com/okou-ai/okou/commit/50eb9408ac2c92b9ece28f5474a2c9313319afce))
+
 ## [0.194.0](https://github.com/okou-ai/okou/compare/android-v0.193.0...android-v0.194.0) (2026-12-22)
 
 

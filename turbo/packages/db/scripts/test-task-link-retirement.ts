@@ -9,7 +9,7 @@ export async function validateTaskLinkRetirement(
 ) {
   const migration = await readFile(
     new URL(
-      "../src/migrations/1817_retire_task_link_storage.sql",
+      "../src/migrations/1818_retire_task_link_storage.sql",
       import.meta.url,
     ),
     "utf8",

@@ -5,7 +5,6 @@ import ai.okou.android.api.generated.AndroidUpgradeRequiredError
 import ai.okou.android.api.generated.AndroidUpgradeRequiredErrorCode
 import ai.okou.android.api.generated.ApiError
 import ai.okou.android.api.generated.ApiErrorError
-import ai.okou.android.api.generated.ApiHeaders
 import ai.okou.android.requireRequest
 import ai.okou.android.withMockApiTransport
 import kotlinx.coroutines.test.runTest
@@ -22,15 +21,6 @@ import org.junit.rules.TemporaryFolder
 
 class ApiTransportContractParityTest {
     @get:Rule val folder = TemporaryFolder()
-
-    @Test
-    fun clientHeaderConstantsMatchGeneratedApiHeaders() {
-        assertEquals(ApiHeaders.CLIENT_TYPE, ApiTransport.CLIENT_TYPE)
-        assertEquals(ApiHeaders.TYPE_HEADER, ApiTransport.TYPE_HEADER)
-        assertEquals(ApiHeaders.VERSION_HEADER, ApiTransport.VERSION_HEADER)
-        assertEquals(ApiHeaders.SESSION_HEADER, ApiTransport.SESSION_HEADER)
-        assertEquals(ApiHeaders.REQUEST_HEADER, ApiTransport.REQUEST_HEADER)
-    }
 
     @Test
     fun decodesGeneratedApiErrorAndUpgradeRequiredEnvelopes() = runTest {

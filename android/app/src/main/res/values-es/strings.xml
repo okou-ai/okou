@@ -87,7 +87,6 @@
     <string name="elicitation_yes">Sí</string>
     <string name="elicitation_no">No</string>
     <string name="elicitation_skipped">Omitida</string>
-    <string name="authenticated_web_open_in_browser">Abrir en el navegador</string>
     <string name="authenticated_web_loading">Cargando página…</string>
-    <string name="authenticated_web_load_failed">No se pudo cargar la página.</string>
+    <string name="authenticated_web_load_failed">No se pudo cargar la página</string>
 </resources>

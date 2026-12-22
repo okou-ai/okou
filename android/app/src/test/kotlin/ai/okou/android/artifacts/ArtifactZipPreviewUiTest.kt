@@ -431,7 +431,7 @@ class ArtifactZipPreviewUiTest {
             compose.onNodeWithText(str(MediaR.string.artifact_open_with)).assertDoesNotExist()
             compose.onNodeWithText(str(MediaR.string.artifact_share_file)).assertDoesNotExist()
             compose.onNodeWithText(str(MediaR.string.artifact_save)).assertDoesNotExist()
-            compose.onNodeWithText(str(ArtifactsR.string.artifact_copy_link)).assertDoesNotExist()
+            compose.onNodeWithText(str(UiR.string.okou_copy_link)).assertDoesNotExist()
         }
     }
 
@@ -453,7 +453,7 @@ class ArtifactZipPreviewUiTest {
             toolbarMore().assertIsDisplayed().performClick()
             waitText(str(MediaR.string.artifact_save))
             compose.onNodeWithText(str(MediaR.string.artifact_share_file)).assertIsDisplayed()
-            compose.onNodeWithText(str(ArtifactsR.string.artifact_copy_link)).assertDoesNotExist()
+            compose.onNodeWithText(str(UiR.string.okou_copy_link)).assertDoesNotExist()
         }
     }
 

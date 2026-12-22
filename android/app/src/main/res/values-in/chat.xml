@@ -27,6 +27,7 @@
     <string name="chat_pinned">Disematkan</string>
     <string name="chat_active">Aktif</string>
     <string name="chat_actions">Tindakan chat</string>
+    <string name="chat_manage">Kelola chat</string>
     <string name="chat_mark_read">Tandai sudah dibaca</string>
     <string name="chat_mark_unread">Tandai belum dibaca</string>
     <string name="chat_read_action_pending">Memperbarui status baca…</string>
@@ -87,7 +88,6 @@
     <string name="chat_project_delete_rejected">Proyek tidak dapat dihapus.</string>
     <string name="chat_row_action_rejected_named">Tidak dapat menyelesaikan “%1$s”.</string>
     <string name="chat_row_action_offline_named">Tidak dapat menyelesaikan “%1$s”. Periksa koneksi dan coba lagi.</string>
-    <string name="chat_rename_required">Masukkan nama.</string>
     <string name="inline_image_loading_short">Memuat</string>
     <string name="inline_image_no_thumbnail">Thumbnail tidak tersedia</string>
     <string name="inline_image_view_original">Lihat gambar asli</string>

@@ -154,12 +154,12 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
                 saveThreadDraft(
                     it,
                     target.threadId,
-                    transport.json.decodeFromJsonElement<SaveThreadDraft>(body),
+                    OkouJson.decodeFromJsonElement<SaveThreadDraft>(body),
                 )
             else
                 saveWorkspaceDraft(
                     it,
-                    transport.json.decodeFromJsonElement<SaveWorkspaceDraft>(body),
+                    OkouJson.decodeFromJsonElement<SaveWorkspaceDraft>(body),
                 )
         }
     }
@@ -171,12 +171,12 @@ private constructor(val transport: ApiTransport, private val ownsTransport: Bool
                     syncThreadDraft(
                         it,
                         target.threadId,
-                        transport.json.decodeFromJsonElement<SaveThreadDraft>(body),
+                        OkouJson.decodeFromJsonElement<SaveThreadDraft>(body),
                     )
                 else
                     syncWorkspaceDraft(
                         it,
-                        transport.json.decodeFromJsonElement<SaveWorkspaceDraft>(body),
+                        OkouJson.decodeFromJsonElement<SaveWorkspaceDraft>(body),
                     )
             }
             .body() ?: throw ApiFailure.IncompatibleResponse()

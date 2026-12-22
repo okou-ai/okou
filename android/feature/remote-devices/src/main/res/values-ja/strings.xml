@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="conversation_action_allow_hour">1 時間許可する</string>
     <string name="chat_remote_access">リモートデバイスへのアクセス</string>
     <string name="chat_remote_approval_failed">アクセスを許可できませんでした。</string>
     <string name="chat_remote_allowed">アクセスを許可しました</string>
@@ -85,20 +84,14 @@
     <string name="computers_update_manual_desktop">このコンピュータ上の Okou Desktop アプリから直接アップデートしてください。</string>
     <string name="computers_update_manual_node">このコンピュータ上で直接 Okou Node をアップデートしてください。</string>
     <string name="computers_agent_access">エージェントアクセス</string>
-    <string name="computers_policy_ask">毎回確認する</string>
     <string name="computers_policy_stop_and_ask">アクセスを停止して毎回確認する</string>
-    <string name="computers_policy_allow_always">常に許可する</string>
-    <string name="computers_policy_allow_24h">24 時間許可する</string>
-    <string name="computers_policy_allow_7d">7 日間許可する</string>
     <string name="computers_policy_allow_14d">14 日間許可する</string>
     <string name="computers_policy_allow_30d">30 日間許可する</string>
-    <string name="computers_policy_allowed_remaining">許可済み · 残り %1$s</string>
     <string name="computers_policy_active">アクセス有効</string>
     <string name="computers_policy_blocked">ブロック済み</string>
     <string name="computers_policy_block">アクセスをブロック</string>
     <string name="computers_policy_stop_network">ネットワークアクセスを停止</string>
     <string name="computers_sharing">共有</string>
-    <string name="computers_sharing_only_me">自分のみ</string>
     <string name="computers_sharing_organization">組織全体</string>
     <string name="computers_sharing_specific_members">特定のメンバー</string>
     <string name="computers_sharing_choose_members">メンバーを選択</string>
@@ -109,13 +102,10 @@
     <string name="computers_connections_empty">接続なし</string>
     <string name="computers_rename">名前を変更</string>
     <string name="computers_rename_label">コンピュータ名</string>
-    <string name="computers_rename_required">名前を入力してください。</string>
     <string name="computers_rename_too_long">名前が長すぎます。</string>
     <string name="computers_delete">コンピュータを削除</string>
     <string name="computers_delete_title">コンピュータを削除しますか？</string>
     <string name="computers_delete_body">「%1$s」を削除すると、このワークスペースからのエージェントアクセスが取り消されます。</string>
-    <string name="computers_delete_confirm">削除</string>
-    <string name="computers_deleting">削除中…</string>
     <string name="computers_feedback_access_limit">より短いアクセス期間を選択してください。</string>
     <string name="computers_feedback_revocation_pending">以前のアクセスを終了中です。しばらくしてからお試しください。</string>
     <string name="computers_feedback_policy_failed">アクセスポリシーの変更を保存できませんでした。</string>

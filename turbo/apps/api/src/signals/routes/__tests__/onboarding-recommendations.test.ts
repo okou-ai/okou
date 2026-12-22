@@ -22,6 +22,7 @@ import {
   openRouterTextRequest,
   openRouterTextResponse,
 } from "./helpers/openrouter";
+import { channelsPublishedTo } from "./helpers/realtime-publications";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -299,3 +300,57 @@ test("workspace remediation keeps onboarding capability hints without mailbox re
   expect(captured.latest?.raw).toContain("gmail");
   expect(captured.latest?.raw).not.toContain("Recent email subject");
 });
+
+test.each(["connector", "model"])(
+  "fails the job and notifies the owner when the deadline expires during the %s request",
+  async (stage) => {
+    mockGitHubConnectorOAuth();
+    const owner = createBddApi(context).user();
+    await connect(owner, "github");
+    const deadline = new AbortController();
+    const timeout = new DOMException("Recommendation deadline", "TimeoutError");
+    context.mocks.abortSignal.timeout.mockImplementation((milliseconds) => {
+      if (milliseconds !== 20_000) {
+        return undefined;
+      }
+      context.mocks.abortSignal.timeout.mockReset();
+      return deadline.signal;
+    });
+    let timedOutRequest: AbortSignal | undefined;
+    server.use(
+      http.get("https://api.github.com/user/repos", ({ request }) => {
+        if (stage === "connector") {
+          timedOutRequest = request.signal;
+          deadline.abort(timeout);
+        }
+        return HttpResponse.json([]);
+      }),
+      http.post(OPENROUTER_URL, ({ request }) => {
+        if (stage === "model") {
+          timedOutRequest = request.signal;
+          deadline.abort(timeout);
+        }
+        return openRouterTextResponse(JSON.stringify(expectedRecommendation()));
+      }),
+    );
+
+    const started = await accept(
+      recommendations.start({
+        headers: authHeaders(),
+        body: { industry: "software", locale: "en-US" },
+      }),
+      [202],
+    );
+    await flushWaitUntilForTest();
+    const { jobId } = started.body;
+    const read = await accept(
+      recommendations.get({ headers: authHeaders(), params: { jobId } }),
+      [200],
+    );
+    expect(read.body).toStrictEqual({ jobId, status: "failed" });
+    expect(timedOutRequest?.reason).toBe(timeout);
+    expect(
+      channelsPublishedTo(context.mocks, "onboardingRecommendationChanged"),
+    ).toStrictEqual([`user-org:${owner.userId}:${owner.orgId}:member`]);
+  },
+);

@@ -101,7 +101,7 @@ internal fun StructureTabs(state: StructureState, interactive: Boolean) {
 internal fun StructureActions(state: StructureState) {
     if (state.branches.isEmpty()) return
     CodeIconButton(
-        R.drawable.ic_unfold_more,
+        R.drawable.okou_ic_unfold_more,
         R.string.artifact_structure_expand_all,
         {
             state.expanded = state.branches
@@ -110,7 +110,7 @@ internal fun StructureActions(state: StructureState) {
         enabled = state.expanded.size < state.branches.size,
     )
     CodeIconButton(
-        R.drawable.ic_unfold_less,
+        R.drawable.okou_ic_unfold_less,
         R.string.artifact_structure_collapse_all,
         {
             state.expanded = emptySet()
@@ -251,8 +251,7 @@ private fun StructureRow(
     val colors = MaterialTheme.colorScheme
     val description =
         stringResource(
-            if (expanded) R.string.artifact_structure_expanded
-            else R.string.artifact_structure_collapsed,
+            if (expanded) UiR.string.okou_expanded else UiR.string.okou_collapsed,
         )
     val action =
         if (interactive) {
@@ -346,13 +345,13 @@ private fun PageNavigation(page: Int, count: Int, select: (Int) -> Unit) {
             style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
         )
         CodeIconButton(
-            R.drawable.ic_keyboard_arrow_up,
+            R.drawable.okou_ic_keyboard_arrow_up,
             R.string.artifact_structure_previous,
             { select(page - 1) },
             enabled = page > 0,
         )
         CodeIconButton(
-            R.drawable.ic_keyboard_arrow_down,
+            R.drawable.okou_ic_keyboard_arrow_down,
             R.string.artifact_structure_next,
             { select(page + 1) },
             enabled = page + 1 < count,

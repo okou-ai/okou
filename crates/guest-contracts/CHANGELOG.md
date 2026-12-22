@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.51.2](https://github.com/okou-ai/okou/compare/guest-contracts-v0.51.1...guest-contracts-v0.51.2) (2026-12-22)
+
+
+### Performance Improvements
+
+* **runner:** reclaim temporary shared memory files before sandbox reuse ([#58451](https://github.com/okou-ai/okou/issues/58451)) ([35b1e38](https://github.com/okou-ai/okou/commit/35b1e386d560f99a016be6c119d9f5eed68921df))
+
 ## [0.51.1](https://github.com/okou-ai/okou/compare/guest-contracts-v0.51.0...guest-contracts-v0.51.1) (2026-12-22)
 
 ## [0.51.0](https://github.com/okou-ai/okou/compare/guest-contracts-v0.50.2...guest-contracts-v0.51.0) (2026-12-22)

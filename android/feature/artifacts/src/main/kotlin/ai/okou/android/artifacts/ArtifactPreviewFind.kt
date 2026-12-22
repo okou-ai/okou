@@ -267,7 +267,7 @@ fun pdfSearchChunks(pageCount: Int, chunkSize: Int = PDF_SEARCH_CHUNK_SIZE): Lis
     }
 }
 
-fun collectPdfSearchChunkMatches(
+internal fun collectPdfSearchChunkMatches(
     pageRange: IntRange,
     results: SparseArray<List<PageMatchBounds>>,
 ): List<PdfSearchMatch> {
@@ -284,7 +284,7 @@ fun collectPdfSearchChunkMatches(
     }
 }
 
-fun buildScopedPdfHighlights(
+internal fun buildScopedPdfHighlights(
     matches: List<PdfSearchMatch>,
     activeIndex: Int,
     firstVisiblePage: Int,
@@ -310,7 +310,7 @@ fun buildScopedPdfHighlights(
     }
 }
 
-fun pdfMatchCenterPoint(match: PdfSearchMatch): PdfPoint? {
+internal fun pdfMatchCenterPoint(match: PdfSearchMatch): PdfPoint? {
     val rect = match.bounds.firstOrNull() ?: return null
     return PdfPoint(match.pageNum, rect.centerX(), rect.centerY())
 }
@@ -871,14 +871,14 @@ fun PreviewFindBar(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         FindNavigationButton(
-                            icon = R.drawable.ic_keyboard_arrow_up,
+                            icon = R.drawable.okou_ic_keyboard_arrow_up,
                             label = R.string.artifact_find_previous,
                             enabled = navEnabled,
                             tag = "artifact_find_prev",
                             onClick = { controller.navigateMatch(forward = false) },
                         )
                         FindNavigationButton(
-                            icon = R.drawable.ic_keyboard_arrow_down,
+                            icon = R.drawable.okou_ic_keyboard_arrow_down,
                             label = R.string.artifact_find_next,
                             enabled = navEnabled,
                             tag = "artifact_find_next",

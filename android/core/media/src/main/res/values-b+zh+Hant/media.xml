@@ -29,7 +29,6 @@
     <string name="artifact_open_package_message">%1$s 是 Android 應用程式安裝套件，可能會在你的裝置上安裝應用程式。請僅在信任該檔案來源時開啟。</string>
     <string name="artifact_open_package_title">開啟應用程式安裝套件？</string>
     <string name="artifact_open_preparing">正在準備開啟…</string>
-    <string name="artifact_open_website">在瀏覽器中開啟</string>
     <string name="artifact_open_with">用其他應用程式開啟</string>
     <string name="artifact_pause">暫停</string>
     <string name="artifact_pdf_loading">正在載入 PDF…</string>

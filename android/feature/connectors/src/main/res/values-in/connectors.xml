@@ -26,12 +26,9 @@
     <string name="connector_permissions_other_endpoints">Endpoint lain</string>
     <string name="connector_permissions_other_endpoints_copy">Permintaan yang tidak cocok dengan izin dalam daftar.</string>
     <string name="connector_permissions_all">Semua izin</string>
-    <string name="connector_permissions_ask">Tanyakan setiap kali</string>
     <string name="connector_permissions_allowed">Diizinkan</string>
     <string name="connector_permissions_denied">Ditolak</string>
     <string name="connector_permissions_mixed">Campuran</string>
-    <string name="connector_permissions_expanded">Diperluas</string>
-    <string name="connector_permissions_collapsed">Diciutkan</string>
     <string name="connector_permissions_group_actions">Ubah kebijakan untuk %1$s</string>
     <string name="connector_permissions_reset">Setel ulang ke bawaan</string>
     <string name="connector_permissions_apply">Terapkan</string>
@@ -125,11 +122,6 @@
     <string name="connector_device_failed">Otorisasi perangkat tidak dapat diselesaikan.</string>
     <string name="connector_access_scope">Kebijakan akses berlaku untuk semua chat Anda di ruang kerja ini.</string>
     <string name="connector_access_policy">Kebijakan akses</string>
-    <string name="connector_access_timed">Diizinkan · tersisa %1$s</string>
-    <string name="connector_access_allow_always">Selalu izinkan</string>
-    <string name="connector_access_allow_hour">Izinkan selama 1 jam</string>
-    <string name="connector_access_allow_day">Izinkan selama 24 jam</string>
-    <string name="connector_access_allow_week">Izinkan selama 7 hari</string>
     <string name="connector_field_configured">Terkonfigurasi</string>
     <string name="connector_custom">Kustom</string>
     <string name="connector_empty_custom">Belum ada konektor kustom</string>

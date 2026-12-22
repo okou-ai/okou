@@ -331,12 +331,54 @@ internal fun ConversationRoute(
             val nextModelNotice = nextModelChange?.let {
                 conversationModelNoticeLabel(it, modelOptions, preview = true)
             }
+            val rowActionContext =
+                remember(
+                    threadId,
+                    actionOrgId,
+                    actionUserId,
+                    htmlPreviewEnabled,
+                    chatFormsEnabled,
+                ) {
+                    ConversationActionContext(
+                        threadId = threadId,
+                        orgId = actionOrgId,
+                        userId = actionUserId,
+                        htmlPreviewEnabled = htmlPreviewEnabled,
+                        chatFormsEnabled = chatFormsEnabled,
+                    )
+                }
             val completion = presentation?.completion?.takeIf { activity == null }
-            // Request a follow-up only where it can be inserted, and show it only for the current
-            // key.
-            val followupKey =
-                completion?.followupKey?.takeIf { onFollowup != null && shareVisit == null }
-            LaunchedWhenInteractive(visit, followupKey) { visit?.showFollowup(followupKey) }
+            val candidate = completion?.takeIf {
+                it.followupKey != null && onFollowup != null && shareVisit == null
+            }
+            val interactiveLinks = onLink != null || mailModel != null
+            val artifactCards = artifactActions != null
+            val inlineImages = artifactActions?.images != null
+            val markdownTimeFormat = rememberMarkdownTimeFormat()
+            // A fixed suggestion can contradict a preview the reader can still change.
+            val hasOptions =
+                remember(
+                    candidate,
+                    rowActionContext,
+                    interactiveLinks,
+                    artifactCards,
+                    inlineImages,
+                    markdownTimeFormat,
+                ) {
+                    candidate?.replies?.any {
+                        it.hasOptionsCard(
+                            rowActionContext,
+                            interactiveLinks = interactiveLinks,
+                            artifactCards = artifactCards,
+                            inlineImages = inlineImages,
+                            timeFormat = markdownTimeFormat,
+                        )
+                    } == true
+                }
+            val followupKey = candidate?.followupKey.takeUnless { hasOptions }
+            LaunchedWhenInteractive(visit, followupKey, hasOptions) {
+                if (hasOptions) visit?.clearFollowup() else visit?.showFollowup(followupKey)
+            }
             // A cached transcript can be laid out before the foreground read visit attaches.
             val followupResult =
                 visit?.followup?.collectAsStateWithLifecycle()?.value?.takeIf {
@@ -383,7 +425,6 @@ internal fun ConversationRoute(
                 remember(transcript, searchMessageAnchor) {
                     searchMessageAnchor?.let { transcript?.searchMessage(it.sequence) }
                 }
-            val inlineImages = artifactActions?.images != null
             val requestedSearchTarget =
                 if (searchMessage != null && searchMessageAnchor != null) {
                     key(searchMessageAnchor, searchMessage, inlineImages) {
@@ -1003,7 +1044,7 @@ internal fun ConversationRoute(
                     if (mailLinkRestore != null) mailLinkRestore = null else onLinkFocusRestored()
                 }
                 val links =
-                    if (onLink != null || mailModel != null) {
+                    if (interactiveLinks) {
                         ConversationLinkActions(
                             { link, key ->
                                 val anchor =
@@ -1207,7 +1248,6 @@ internal fun ConversationRoute(
                             LocalConversationOverlayEpoch provides overlayDismissEpoch,
                             LocalHtmlViewport provides htmlViewport,
                         ) {
-                            val markdownTimeFormat = rememberMarkdownTimeFormat()
                             LazyColumn(
                                 contentWidth
                                     .fillMaxSize()
@@ -1476,22 +1516,6 @@ internal fun ConversationRoute(
                                                         Modifier.padding(bottom = 12.dp),
                                                     )
                                                 }
-                                                val rowActionContext =
-                                                    remember(
-                                                        threadId,
-                                                        actionOrgId,
-                                                        actionUserId,
-                                                        htmlPreviewEnabled,
-                                                        chatFormsEnabled,
-                                                    ) {
-                                                        ConversationActionContext(
-                                                            threadId = threadId,
-                                                            orgId = actionOrgId,
-                                                            userId = actionUserId,
-                                                            htmlPreviewEnabled = htmlPreviewEnabled,
-                                                            chatFormsEnabled = chatFormsEnabled,
-                                                        )
-                                                    }
                                                 CompositionLocalProvider(
                                                     LocalConversationCopy provides copyActions,
                                                     LocalMarkdownTimeFormat provides

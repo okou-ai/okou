@@ -14,6 +14,28 @@ Older releases are archived by month:
 - [2026-02](changelog/2026-02/CHANGELOG.md)
 - [2026-01](changelog/2026-01/CHANGELOG.md)
 
+## [0.1342.0](https://github.com/okou-ai/okou/compare/app-v0.1341.0...app-v0.1342.0) (2026-12-22)
+
+
+### Features
+
+* recognize restricted android node hosts across device directories ([#58417](https://github.com/okou-ai/okou/issues/58417)) ([35c7303](https://github.com/okou-ai/okou/commit/35c7303e6c0ef5cbfcd4bad4930e6d0d62d5253d))
+
+
+### Bug Fixes
+
+* **app:** align connector and tool permission reviews ([#58443](https://github.com/okou-ai/okou/issues/58443)) ([3d209c5](https://github.com/okou-ai/okou/commit/3d209c5da89d2a52fa0b34e6babc2a79f5b1126c))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.96.0
+    * @okouai/connectors bumped to 3.37.2
+    * @okouai/core bumped to 8.1019.0
+    * @okouai/ui bumped to 1.33.13
+
 ## [0.1341.0](https://github.com/okou-ai/okou/compare/app-v0.1340.1...app-v0.1341.0) (2026-12-22)
 
 

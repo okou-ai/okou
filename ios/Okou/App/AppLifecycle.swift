@@ -126,7 +126,10 @@ final class AppLifecycle {
       guard !closed, notificationIdentity == identity, !Task.isCancelled else { return }
       notifications.preparePending(authentication: authentication)
       if !authentication.isLoading {
+        // A cached workspace can finish startup before the account is verified.
+        let navigation = workspace?.openPendingNotification()
         await notifications.refreshNotificationState(userID: authentication.userID)
+        await navigation?.value
       }
     }
     lifecycleTasks.track(task)
@@ -207,7 +210,7 @@ final class WorkspaceLifecycle {
   private struct Navigation {
     let id: UUID
     let destination: NotificationDestination
-    let task: Task<Bool, Never>
+    let task: Task<Void, Never>
   }
 
   private var navigation: Navigation?
@@ -247,25 +250,29 @@ final class WorkspaceLifecycle {
       if let startupTask { lifecycleTasks.track(startupTask) }
     }
     await startupTask?.value
+    if !Task.isCancelled { await openPendingNotification()?.value }
   }
 
-  func openPendingNotification() async -> Bool {
-    guard !closed, authentication.presentationScopeID == data.scopeID,
-      let destination = notifications.pendingDestination
-    else { return false }
-    if let navigation, navigation.destination == destination { return await navigation.task.value }
+  func openPendingNotification() -> Task<Void, Never>? {
+    guard !closed, !authentication.isLoading, authentication.presentationScopeID == data.scopeID,
+      let destination = notifications.pendingDestination,
+      destination.userId == data.userID, destination.workspaceId == data.workspaceID
+    else { return nil }
+    if let navigation, navigation.destination == destination { return navigation.task }
     navigation?.task.cancel()
     let id = UUID()
     let task = Task {
       defer { if navigation?.id == id { navigation = nil } }
+      guard !Task.isCancelled, notifications.pendingDestination == destination else { return }
       let opened = await notifications.openPending(authentication: authentication, store: store)
-      guard !closed, !Task.isCancelled, authentication.presentationScopeID == data.scopeID
-      else { return false }
-      return opened
+      guard opened, !closed, !Task.isCancelled, authentication.presentationScopeID == data.scopeID
+      else { return }
+      // Consuming the tap changes the view's task identity. Finish on the workspace task.
+      store.sidebarInteraction.setOpen(false)
     }
     lifecycleTasks.track(task)
     navigation = Navigation(id: id, destination: destination, task: task)
-    return await task.value
+    return task
   }
 
   @discardableResult

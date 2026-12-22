@@ -1,6 +1,5 @@
 package ai.okou.android.updates
 
-import ai.okou.android.api.generated.AndroidUpdatesRelease
 import ai.okou.android.feature.updates.R
 import ai.okou.android.updates.InstallAttempt.Explain
 import android.content.Intent
@@ -49,11 +48,11 @@ internal constructor(
         }
     }
 
-    fun download(release: AndroidUpdatesRelease, advanceRetry: Boolean = false) {
+    fun download(release: UpdateRelease, advanceRetry: Boolean = false) {
         if (updates.download(release, advanceRetry)) attempt = Requested(release)
     }
 
-    fun install(release: AndroidUpdatesRelease) {
+    fun install(release: UpdateRelease) {
         if (!canInstall(release)) return
         val current = attempt
         when {
@@ -109,7 +108,7 @@ internal constructor(
         return null
     }
 
-    private fun prepare(release: AndroidUpdatesRelease, installer: UpdateInstaller) {
+    private fun prepare(release: UpdateRelease, installer: UpdateInstaller) {
         attempt = Preparing(release)
         installation = scope.launch {
             try {
@@ -141,7 +140,7 @@ internal constructor(
         }
     }
 
-    fun launchFailed(release: AndroidUpdatesRelease) {
+    fun launchFailed(release: UpdateRelease) {
         cancelInstallation()
         updates.installFailed(release)
     }
@@ -151,31 +150,30 @@ internal constructor(
         attempt = null
     }
 
-    private fun canInstall(release: AndroidUpdatesRelease): Boolean {
+    private fun canInstall(release: UpdateRelease): Boolean {
         val current = updates.state.value
         return current.canInstall && current.selectedRelease == release
     }
 }
 
-sealed class InstallAttempt(val release: AndroidUpdatesRelease) {
-    class Explain internal constructor(release: AndroidUpdatesRelease) : InstallAttempt(release)
+sealed class InstallAttempt(val release: UpdateRelease) {
+    class Explain internal constructor(release: UpdateRelease) : InstallAttempt(release)
 }
 
-private sealed class ForegroundAction(release: AndroidUpdatesRelease) : InstallAttempt(release)
+private sealed class ForegroundAction(release: UpdateRelease) : InstallAttempt(release)
 
-private class Requested(release: AndroidUpdatesRelease) : ForegroundAction(release)
+private class Requested(release: UpdateRelease) : ForegroundAction(release)
 
-private class Authorizing(release: AndroidUpdatesRelease) : InstallAttempt(release)
+private class Authorizing(release: UpdateRelease) : InstallAttempt(release)
 
-private class Preparing(release: AndroidUpdatesRelease) : InstallAttempt(release)
+private class Preparing(release: UpdateRelease) : InstallAttempt(release)
 
-private class Staged(release: AndroidUpdatesRelease) : ForegroundAction(release) {
+private class Staged(release: UpdateRelease) : ForegroundAction(release) {
     val commit = CompletableDeferred<Unit>()
 }
 
-private class Installing(release: AndroidUpdatesRelease) : InstallAttempt(release)
+private class Installing(release: UpdateRelease) : InstallAttempt(release)
 
-private class Confirmation(release: AndroidUpdatesRelease, val intent: Intent) :
-    ForegroundAction(release)
+private class Confirmation(release: UpdateRelease, val intent: Intent) : ForegroundAction(release)
 
 private class PromptShown(val request: Confirmation) : InstallAttempt(request.release)

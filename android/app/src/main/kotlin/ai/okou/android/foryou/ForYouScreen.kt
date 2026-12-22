@@ -500,7 +500,8 @@ private fun ForYouCardBody(
             is ForYouCard.CreditExpiry -> {
                 val locale = LocalConfiguration.current.locales[0]
                 val balance =
-                    NumberFormat.getIntegerInstance(locale).format(card.content.remainingCredits)
+                    remember(locale) { NumberFormat.getIntegerInstance(locale) }
+                        .format(card.content.remainingCredits)
                 val deadline = rememberShortDateTime(chatTime(card.content.creditExpiresAt))
                 ForYouParagraph(
                     stringResource(R.string.for_you_credit_expiry_balance, balance, deadline),

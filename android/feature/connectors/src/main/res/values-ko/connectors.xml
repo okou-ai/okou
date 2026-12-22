@@ -26,12 +26,9 @@
     <string name="connector_permissions_other_endpoints">기타 엔드포인트</string>
     <string name="connector_permissions_other_endpoints_copy">목록의 어떤 권한과도 일치하지 않는 요청입니다.</string>
     <string name="connector_permissions_all">모든 권한</string>
-    <string name="connector_permissions_ask">매번 묻기</string>
     <string name="connector_permissions_allowed">허용됨</string>
     <string name="connector_permissions_denied">거부됨</string>
     <string name="connector_permissions_mixed">혼합</string>
-    <string name="connector_permissions_expanded">펼쳐짐</string>
-    <string name="connector_permissions_collapsed">접힘</string>
     <string name="connector_permissions_group_actions">%1$s 정책 변경</string>
     <string name="connector_permissions_reset">기본값으로 재설정</string>
     <string name="connector_permissions_apply">적용</string>
@@ -125,11 +122,6 @@
     <string name="connector_device_failed">기기 인증을 완료하지 못했습니다.</string>
     <string name="connector_access_scope">액세스 정책은 이 워크스페이스의 모든 채팅에 적용됩니다.</string>
     <string name="connector_access_policy">액세스 정책</string>
-    <string name="connector_access_timed">허용 · %1$s 남음</string>
-    <string name="connector_access_allow_always">항상 허용</string>
-    <string name="connector_access_allow_hour">1시간 동안 허용</string>
-    <string name="connector_access_allow_day">24시간 동안 허용</string>
-    <string name="connector_access_allow_week">7일 동안 허용</string>
     <string name="connector_field_configured">구성됨</string>
     <string name="connector_custom">사용자 지정</string>
     <string name="connector_empty_custom">사용자 지정 커넥터가 아직 없습니다</string>

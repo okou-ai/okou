@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.api.OkouJson
 import ai.okou.android.api.generated.SessionOutputDelta
 import com.google.gson.JsonObject as GsonJsonObject
 import io.ably.pubsub.device.PubSubDevice
@@ -42,7 +43,6 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -50,7 +50,6 @@ import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
-private val outputJson = Json { ignoreUnknownKeys = true }
 private val outputTime =
     Regex("\\d{4}-\\d{2}-\\d{2}T(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?Z")
 
@@ -130,7 +129,7 @@ internal fun decodeRunOutput(data: Any?): SessionOutputDelta {
             is GsonJsonObject -> data.toString()
             else -> throw IllegalArgumentException("Expected session output JSON")
         }
-    val document = outputJson.parseToJsonElement(text).jsonObject
+    val document = OkouJson.parseToJsonElement(text).jsonObject
     require(
         listOf("threadId", "runId", "eventId", "runEventId", "createdAt", "delta").all {
             (document[it] as? JsonPrimitive)?.isString == true
@@ -142,7 +141,7 @@ internal fun decodeRunOutput(data: Any?): SessionOutputDelta {
     require(number in 0.0..9_007_199_254_740_991.0 && number % 1.0 == 0.0)
     // Web parses JSON numbers before validating integers, including 1.0 and 1e0.
     val value =
-        outputJson.decodeFromJsonElement<SessionOutputDelta>(
+        OkouJson.decodeFromJsonElement<SessionOutputDelta>(
             JsonObject(document + ("chunkIndex" to JsonPrimitive(number.toLong()))),
         )
     require(listOf(value.threadId, value.runId, value.eventId).all(::isStrictUuid))
@@ -442,7 +441,7 @@ private fun payloadString(data: Any?, field: String): String? {
             else -> return null
         }
     return runCatching {
-        (outputJson.parseToJsonElement(json).jsonObject[field] as? JsonPrimitive)
+        (OkouJson.parseToJsonElement(json).jsonObject[field] as? JsonPrimitive)
             ?.takeIf { it.isString }
             ?.content
     }

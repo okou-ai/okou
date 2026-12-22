@@ -69,13 +69,13 @@ private val forYouSourceRows =
     listOf(
         SourceRow(
             ProactiveSetting.WhatsNew,
-            R.drawable.ic_newspaper,
+            R.drawable.okou_ic_newspaper,
             R.string.settings_whats_new,
             R.string.settings_whats_new_detail,
         ),
         SourceRow(
             ProactiveSetting.Offers,
-            R.drawable.ic_sell,
+            R.drawable.okou_ic_sell,
             R.string.settings_offers,
             R.string.settings_offers_detail,
         ),
@@ -233,7 +233,7 @@ private fun MorningBriefRow(
 ) {
     SettingsSwitchRow(
         stringResource(R.string.settings_morning_brief),
-        leading = { SettingsIcon(R.drawable.ic_wb_twilight) },
+        leading = { SettingsIcon(R.drawable.okou_ic_wb_twilight) },
         checked = state.enabled,
         onCheckedChange =
             select.takeIf { state.canChoose && state.confirmed?.needsTimezone == false },

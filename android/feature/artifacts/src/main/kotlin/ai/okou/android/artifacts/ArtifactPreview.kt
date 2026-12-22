@@ -294,12 +294,12 @@ fun ArtifactPreview(
             val kind = stringResource(item.kind.label())
             val baseMetadata =
                 item.createdAt?.let {
-                    stringResource(UiR.string.artifact_metadata, kind, dates.timestamp(it))
+                    stringResource(UiR.string.okou_metadata, kind, dates.timestamp(it))
                 } ?: kind
             val metadata =
                 if (preview.access?.previewOnly == true) {
                     stringResource(
-                        UiR.string.artifact_metadata,
+                        UiR.string.okou_metadata,
                         baseMetadata,
                         stringResource(MediaR.string.artifact_preview_only),
                     )
@@ -375,7 +375,7 @@ fun ArtifactPreview(
                                 null,
                                 Modifier.size(ButtonDefaults.IconSize),
                             )
-                            Text(stringResource(MediaR.string.artifact_open_website))
+                            Text(stringResource(UiR.string.okou_action_open_in_browser))
                         }
                     }
                 }
@@ -414,7 +414,7 @@ private fun ArtifactSourceAction(
 ) {
     val name = source.title?.takeIf { it.isNotBlank() } ?: stringResource(UiR.string.composer_new)
     val label = stringResource(MediaR.string.artifact_view_source)
-    val description = stringResource(UiR.string.artifact_metadata, label, name)
+    val description = stringResource(UiR.string.okou_metadata, label, name)
     val accessibility =
         if (active) Modifier.semantics { contentDescription = description }
         else Modifier.clearAndSetSemantics { hideFromAccessibility() }
