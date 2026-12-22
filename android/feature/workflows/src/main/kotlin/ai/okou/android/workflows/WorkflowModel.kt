@@ -276,7 +276,7 @@ internal enum class WorkflowWriteFailure {
 internal data class WorkflowWriteIssue(
     val failure: WorkflowWriteFailure,
     val ruleId: String? = null,
-    val rejectedDraft: WorkflowEdit? = null,
+    val failedDraft: WorkflowEdit? = null,
 )
 
 internal typealias ChatRuleGroups = Map<ChatWorkflow, List<WorkflowAutomation>>
@@ -623,9 +623,9 @@ class WorkflowModel(
         }
         val detail = state.detail?.let { it.withRules(ruleStore.forWorkflow(it.id)) }
         // editingFor merges confirmed values into the live session. Check for user input
-        // before the merge so a refresh of an untouched field cannot dismiss a rejection.
-        val rejected = state.issue?.rejectedDraft
-        val edited = rejected != null && state.editor != rejected
+        // before the merge so a refresh of an untouched field cannot dismiss a save error.
+        val failed = state.issue?.failedDraft
+        val edited = failed != null && state.editor != failed
         val refreshed =
             state.copy(
                 detail = detail,
@@ -635,11 +635,10 @@ class WorkflowModel(
         mutable.value =
             when {
                 // A new rule has no confirmed counterpart and can submit unchanged defaults.
-                rejected == null || rejected is WorkflowEdit.Rule && rejected.id == null ->
-                    refreshed
+                failed == null || failed is WorkflowEdit.Rule && failed.id == null -> refreshed
                 edited || !refreshed.hasUnsavedEdits -> refreshed.copy(issue = null)
-                refreshed.editor == rejected -> refreshed
-                else -> refreshed.copy(issue = state.issue.copy(rejectedDraft = refreshed.editor))
+                refreshed.editor == failed -> refreshed
+                else -> refreshed.copy(issue = state.issue.copy(failedDraft = refreshed.editor))
             }
         // An older directory read can still need a newer detail after its metadata is evicted.
         ruleStore.prune(directoryLoaded) { id ->
@@ -1244,8 +1243,7 @@ class WorkflowModel(
             state.issue?.takeIf {
                 editing != null &&
                     state.editing != null &&
-                    (it.failure == WorkflowWriteFailure.UncertainCreate ||
-                        it.failure == WorkflowWriteFailure.Network)
+                    it.failure == WorkflowWriteFailure.UncertainCreate
             }
         mutable.value = state.copy(editing = editing, issue = issue, savedRuleId = null)
     }
@@ -1272,7 +1270,7 @@ class WorkflowModel(
         if (canEdit(editing)) editing.editOptions(change)
     }
 
-    internal fun clearRejectedEdit(editing: WorkflowEditSession, issue: WorkflowWriteIssue) {
+    internal fun clearEditFailure(editing: WorkflowEditSession, issue: WorkflowWriteIssue) {
         val current = mutable.value
         if (current.editing === editing && current.issue === issue)
             mutable.value = current.copy(issue = null)
@@ -1529,9 +1527,9 @@ class WorkflowModel(
                                             WorkflowWriteFailure.Conflict
                                         else -> WorkflowWriteFailure.Failed
                                     }
-                                val rejectedDraft = submittedDraft.takeIf {
-                                    failure == WorkflowWriteFailure.Failed ||
-                                        failure == WorkflowWriteFailure.Conflict
+                                // A lost create receipt must still block another submission.
+                                val failedDraft = submittedDraft.takeUnless {
+                                    failure == WorkflowWriteFailure.UncertainCreate
                                 }
                                 mutable.value =
                                     current.copy(
@@ -1539,7 +1537,7 @@ class WorkflowModel(
                                             current.access?.takeUnless {
                                                 contentWrite && status == 403 && !it.canManage
                                             },
-                                        issue = WorkflowWriteIssue(failure, ruleId, rejectedDraft),
+                                        issue = WorkflowWriteIssue(failure, ruleId, failedDraft),
                                     )
                             }
                         }

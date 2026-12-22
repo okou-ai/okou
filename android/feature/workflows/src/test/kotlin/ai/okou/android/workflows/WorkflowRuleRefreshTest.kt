@@ -398,6 +398,24 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
     }
 
     @Test
+    fun lostUpdateResponseStopsShowingAnErrorWhenTheSavedTimeArrives() = workflowTest {
+        val rule = openRule(service.weeklyRule().copy(schedule = cronSchedule("0 9 * * 1")))
+        model.edit(checkNotNull(rule.editableRule("UTC")))
+        val editing = ui.editing as WorkflowEditSession.Rule
+        editing.editSchedule { it.copy(time = "10:00") }
+        service.updateRule = { _, _ -> throw networkError() }
+        saveAndRun(editing.draft)
+        assertEquals(WorkflowWriteFailure.Network, ui.issue?.failure)
+        assertTrue(ui.hasUnsavedEdits)
+
+        service.setSingleRule(rule.copy(schedule = cronSchedule("0 10 * * 1")))
+        reforeground()
+        assertSame(editing, ui.editing)
+        assertFalse(ui.hasUnsavedEdits)
+        assertNull(ui.issue)
+    }
+
+    @Test
     fun rejectedDefaultScheduleHasNoConfirmedRuleToClearItsError() = workflowTest {
         openWorkflow()
         service.createRule = { _, _ -> throw httpError(400) }
@@ -405,7 +423,7 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
         editAndSave(editor)
 
         assertEquals(WorkflowWriteFailure.Failed, ui.issue?.failure)
-        assertEquals(editor, ui.issue?.rejectedDraft)
+        assertEquals(editor, ui.issue?.failedDraft)
     }
 
     @Test
@@ -421,7 +439,7 @@ internal class WorkflowRuleRefreshTest : WorkflowModelTestFixture() {
         assertEquals("local", editing.subject.text.toString())
         val issue = ui.issue
         assertEquals(WorkflowWriteFailure.Failed, issue?.failure)
-        assertEquals(editing.draft, issue?.rejectedDraft)
+        assertEquals(editing.draft, issue?.failedDraft)
         reforeground()
         assertSame(issue, ui.issue)
 

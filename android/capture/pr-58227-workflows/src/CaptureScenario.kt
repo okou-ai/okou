@@ -106,5 +106,25 @@ class CaptureScenario {
             awaitSave(false)
             nav.await(input) { it.text == edited && !device.hasObject(error) }
             capture("confirmed-cron.png", tokyo)
+
+            select("Cancel")
+            select("Instructions")
+            select("Edit instructions")
+            val title = "Release readiness"
+            val displayName = app.pkgSelector().clazz("android.widget.EditText")
+            nav.await(displayName) { it.text == fixture.releaseTitle }.setText(title)
+            awaitSave(true)
+            fixture.disconnectInstructionSave = true
+            select("Save")
+            nav.await(error)
+            awaitSave(true)
+            capture("lost-response.png", error)
+
+            scenario.moveToState(Lifecycle.State.CREATED)
+            fixture.releaseTitle = title
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            awaitSave(false)
+            nav.await(displayName) { it.text == title && !device.hasObject(error) }
+            capture("confirmed-title.png", app.pkgText(title))
         }
 }
