@@ -7,6 +7,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.snakeyaml.engine.v2.api.Load
 import org.snakeyaml.engine.v2.api.LoadSettings
+import org.tomlj.Toml
+import org.tomlj.TomlVersion
 
 class DocumentStructureTest {
     @Test
@@ -63,6 +65,29 @@ class DocumentStructureTest {
         val test = tree.nodes.single { it.path == "jobs[1].name" }
         assertEquals("\"test\"", test.copy())
         assertEquals(code.displayText.lastIndexOf("name"), test.sourceOffset)
+    }
+
+    @Test
+    fun copyingTomlContainersDoesNotUpgradeInlineTableSyntax() {
+        val module = "androidx.appcompat:appcompat-resources"
+        val library = """{ module = "$module", version.ref = "appcompat" }"""
+        val raw =
+            "[catalog]\nappcompat = $library\nitems = [$library]\n" +
+                "options = { ids = [1,\n# retained in the source\n\n2] }\n" +
+                "[[jobs]]\nname = 'build #1' # first job\n[[jobs]]\nname = 'ship'"
+        val code = checkNotNull(prepareCodeForPreview(raw, "toml"))
+        val tree = checkNotNull(code.structure)
+        val catalog = tree.nodes.first().copy()
+        val items = tree.nodes.single { it.path == "catalog.items" }.copy()
+        val jobs = tree.nodes.single { it.path == "jobs" }.copy()
+
+        val pasted = Toml.parse("$catalog\nextra = $items\njobs = $jobs", TomlVersion.V1_0_0)
+        assertFalse(pasted.errors().toString(), pasted.hasErrors())
+        assertEquals(module, pasted.getString("appcompat.module"))
+        assertEquals(module, pasted.getArray("extra")?.getTable(0)?.getString("module"))
+        assertEquals(listOf(1L, 2L), pasted.getArray("options.ids")?.toList())
+        assertEquals("build #1", pasted.getArray("jobs")?.getTable(0)?.getString("name"))
+        assertEquals(raw, code.copyText)
     }
 
     @Test

@@ -21,11 +21,13 @@ import org.snakeyaml.engine.v2.events.SequenceEndEvent
 import org.snakeyaml.engine.v2.events.SequenceStartEvent
 import org.snakeyaml.engine.v2.events.StreamEndEvent
 import org.snakeyaml.engine.v2.events.StreamStartEvent
+import org.tomlj.MutableTomlArray
+import org.tomlj.MutableTomlEntry
+import org.tomlj.MutableTomlTable
 import org.tomlj.Toml
-import org.tomlj.TomlArray
-import org.tomlj.TomlEntry
+import org.tomlj.TomlComment
 import org.tomlj.TomlParseOptions
-import org.tomlj.TomlTable
+import org.tomlj.TomlWriteOptions
 
 // Read syntax events only. Never construct tagged objects or resolve aliases.
 internal fun StructureBuilder.yaml() {
@@ -136,12 +138,23 @@ private fun List<Event>.emitYaml(): String {
     return if (keepBreak) yaml else yaml.removeSuffix("\n")
 }
 
+// Wrapping a long inline table introduces TOML 1.1 syntax into a TOML 1.0 document.
+private val tomlCopyOptions = TomlWriteOptions.defaults().withMaxLineWidth(Int.MAX_VALUE)
+
 internal fun StructureBuilder.toml() {
     val table =
         Toml.parse(source, TomlParseOptions.defaults().withMaxNestingDepth(MaxStructureDepth))
     require(!table.hasErrors())
 
-    fun entry(parent: DocumentNode?, key: String, item: TomlEntry, element: Boolean = false) {
+    fun entry(
+        parent: DocumentNode?,
+        key: String,
+        item: MutableTomlEntry,
+        element: Boolean = false,
+    ) {
+        // Even a comment inside a nested array forces Tomlj to wrap the enclosing inline
+        // table. Drop comments from the copy model only. Source keeps the original text.
+        item.comments().forEach { item.removeComment(it.placement()) }
         val position = requireNotNull(item.position())
         val start = offset(position.line() - 1, position.column() - 1)
         val segment =
@@ -149,8 +162,8 @@ internal fun StructureBuilder.toml() {
         val value = item.value().get()
         val scalar =
             when (value) {
-                is TomlTable -> if (value.isEmpty) "{}" else null
-                is TomlArray -> if (value.isEmpty) "[]" else null
+                is MutableTomlTable -> if (value.isEmpty) "{}" else null
+                is MutableTomlArray -> if (value.isEmpty) "[]" else null
                 is String -> JsonPrimitive(value).toString().replace("\u007f", "\\u007f")
                 else -> {
                     // Keep the parsed number, boolean or date token. JVM toString() loses
@@ -165,19 +178,23 @@ internal fun StructureBuilder.toml() {
             add(parent, key.ifEmpty { "\"\"" }, segment, start, scalar) {
                 scalar
                     ?: when (value) {
-                        is TomlTable -> value.toToml()
-                        else -> (value as TomlArray).toToml()
+                        is MutableTomlTable -> value.toToml(tomlCopyOptions)
+                        else -> (value as MutableTomlArray).toToml(tomlCopyOptions)
                     }
             }
         when (value) {
-            is TomlTable ->
+            is MutableTomlTable -> {
+                value.elements().filterIsInstance<TomlComment>().forEach(value::removeComment)
                 for (name in value.keySet()) {
                     entry(node, name, checkNotNull(value.entry(listOf(name))))
                 }
-            is TomlArray ->
+            }
+            is MutableTomlArray -> {
+                value.elements().filterIsInstance<TomlComment>().forEach(value::removeComment)
                 for (i in 0 until value.size()) {
                     entry(node, "[$i]", value.entry(i), element = true)
                 }
+            }
         }
     }
     for (key in table.keySet()) {

@@ -318,7 +318,9 @@ only when original export is authorized (omitting export guidance when
   and omit comments. Preserve list boundaries, scalar values including
   significant line breaks, and alias references. A key-value pair copied
   from an inline YAML list includes its own braces. Use full-code copy to
-  keep the original YAML formatting and comments. TOML uses normalized spelling.
+  keep the original YAML formatting and comments. TOML node copies normalize
+  spelling and omit comments to keep inline tables compatible with TOML 1.0.
+  Full-code copy preserves the original TOML.
   View in source closes Find and brings the corresponding source into view.
   Clear that highlight when Find opens or the page becomes inactive. Closing
   Find or returning to the page must not repeat the earlier jump.
