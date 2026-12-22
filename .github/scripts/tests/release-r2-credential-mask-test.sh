@@ -93,7 +93,6 @@ with tempfile.TemporaryDirectory() as directory:
 
     # The Android restore must see masked development keys without publishing
     # them to later signing steps. The storage fixture observes the mask order.
-    (tmp / 'android-r2.sha256').write_text('0' * 64)
     aws = tmp / 'aws'
     aws.write_text("""#!/usr/bin/env python3
 import os, pathlib, sys

@@ -1,5 +1,8 @@
 """Exercise the actual GNU tar/zstd boundary without an SDK, network or credentials."""
 
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
+import json
 import os
 from pathlib import Path
 import select
@@ -7,10 +10,34 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 
 import release_avd
+
+
+def write_curl_stub(runner):
+    curl = runner / "curl"
+    curl.write_text(f"""#!/usr/bin/env python3
+import json, pathlib, shutil, sys
+assert sys.stdin.read() == 'fixture\\n'
+pathlib.Path({str(runner / 'requested')!r}).touch()
+args = sys.argv
+headers_out = pathlib.Path(args[args.index('--dump-header') + 1])
+body_out = pathlib.Path(args[args.index('-o') + 1])
+meta = json.loads(pathlib.Path({str(runner / 'remote-meta.json')!r}).read_text())
+status = str(meta.get('status', '200'))
+prefix = meta.get('prefix_headers', '')
+lines = [f'HTTP/2 {{status}}']
+for k, v in meta.get('headers', {{}}).items():
+    lines.append(f'{{k}}: {{v}}')
+headers_out.write_text(prefix + '\\r\\n'.join(lines) + '\\r\\n\\r\\n', encoding='latin-1')
+if status == '200':
+    shutil.copyfile({str(runner / 'remote')!r}, body_out)
+else:
+    body_out.write_bytes(b'<Error><Code>NoSuchKey</Code></Error>')
+sys.stdout.write(status)
+""")
+    curl.chmod(0o755)
 
 
 class ReleaseAvdTest(unittest.TestCase):
@@ -19,9 +46,8 @@ class ReleaseAvdTest(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.runner = Path(temporary.name)
         self.root = self.runner / "device"
-        self.name = "okou-release-smoke-test"
+        self.name = release_avd.AVD_NAME
         self.home = self.root / self.name
-        self.receipt = self.runner / "avd-receipt"
         self.image = self.root.joinpath("sdk", *release_avd.IMAGE.split(";"))
         for package in (self.root / "sdk/emulator", self.image):
             package.mkdir(parents=True)
@@ -33,18 +59,27 @@ class ReleaseAvdTest(unittest.TestCase):
         (self.home / "boot-id").write_text("test boot")
         (self.root / "adbkey").write_bytes(b"host only")
         (self.runner / "avd-url").write_text("fixture\n")
-        curl = self.runner / "curl"
-        curl.write_text(f"""#!/usr/bin/env python3
-import pathlib, shutil, sys
-assert sys.stdin.read() == 'fixture\\n'
-pathlib.Path({str(self.runner / 'requested')!r}).touch()
-shutil.copyfile({str(self.runner / 'remote')!r}, sys.argv[sys.argv.index('-o') + 1])
-""")
-        curl.chmod(0o755)
+        write_curl_stub(self.runner)
 
-    def publish(self):
+    def write_remote_meta(self, *, status="200", inputs=None, modified=None, raw_headers=None, prefix_headers=""):
+        headers = dict(raw_headers) if raw_headers is not None else {}
+        if inputs is not None:
+            headers["x-amz-meta-inputs"] = inputs
+        if modified is not None:
+            headers["last-modified"] = format_datetime(modified, usegmt=True)
+        (self.runner / "remote-meta.json").write_text(
+            json.dumps({"status": status, "headers": headers, "prefix_headers": prefix_headers}), encoding="utf-8",
+        )
+
+    def publish(self, *, age_days=0):
         release_avd.pack(self.home)
+        inputs = (self.root / "avd-inputs").read_text(encoding="ascii").strip()
         (self.root / "avd.tar.zst").rename(self.runner / "remote")
+        (self.root / "avd-inputs").unlink()
+        self.write_remote_meta(
+            inputs=inputs,
+            modified=datetime.now(timezone.utc) - timedelta(days=age_days),
+        )
         shutil.rmtree(self.home)
         (self.root / "adbkey").unlink()
 
@@ -52,32 +87,74 @@ shutil.copyfile({str(self.runner / 'remote')!r}, sys.argv[sys.argv.index('-o') +
         return dict(os.environ, OKOU_AVD_ROOT=str(self.root), PATH=f"{self.runner}:{os.environ['PATH']}")
 
     def restore(self):
-        subprocess.run([sys.executable, release_avd.__file__], cwd=self.runner, env=self.restore_env(),
-                       check=True, timeout=10)
+        result = subprocess.run([sys.executable, release_avd.__file__], cwd=self.runner, env=self.restore_env(),
+                                capture_output=True, text=True, check=True, timeout=10)
         self.assertFalse((self.root / "avd.tar.zst").exists())
-        return (self.root / "ready").is_file()
+        self.assertFalse((self.root / "avd.headers").exists())
+        return (self.root / "ready").is_file(), result.stdout
 
     def test_restore_only_device_and_request_renewal_before_expiry(self):
-        self.publish()
-        fields = self.receipt.read_text().split()
-        fields[2] = str(int(time.time()) - 8 * 86400)
-        self.receipt.write_text(" ".join(fields))
-        self.assertTrue(self.restore())
+        self.publish(age_days=8)
+        ready, stdout = self.restore()
+        self.assertTrue(ready, stdout)
+        self.assertEqual((self.root / "ready").read_text(), self.name)
         self.assertTrue((self.root / "refresh").exists())
         self.assertEqual((self.home / "boot-id").read_text(), "test boot")
         self.assertFalse(list(self.root.rglob("adbkey")))
 
-    def test_untrusted_bytes_are_never_extracted(self):
+    def test_missing_object_404_is_clean_miss(self):
+        shutil.rmtree(self.home)
+        self.write_remote_meta(status="404")
+        ready, stdout = self.restore()
+        self.assertFalse(ready)
+        self.assertIn("Release AVD snapshot miss", stdout)
+        self.assertNotIn("::warning::", stdout)
+        self.assertFalse(self.home.exists())
+
+    def test_non_404_http_error_warns_and_cleans_up(self):
+        shutil.rmtree(self.home)
+        self.write_remote_meta(status="503")
+        ready, stdout = self.restore()
+        self.assertFalse(ready)
+        self.assertIn("::warning::Release AVD restore skipped (ValueError)", stdout)
+        self.assertFalse(self.home.exists())
+
+    def test_invalid_headers_skip_extraction_and_100_continue_succeeds(self):
         self.publish()
-        # Cleanup also removes partial output. Observe the extraction boundary directly.
+        valid_inputs = release_avd.fingerprint(self.root)
+        now = datetime.now(timezone.utc)
         tar = self.runner / "tar"
         tar.write_text("#!/bin/sh\ntouch unpacked\n")
         tar.chmod(0o755)
-        with (self.runner / "remote").open("ab") as blob:
-            blob.write(b"tampered")
-        self.assertFalse(self.restore())
-        self.assertTrue((self.runner / "requested").exists())
-        self.assertFalse((self.runner / "unpacked").exists())
+        for label, meta_kwargs in [
+            ("missing-inputs", dict(modified=now)),
+            ("missing-last-modified", dict(inputs=valid_inputs)),
+            ("malformed-last-modified", dict(raw_headers={"x-amz-meta-inputs": valid_inputs, "last-modified": "not-a-date"})),
+            ("future-last-modified", dict(inputs=valid_inputs, modified=now + timedelta(hours=1))),
+        ]:
+            with self.subTest(case=label):
+                self.write_remote_meta(**meta_kwargs)
+                ready, stdout = self.restore()
+                self.assertFalse(ready)
+                self.assertIn("incompatible or expired", stdout)
+                self.assertFalse((self.runner / "unpacked").exists())
+                self.assertFalse(self.home.exists())
+        tar.unlink()
+        self.write_remote_meta(
+            inputs=valid_inputs,
+            modified=now,
+            prefix_headers="HTTP/1.1 100 Continue\r\n\r\n",
+        )
+        ready, stdout = self.restore()
+        self.assertTrue(ready, stdout)
+        self.assertEqual((self.home / "boot-id").read_text(), "test boot")
+
+    def test_corrupt_archive_cleans_up_without_ready(self):
+        self.publish()
+        (self.runner / "remote").write_bytes(b"corrupt-zstd-stream")
+        ready, stdout = self.restore()
+        self.assertFalse(ready)
+        self.assertIn("::warning::Release AVD restore skipped", stdout)
         self.assertFalse(self.home.exists())
 
     def test_restore_does_not_reclaim_an_existing_directory(self):
@@ -85,7 +162,8 @@ shutil.copyfile({str(self.runner / 'remote')!r}, sys.argv[sys.argv.index('-o') +
         self.home.mkdir()
         other = self.home / "owned-elsewhere"
         other.touch()
-        self.assertFalse(self.restore())
+        ready, _ = self.restore()
+        self.assertFalse(ready)
         self.assertTrue(other.exists())
 
     def test_restore_deadline_stops_extraction_and_reclaims_the_partial_device(self):
@@ -115,28 +193,38 @@ sys.stdin.read()
                     helper.kill()
         self.assertFalse((self.root / "ready").exists())
         self.assertFalse((self.root / "avd.tar.zst").exists())
+        self.assertFalse((self.root / "avd.headers").exists())
         self.assertFalse(self.home.exists())
         self.assertTrue(self.image.exists())
 
-    def test_changed_sdk_skips_transfer(self):
+    def test_changed_sdk_skips_extraction(self):
         self.publish()
+        tar = self.runner / "tar"
+        tar.write_text("#!/bin/sh\ntouch unpacked\n")
+        tar.chmod(0o755)
         (self.image / "source.properties").write_text("Pkg.Revision=2\n")
-        self.assertFalse(self.restore())
-        self.assertFalse((self.runner / "requested").exists())
+        ready, stdout = self.restore()
+        self.assertFalse(ready)
+        self.assertIn("incompatible or expired", stdout)
+        self.assertFalse((self.runner / "unpacked").exists())
+        self.assertFalse(self.home.exists())
 
-    def test_expired_snapshot_skips_transfer(self):
-        self.publish()
-        fields = self.receipt.read_text().split()
-        fields[2] = str(int(time.time()) - 14 * 86400)
-        self.receipt.write_text(" ".join(fields))
-        self.assertFalse(self.restore())
-        self.assertFalse((self.runner / "requested").exists())
+    def test_expired_snapshot_skips_extraction(self):
+        self.publish(age_days=14)
+        tar = self.runner / "tar"
+        tar.write_text("#!/bin/sh\ntouch unpacked\n")
+        tar.chmod(0o755)
+        ready, stdout = self.restore()
+        self.assertFalse(ready)
+        self.assertIn("incompatible or expired", stdout)
+        self.assertFalse((self.runner / "unpacked").exists())
+        self.assertFalse(self.home.exists())
 
     def test_seed_rejects_external_files(self):
         (self.home / "unexpected").symlink_to(self.root / "adbkey")
         with self.assertRaises(ValueError):
             release_avd.pack(self.home)
-        self.assertFalse(self.receipt.exists())
+        self.assertFalse((self.root / "avd-inputs").exists())
 
 
 class GmdAvdTest(unittest.TestCase):
@@ -148,7 +236,6 @@ class GmdAvdTest(unittest.TestCase):
         self.runtime_sdk = self.runner / "runtime-sdk"
         self.staging_sdk = self.root / "sdk"
         self.home = release_avd.gmd_home(self.root)
-        self.receipt = self.runner / "gmd-avd-receipt"
         self.versions = self.runner / "libs.versions.toml"
         self.versions.write_text('agp = "9.5.3"\n', encoding="utf-8")
         for sdk in (self.runtime_sdk, self.staging_sdk):
@@ -163,18 +250,27 @@ class GmdAvdTest(unittest.TestCase):
         (self.home / f"{release_avd.GMD_AVD_NAME}.ini").write_text("path=fixture\n")
         (self.root / "adbkey").write_bytes(b"host only")
         (self.runner / "gmd-avd-url").write_text("fixture\n")
-        curl = self.runner / "curl"
-        curl.write_text(f"""#!/usr/bin/env python3
-import pathlib, shutil, sys
-assert sys.stdin.read() == 'fixture\\n'
-pathlib.Path({str(self.runner / 'requested')!r}).touch()
-shutil.copyfile({str(self.runner / 'remote')!r}, sys.argv[sys.argv.index('-o') + 1])
-""")
-        curl.chmod(0o755)
+        write_curl_stub(self.runner)
 
-    def publish(self):
+    def write_remote_meta(self, *, status="200", inputs=None, modified=None, raw_headers=None, prefix_headers=""):
+        headers = dict(raw_headers) if raw_headers is not None else {}
+        if inputs is not None:
+            headers["x-amz-meta-inputs"] = inputs
+        if modified is not None:
+            headers["last-modified"] = format_datetime(modified, usegmt=True)
+        (self.runner / "remote-meta.json").write_text(
+            json.dumps({"status": status, "headers": headers, "prefix_headers": prefix_headers}), encoding="utf-8",
+        )
+
+    def publish(self, *, age_days=0):
         release_avd.pack_gmd(self.root, self.runtime_sdk, versions_toml=self.versions)
+        inputs = (self.root / "avd-inputs").read_text(encoding="ascii").strip()
         (self.root / "avd.tar.zst").rename(self.runner / "remote")
+        (self.root / "avd-inputs").unlink()
+        self.write_remote_meta(
+            inputs=inputs,
+            modified=datetime.now(timezone.utc) - timedelta(days=age_days),
+        )
         shutil.rmtree(self.home)
         (self.root / "adbkey").unlink()
 
@@ -188,6 +284,7 @@ shutil.copyfile({str(self.runner / 'remote')!r}, sys.argv[sys.argv.index('-o') +
         finally:
             os.environ["PATH"] = orig_path
         self.assertFalse((self.root / "avd.tar.zst").exists())
+        self.assertFalse((self.root / "avd.headers").exists())
         return (self.root / "ready").is_file()
 
     def test_warm_boot_updates_metadata_without_requesting_refresh(self):
@@ -230,22 +327,26 @@ shutil.copyfile({str(self.runner / 'remote')!r}, sys.argv[sys.argv.index('-o') +
                 path.write_bytes(original)
 
     def test_renewal_requested_after_seven_days(self):
-        self.publish()
-        fields = self.receipt.read_text().split()
-        fields[2] = str(int(time.time()) - 8 * 86400)
-        self.receipt.write_text(" ".join(fields))
+        self.publish(age_days=8)
         self.assertTrue(self.restore())
         self.assertTrue((self.root / "refresh").exists())
         self.assertTrue(release_avd.check_gmd_refresh(self.root))
 
     def test_missing_restore_requests_refresh(self):
+        shutil.rmtree(self.home)
+        self.write_remote_meta(status="404")
+        self.assertFalse(self.restore())
+        self.assertFalse(self.home.exists())
         (self.runner / "gmd-avd-url").unlink()
         self.assertFalse(self.restore())
         self.assertTrue(release_avd.check_gmd_refresh(self.root))
-        release_avd.gmd_snapshot(self.home).unlink()
+        snapshot = release_avd.gmd_snapshot(self.home)
+        snapshot.parent.mkdir(parents=True)
+        snapshot.write_bytes(b"cold-setup-snapshot")
+        self.ram.write_bytes(b"memory")
         self.assertTrue(release_avd.check_gmd_refresh(self.root))
 
-    def test_changed_agp_or_sdk_skips_transfer(self):
+    def test_changed_agp_or_sdk_skips_extraction(self):
         self.assertEqual(
             release_avd.gmd_fingerprint(
                 f"{self.root}/", f"{self.runtime_sdk}/", self.staging_sdk, versions_toml=self.versions,
@@ -255,26 +356,26 @@ shutil.copyfile({str(self.runner / 'remote')!r}, sys.argv[sys.argv.index('-o') +
             ),
         )
         self.publish()
+        tar = self.runner / "tar"
+        tar.write_text("#!/bin/sh\ntouch unpacked\n")
+        tar.chmod(0o755)
         self.versions.write_text('agp = "9.6.0"\n', encoding="utf-8")
         self.assertFalse(self.restore())
-        self.assertFalse((self.runner / "requested").exists())
+        self.assertFalse((self.runner / "unpacked").exists())
+        self.assertFalse(self.home.exists())
 
         self.versions.write_text('agp = "9.5.3"\n', encoding="utf-8")
         (self.staging_sdk / "emulator/source.properties").write_text("Pkg.Revision=2\n")
         self.assertFalse(self.restore())
-        self.assertFalse((self.runner / "requested").exists())
-
-    def test_untrusted_bytes_are_never_extracted(self):
-        self.publish()
-        tar = self.runner / "tar"
-        tar.write_text("#!/bin/sh\ntouch unpacked\n")
-        tar.chmod(0o755)
-        with (self.runner / "remote").open("ab") as blob:
-            blob.write(b"tampered")
-        with self.assertRaises(ValueError):
-            self.restore()
-        self.assertTrue((self.runner / "requested").exists())
         self.assertFalse((self.runner / "unpacked").exists())
+        self.assertFalse(self.home.exists())
+
+    def test_corrupt_archive_cleans_up_without_ready(self):
+        self.publish()
+        (self.runner / "remote").write_bytes(b"corrupt-zstd-stream")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.restore()
+        self.assertFalse((self.root / "ready").exists())
         self.assertFalse(self.home.exists())
 
     def test_restore_does_not_reclaim_existing_directory(self):
@@ -290,17 +391,20 @@ shutil.copyfile({str(self.runner / 'remote')!r}, sys.argv[sys.argv.index('-o') +
         (self.home / "unexpected").symlink_to(self.root / "adbkey")
         with self.assertRaises(ValueError):
             release_avd.pack_gmd(self.root, self.runtime_sdk, versions_toml=self.versions)
-        self.assertFalse(self.receipt.exists())
+        self.assertFalse((self.root / "avd-inputs").exists())
 
     def test_producer_rejects_empty_ram(self):
         self.ram.write_bytes(b"")
         with self.assertRaises(ValueError):
             release_avd.pack_gmd(self.root, self.runtime_sdk, versions_toml=self.versions)
-        self.assertFalse(self.receipt.exists())
+        self.assertFalse((self.root / "avd-inputs").exists())
 
     def test_restore_gmd_cli_deadline_stops_extraction_and_reclaims_partial_device(self):
         release_avd.pack_gmd(self.root, self.runtime_sdk)
+        inputs = (self.root / "avd-inputs").read_text(encoding="ascii").strip()
         (self.root / "avd.tar.zst").rename(self.runner / "remote")
+        (self.root / "avd-inputs").unlink()
+        self.write_remote_meta(inputs=inputs, modified=datetime.now(timezone.utc))
         shutil.rmtree(self.home)
         tar = self.runner / "tar"
         tar.write_text("""#!/usr/bin/env python3
@@ -334,6 +438,7 @@ sys.stdin.read()
                     helper.kill()
         self.assertFalse((self.root / "ready").exists())
         self.assertFalse((self.root / "avd.tar.zst").exists())
+        self.assertFalse((self.root / "avd.headers").exists())
         self.assertFalse(self.home.exists())
         self.assertTrue(self.staging_sdk.exists())
 

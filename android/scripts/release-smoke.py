@@ -349,7 +349,8 @@ if __name__ == "__main__":
     signal.signal(signal.SIGTERM, release_avd.terminate)
     root = Path(os.environ["OKOU_AVD_ROOT"]) if "OKOU_AVD_ROOT" in os.environ else None
     if sys.argv[1:] == ["--save-quick-boot"] and root:
-        home = Path(tempfile.mkdtemp(prefix="okou-release-smoke-", dir=root))
+        home = release_avd.device_home(root, release_avd.AVD_NAME)
+        home.mkdir(parents=True)
         run(None, root, home, None, seed=True)
         release_avd.pack(home)
     else:
