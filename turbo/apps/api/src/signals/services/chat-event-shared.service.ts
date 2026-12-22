@@ -95,11 +95,7 @@ interface ChatThreadTouchOptions {
   readonly authorizedScope?: AuthorizedChatThreadTouchScope;
   /** Retain the authorized scope on the UPDATE itself. */
   readonly orgId?: string;
-  /**
-   * Set only for a completed or failed run's terminal marker: that marker makes
-   * the thread unread, so an archived thread also returns to the default
-   * sidebar list. Cancellation is user-initiated and leaves it archived.
-   */
+  /** A completed or failed Run can reopen an unmuted thread even when marked read. */
   readonly unarchive?: boolean;
   /** External notification delivery consumes unread state for the whole thread. */
   readonly markRead?: boolean;

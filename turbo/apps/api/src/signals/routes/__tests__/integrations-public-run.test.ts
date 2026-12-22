@@ -22,6 +22,7 @@ import {
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
+import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { flushWaitUntilForTest } from "../../context/wait-until";
 import { chatThreadRoutes } from "../chat-threads";
 import { integrationsSlackReadRoutes } from "../integrations-slack-read";
@@ -115,9 +116,14 @@ async function slackDelivery(
 }
 
 async function slackInbox(
-  options: { readonly removeHome?: boolean; readonly external?: boolean } = {},
+  options: {
+    readonly removeHome?: boolean;
+    readonly external?: boolean;
+    readonly actor?: ApiTestUser;
+  } = {},
 ) {
   const owner = await publicChatActor(context, {
+    actor: options.actor,
     restoreEnvironment: () => {
       context.mocks.slack.chat.postMessage.mockResolvedValue({
         ok: true,
@@ -1172,6 +1178,48 @@ describe("Slack and Telegram conversations through provider entry points", () =>
     },
   );
 
+  it.each([
+    { staff: true, muted: false, archived: false },
+    { staff: false, muted: false, archived: true },
+    { staff: true, muted: true, archived: true },
+  ])(
+    "keeps Slack follow-ups read and sets archived=$archived for staff=$staff, muted=$muted",
+    { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
+    async ({ staff, muted, archived }) => {
+      const actor = bdd.user(
+        staff ? { orgId: createUniqueStaffOrgIdFixture() } : {},
+      );
+      const inbox = await slackInbox({ actor });
+      const first = await inbox.receive(inbox.dm("Track the launch", 1));
+      await reply(first, "The launch has started");
+      const threadId = threadOf(first);
+      if (muted) {
+        await chat.requestSetThreadMuted(actor, threadId, true, [204]);
+      }
+      await chat.requestSetThreadArchived(actor, threadId, true, [204]);
+
+      const next = await inbox.receive(inbox.dm("How did the launch go?", 2));
+      expect(threadOf(next)).toBe(threadId);
+      await reply(next, "The launch is complete");
+
+      await expect(
+        chat.readThreadMetadata(actor, threadId),
+      ).resolves.toMatchObject({
+        archived,
+        muted,
+      });
+      const feed = await threadEvents(actor);
+      expect(
+        feed.filter((event) => {
+          return event.chatThreadId === threadId && event.kind === "unarchived";
+        }),
+      ).toHaveLength(archived ? 0 : 1);
+      await expect(chat.listUnreadChatThreadIds(actor)).resolves.not.toContain(
+        threadId,
+      );
+    },
+  );
+
   it(
     "integrations.bdd-054 (1/2) posts a completed Runner reply to Slack with a single matching markdown block",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
@@ -1247,11 +1295,18 @@ describe("Slack and Telegram conversations through provider entry points", () =>
   );
 
   it(
-    "integrations.bdd-057 sends a Telegram billing recovery link when an active Run exhausts credits",
+    "integrations.bdd-057 sends a Telegram billing recovery link and reopens the chat for an opted-in user",
     { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
     async () => {
       const inbox = await telegramInbox();
       const execution = await inbox.receive("Finish this task");
+      const { actor } = inbox.owner;
+      const threadId = threadOf(execution);
+      await chat.requestSetThreadArchived(actor, threadId, true, [204]);
+      inbox.owner.ownsFeatureSwitches();
+      await createAuthDeviceSupportApi(context).updateFeatureSwitches(actor, {
+        [FeatureSwitchKey.UnarchiveIntegrationReplies]: true,
+      });
       await callbacks.requestAgentComplete(
         {
           runId: execution.runId,
@@ -1265,14 +1320,14 @@ describe("Slack and Telegram conversations through provider entry points", () =>
       expect(JSON.stringify(inbox.messages.at(-1)?.raw)).toContain(
         "/?settings=billing",
       );
+      await expect(
+        chat.readThreadMetadata(actor, threadId),
+      ).resolves.toMatchObject({
+        archived: false,
+      });
       expect(
-        (
-          await runs.readThreadRunOutcome(
-            inbox.owner.actor,
-            threadOf(execution),
-            execution.runId,
-          )
-        ).status,
+        (await runs.readThreadRunOutcome(actor, threadId, execution.runId))
+          .status,
       ).toBe("failed");
     },
   );
