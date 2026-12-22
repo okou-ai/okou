@@ -2,7 +2,7 @@ package ai.okou.android.chat
 
 import kotlinx.serialization.json.JsonObject
 
-internal data class ChatResourceReferences(
+data class ChatResourceReferences(
     val origin: ChatResourceOrigin?,
     val workflowIds: Set<String>,
 )
@@ -12,20 +12,15 @@ sealed interface ChatResourceOrigin {
         ChatResourceOrigin
 
     data class Forwarded(val threadId: String, val runId: String, val eventId: String? = null) :
-        ChatResourceOrigin {
-        internal fun link() =
-            ConversationLink.Chat(
-                threadId,
-                MessageLinkAnchor(eventId ?: runId, isRun = eventId == null),
-            )
-    }
+        ChatResourceOrigin
 }
 
-internal fun chatResourceReferences(events: List<HistoryEvent>): ChatResourceReferences {
-    val firstRun = events.firstNotNullOfOrNull { it.runId }
+// The first run and workflow order follow server sequence, before display filtering and grouping.
+internal fun HistoryCheckpoint.resourceReferences(): ChatResourceReferences {
+    val firstRun = rows.firstNotNullOfOrNull { it.runId }
     var origin: ChatResourceOrigin? = null
     val workflows = mutableSetOf<String>()
-    for (event in events) {
+    for (event in rows) {
         val run = event.runId ?: continue
         val type = event.type
         val automation = type == "input.automation"
@@ -36,13 +31,13 @@ internal fun chatResourceReferences(events: List<HistoryEvent>): ChatResourceRef
             val annotation = part as? JsonObject ?: continue
             if (launch && origin == null) origin = annotation.chatResourceOrigin()
             if (automation && annotation.text("type") == "automation")
-                annotation.resourceId("workflowId")?.let(workflows::add)
+                annotation.workflowId()?.let(workflows::add)
         }
     }
     return ChatResourceReferences(origin, workflows)
 }
 
-internal fun JsonObject.chatResourceOrigin(): ChatResourceOrigin? =
+fun JsonObject.chatResourceOrigin(): ChatResourceOrigin? =
     when (text("type")) {
         "source" ->
             text("kind")?.let { ChatResourceOrigin.External(it, text("href"), text("clientName")) }
@@ -58,4 +53,6 @@ internal fun JsonObject.chatResourceOrigin(): ChatResourceOrigin? =
         else -> null
     }
 
-internal fun JsonObject.resourceId(field: String) = text(field)?.takeIf(::isUuidHex)
+fun JsonObject.workflowId() = resourceId("workflowId")
+
+private fun JsonObject.resourceId(field: String) = text(field)?.takeIf(::isUuidHex)
