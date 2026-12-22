@@ -31,28 +31,56 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import androidx.core.app.ActivityOptionsCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 import kotlin.time.TimeSource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.job
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -279,12 +307,7 @@ internal class NativeAuthorizationModelTest : ConnectorModelTestFixture() {
     @Test
     fun stravaNativeAddCompletesViaAppLinkReturnAndReceipt() =
         withStravaNativeModel { fixture, model ->
-            model.startAuthorization(null, "oauth", emptyMap())
-            val pending = model.await {
-                it.action?.busy == false &&
-                    it.action.authorization is ConnectorAuthorization.StravaNative
-            }
-            val step = pending.action?.authorization as ConnectorAuthorization.StravaNative
+            val step = model.startStravaNative()
             assertEquals(CONNECTOR_OAUTH_ATTEMPT, step.attemptId)
             assertEquals(CONNECTOR_STRAVA_MOBILE_URL, step.url.toString())
             assertEquals(
@@ -310,12 +333,7 @@ internal class NativeAuthorizationModelTest : ConnectorModelTestFixture() {
     @Test
     fun stravaNativeReconnectCompletesViaAppLinkReturnForExistingAccount() =
         withStravaNativeModel(configure = { it.seedStravaReconnectAccount() }) { fixture, model ->
-            model.startAuthorization(CONNECTOR_STRAVA_ACCOUNT, "oauth", emptyMap())
-            val pending = model.await {
-                it.action?.busy == false &&
-                    it.action.authorization is ConnectorAuthorization.StravaNative
-            }
-            val step = pending.action?.authorization as ConnectorAuthorization.StravaNative
+            val step = model.startStravaNative(accountId = CONNECTOR_STRAVA_ACCOUNT)
             model.openStravaNative(step.attemptId) { true }
 
             fixture.authorizeStrava()
@@ -331,12 +349,7 @@ internal class NativeAuthorizationModelTest : ConnectorModelTestFixture() {
         withStravaNativeModel(
             configure = { it.onReverify = { reverifyCalls.incrementAndGet() } },
         ) { fixture, model ->
-            model.startAuthorization(null, "oauth", emptyMap())
-            val pending = model.await {
-                it.action?.busy == false &&
-                    it.action.authorization is ConnectorAuthorization.StravaNative
-            }
-            val step = pending.action?.authorization as ConnectorAuthorization.StravaNative
+            val step = model.startStravaNative()
             assertEquals(1, reverifyCalls.get())
 
             model.openStravaNative(step.attemptId) { false }
@@ -382,26 +395,29 @@ internal class NativeAuthorizationModelTest : ConnectorModelTestFixture() {
 
     @Test
     fun stravaNativeRejectsUntrustedUrlOrUnexpectedProviderPayload() {
-        withStravaNativeModel(
-            configure = {
-                it.stravaNativeAuthorizationUrlOverride =
-                    "https://evil.example/oauth/mobile/authorize?response_type=code&state=s"
-            },
-        ) { _, model ->
-            model.startAuthorization(null, "oauth", emptyMap())
-            val failed = model.await { it.action?.busy == false && it.action.problem != null }
-            assertEquals(ConnectorProblem.Failed, failed.action?.problem)
-            assertNull(failed.action?.authorization)
+        fun assertStartFails(configure: (ConnectorApiFixture) -> Unit) =
+            withStravaNativeModel(configure = configure) { _, model ->
+                model.startAuthorization(null, "oauth", emptyMap())
+                val failed = model.await { it.action?.busy == false && it.action.problem != null }
+                assertEquals(ConnectorProblem.Failed, failed.action?.problem)
+                assertNull(failed.action?.authorization)
+            }
+        assertStartFails {
+            it.stravaNativeAuthorizationUrlOverride =
+                "https://evil.example/oauth/mobile/authorize?response_type=code&state=s"
         }
+        assertStartFails { it.stravaNativeProviderOverride = "dropbox" }
+    }
 
-        withStravaNativeModel(
-            configure = { it.stravaNativeProviderOverride = "dropbox" },
-        ) { _, model ->
-            model.startAuthorization(null, "oauth", emptyMap())
-            val failed = model.await { it.action?.busy == false && it.action.problem != null }
-            assertEquals(ConnectorProblem.Failed, failed.action?.problem)
-            assertNull(failed.action?.authorization)
+    private suspend fun ConnectorModel.startStravaNative(
+        accountId: String? = null,
+    ): ConnectorAuthorization.StravaNative {
+        startAuthorization(accountId, "oauth", emptyMap())
+        val pending = await {
+            it.action?.busy == false &&
+                it.action.authorization is ConnectorAuthorization.StravaNative
         }
+        return pending.action?.authorization as ConnectorAuthorization.StravaNative
     }
 
     private fun withStravaNativeModel(
@@ -476,31 +492,47 @@ internal class NativeAuthorizationSheetTest {
     }
 
     @Test
-    fun sheetSkipsPlayServicesCheckAndNativeNegotiationForNonGoogleConnector() {
-        val availabilityChecks = AtomicInteger()
-        val authorizeCalls = AtomicInteger()
+    fun sheetSkipsNativeAvailabilityChecksForNonNativeConnector() {
+        val googleChecks = AtomicInteger()
+        val googleAuthorizes = AtomicInteger()
+        val stravaChecks = AtomicInteger()
+        val stravaLaunches = AtomicInteger()
         runSheetScenario(
-            slug = "slack",
             authorizer =
                 FakeGoogleNativeAuthorizer(
                     onCheckAvailable = {
-                        availabilityChecks.incrementAndGet()
+                        googleChecks.incrementAndGet()
                         true
                     },
                     onAuthorize = {
-                        authorizeCalls.incrementAndGet()
+                        googleAuthorizes.incrementAndGet()
                         GoogleNativeAuthOutcome.FallbackToBrowser
                     },
                 ),
+            stravaAuthorizer =
+                FakeStravaNativeAuthorizer(
+                    onCheckAvailable = {
+                        stravaChecks.incrementAndGet()
+                        true
+                    },
+                    onLaunch = {
+                        stravaLaunches.incrementAndGet()
+                        true
+                    },
+                ),
+            slug = "slack",
+            includeStravaExample = true,
         ) { fixture, model ->
             clickContinueToProvider()
 
             val browserStep =
-                awaitBrowserStep(model, "browser step to open directly for non-Google connector")
+                awaitBrowserStep(model, "browser step to open directly for non-native connector")
             assertEquals(CONNECTOR_OAUTH_ATTEMPT, browserStep.attemptId)
             assertEquals(CONNECTOR_AUTHORIZATION_URL, browserStep.url.toString())
-            assertEquals(0, availabilityChecks.get())
-            assertEquals(0, authorizeCalls.get())
+            assertEquals(0, googleChecks.get())
+            assertEquals(0, googleAuthorizes.get())
+            assertEquals(0, stravaChecks.get())
+            assertEquals(0, stravaLaunches.get())
             assertEquals(listOf("slack" to null), fixture.oauthStartNativeAuthorizations.toList())
             assertEquals(0, fixture.googleNativeCallbackRequests.size)
         }
@@ -625,59 +657,24 @@ internal class NativeAuthorizationSheetTest {
     }
 
     @Test
-    fun sheetSkipsStravaAvailabilityCheckForNonStravaConnector() {
-        val availabilityChecks = AtomicInteger()
-        val launchCalls = AtomicInteger()
-        runSheetScenario(
-            stravaAuthorizer =
-                FakeStravaNativeAuthorizer(
-                    onCheckAvailable = {
-                        availabilityChecks.incrementAndGet()
-                        true
-                    },
-                    onLaunch = {
-                        launchCalls.incrementAndGet()
-                        true
-                    },
-                ),
-            slug = "slack",
-            includeStravaExample = true,
-        ) { fixture, model ->
-            clickContinueToProvider()
-
-            awaitBrowserStep(model, "browser step to open directly for Slack")
-            assertEquals(0, availabilityChecks.get())
-            assertEquals(0, launchCalls.get())
-            assertEquals(listOf("slack" to null), fixture.oauthStartNativeAuthorizations.toList())
-        }
-    }
-
-    @Test
     fun sheetHandlesNeedsResolutionOkViaActivityResultRegistry() {
         val authorizeCalls = AtomicInteger()
         val parseCalls = AtomicInteger()
         val launchCalls = AtomicInteger()
-        val resolutionRegistry = testActivityResultRegistry { requestCode ->
-            launchCalls.incrementAndGet()
-            dispatchResult(requestCode, Activity.RESULT_OK, Intent())
-        }
-        runSheetScenario(
-            authorizer =
-                FakeGoogleNativeAuthorizer(
-                    onAuthorize = {
-                        authorizeCalls.incrementAndGet()
-                        GoogleNativeAuthOutcome.NeedsResolution(testIntentSender())
-                    },
-                    onParseResolution = { resultCode, _ ->
-                        parseCalls.incrementAndGet()
-                        if (resultCode == Activity.RESULT_OK) {
-                            GoogleNativeAuthOutcome.Authorized(CONNECTOR_GOOGLE_NATIVE_CODE)
-                        } else {
-                            GoogleNativeAuthOutcome.Cancelled
-                        }
-                    },
-                ),
-            activityResultRegistry = resolutionRegistry,
+        runResolutionScenario(
+            onAuthorize = { authorizeCalls.incrementAndGet() },
+            onLaunch = { requestCode ->
+                launchCalls.incrementAndGet()
+                dispatchResult(requestCode, Activity.RESULT_OK, Intent())
+            },
+            onParseResolution = { resultCode, _ ->
+                parseCalls.incrementAndGet()
+                if (resultCode == Activity.RESULT_OK) {
+                    GoogleNativeAuthOutcome.Authorized(CONNECTOR_GOOGLE_NATIVE_CODE)
+                } else {
+                    GoogleNativeAuthOutcome.Cancelled
+                }
+            },
         ) { fixture, model ->
             clickContinueToProvider()
 
@@ -695,19 +692,14 @@ internal class NativeAuthorizationSheetTest {
     @Test
     fun sheetHandlesNeedsResolutionCancelViaActivityResultRegistry() {
         val parseCalls = AtomicInteger()
-        val resolutionRegistry = testActivityResultRegistry { requestCode ->
-            dispatchResult(requestCode, Activity.RESULT_CANCELED, null)
-        }
-        runSheetScenario(
-            authorizer =
-                FakeGoogleNativeAuthorizer(
-                    onAuthorize = { GoogleNativeAuthOutcome.NeedsResolution(testIntentSender()) },
-                    onParseResolution = { _, _ ->
-                        parseCalls.incrementAndGet()
-                        GoogleNativeAuthOutcome.Cancelled
-                    },
-                ),
-            activityResultRegistry = resolutionRegistry,
+        runResolutionScenario(
+            onLaunch = { requestCode ->
+                dispatchResult(requestCode, Activity.RESULT_CANCELED, null)
+            },
+            onParseResolution = { _, _ ->
+                parseCalls.incrementAndGet()
+                GoogleNativeAuthOutcome.Cancelled
+            },
         ) { fixture, model ->
             val submit = clickContinueToProvider()
 
@@ -722,15 +714,8 @@ internal class NativeAuthorizationSheetTest {
 
     @Test
     fun sheetFallsBackToBrowserWhenResolutionLaunchThrows() {
-        val resolutionRegistry = testActivityResultRegistry { _ ->
-            throw ActivityNotFoundException("Resolution unavailable")
-        }
-        runSheetScenario(
-            authorizer =
-                FakeGoogleNativeAuthorizer(
-                    onAuthorize = { GoogleNativeAuthOutcome.NeedsResolution(testIntentSender()) },
-                ),
-            activityResultRegistry = resolutionRegistry,
+        runResolutionScenario(
+            onLaunch = { throw ActivityNotFoundException("Resolution unavailable") },
         ) { fixture, model ->
             clickContinueToProvider()
 
@@ -742,6 +727,265 @@ internal class NativeAuthorizationSheetTest {
                 fixture.oauthStartNativeAuthorizations.toList(),
             )
             assertEquals(0, fixture.googleNativeCallbackRequests.size)
+        }
+    }
+
+    @Test
+    fun basicAuthHelperSyncsBase64RejectsColonClearsOnDirectSecretEditAndClearsOnDispose() =
+        withBasicAuthSheet("custom-basic") { setVisible ->
+            val inActions = hasAnyAncestor(hasTestTag("connector-authorization-actions"))
+            val submit =
+                compose.onNode(hasText("Connect account") and hasClickAction() and inActions)
+            val secretField = compose.onNode(hasTestTag("connector-input") and hasSetTextAction())
+            val toggle = compose.onNodeWithTag("connector-basic-auth-toggle-basic_token")
+
+            submit.assertIsNotEnabled()
+            val toggleBounds = toggle.assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue(toggleBounds.width >= 48.dp)
+            assertTrue(toggleBounds.height >= 48.dp)
+            toggle.performClick()
+
+            val usernameField =
+                compose.onNode(
+                    hasTestTag("connector-basic-auth-username-basic_token") and hasSetTextAction(),
+                )
+            val passwordField =
+                compose.onNode(
+                    hasTestTag("connector-basic-auth-password-basic_token") and hasSetTextAction(),
+                )
+            usernameField.performTextReplacement("alice")
+            passwordField.performTextReplacement("secret")
+            submit.assertIsEnabled()
+
+            // Colon in username displays an inline error without shifting the password field.
+            val passwordTopBeforeError = passwordField.getUnclippedBoundsInRoot().top
+            usernameField.performTextReplacement("alice:bob")
+            compose.onNodeWithText("Username can’t contain a colon (:).").assertIsDisplayed()
+            assertEquals(passwordTopBeforeError, passwordField.getUnclippedBoundsInRoot().top)
+            submit.assertIsNotEnabled()
+
+            // Fixing the username re-enables submit; directly editing the secret clears helper.
+            usernameField.performTextReplacement("alice")
+            submit.assertIsEnabled()
+            secretField.performTextReplacement("manual-override-token")
+            usernameField.assertTextContains("")
+            submit.assertIsEnabled()
+
+            // Disposing and reopening clears temporary secret and helper drafts.
+            compose.runOnIdle { setVisible(false) }
+            compose.waitForIdle()
+            compose.runOnIdle { setVisible(true) }
+            submit.assertIsNotEnabled()
+            toggle.performClick()
+            usernameField.assertTextContains("")
+        }
+
+    @Test
+    fun basicAuthToggleAcceptsKeyboardFocus() =
+        withBasicAuthSheet("custom-basic-focus", keyboard = true) { _ ->
+            val toggle = compose.onNodeWithTag("connector-basic-auth-toggle-basic_token")
+            toggle.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            toggle.assertIsFocused()
+        }
+
+    @Test
+    fun directoryReadsOncePerOpeningAndForegroundReturn() =
+        withDirectory(Lifecycle.State.RESUMED) { fixture, model, owner, open ->
+            awaitOverview(fixture, model, 1)
+            compose.runOnIdle { open.value = false }
+            compose.waitForIdle()
+            assertFalse(model.isForeground)
+            compose.runOnIdle { open.value = true }
+            awaitOverview(fixture, model, 2)
+
+            compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.STARTED }
+            assertFalse(model.isForeground)
+            assertEquals(2, fixture.overviewRequests.get())
+            compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
+            awaitOverview(fixture, model, 3)
+
+            compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.CREATED }
+            assertFalse(model.isForeground)
+            compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
+            awaitOverview(fixture, model, 4)
+        }
+
+    @Test
+    fun directoryMountedBeforeResumeWaitsUntilResumed() =
+        withDirectory(Lifecycle.State.CREATED) { fixture, model, owner, _ ->
+            compose.waitForIdle()
+            assertFalse(model.isForeground)
+            assertEquals(0, fixture.overviewRequests.get())
+            compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.STARTED }
+            compose.waitForIdle()
+            assertFalse(model.isForeground)
+            assertEquals(0, fixture.overviewRequests.get())
+            compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
+            awaitOverview(fixture, model, 1)
+            compose.runOnIdle { owner.lifecycle.currentState = Lifecycle.State.STARTED }
+            assertFalse(model.isForeground)
+            assertEquals(1, fixture.overviewRequests.get())
+        }
+
+    private class LifecycleHost : LifecycleOwner {
+        override val lifecycle = LifecycleRegistry(this)
+    }
+
+    private fun runResolutionScenario(
+        onAuthorize: () -> Unit = {},
+        onLaunch: ActivityResultRegistry.(Int) -> Unit,
+        onParseResolution: (Int, Intent?) -> GoogleNativeAuthOutcome = { _, _ ->
+            GoogleNativeAuthOutcome.Cancelled
+        },
+        exercise: (ConnectorApiFixture, ConnectorModel) -> Unit,
+    ) =
+        runSheetScenario(
+            authorizer =
+                FakeGoogleNativeAuthorizer(
+                    onAuthorize = {
+                        onAuthorize()
+                        GoogleNativeAuthOutcome.NeedsResolution(testIntentSender())
+                    },
+                    onParseResolution = onParseResolution,
+                ),
+            activityResultRegistry = testActivityResultRegistry(onLaunch),
+            exercise = exercise,
+        )
+
+    private fun withBasicAuthSheet(
+        id: String,
+        keyboard: Boolean = false,
+        block: ((Boolean) -> Unit) -> Unit,
+    ) {
+        val instrumentation = if (keyboard) InstrumentationRegistry.getInstrumentation() else null
+        instrumentation?.setInTouchMode(false)
+        try {
+            if (keyboard) compose.activityRule.scenario.recreate()
+            ConnectorApiFixture().use { fixture ->
+                val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+                try {
+                    val authorization =
+                        CustomConnectorAuthorization(
+                            service = fixture.service,
+                            scope = scope,
+                            onSessionFailure = { throw it },
+                        )
+                    val connector =
+                        CustomConnectorDefinition(
+                            id = id,
+                            slug = "_basic",
+                            displayName = "Basic API",
+                            iconDataUrl = null,
+                            authMode = CustomConnectorAuthMode.Manual,
+                            fields =
+                                listOf(
+                                    CustomConnectorField(
+                                        key = "basic_token",
+                                        label = "Basic auth token",
+                                        kind = CustomConnectorFieldKind.Secret,
+                                        required = true,
+                                        description = null,
+                                    ),
+                                ),
+                            integrationManaged = false,
+                            managedStatus = null,
+                            kind = CustomConnectorKind.Http,
+                            headerInjections =
+                                listOf(
+                                    CustomConnectorHeaderInjection(
+                                        name = "Authorization",
+                                        valueTemplate = "Basic {{secrets.basic_token}}",
+                                    ),
+                                ),
+                        )
+                    val state =
+                        CustomConnectorAuthorizationState(
+                            connector = connector,
+                            connectionId = null,
+                            accountLabel = null,
+                            missingRequiredFields = listOf("basic_token"),
+                            configuredFieldKeys = emptyList(),
+                        )
+                    var visible by mutableStateOf(true)
+                    compose.setContent {
+                        OkouTheme(dark = false) {
+                            if (visible) {
+                                CustomConnectorAuthorizationSheet(
+                                    authorization = authorization,
+                                    state = state,
+                                    cancel = {},
+                                )
+                            }
+                        }
+                    }
+                    block { visible = it }
+                } finally {
+                    scope.cancel()
+                }
+            }
+        } finally {
+            instrumentation?.resetInTouchMode()
+        }
+    }
+
+    private fun withDirectory(
+        initialState: Lifecycle.State,
+        exercise:
+            (ConnectorApiFixture, ConnectorModel, LifecycleHost, MutableState<Boolean>) -> Unit,
+    ) {
+        ConnectorApiFixture().use { fixture ->
+            val owner = compose.runOnUiThread {
+                LifecycleHost().apply { lifecycle.currentState = initialState }
+            }
+            val open = mutableStateOf(true)
+            val model = compose.runOnUiThread {
+                ConnectorModel(fixture.service, { true }) { throw it }
+            }
+            withConnectorModelCleanup(
+                model.viewModelScope.coroutineContext.job,
+                { model.viewModelScope.cancel() },
+            ) {
+                compose.setContent {
+                    CompositionLocalProvider(LocalLifecycleOwner provides owner) {
+                        ConnectorVisibilityLifecycle(model, open.value)
+                        if (open.value) {
+                            DisposableEffect(model) {
+                                model.setOpen(true, loadBrowse = false)
+                                onDispose { model.setOpen(false) }
+                            }
+                        }
+                    }
+                }
+                exercise(fixture, model, owner, open)
+            }
+        }
+    }
+
+    private fun awaitOverview(fixture: ConnectorApiFixture, model: ConnectorModel, count: Int) {
+        compose.waitUntil("connector overview read $count to settle", 10_000) {
+            compose.runOnIdle {
+                val connected = model.uiState.value.connected
+                fixture.overviewRequests.get() >= count &&
+                    connected.data != null &&
+                    connected.startedAt == null
+            }
+        }
+        assertEquals(count, fixture.overviewRequests.get())
+    }
+
+    private fun withConnectorModelCleanup(modelJob: Job, clear: () -> Unit, block: () -> Unit) {
+        try {
+            block()
+        } finally {
+            try {
+                compose.activityRule.scenario.close()
+            } finally {
+                compose.runOnUiThread(clear)
+                compose.waitUntil("connector model cancellation to complete", 10_000) {
+                    shadowOf(Looper.getMainLooper()).idle()
+                    modelJob.isCompleted
+                }
+            }
         }
     }
 
@@ -821,8 +1065,10 @@ internal class NativeAuthorizationSheetTest {
                         },
                     )[ConnectorModel::class]
             }
-            val modelJob = model.viewModelScope.coroutineContext.job
-            try {
+            withConnectorModelCleanup(
+                model.viewModelScope.coroutineContext.job,
+                { store.clear() },
+            ) {
                 compose.setContent {
                     OkouTheme(dark = false) {
                         val locals = buildList {
@@ -870,16 +1116,6 @@ internal class NativeAuthorizationSheetTest {
                     state.detail.data != null && state.accounts.data != null
                 }
                 exercise(fixture, model)
-            } finally {
-                try {
-                    compose.activityRule.scenario.close()
-                } finally {
-                    compose.runOnUiThread { store.clear() }
-                    compose.waitUntil("connector model cancellation to complete", 10_000) {
-                        shadowOf(Looper.getMainLooper()).idle()
-                        modelJob.isCompleted
-                    }
-                }
             }
         }
     }
@@ -889,65 +1125,47 @@ internal class NativeAuthorizationSheetTest {
 @Config(sdk = [35])
 internal class StravaNativeAuthorizerTest {
     @Test
-    fun stravaAvailableAndLaunchTargetStravaPackageWithNonBrowserFlag() {
-        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-        try {
-            val activity = controller.get()
-            assertFalse(AndroidStravaNativeAuthorizer.isAvailable(activity))
+    fun stravaAvailableAndLaunchTargetStravaPackageWithNonBrowserFlag() = withActivity { activity ->
+        val url = CONNECTOR_STRAVA_MOBILE_URL.toHttpUrl()
+        assertFalse(AndroidStravaNativeAuthorizer.isAvailable(activity))
+        assertFalse(AndroidStravaNativeAuthorizer.launch(activity, url))
+        assertNull(shadowOf(activity).nextStartedActivity)
 
-            registerStravaHandler(activity)
-            assertTrue(AndroidStravaNativeAuthorizer.isAvailable(activity))
+        registerStravaHandler(activity)
+        assertTrue(AndroidStravaNativeAuthorizer.isAvailable(activity))
 
-            val url = CONNECTOR_STRAVA_MOBILE_URL.toHttpUrl()
-            assertTrue(AndroidStravaNativeAuthorizer.launch(activity, url))
-            val started = checkNotNull(shadowOf(activity).nextStartedActivity)
-            assertEquals(Intent.ACTION_VIEW, started.action)
-            assertEquals(STRAVA_PACKAGE_NAME, started.`package`)
-            assertEquals(CONNECTOR_STRAVA_MOBILE_URL, started.dataString)
-            assertTrue((started.flags and Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER) != 0)
-        } finally {
-            controller.destroy()
-        }
+        assertTrue(AndroidStravaNativeAuthorizer.launch(activity, url))
+        val started = checkNotNull(shadowOf(activity).nextStartedActivity)
+        assertEquals(Intent.ACTION_VIEW, started.action)
+        assertEquals(STRAVA_PACKAGE_NAME, started.`package`)
+        assertEquals(CONNECTOR_STRAVA_MOBILE_URL, started.dataString)
+        assertTrue((started.flags and Intent.FLAG_ACTIVITY_REQUIRE_NON_BROWSER) != 0)
     }
 
     @Test
-    fun stravaLaunchRejectsNonMobileOrUntrustedAuthorizationUrls() {
-        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-        try {
-            val activity = controller.get()
-            registerStravaHandler(activity)
-            val rejectedUrls =
-                listOf(
-                    "https://www.strava.com/oauth/authorize?response_type=code&state=s",
-                    "https://evil.example/oauth/mobile/authorize?response_type=code&state=s",
-                    "https://www.strava.com/oauth/mobile/authorize?response_type=token&state=s",
-                    "https://www.strava.com/oauth/mobile/authorize?response_type=code",
-                    "https://www.strava.com/oauth/mobile/authorize?response_type=code&state=s#frag",
-                )
-            for (raw in rejectedUrls) {
-                assertFalse(
-                    "Expected rejection for $raw",
-                    AndroidStravaNativeAuthorizer.launch(activity, raw.toHttpUrl()),
-                )
-            }
-            assertNull(shadowOf(activity).nextStartedActivity)
-        } finally {
-            controller.destroy()
-        }
-    }
-
-    @Test
-    fun stravaUnavailableReturnsFalseAndDoesNotLaunchActivity() {
-        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-        try {
-            val activity = controller.get()
-            assertFalse(
-                AndroidStravaNativeAuthorizer.launch(
-                    activity,
-                    CONNECTOR_STRAVA_MOBILE_URL.toHttpUrl(),
-                ),
+    fun stravaLaunchRejectsNonMobileOrUntrustedAuthorizationUrls() = withActivity { activity ->
+        registerStravaHandler(activity)
+        val rejectedUrls =
+            listOf(
+                "https://www.strava.com/oauth/authorize?response_type=code&state=s",
+                "https://evil.example/oauth/mobile/authorize?response_type=code&state=s",
+                "https://www.strava.com/oauth/mobile/authorize?response_type=token&state=s",
+                "https://www.strava.com/oauth/mobile/authorize?response_type=code",
+                "https://www.strava.com/oauth/mobile/authorize?response_type=code&state=s#frag",
             )
-            assertNull(shadowOf(activity).nextStartedActivity)
+        for (raw in rejectedUrls) {
+            assertFalse(
+                "Expected rejection for $raw",
+                AndroidStravaNativeAuthorizer.launch(activity, raw.toHttpUrl()),
+            )
+        }
+        assertNull(shadowOf(activity).nextStartedActivity)
+    }
+
+    private fun withActivity(block: (ComponentActivity) -> Unit) {
+        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+        try {
+            block(controller.get())
         } finally {
             controller.destroy()
         }

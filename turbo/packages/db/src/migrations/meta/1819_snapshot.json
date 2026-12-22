@@ -1,5 +1,5 @@
 {
-  "id": "1864b3db-f3c9-4420-9e92-d809741c560b",
+  "id": "b40d9df3-e235-47e2-ac86-b06b24df121e",
   "prevId": "0c2a5996-0826-497d-8750-fb11e48391a8",
   "version": "7",
   "dialect": "postgresql",
@@ -12191,6 +12191,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "typing_access_key": {
+          "name": "typing_access_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "typing_access_until": {
+          "name": "typing_access_until",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp",
@@ -20856,6 +20868,119 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.marketing_content_grants": {
+      "name": "marketing_content_grants",
+      "schema": "",
+      "columns": {
+        "resource_type": {
+          "name": "resource_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resource_hash": {
+          "name": "resource_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject": {
+          "name": "subject",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "verified_manifest_bucket": {
+          "name": "verified_manifest_bucket",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "marketing_content_grants_resource_type_resource_hash_subject_pk": {
+          "name": "marketing_content_grants_resource_type_resource_hash_subject_pk",
+          "columns": [
+            "resource_type",
+            "resource_hash",
+            "subject"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "marketing_content_grant_type": {
+          "name": "marketing_content_grant_type",
+          "value": "\"marketing_content_grants\".\"resource_type\" IN ('manifest', 'file')"
+        },
+        "marketing_content_grant_hash": {
+          "name": "marketing_content_grant_hash",
+          "value": "\"marketing_content_grants\".\"resource_hash\" ~ '^[a-f0-9]{64}$'"
+        },
+        "marketing_content_grant_subject": {
+          "name": "marketing_content_grant_subject",
+          "value": "\"marketing_content_grants\".\"subject\" = 'public' OR \"marketing_content_grants\".\"subject\" LIKE 'user:%' OR \"marketing_content_grants\".\"subject\" LIKE 'session:%'"
+        },
+        "marketing_content_grant_manifest_bucket": {
+          "name": "marketing_content_grant_manifest_bucket",
+          "value": "\"marketing_content_grants\".\"verified_manifest_bucket\" IS NULL OR (\"marketing_content_grants\".\"resource_type\" = 'manifest' AND length(\"marketing_content_grants\".\"verified_manifest_bucket\") > 0)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.marketing_handoff_limits": {
+      "name": "marketing_handoff_limits",
+      "schema": "",
+      "columns": {
+        "subject": {
+          "name": "subject",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "window_start": {
+          "name": "window_start",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requests": {
+          "name": "requests",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bytes": {
+          "name": "bytes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.mcp_elicitations": {
       "name": "mcp_elicitations",
       "schema": "",
@@ -26268,6 +26393,37 @@
           "value": "(\"projects\".\"connection_id\" IS NULL AND \"projects\".\"path\" IS NULL) OR (\"projects\".\"connection_id\" IS NOT NULL AND \"projects\".\"path\" IS NOT NULL AND char_length(\"projects\".\"path\") > 0)"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.provider_response_cache": {
+      "name": "provider_response_cache",
+      "schema": "",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.push_subscriptions": {
@@ -34444,6 +34600,49 @@
           "with": {}
         }
       },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.workflow_owner_profile_cache": {
+      "name": "workflow_owner_profile_cache",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "found": {
+          "name": "found",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "image_url": {
+          "name": "image_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},

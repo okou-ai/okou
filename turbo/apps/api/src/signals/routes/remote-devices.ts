@@ -57,11 +57,11 @@ import { request$, setResHeader$ } from "../context/hono";
 import { bodyResultOf, pathParamsOf, queryOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
 import {
-  requestComputerUpdate,
-  publishChatThreadDetailChangedSafely,
-  publishComputerUseAccessChangedSafely,
-  publishRemoteDevicesChangedSafely,
-  publishMemberSignal,
+  requestComputerUpdate$,
+  publishChatThreadDetailChangedSafely$,
+  publishComputerUseAccessChangedSafely$,
+  publishRemoteDevicesChangedSafely$,
+  publishMemberSignal$,
 } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import {
@@ -248,14 +248,14 @@ const renameDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!row) {
     return missing;
   }
-  await publishRemoteDevicesChangedSafely(owner);
+  await set(publishRemoteDevicesChangedSafely$, owner);
   signal.throwIfAborted();
   return { status: 200 as const, body: remoteDeviceView(row) };
 });
 
 const notifyDesktopHostsAccessChanged$ = command(
   async (
-    { get },
+    { get, set },
     input: {
       readonly owner: RemoteDeviceOwner;
       readonly deviceId: string;
@@ -287,7 +287,7 @@ const notifyDesktopHostsAccessChanged$ = command(
         supportedCapabilities: host.supportedCapabilities,
         connectionGeneration: host.connectionGeneration,
       };
-      publishComputerUseAccessChangedSafely(target);
+      set(publishComputerUseAccessChangedSafely$, target);
     }
   },
 );
@@ -357,10 +357,10 @@ const applyServiceChange$ = command(
       },
       signal,
     );
-    await publishRemoteDevicesChangedSafely(owner);
+    await set(publishRemoteDevicesChangedSafely$, owner);
     signal.throwIfAborted();
     if (change.action === "approve") {
-      await publishChatThreadDetailChangedSafely(owner, change.threadId);
+      await set(publishChatThreadDetailChangedSafely$, owner, change.threadId);
     }
     signal.throwIfAborted();
     return { status: 200 as const, body: changed };
@@ -427,9 +427,9 @@ const approveBatch$ = command(async ({ get, set }, signal: AbortSignal) => {
     signal.throwIfAborted();
   }
   signal.throwIfAborted();
-  await publishRemoteDevicesChangedSafely(owner);
+  await set(publishRemoteDevicesChangedSafely$, owner);
   signal.throwIfAborted();
-  await publishChatThreadDetailChangedSafely(owner, body.data.threadId);
+  await set(publishChatThreadDetailChangedSafely$, owner, body.data.threadId);
   signal.throwIfAborted();
   return { status: 204 as const, body: undefined };
 });
@@ -522,16 +522,16 @@ const deleteDevice$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (!deleted) {
     return missing;
   }
-  publishComputerUseAccessChangedSafely({
+  set(publishComputerUseAccessChangedSafely$, {
     orgId: owner.orgId,
     userId: owner.userId,
     hostId: deleted.id,
     supportedCapabilities: deleted.supportedCapabilities,
     connectionGeneration: deleted.generation,
   });
-  await publishMemberSignal(owner, "computerUseHostsChanged");
+  await set(publishMemberSignal$, owner, "computerUseHostsChanged");
   signal.throwIfAborted();
-  await publishRemoteDevicesChangedSafely(owner);
+  await set(publishRemoteDevicesChangedSafely$, owner);
   signal.throwIfAborted();
   return { status: 204 as const, body: undefined };
 });
@@ -604,7 +604,7 @@ const updateComputer$ = command(async ({ get, set }, signal: AbortSignal) => {
     return conflict("The computer is offline");
   }
   const result = await settle(
-    requestComputerUpdate({ ...host, hostId: host.id }),
+    set(requestComputerUpdate$, { ...host, hostId: host.id }),
     signal,
   );
   signal.throwIfAborted();

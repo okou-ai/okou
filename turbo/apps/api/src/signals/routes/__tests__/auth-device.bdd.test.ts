@@ -162,11 +162,13 @@ describe("AUTH-02: CLI device authorization", () => {
 describe("AUTH-02: platform realtime token", () => {
   it("auth-device.bdd-005 issues a fresh signed request when the client renews its token", async () => {
     const user = newUser();
+    const issuedAt = now();
+    mockNow(issuedAt);
     const signed = (nonce: string) => {
       return {
         keyName: "app.key",
         ttl: 3_600_000,
-        timestamp: 1_900_000_000_000,
+        timestamp: issuedAt,
         capability: JSON.stringify({ [`user:${user.userId}`]: ["subscribe"] }),
         clientId: user.userId,
         nonce,
@@ -181,6 +183,9 @@ describe("AUTH-02: platform realtime token", () => {
     const renewed = await api.requestPlatformRealtimeToken(user, [200]);
     expect(first.body).toStrictEqual(signed("nonce-first"));
     expect(renewed.body).toStrictEqual(signed("nonce-renewed"));
+    expect(context.mocks.ably.createTokenRequest).toHaveBeenLastCalledWith(
+      expect.objectContaining({ timestamp: issuedAt, clientId: user.userId }),
+    );
   });
 
   it("pf-382 issues signed local Ably JWTs for org and user scopes and rejects unauthenticated or malformed keys", async () => {

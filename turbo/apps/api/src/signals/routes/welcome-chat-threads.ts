@@ -5,7 +5,7 @@ import { welcomeChatThreadsContract } from "@okouai/api-contracts/contracts/welc
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { bodyResultOf } from "../context/request";
-import { publishThreadListChanged } from "../external/realtime";
+import { publishThreadListChanged$ } from "../external/realtime";
 import type { RouteEntry } from "../route-entry";
 import { createWelcomeChatThread$ } from "../services/welcome-chat-thread.service";
 
@@ -27,7 +27,7 @@ const create$ = command(async ({ get, set }, signal: AbortSignal) => {
   if (result.status === 201) {
     // Publish only after commit. A lost notification is recovered by the
     // client's ordinary thread-list and history synchronization.
-    await publishThreadListChanged(auth);
+    await set(publishThreadListChanged$, auth);
     signal.throwIfAborted();
     await set(
       publishCommittedChatThreadEvents$,

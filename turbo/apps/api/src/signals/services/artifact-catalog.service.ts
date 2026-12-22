@@ -85,7 +85,7 @@ import {
   sharedThreadArtifactLogicalKey,
 } from "../../lib/shared-thread-artifact";
 import { db$, writeDb$, type ReadonlyDb } from "../external/db";
-import { publishMemberSignal } from "../external/realtime";
+import { publishMemberSignal$ } from "../external/realtime";
 import { safeJsonParse, safeUrlParse } from "../utils";
 import { inferMimetype } from "./chat-event-shared.service";
 import { artifactReferenceRecord$ } from "./artifact-reference.service";
@@ -361,7 +361,7 @@ export function ownedChatThreadJoin(viewer: {
 
 export const notifyArtifactCatalogChanged$ = command(
   async (
-    _ctx,
+    { set },
     args: {
       readonly orgId: string;
       readonly authorUserId: string;
@@ -369,7 +369,8 @@ export const notifyArtifactCatalogChanged$ = command(
     },
   ): Promise<void> => {
     if (args.chatThreadId) {
-      await publishMemberSignal(
+      await set(
+        publishMemberSignal$,
         { userId: args.authorUserId, orgId: args.orgId },
         chatArtifactCatalogChangedEvent(args.chatThreadId),
       );

@@ -1,4 +1,4 @@
-import { publishAgentSuggestionsChangedSafely } from "../external/realtime";
+import { publishAgentSuggestionsChangedSafely$ } from "../external/realtime";
 import {
   chatEvents,
   chatEventTerminalPredicate,
@@ -327,7 +327,7 @@ const publishMorningBriefScheduleSettlement$ = command(
         : null;
     if (outcome) {
       if (prepared.feedEvent) {
-        await publishAgentSuggestionsChangedSafely(prepared.feedEvent);
+        await set(publishAgentSuggestionsChangedSafely$, prepared.feedEvent);
       }
       // Publication already committed; report an actual pause before the caller observes cancellation.
       log.warn(

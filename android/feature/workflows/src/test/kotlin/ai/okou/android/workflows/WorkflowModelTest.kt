@@ -3,6 +3,7 @@
 package ai.okou.android.workflows
 
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.generated.CanonicalOptional
 import ai.okou.android.api.generated.workflows.ChatWorkflow
 import ai.okou.android.api.generated.workflows.CreateWorkflowAutomationRequest
@@ -30,6 +31,7 @@ import ai.okou.android.api.generated.workflows.WorkflowSummary
 import ai.okou.android.api.generated.workflows.WorkflowSummaryVisibility
 import ai.okou.android.api.generated.workflows.WorkspaceWorkflowAutomations
 import ai.okou.android.api.generated.workflows.WorkspaceWorkflowAutomationsItem
+import ai.okou.android.monotonicTimeSource
 import ai.okou.android.state.WorkflowTab
 import androidx.compose.ui.text.TextRange
 import androidx.lifecycle.ViewModelProvider
@@ -2465,4 +2467,244 @@ internal class WorkflowToggleModelTest : WorkflowModelTestFixture() {
             completeAndRun(heldReload, confirmedFirst)
             assertEquals("Renamed release review", ui.detail?.displayName)
         }
+
+    @Test
+    fun directoryRules403EvictsDirectoryOnlyRulesWithoutCorruptingDetailOrChats() = workflowTest {
+        val openSummary = service.summary
+        val cachedSummary =
+            openSummary.copy(
+                id = "b2222222-2222-4222-8222-222222222222",
+                name = "cached-workflow",
+                displayName = "Cached workflow",
+            )
+        val directoryOnlySummary =
+            openSummary.copy(
+                id = "c3333333-3333-4333-8333-333333333333",
+                name = "directory-only",
+                displayName = "Directory only",
+            )
+        val chatSummary =
+            openSummary.copy(
+                id = "d4444444-4444-4444-8444-444444444444",
+                name = "chat-workflow",
+                displayName = "Chat workflow",
+            )
+        val openRule = service.weeklyRule().copy(id = "open-rule")
+        val cachedRule = service.weeklyRule().copy(id = "cached-rule")
+        val directoryOnlyRule =
+            service.weeklyRule().copy(id = "dir-only-rule", chatThreadId = "unloaded-chat")
+        val chatRule =
+            service
+                .boundRule()
+                .copy(
+                    id = "chat-rule",
+                    chatThreadId = "cached-chat",
+                    workflow =
+                        ChatWorkflow(
+                            chatSummary.id,
+                            chatSummary.name,
+                            chatSummary.displayName,
+                            chatSummary.description,
+                        ),
+                )
+        val openDetail = service.detail.copy(automations = listOf(openRule))
+        val cachedDetail =
+            service.detail.copy(
+                id = cachedSummary.id,
+                name = cachedSummary.name,
+                displayName = cachedSummary.displayName,
+                automations = listOf(cachedRule),
+            )
+
+        service.catalogRead = {
+            listOf(openSummary, cachedSummary, directoryOnlySummary, chatSummary)
+        }
+        service.detailRead = { id -> if (id == cachedSummary.id) cachedDetail else openDetail }
+        service.rulesRead = {
+            listOf(
+                service.automationItem(openRule, openSummary),
+                service.automationItem(cachedRule, cachedSummary),
+                service.automationItem(directoryOnlyRule, directoryOnlySummary),
+                service.automationItem(chatRule.copy(workflow = null), chatSummary),
+            )
+        }
+        service.chatRead = { listOf(chatRule) }
+
+        showChat("cached-chat")
+        showChat(null)
+        openDetail(cachedSummary.id, WorkflowTab.Automations)
+        selectAndRun(openSummary.id, WorkflowTab.Automations)
+        assertEquals(listOf(openRule), automations)
+        assertEquals(listOf(directoryOnlyRule), ui.rules?.get(directoryOnlySummary.id))
+
+        val heldRules = service.holdRules()
+        val readsBefore403 = service.ruleReads
+        selectAndRun(null)
+        selectAndRun(openSummary.id, WorkflowTab.Automations)
+        selectAndRun(null)
+        selectAndRun(openSummary.id, WorkflowTab.Automations)
+        failAndRun(heldRules, httpError(403))
+
+        assertEquals(readsBefore403 + 1, service.ruleReads)
+        assertNull(ui.rules)
+        assertEquals(WorkflowReadFailure.Unavailable, ui.rulesFailure)
+        assertEquals(listOf(openRule), automations)
+
+        val _ = service.holdDetail()
+        model.select(cachedSummary.id, WorkflowTab.Automations)
+        assertEquals(listOf(cachedRule), automations)
+
+        service.chatRead = { CompletableDeferred<List<WorkflowAutomation>>().await() }
+        model.showChatAutomations("cached-chat")
+        assertEquals(listOf(chatRule.copy(workflow = null)), model.chatAutomations.value.rules)
+
+        val store = WorkflowRuleStore(8, monotonicTimeSource { currentTime })
+        store.replaceChat("cached-chat", listOf(chatRule), null)
+        store.replaceDirectory(
+            listOf(
+                service.automationItem(openRule, openSummary),
+                service.automationItem(cachedRule, cachedSummary),
+                service.automationItem(directoryOnlyRule, directoryOnlySummary),
+                service.automationItem(chatRule.copy(workflow = null), chatSummary),
+            ),
+            null,
+            emptySet(),
+        )
+        store.prune(directoryLoaded = false) { id ->
+            id == openSummary.id || id == cachedSummary.id
+        }
+        assertEquals(listOf(openRule), store.forWorkflow(openSummary.id))
+        assertEquals(listOf(cachedRule), store.forWorkflow(cachedSummary.id))
+        assertEquals(emptyList<WorkflowAutomation>(), store.forWorkflow(directoryOnlySummary.id))
+        assertEquals(
+            listOf(chatRule.copy(workflow = null)),
+            store.cachedChat("cached-chat")?.values?.flatten(),
+        )
+    }
+
+    @Test
+    fun loadDetailCoalescesSuppressesTransientFailureAndStopsOn403404AndSessionFailure() {
+        val sessionFailures = mutableListOf<Exception>()
+        workflowTest(onSessionFailure = sessionFailures::add) {
+            val firstDetail = CompletableDeferred<WorkflowDetail>()
+            val secondDetail = CompletableDeferred<WorkflowDetail>()
+            service.detailRead = {
+                if (service.detailReads == 1) firstDetail.await() else secondDetail.await()
+            }
+            openDetail(workflowId, WorkflowTab.Instructions)
+            val readStart = checkNotNull(ui.detailReadStart)
+            selectAndRun(workflowId, WorkflowTab.Automations)
+            assertEquals(1, service.detailReads)
+
+            failAndRun(firstDetail, httpError(400))
+            assertEquals(2, service.detailReads)
+            assertNull(ui.detailFailure)
+            assertSame(readStart, ui.detailReadStart)
+
+            val refreshed = service.detail.copy(displayName = "Coalesced detail")
+            completeAndRun(secondDetail, refreshed)
+            assertEquals("Coalesced detail", ui.detail?.displayName)
+            assertNull(ui.detailFailure)
+            assertNull(ui.detailReadStart)
+
+            for (terminal in
+                listOf(
+                    httpError(403),
+                    httpError(404),
+                    ApiFailure.UpdateRequired(RequiredUpdate("2.0.0")),
+                )) {
+                val held = service.holdDetail()
+                val readsBefore = service.detailReads
+                if (ui.detail == null) {
+                    selectAndRun(null)
+                    service.detailRead = { held.await() }
+                    selectAndRun(workflowId, WorkflowTab.Instructions)
+                } else {
+                    model.visibilityChanged(false, retainCurrentVisit = true)
+                    model.visibilityChanged(true, retainCurrentVisit = true)
+                    runCurrent()
+                }
+                val otherTab =
+                    if (ui.detail != null) WorkflowTab.Instructions else WorkflowTab.Automations
+                selectAndRun(workflowId, otherTab)
+                selectAndRun(
+                    workflowId,
+                    if (otherTab == WorkflowTab.Automations) WorkflowTab.Instructions
+                    else WorkflowTab.Automations,
+                )
+                failAndRun(held, terminal)
+                assertEquals(readsBefore + 1, service.detailReads)
+                assertNull(ui.detailReadStart)
+                if (terminal is ApiFailure.UpdateRequired) {
+                    assertEquals(1, sessionFailures.size)
+                    assertTrue(ui.detailFailure is WorkflowReadFailure.Failed)
+                } else {
+                    assertEquals(WorkflowReadFailure.Unavailable, ui.detailFailure)
+                    assertNull(ui.detail)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun refreshRangeSuppressesFailureWhileQueuedAndStopsOnUpdateRequired() {
+        val sessionFailures = mutableListOf<Exception>()
+        workflowTest(onSessionFailure = sessionFailures::add) {
+            val firstCatalog = CompletableDeferred<List<WorkflowSummary>>()
+            val secondCatalog = CompletableDeferred<List<WorkflowSummary>>()
+            service.catalogRead = {
+                if (service.catalogReads == 1) firstCatalog.await() else secondCatalog.await()
+            }
+            showDirectory()
+            val startedAt = checkNotNull(ui.catalogStartedAt)
+            openSearch()
+            assertEquals(1, service.catalogReads)
+
+            failAndRun(firstCatalog, httpError(400))
+            assertEquals(2, service.catalogReads)
+            assertNull(ui.catalogFailure)
+            assertSame(startedAt, ui.catalogStartedAt)
+
+            completeAndRun(secondCatalog, summaryList)
+            assertEquals(catalogList, ui.catalog)
+            assertNull(ui.catalogFailure)
+            assertNull(ui.catalogStartedAt)
+
+            // First catalog succeeding while a trailing refresh is queued keeps catalogRefreshing
+            // true.
+            val firstSuccess = CompletableDeferred<List<WorkflowSummary>>()
+            val trailingCatalog = CompletableDeferred<List<WorkflowSummary>>()
+            val readsBeforeCoalescedSuccess = service.catalogReads
+            service.catalogRead = {
+                if (service.catalogReads == readsBeforeCoalescedSuccess + 1) firstSuccess.await()
+                else trailingCatalog.await()
+            }
+            model.searchVisibilityChanged(false)
+            openSearch()
+            model.visibilityChanged(false)
+            model.visibilityChanged(true)
+            runCurrent()
+            val coalescedStart = checkNotNull(ui.catalogStartedAt)
+            completeAndRun(firstSuccess, summaryList)
+            assertEquals(readsBeforeCoalescedSuccess + 2, service.catalogReads)
+            assertTrue(ui.catalogRefreshing)
+            assertSame(coalescedStart, ui.catalogStartedAt)
+            completeAndRun(trailingCatalog, summaryList)
+            assertFalse(ui.catalogRefreshing)
+            assertNull(ui.catalogStartedAt)
+
+            val heldCatalog = service.holdCatalog()
+            val readsBefore = service.catalogReads
+            model.searchVisibilityChanged(false)
+            openSearch()
+            model.visibilityChanged(false)
+            model.visibilityChanged(true)
+            runCurrent()
+            failAndRun(heldCatalog, ApiFailure.UpdateRequired(RequiredUpdate("2.0.0")))
+            assertEquals(readsBefore + 1, service.catalogReads)
+            assertEquals(1, sessionFailures.size)
+            assertTrue(ui.catalogFailure is WorkflowReadFailure.Failed)
+            assertNull(ui.catalogStartedAt)
+        }
+    }
 }

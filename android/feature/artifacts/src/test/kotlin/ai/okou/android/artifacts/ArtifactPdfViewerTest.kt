@@ -49,7 +49,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import java.io.Closeable
 import java.io.File
 import java.io.IOException
-import java.lang.reflect.Field
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.NonCancellable
@@ -199,11 +198,6 @@ internal class ArtifactPdfViewerTest {
         input.performTextInput(password)
         clickText("Unlock")
     }
-
-    private fun requirePdfView(): PdfView =
-        checkNotNull(compose.runOnIdle { findPdfView(compose.activity.window.decorView) }) {
-            "Expected PdfView in hierarchy"
-        }
 
     private fun requireLinkListener(): PdfView.LinkClickListener =
         checkNotNull(
@@ -648,7 +642,7 @@ internal class ArtifactPdfViewerTest {
         val handle = openReadyPdf("themed.pdf", dark = { darkMode.value })
 
         fun resolvedColors(): Pair<Int, Int> {
-            val view = requirePdfView()
+            val view = compose.requirePdfView()
             val bg = view.fastScrollPageIndicatorBackgroundDrawable as GradientDrawable
             assertNotNull(bg.color)
             assertFalse(bg.canApplyTheme())
@@ -670,7 +664,7 @@ internal class ArtifactPdfViewerTest {
     @Test
     fun largePdfDisablesPdfViewSavedStateAndStaysWithinActivityBudget() {
         val _ = openReadyPdf("large.pdf", pages = 2_500)
-        val pdfView = requirePdfView()
+        val pdfView = compose.requirePdfView()
         assertFalse(pdfView.isSaveEnabled)
         assertFalse(pdfView.isSaveFromParentEnabled)
 
@@ -753,12 +747,6 @@ internal class ArtifactPdfViewerTest {
         compose.waitForIdle()
         card.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.LiveRegion))
     }
-
-    private fun readField(target: Any, match: (Field) -> Boolean): Any? =
-        target.javaClass.declaredFields
-            .firstOrNull(match)
-            ?.apply { isAccessible = true }
-            ?.get(target)
 
     private fun readFastScrollTextColor(view: PdfView): Int? {
         val scroller = view.fastScroller ?: return null

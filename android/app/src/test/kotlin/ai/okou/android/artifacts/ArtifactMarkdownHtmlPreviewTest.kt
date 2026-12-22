@@ -1,7 +1,10 @@
 package ai.okou.android.artifacts
 
 import ai.okou.android.ArtifactApiFixture
+import ai.okou.android.CHAT_IN_PROJECT
+import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.ContentReadFeedbackDelayMillis
 import ai.okou.android.InlineImageFixture
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouColorPalette
@@ -11,15 +14,21 @@ import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ConversationCodeActions
 import ai.okou.android.chat.ConversationLinkActions
+import ai.okou.android.chat.ConversationUiState
+import ai.okou.android.chat.HistoryPhase
 import ai.okou.android.chat.HtmlSizeKey
 import ai.okou.android.chat.LocalMarkdownHtmlPreview
 import ai.okou.android.chat.MarkdownHtmlPreviewHost
 import ai.okou.android.chat.startChatWebView
 import ai.okou.android.core.markdown.R as MarkdownR
 import ai.okou.android.core.ui.R as UiR
+import ai.okou.android.own
+import ai.okou.android.releaseLatches
 import ai.okou.android.resolvePalette
+import ai.okou.android.runWithManualClock
 import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.textLayoutResult
+import ai.okou.android.withViewModelStore
 import android.content.ClipboardManager
 import android.os.Looper
 import android.util.AndroidRuntimeException
@@ -32,11 +41,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalContext
@@ -51,8 +63,10 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -72,14 +86,23 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.testing.TestLifecycleOwner
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.MutableStateFlow
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -91,6 +114,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 
+@OptIn(ExperimentalTestApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 class ArtifactMarkdownHtmlPreviewTest {
@@ -153,11 +177,39 @@ class ArtifactMarkdownHtmlPreviewTest {
         }
     }
 
+    private fun waitText(text: String, substring: Boolean = false, timeoutMillis: Long = 5_000) =
+        compose.waitUntilExactlyOneExists(hasText(text, substring = substring), timeoutMillis)
+
+    private fun waitTag(tag: String, timeoutMillis: Long = 5_000) =
+        compose.waitUntilExactlyOneExists(hasTestTag(tag), timeoutMillis)
+
+    private fun waitUntilOnIdle(condition: () -> Boolean) =
+        compose.waitUntil(10_000) { compose.runOnIdle(condition) }
+
     private fun waitTagCount(tag: String, count: Int) {
         compose.waitUntil(5_000) {
             compose.onAllNodesWithTag(tag).fetchSemanticsNodes().size == count
         }
     }
+
+    private fun withCatalogApi(block: (ChatListApiFixture, ViewModelStore) -> Unit) {
+        ChatListApiFixture().use { api ->
+            compose.withViewModelStore { owners -> block(api, owners) }
+        }
+    }
+
+    private fun newCatalogModel(
+        api: ChatListApiFixture,
+        owners: ViewModelStore,
+        key: String = "artifactCatalog",
+        unavailableThreads: MutableStateFlow<Set<String>> = MutableStateFlow(emptySet()),
+    ): ArtifactCatalogModel =
+        owners.own(
+            key,
+            ArtifactCatalogModel(api.service.artifacts, unavailableThreads = unavailableThreads) {
+                throw AssertionError("Unexpected session failure", it)
+            },
+        )
 
     private fun loadSummaryModel(
         api: ChatListApiFixture,
@@ -192,7 +244,7 @@ class ArtifactMarkdownHtmlPreviewTest {
 
     private fun setPreviewContent(
         dark: Boolean = false,
-        host: @Composable () -> MarkdownHtmlPreviewHost? = {
+        host: (@Composable () -> MarkdownHtmlPreviewHost?)? = {
             remember { MarkdownHtmlPreviewHost { CompletableDeferred(true) } }
         },
         lifecycle: LifecycleOwner? = null,
@@ -202,7 +254,7 @@ class ArtifactMarkdownHtmlPreviewTest {
         compose.setContent {
             OkouTheme(dark = dark) {
                 val provided = buildList {
-                    add(LocalMarkdownHtmlPreview provides host())
+                    if (host != null) add(LocalMarkdownHtmlPreview provides host())
                     if (lifecycle != null) add(LocalLifecycleOwner provides lifecycle)
                     if (interactive != null) {
                         add(LocalDestinationInteractive provides interactive())
@@ -260,17 +312,17 @@ class ArtifactMarkdownHtmlPreviewTest {
             setPreviewContent(host = { host.takeIf { enabled.value } }, interactive = { true }) {
                 SummarySelectionPreview(model, page, fixture.summary.id)
             }
-            compose.waitUntilExactlyOneExists(hasTestTag("conversation_html_preview"), 5_000)
+            waitTag("conversation_html_preview")
             compose.onNodeWithContentDescription("More actions").performClick()
-            compose.waitUntilExactlyOneExists(hasText("Find"), 5_000)
+            waitText("Find")
             compose.onNodeWithText("Find").performClick()
-            compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
+            waitTag("artifact_find_input")
             compose.onNodeWithTag("artifact_find_input").performTextInput("mark")
-            compose.waitUntilExactlyOneExists(hasText("1 / 2"), 5_000)
+            waitText("1 / 2")
             compose.runOnIdle { enabled.value = false }
-            compose.waitUntilExactlyOneExists(hasText("1 / 3"), 5_000)
+            waitText("1 / 3")
             compose.runOnIdle { enabled.value = true }
-            compose.waitUntilExactlyOneExists(hasText("1 / 2"), 5_000)
+            waitText("1 / 2")
         }
     }
 
@@ -403,7 +455,7 @@ class ArtifactMarkdownHtmlPreviewTest {
             active.value = true
             lifecycle.currentState = Lifecycle.State.RESUMED
         }
-        compose.waitUntilExactlyOneExists(hasTestTag("conversation_html_preview"), 5_000)
+        waitTag("conversation_html_preview")
         assertEquals(1, starts)
     }
 
@@ -456,7 +508,7 @@ class ArtifactMarkdownHtmlPreviewTest {
 
         // Unsent local drafts (inlineImages = false) render only as code cards even when enabled.
         compose.runOnIdle { current.value = draft.first }
-        compose.waitUntilExactlyOneExists(hasTestTag("conversation_code_card"), 5_000)
+        waitTag("conversation_code_card")
         compose.onAllNodesWithTag("conversation_html_placeholder").assertCountEquals(0)
         compose.onAllNodesWithTag("conversation_html_preview").assertCountEquals(0)
     }
@@ -473,7 +525,7 @@ class ArtifactMarkdownHtmlPreviewTest {
         ) {
             PreviewUnderTest(preview)
         }
-        compose.waitUntilExactlyOneExists(hasTestTag("conversation_code_card"), 5_000)
+        waitTag("conversation_code_card")
         compose.onNodeWithText("<p>Offline</p>", substring = true).assertIsDisplayed()
         compose.onAllNodesWithTag("conversation_html_placeholder").assertCountEquals(0)
         compose.onAllNodesWithTag("conversation_html_preview").assertCountEquals(0)
@@ -522,8 +574,8 @@ class ArtifactMarkdownHtmlPreviewTest {
                     SummarySelectionPreview(model, page, fixture.summary.id)
                 }
             }
-            compose.waitUntilExactlyOneExists(hasTestTag("conversation_html_preview"), 5_000)
-            compose.waitUntilExactlyOneExists(hasTestTag("conversation_code_card"), 5_000)
+            waitTag("conversation_html_preview")
+            waitTag("conversation_code_card")
             compose.onNodeWithText("tracker.png", substring = true).assertIsDisplayed()
             assertEquals(listOf(images.readyReference), images.references.toList())
 
@@ -539,7 +591,7 @@ class ArtifactMarkdownHtmlPreviewTest {
             assertEquals(listOf(images.readyReference), images.references.toList())
 
             compose.runOnIdle { lifecycle.currentState = Lifecycle.State.RESUMED }
-            compose.waitUntilExactlyOneExists(hasTestTag("conversation_html_preview"), 5_000)
+            waitTag("conversation_html_preview")
             compose.waitUntil(5_000) {
                 compose.runOnIdle {
                     shadowOf(Looper.getMainLooper()).idle()
@@ -580,7 +632,6 @@ class ArtifactMarkdownHtmlPreviewTest {
         }
     }
 
-    @OptIn(ExperimentalTestApi::class)
     private fun openFind(source: String) {
         val document = ArtifactMarkdownDocument(source)
         val actions =
@@ -625,14 +676,13 @@ class ArtifactMarkdownHtmlPreviewTest {
             }
         }
         compose.runOnIdle { find.open() }
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_bar_two_row"), 5_000)
+        waitTag("artifact_find_bar_two_row")
         compose.onNodeWithTag("artifact_text_truncation_notice").assertIsDisplayed()
         compose.onNodeWithTag("artifact_find_input").performTextInput("hit")
     }
 
-    @OptIn(ExperimentalTestApi::class)
     private fun expectVisibleHit(counter: String, target: SemanticsNodeInteraction) {
-        compose.waitUntilExactlyOneExists(hasText(counter), 5_000)
+        waitText(counter)
         val colors = resolvePalette(OkouColorPalette.DEFAULT, dark = true)
         compose.waitUntil(5_000) {
             val layout = target.textLayoutResult()
@@ -659,7 +709,7 @@ class ArtifactMarkdownHtmlPreviewTest {
                 "Tail"
         val (preview, _) = markdownPreview("compact-dark", source)
         setPreviewContent(dark = true) { PreviewUnderTest(preview) }
-        compose.waitUntilExactlyOneExists(hasTestTag("conversation_html_preview"), 5_000)
+        waitTag("conversation_html_preview")
         compose.onNodeWithText("Selectable").assertIsDisplayed()
         assertCopySelection("Selectable")
         compose.onNodeWithText("Tail").performScrollTo().assertIsDisplayed()
@@ -686,7 +736,6 @@ class ArtifactMarkdownHtmlPreviewTest {
         compose.onNodeWithText("النهاية").performScrollTo().assertIsDisplayed()
     }
 
-    @OptIn(ExperimentalTestApi::class)
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -719,7 +768,6 @@ class ArtifactMarkdownHtmlPreviewTest {
         compose.onNodeWithTag("artifact_text_truncation_notice").assertExists()
     }
 
-    @OptIn(ExperimentalTestApi::class)
     @Test
     @Config(qualifiers = "en-rUS-w320dp-h800dp-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -747,7 +795,7 @@ class ArtifactMarkdownHtmlPreviewTest {
         compose.onNodeWithTag("artifact_find_prev").performClick()
         expectVisibleHit("2 / 3", compose.onNodeWithText("hit quote", useUnmergedTree = true))
         compose.onNodeWithTag("artifact_find_input").performTextReplacement("absent")
-        compose.waitUntilExactlyOneExists(hasText("0 / 0"), 5_000)
+        waitText("0 / 0")
         compose.onNodeWithTag("artifact_find_next").assertIsNotEnabled()
         compose.onNodeWithContentDescription("Clear search").performClick()
         compose.onNodeWithTag("artifact_find_count").assertDoesNotExist()
@@ -776,7 +824,7 @@ class ArtifactMarkdownHtmlPreviewTest {
             setPreviewContent(interactive = { true }) {
                 SummarySelectionPreview(model, page, fixture.summary.id)
             }
-            compose.waitUntilExactlyOneExists(hasTestTag("conversation_code_card"), 5_000)
+            waitTag("conversation_code_card")
             compose.onNodeWithText(viewCodeLabel).performClick()
             compose.waitUntil(5_000) {
                 shadowOf(Looper.getMainLooper()).idle()
@@ -792,6 +840,211 @@ class ArtifactMarkdownHtmlPreviewTest {
             }
             compose.onNodeWithText(viewCodeLabel).assertIsNotFocused()
         }
+    }
+
+    @Test
+    fun lateMountWaitsOnlyForTheRemainingReadTime() {
+        val clock = TestTimeSource()
+        val state =
+            ArtifactCatalogState(initialReadRound = ArtifactCatalogReadRound(clock.markNow()))
+        clock += 160.milliseconds
+        setPreviewContent(host = null) {
+            if (rememberArtifactCatalogSkeleton(state)) Text("Loading artifacts")
+        }
+        val skeleton = compose.onNodeWithText("Loading artifacts")
+
+        compose.runWithManualClock {
+            skeleton.assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(48)
+            skeleton.assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(100)
+            skeleton.assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun keyAddressedSelectionPreviewRetainsItsItemOnSwitchAndReflectsModelRevocation() =
+        withCatalogApi { api, owners ->
+            val fixture = ArtifactApiFixture(api).apply { install() }
+            val unavailable = MutableStateFlow<Set<String>>(emptySet())
+            val model = newCatalogModel(api, owners, unavailableThreads = unavailable)
+            model.setActive(true, showCatalog = false)
+            model.select(fixture.summary.id, sourceChatId = CHAT_PERSONAL)
+            var interactive by mutableStateOf(true)
+            val page = ArtifactPageState()
+            setPreviewContent(host = null, interactive = { interactive }) {
+                SummarySelectionPreview(model, page, fixture.summary.id)
+            }
+            waitText("Positioning: help teams", substring = true, timeoutMillis = 10_000)
+
+            // Switch active model selection to another artifact while keeping this preview
+            // mounted as an inactive route: it keeps displaying its own key-addressed preview.
+            compose.runOnIdle {
+                interactive = false
+                model.select(fixture.checklist.id, sourceChatId = CHAT_IN_PROJECT)
+            }
+            waitUntilOnIdle {
+                model.observePreview(fixture.checklist.id).value?.content is ArtifactContent.Text
+            }
+            compose
+                .onNodeWithText(
+                    "Positioning: help teams",
+                    substring = true,
+                    useUnmergedTree = true,
+                )
+                .assertExists()
+            compose
+                .onNodeWithText(
+                    "Check the release notes",
+                    substring = true,
+                    useUnmergedTree = true,
+                )
+                .assertDoesNotExist()
+
+            // Revoking CHAT_PERSONAL through unavailableThreads immediately evicts the
+            // inactive summary preview while leaving checklist intact.
+            compose.runOnIdle { unavailable.value = setOf(CHAT_PERSONAL) }
+            waitUntilOnIdle { model.observePreview(fixture.summary.id).value == null }
+            compose
+                .onNodeWithText(
+                    "Positioning: help teams",
+                    substring = true,
+                    useUnmergedTree = true,
+                )
+                .assertDoesNotExist()
+            assertNull(model.observePreview(fixture.checklist.id).value?.problem)
+            assertNotNull(model.observePreview(fixture.checklist.id).value?.content)
+
+            // Workspace-wide catalog denial also revokes the remaining preview cleanly.
+            compose.runOnIdle { model.evictDeniedCatalogs() }
+            waitUntilOnIdle {
+                model.observePreview(fixture.checklist.id).value?.problem ==
+                    ArtifactProblem.Denied &&
+                    model.observePreview(fixture.summary.id).value?.problem ==
+                        ArtifactProblem.Denied
+            }
+        }
+
+    @Test
+    fun loadingChatResourceVideoKeepsVideoViewerWhileExiting() = withCatalogApi { api, owners ->
+        val videoGate = CountDownLatch(1)
+        releaseLatches(videoGate) {
+            val fixture = ArtifactApiFixture(api, includeVideo = true).apply { install() }
+            val gateDetail = AtomicBoolean(false)
+            val respond = api.commandResponse
+            api.commandResponse = { request ->
+                if (
+                    gateDetail.get() &&
+                        request.requestUrl?.encodedPath ==
+                            "/api/artifacts/catalog/${fixture.video.id}"
+                ) {
+                    videoGate.await(10, TimeUnit.SECONDS)
+                }
+                respond(request)
+            }
+            val firstModel = newCatalogModel(api, owners, key = "first")
+            val restoredModel = newCatalogModel(api, owners, key = "restored")
+            var activeModel = firstModel
+            var mounts = 0
+            val restoration = StateRestorationTester(compose)
+            restoration.setContent {
+                val model = remember {
+                    (if (mounts++ == 0) firstModel else restoredModel).also {
+                        activeModel = it
+                    }
+                }
+                OkouTheme(dark = false) {
+                    ChatResourcesScreen(
+                        model = model,
+                        threadId = CHAT_PERSONAL,
+                        wide = false,
+                        onClose = {},
+                        history =
+                            ConversationUiState(phase = HistoryPhase.Ready)
+                                .resourceHistory(onOpenWorkflow = null),
+                        resourceFocusKey = null,
+                        availableRelatedChats = emptyMap(),
+                        actions = rememberArtifactPreviewActions(onSource = {}),
+                        onResourceFocusTaken = {},
+                        onOpenLink = { _, _ -> },
+                    )
+                }
+            }
+            waitText(fixture.video.title, timeoutMillis = 10_000)
+            compose.onNodeWithText(fixture.video.title).performClick()
+            compose.waitUntilExactlyOneExists(hasContentDescription("Play"), 10_000)
+
+            gateDetail.set(true)
+            restoration.emulateSavedInstanceStateRestore()
+            compose.waitUntil(10_000) {
+                activeModel.observePreview(fixture.video.id).value?.let {
+                    it.item == null && it.readStartedAt != null
+                } == true
+            }
+            compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+            compose.onNodeWithTag("artifact_video_loading_skeleton").assertIsDisplayed()
+            compose.onNodeWithTag("artifact_preview_loading").assertDoesNotExist()
+
+            compose.runWithManualClock {
+                compose.onNodeWithContentDescription("Back to chat resources").performClick()
+                compose.mainClock.advanceTimeBy(80)
+                compose
+                    .onNodeWithTag("artifact_video_loading_skeleton", useUnmergedTree = true)
+                    .assertExists()
+                compose
+                    .onNodeWithTag("artifact_preview_loading", useUnmergedTree = true)
+                    .assertDoesNotExist()
+                compose.mainClock.advanceTimeBy(250)
+            }
+            compose.onNodeWithTag("chat_resources_list").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun loadingPdfViewerKeepsSkeletonAcrossExitWhenPreviewClears() = withCatalogApi { api, owners ->
+        val model = newCatalogModel(api, owners, key = "catalog")
+        val clock = TestTimeSource()
+        var interactive by mutableStateOf(true)
+        var preview by
+            mutableStateOf<ArtifactPreviewState?>(
+                ArtifactPreviewState("pdf-1", item = null, readStartedAt = clock.markNow()),
+            )
+        setPreviewContent(host = null, interactive = { interactive }) {
+            PdfViewerPage(
+                source = ViewerMediaSource.Artifact(preview, model),
+                description = "Spec PDF",
+                modifier = Modifier.fillMaxSize(),
+                active = true,
+            )
+        }
+        compose.mainClock.advanceTimeBy(ContentReadFeedbackDelayMillis + 48)
+        compose.onNodeWithTag("artifact_pdf_loading_skeleton").assertIsDisplayed()
+
+        compose.runOnIdle {
+            interactive = false
+            preview = null
+        }
+        compose
+            .onNodeWithTag("artifact_pdf_loading_skeleton", useUnmergedTree = true)
+            .assertExists()
+
+        compose.runOnIdle {
+            preview =
+                ArtifactPreviewState(
+                    "pdf-1",
+                    item = ArtifactItem("pdf-1", "Spec PDF", ArtifactKind.Pdf, null),
+                )
+        }
+        compose
+            .onNodeWithTag("artifact_pdf_loading_skeleton", useUnmergedTree = true)
+            .assertExists()
+
+        compose.runOnIdle {
+            preview = ArtifactPreviewState("pdf-1", item = null, problem = ArtifactProblem.Denied)
+        }
+        compose
+            .onNodeWithTag("artifact_pdf_loading_skeleton", useUnmergedTree = true)
+            .assertDoesNotExist()
     }
 }
 

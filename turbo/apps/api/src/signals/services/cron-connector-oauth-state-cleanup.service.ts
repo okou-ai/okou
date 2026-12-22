@@ -8,6 +8,8 @@ import { and, asc, inArray, isNotNull, isNull, lte } from "drizzle-orm";
 import { discordOrgGrants } from "@okouai/db/schema/discord-org-grant";
 import { hostedSiteBrowserSessions } from "@okouai/db/schema/hosted-site-browser-session";
 import { mcpElicitations } from "@okouai/db/schema/mcp-elicitation";
+import { providerResponseCache } from "@okouai/db/schema/provider-response-cache";
+import { workflowOwnerProfileCache } from "@okouai/db/schema/workflow-owner-profile-cache";
 
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
@@ -70,6 +72,22 @@ const cleanupExpiredOAuthRows$ = command(
   },
 );
 
+/** Readers already ignore expired copies; these tables stay small. */
+const cleanupExpiredCopies$ = command(
+  async ({ set }, cutoff: Date, signal: AbortSignal): Promise<number> => {
+    const db = set(writeDb$);
+    const responses = await db
+      .delete(providerResponseCache)
+      .where(lte(providerResponseCache.expiresAt, cutoff));
+    signal.throwIfAborted();
+    const profiles = await db
+      .delete(workflowOwnerProfileCache)
+      .where(lte(workflowOwnerProfileCache.expiresAt, cutoff));
+    signal.throwIfAborted();
+    return (responses.rowCount ?? 0) + (profiles.rowCount ?? 0);
+  },
+);
+
 export const cleanupConnectorOauthStates$ = command(
   async ({ set }, signal: AbortSignal): Promise<number> => {
     const args = { cutoff: nowDate(), batchSize: DELETE_BATCH_SIZE };
@@ -109,8 +127,15 @@ export const cleanupConnectorOauthStates$ = command(
       args,
       signal,
     );
+    const copies = await set(cleanupExpiredCopies$, args.cutoff, signal);
     return (
-      states + completions + discord + installationConsents + siteSessions + mcp
+      states +
+      completions +
+      discord +
+      installationConsents +
+      siteSessions +
+      mcp +
+      copies
     );
   },
 );

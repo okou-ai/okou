@@ -5185,8 +5185,15 @@
     {
       "idx": 1819,
       "version": "7",
-      "when": 1797924188311,
-      "tag": "1819_retire_task_link_storage",
+      "when": 1797924017412,
+      "tag": "1819_smooth_ghost_rider",
+      "breakpoints": true
+    },
+    {
+      "idx": 1820,
+      "version": "7",
+      "when": 1797926137229,
+      "tag": "1820_retire_task_link_storage",
       "breakpoints": true
     }
   ]

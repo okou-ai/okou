@@ -41,12 +41,10 @@ import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
@@ -57,7 +55,6 @@ import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsMatcher
@@ -71,16 +68,10 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
@@ -103,7 +94,7 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-class ComposerAndSearchMotionTest {
+internal class ComposerAndSearchMotionTest : ComposeRuleFixture {
     private sealed interface TestSuggestion {
         val tag: String
         val label: String
@@ -117,14 +108,9 @@ class ComposerAndSearchMotionTest {
         }
     }
 
-    private val animationScale = mutableFloatStateOf(1f)
-    private val motion =
-        object : MotionDurationScale {
-            override val scaleFactor: Float
-                get() = animationScale.floatValue
-        }
+    private val motion = TestMotionDurationScale()
 
-    @get:Rule val compose = createComposeRule(ComposeUiTestConfig(motion))
+    @get:Rule override val compose = createComposeRule(ComposeUiTestConfig(motion))
     private val search = mutableStateOf(false)
 
     @Test
@@ -165,11 +151,11 @@ class ComposerAndSearchMotionTest {
                 }
             }
         }
-        val subject = compose.onNodeWithTag("subject")
-        val bar = compose.onNodeWithTag("bar")
-        val description = compose.onNodeWithContentDescription("Syncing chats…")
+        val subject = tag("subject")
+        val bar = tag("bar")
+        val description = desc("Syncing chats…")
         val range =
-            compose.onNode(
+            node(
                 hasAnyAncestor(hasTestTag("subject")) and
                     SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo),
                 useUnmergedTree = true,
@@ -177,7 +163,7 @@ class ComposerAndSearchMotionTest {
 
         fun opacityAtCurrentPhase(): Float {
             val actual = subject.captureToImage().toPixelMap()
-            val reference = compose.onNodeWithTag("reference").captureToImage().toPixelMap()
+            val reference = tag("reference").captureToImage().toPixelMap()
             val y = actual.height / 4
             val opacity = 1f - (0 until actual.width).minOf { actual[it, y].blue }
             for (x in 0 until actual.width) {
@@ -187,8 +173,8 @@ class ComposerAndSearchMotionTest {
             return opacity
         }
 
-        fun advance(millis: Long) {
-            compose.mainClock.advanceTimeBy(millis)
+        fun advanceAndIdle(millis: Long) {
+            advance(millis)
             compose.waitForIdle()
         }
 
@@ -201,7 +187,7 @@ class ComposerAndSearchMotionTest {
             // Composition and drawing can take a frame to observe a new target. Anchor the
             // elapsed time to the first rendered step in the new direction.
             repeat(5) {
-                advance(16)
+                advanceAndIdle(16)
                 val current = opacityAtCurrentPhase()
                 if (if (show) current > previous else current < previous) return previous
                 previous = current
@@ -213,22 +199,21 @@ class ComposerAndSearchMotionTest {
             assertEquals(0f, startFade(true), 0.01f)
             description.assertExists()
             range.assertExists()
-            advance(32)
+            advanceAndIdle(32)
             val entering = opacityAtCurrentPhase()
             assertEquals("Decelerated entry at 48 ms", 0.76f, entering, 0.035f)
 
             // The read settles before entry completes. Its semantics end with that read.
             val exitStart = startFade(false)
-            description.assertDoesNotExist()
-            range.assertDoesNotExist()
+            assertMissing(description, range)
             assertTrue(exitStart >= entering && exitStart < 1f)
-            advance(48)
+            advanceAndIdle(48)
             val exiting = opacityAtCurrentPhase()
             assertEquals("Accelerated exit at 64 ms", 0.706f, exiting / exitStart, 0.035f)
 
             val reversal = startFade(true)
             assertTrue("Reversal starts during exit", reversal > 0f && reversal <= exiting)
-            advance(32)
+            advanceAndIdle(32)
             val returning = opacityAtCurrentPhase()
             assertEquals(
                 "Reversed entry at 48 ms",
@@ -236,14 +221,14 @@ class ComposerAndSearchMotionTest {
                 (returning - reversal) / (1f - reversal),
                 0.05f,
             )
-            advance(112)
+            advanceAndIdle(112)
             assertEquals(1f, opacityAtCurrentPhase(), 0.01f)
             range.assertExists()
 
             assertEquals(1f, startFade(false), 0.01f)
-            advance(128)
+            advanceAndIdle(128)
             assertTrue(opacityAtCurrentPhase() > 0f)
-            advance(32)
+            advanceAndIdle(32)
             bar.assertDoesNotExist()
             assertEquals(0f, opacityAtCurrentPhase(), 0.01f)
         }
@@ -264,7 +249,7 @@ class ComposerAndSearchMotionTest {
                 )
             }
         }
-        val home = compose.onNodeWithTag("home control")
+        val home = tag("home control")
         home.performTouchInput { click() }
         assertEquals(1, homeClicks)
         assertTrue(compose.runOnIdle { homeFocus.requestFocus() })
@@ -277,7 +262,7 @@ class ComposerAndSearchMotionTest {
 
         compose.runWithManualClock {
             moveTo(searching = true)
-            compose.mainClock.advanceTimeBy(32)
+            advance(32)
             val leaving = frame()
             val leavingBody = pixel(leaving, body)
             val leavingIcon = pixel(leaving, leading)
@@ -289,32 +274,32 @@ class ComposerAndSearchMotionTest {
             assertFading(pixel(leaving, lastAction))
             home.assertDoesNotExist()
             assertFalse(compose.runOnIdle { homeFocus.requestFocus() })
-            compose.onNodeWithTag("pane").performTouchInput {
+            tag("pane").performTouchInput {
                 click(Offset(homeControl.x.toPx(), homeControl.y.toPx()))
             }
             assertEquals(1, homeClicks)
 
-            compose.mainClock.advanceTimeBy(112)
+            advance(112)
             val entering = frame()
             val enteringBody = pixel(entering, body)
             assertFading(enteringBody)
             assertEquals(1f, enteringBody.blue, 0.02f)
             assertEquals(Color.White, pixel(entering, lastAction))
-            compose.mainClock.advanceTimeBy(256)
+            advance(256)
             assertEquals(Color.Blue, pixel(frame(), body))
 
             moveTo(searching = false)
-            compose.mainClock.advanceTimeBy(48)
+            advance(48)
             val closing = frame()
             assertFading(pixel(closing, body))
             assertEquals(Color.White, pixel(closing, firstAction))
             assertEquals(Color.White, pixel(closing, lastAction))
-            compose.mainClock.advanceTimeBy(96)
+            advance(96)
             val returning = frame()
             assertFading(pixel(returning, body))
             assertFading(pixel(returning, firstAction))
             assertFading(pixel(returning, lastAction))
-            compose.mainClock.advanceTimeBy(256)
+            advance(256)
             assertEquals(Color.Red, pixel(frame(), body))
         }
     }
@@ -322,20 +307,20 @@ class ComposerAndSearchMotionTest {
     @Test
     fun rtlKeepsTheRightEdgeFixedAndExpandsTowardTheLeft() {
         renderSearchPane(direction = LayoutDirection.Rtl)
-        val closed = compose.onNodeWithTag("entry").getUnclippedBoundsInRoot()
+        val closed = tag("entry").bounds()
         val startMarker = centerOf("entry marker")
         assertEquals(Color.Blue, pixel(frame(), startMarker))
         compose.runWithManualClock {
             moveTo(searching = true)
-            compose.mainClock.advanceTimeBy(32)
+            advance(32)
             val leavingMarker = pixel(frame(), startMarker)
             assertFading(leavingMarker)
             assertEquals(1f, leavingMarker.blue, 0.02f)
-            compose.mainClock.advanceTimeBy(64)
-            val field = compose.onNodeWithTag("input")
-            val midway = field.getUnclippedBoundsInRoot()
-            compose.mainClock.advanceTimeBy(256)
-            val open = field.getUnclippedBoundsInRoot()
+            advance(64)
+            val field = tag("input")
+            val midway = field.bounds()
+            advance(256)
+            val open = field.bounds()
             assertEquals(closed.right, midway.right)
             assertEquals(closed.right, open.right)
             assertEquals(closed.top, open.top)
@@ -345,7 +330,7 @@ class ComposerAndSearchMotionTest {
             val openMarker = centerOf("input marker")
             assertEquals(Color.Red, pixel(frame(), openMarker))
             moveTo(searching = false)
-            compose.mainClock.advanceTimeBy(32)
+            advance(32)
             val closingMarker = pixel(frame(), openMarker)
             assertFading(closingMarker)
             assertEquals(1f, closingMarker.red, 0.02f)
@@ -357,18 +342,14 @@ class ComposerAndSearchMotionTest {
         val name = mutableStateOf<String?>(null)
         val endInset = 48.dp
         showComposer(name, endInset)
-        val card = compose.onNodeWithTag("card")
-        val transcript = compose.onNodeWithTag("transcript")
-        val cardBounds = card.getUnclippedBoundsInRoot()
-        val transcriptBounds = transcript.getUnclippedBoundsInRoot()
+        val card = tag("card")
+        val transcript = tag("transcript")
+        val cardBounds = card.bounds()
+        val transcriptBounds = transcript.bounds()
         compose.runOnIdle { name.value = "A very long destination title ".repeat(8) }
-        val hint =
-            compose
-                .onNodeWithTag("composer_destination", useUnmergedTree = true)
-                .assertIsDisplayed()
-                .getUnclippedBoundsInRoot()
-        assertEquals(cardBounds, card.getUnclippedBoundsInRoot())
-        assertEquals(transcriptBounds, transcript.getUnclippedBoundsInRoot())
+        val hint = tag("composer_destination", useUnmergedTree = true).assertIsDisplayed().bounds()
+        assertEquals(cardBounds, card.bounds())
+        assertEquals(transcriptBounds, transcript.bounds())
         assertEquals(cardBounds.left, hint.left)
         assertEquals(6f, (cardBounds.top - hint.bottom).value, 1f)
         assertTrue(hint.right <= cardBounds.right - endInset)
@@ -382,13 +363,13 @@ class ComposerAndSearchMotionTest {
             onSelect = { error("The exiting chip must not open the picker") },
             layoutDirection = LayoutDirection.Rtl,
         )
-        val hint = compose.onNodeWithTag("composer_destination", useUnmergedTree = true)
-        val card = compose.onNodeWithTag("card")
-        val transcript = compose.onNodeWithTag("transcript")
-        val host = compose.onNodeWithTag("composer_host")
+        val hint = tag("composer_destination", useUnmergedTree = true)
+        val card = tag("card")
+        val transcript = tag("transcript")
+        val host = tag("composer_host")
         val initialHint = hint.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
-        val initialCard = card.getUnclippedBoundsInRoot()
-        val initialTranscript = transcript.getUnclippedBoundsInRoot()
+        val initialCard = card.bounds()
+        val initialTranscript = transcript.bounds()
         val hostBounds = host.fetchSemanticsNode().boundsInRoot
         val x = (initialHint.center.x - hostBounds.left).toInt()
         val rows =
@@ -405,7 +386,7 @@ class ComposerAndSearchMotionTest {
         fun awaitMotionFrame(changed: (Float) -> Boolean) {
             // Start elapsed time at the first drawn animation step after recomposition.
             repeat(5) {
-                compose.mainClock.advanceTimeByFrame()
+                advanceFrame()
                 if (changed(opacity())) return
             }
             error("The destination did not start animating")
@@ -416,7 +397,7 @@ class ComposerAndSearchMotionTest {
             compose.runOnIdle { project.value = null }
             awaitMotionFrame { it < 0.99f }
             assertEquals("Selected colors are retained on exit", 0.981f, opacity(), 0.025f)
-            compose.mainClock.advanceTimeBy(112)
+            advance(112)
             val opacityMidExit = opacity()
             assertEquals("Accelerating exit at 128ms", 0.467f, opacityMidExit, 0.035f)
             val exitingBounds =
@@ -433,21 +414,21 @@ class ComposerAndSearchMotionTest {
             val tuck = with(compose.density) { 8.dp.toPx() * (1f - opacityMidExit) }
             assertEquals(initialHint.bottom + tuck, exitingBounds.bottom, 1f)
             hint.performTouchInput { click() }
-            compose.mainClock.advanceTimeBy(96)
+            advance(96)
             assertEquals(0f, opacity(), 0.01f)
             hint.assertDoesNotExist()
 
             compose.runOnIdle { project.value = "Research" }
             awaitMotionFrame { it > 0.05f }
-            compose.mainClock.advanceTimeBy(48)
+            advance(48)
             assertEquals("Decelerating entry at 64ms", 0.764f, opacity(), 0.035f)
             val returningBounds = hint.assertHasClickAction().fetchSemanticsNode().boundsInRoot
             assertTrue(returningBounds.bottom > initialHint.bottom)
-            compose.mainClock.advanceTimeBy(160)
+            advance(160)
             assertEquals(1f, opacity(), 0.01f)
             assertEquals(initialHint, hint.fetchSemanticsNode().boundsInRoot)
-            assertEquals(initialCard, card.getUnclippedBoundsInRoot())
-            assertEquals(initialTranscript, transcript.getUnclippedBoundsInRoot())
+            assertEquals(initialCard, card.bounds())
+            assertEquals(initialTranscript, transcript.bounds())
         }
     }
 
@@ -456,32 +437,32 @@ class ComposerAndSearchMotionTest {
         val project = mutableStateOf<String?>("Research")
         val appliedDestination = AtomicReference<String?>()
         showComposer(project, onSelect = {}) { appliedDestination.set(it) }
-        val hint = compose.onNodeWithTag("composer_destination", useUnmergedTree = true)
+        val hint = tag("composer_destination", useUnmergedTree = true)
         val initial = hint.fetchSemanticsNode().boundsInRoot
         compose.runWithManualClock {
             setDestination(project, appliedDestination, null)
-            compose.mainClock.advanceTimeBy(96)
+            advance(96)
             val exiting = hint.assertHasNoClickAction().fetchSemanticsNode().boundsInRoot
             assertEquals(initial.left, exiting.left, 1f)
             assertTrue(exiting.bottom > initial.bottom + 1f)
 
             setDestination(project, appliedDestination, "Research")
-            compose.mainClock.advanceTimeBy(48)
+            advance(48)
             val returning = hint.assertHasClickAction().fetchSemanticsNode().boundsInRoot
             assertTrue(returning.bottom > initial.bottom)
             assertTrue(returning.bottom < exiting.bottom)
-            compose.mainClock.advanceTimeBy(200)
+            advance(200)
             assertEquals(initial, hint.fetchSemanticsNode().boundsInRoot)
         }
     }
 
     @Test
     fun reducedMotionAppliesBothChangesOnTheStateChangeFrame() {
-        animationScale.floatValue = 0f
+        motion.scaleFactor = 0f
         val project = mutableStateOf<String?>("Research")
         val appliedDestination = AtomicReference<String?>()
         showComposer(project, onSelect = {}) { appliedDestination.set(it) }
-        val hint = compose.onNodeWithTag("composer_destination", useUnmergedTree = true)
+        val hint = tag("composer_destination", useUnmergedTree = true)
         val initial = hint.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
         compose.runWithManualClock {
             setDestination(project, appliedDestination, null)
@@ -515,9 +496,9 @@ class ComposerAndSearchMotionTest {
                 }
             }
         }
-        val chip = compose.onNodeWithTag("composer_destination", useUnmergedTree = true)
+        val chip = tag("composer_destination", useUnmergedTree = true)
         val before = chip.assertIsDisplayed().captureToImage().toPixelMap()
-        chip.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        chip.focus(assertSuccess = false).assertIsFocused()
         val after = chip.captureToImage().toPixelMap()
         assertTrue(
             "Enabled destination InputChip should draw an onSecondaryContainer keyboard focus outline",
@@ -553,13 +534,13 @@ class ComposerAndSearchMotionTest {
         }
 
         compose.runOnIdle { assertTrue(editorFocus.requestFocus()) }
-        compose.onNodeWithTag("editor").assertIsFocused()
+        tag("editor").assertIsFocused()
         assertTrue(testPopupWindows().isEmpty())
 
         compose.runWithManualClock {
             triggerPopup { active = TestSuggestion.Workflow("/release-check") }
             drawPopupFrame()
-            compose.onNodeWithTag("editor").assertIsFocused()
+            tag("editor").assertIsFocused()
             val openWindow = testPopupWindows().single()
             assertTrue(
                 "Suggestion popup must remain non-focusable",
@@ -569,7 +550,7 @@ class ComposerAndSearchMotionTest {
                 "Open suggestion popup must remain touchable",
                 openWindow.hasFlag(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
             )
-            val popupNode = compose.onNodeWithTag("composer-workflow-popup")
+            val popupNode = tag("composer-workflow-popup")
             val midEnterBottom = popupNode.bottomInWindow()
             assertTrue(
                 "Translated popup bottom ($midEnterBottom) must fit inside popup height (${openWindow.height})",
@@ -592,9 +573,8 @@ class ComposerAndSearchMotionTest {
 
             triggerPopup { active = null }
             repeat(2) { drawPopupFrame() }
-            compose.onNodeWithTag("composer-workflow-popup").assertDoesNotExist()
-            compose.onNodeWithText("/release-check").assertDoesNotExist()
-            compose.onNodeWithTag("editor").assertIsFocused()
+            assertMissing(popupNode, text("/release-check"))
+            tag("editor").assertIsFocused()
             val exitingWindow = testPopupWindows().single()
             assertTrue(
                 "Exiting suggestion popup must stay non-focusable",
@@ -627,8 +607,7 @@ class ComposerAndSearchMotionTest {
         var clicks = 0
         setPopup({ active }, onClick = { clicks++ })
 
-        val popupNode = compose.onNodeWithTag("composer-workflow-popup")
-        popupNode.assertIsDisplayed()
+        val popupNode = tag("composer-workflow-popup").assertIsDisplayed()
         val restingBottom = popupNode.bottomInWindow()
 
         compose.runWithManualClock {
@@ -644,7 +623,7 @@ class ComposerAndSearchMotionTest {
             assertFalse(
                 testPopupWindows().single().hasFlag(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
             )
-            compose.onNodeWithText("/second").assertIsDisplayed()
+            text("/second").assertIsDisplayed()
             val reversingBottom = popupNode.bottomInWindow()
             assertTrue(
                 "Reopened popup should reverse from mid-exit ($reversingBottom > $restingBottom)",
@@ -655,7 +634,7 @@ class ComposerAndSearchMotionTest {
             assertTrue(abs(popupNode.bottomInWindow() - restingBottom) <= 1f)
         }
 
-        compose.onNodeWithText("/second").performClick()
+        text("/second").performClick()
         assertEquals(1, clicks)
     }
 
@@ -665,7 +644,7 @@ class ComposerAndSearchMotionTest {
         var active by mutableStateOf<TestSuggestion?>(TestSuggestion.Workflow("/release"))
         setPopup({ active })
 
-        compose.onNodeWithTag("composer-workflow-popup").assertIsDisplayed()
+        tag("composer-workflow-popup").assertIsDisplayed()
         assertEquals(1, testPopupWindows().size)
 
         compose.runWithManualClock {
@@ -676,16 +655,15 @@ class ComposerAndSearchMotionTest {
                 1,
                 testPopupWindows().size,
             )
-            compose.onNodeWithTag("composer-workflow-popup").assertDoesNotExist()
-            compose.onNodeWithTag("composer-mention-popup").assertIsDisplayed()
-            compose.onNodeWithText("@Design").assertIsDisplayed()
+            tag("composer-workflow-popup").assertDoesNotExist()
+            assertDisplayed(tag("composer-mention-popup"), text("@Design"))
         }
     }
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h820dp")
     fun reducedMotionOpensAndClosesImmediatelyWithoutExitFrames() {
-        animationScale.floatValue = 0f
+        motion.scaleFactor = 0f
         var active by mutableStateOf<TestSuggestion?>(null)
         setPopup({ active })
 
@@ -693,8 +671,7 @@ class ComposerAndSearchMotionTest {
             triggerPopup { active = TestSuggestion.Workflow("/instant") }
             drawPopupFrame()
             val window = testPopupWindows().single()
-            val popupNode = compose.onNodeWithTag("composer-workflow-popup")
-            popupNode.assertIsDisplayed()
+            val popupNode = tag("composer-workflow-popup").assertIsDisplayed()
             val gapPx = with(compose.density) { 8.dp.toPx() }
             assertTrue(
                 "Zero animation scale must open directly at resting position",
@@ -719,13 +696,13 @@ class ComposerAndSearchMotionTest {
             ScopedEntryLifecycleOwner(maxState) { TestPopup(TestSuggestion.Workflow("/paused")) }
         }
 
-        compose.onNodeWithTag("composer-workflow-popup").assertIsDisplayed()
+        tag("composer-workflow-popup").assertIsDisplayed()
         assertEquals(1, testPopupWindows().size)
 
         compose.runWithManualClock {
             triggerPopup { maxState = Lifecycle.State.STARTED }
             drawPopupFrame()
-            compose.onNodeWithTag("composer-workflow-popup").assertDoesNotExist()
+            tag("composer-workflow-popup").assertDoesNotExist()
             assertTrue(
                 "Leaving RESUMED must drop the suggestion popup immediately",
                 testPopupWindows().isEmpty(),
@@ -754,42 +731,33 @@ class ComposerAndSearchMotionTest {
             WorkflowCandidates(all = listOf(WorkflowMatch(workflow, emptyList(), rank = 0)))
         val mentionTarget = ComposerMentionTarget.Project("proj-1", "Design")
         val mentionCandidates = listOf(MentionCandidate(mentionTarget, position = 0, match = null))
-        compose.setContent {
-            OkouTheme(false) {
-                Column {
-                    ComposerWorkflowRows(
-                        state = workflowState,
-                        candidates = workflowCandidates,
-                        position = rememberLazyListState(),
-                        highlighted = null,
-                        focusableRows = false,
-                        interactive = false,
-                    ) {
-                        workflowClicks++
-                    }
-                    ComposerMentionRows(
-                        source = ComposerMentionSource(emptyList(), emptyList()),
-                        candidates = mentionCandidates,
-                        position = rememberLazyListState(),
-                        highlighted = null,
-                        focusableRows = false,
-                        interactive = false,
-                    ) {
-                        mentionClicks++
-                    }
+        compose.setOkouContent {
+            Column {
+                ComposerWorkflowRows(
+                    state = workflowState,
+                    candidates = workflowCandidates,
+                    position = rememberLazyListState(),
+                    highlighted = null,
+                    focusableRows = false,
+                    interactive = false,
+                ) {
+                    workflowClicks++
+                }
+                ComposerMentionRows(
+                    source = ComposerMentionSource(emptyList(), emptyList()),
+                    candidates = mentionCandidates,
+                    position = rememberLazyListState(),
+                    highlighted = null,
+                    focusableRows = false,
+                    interactive = false,
+                ) {
+                    mentionClicks++
                 }
             }
         }
 
-        val noClickAction =
-            SemanticsMatcher("does not have OnClick action") {
-                SemanticsActions.OnClick !in it.config
-            }
-        compose.onNodeWithText("/release-check").assertIsDisplayed().assert(noClickAction)
-        compose
-            .onNodeWithContentDescription("Design, Project")
-            .assertIsDisplayed()
-            .assert(noClickAction)
+        text("/release-check").assertIsDisplayed().assertHasNoClickAction()
+        desc("Design, Project").assertIsDisplayed().assertHasNoClickAction()
         assertFalse(workflowClicks > 0)
         assertFalse(mentionClicks > 0)
     }
@@ -812,7 +780,7 @@ class ComposerAndSearchMotionTest {
                 ) {}
             }
         }
-        val row = compose.onNodeWithContentDescription("Design, Project")
+        val row = desc("Design, Project")
         row.assertIsSelected()
         compose.runOnIdle { keyboard = false }
         row.assertIsDisplayed().assertIsNotSelected()
@@ -879,17 +847,17 @@ class ComposerAndSearchMotionTest {
         val tag = if (searching) "input" else "entry"
         compose.runOnIdle { search.value = searching }
         repeat(5) {
-            compose.mainClock.advanceTimeByFrame()
+            advanceFrame()
             compose.waitForIdle()
-            if (compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty()) return
+            if (hasAny(hasTestTag(tag))) return
         }
         error("The toolbar did not switch to $tag within five frames")
     }
 
-    private fun frame() = compose.onNodeWithTag("pane").captureToImage().toPixelMap()
+    private fun frame() = tag("pane").captureToImage().toPixelMap()
 
     private fun centerOf(tag: String): DpOffset {
-        val bounds = compose.onNodeWithTag(tag).getUnclippedBoundsInRoot()
+        val bounds = tag(tag).bounds()
         return DpOffset((bounds.left + bounds.right) / 2f, (bounds.top + bounds.bottom) / 2f)
     }
 
@@ -945,17 +913,15 @@ class ComposerAndSearchMotionTest {
         // Let the Android looper deliver the snapshot notification between clock steps.
         compose.waitUntil(5_000) {
             compose.waitForIdle()
-            if (applied.get() != name) compose.mainClock.advanceTimeByFrame()
+            if (applied.get() != name) advanceFrame()
             applied.get() == name
         }
     }
 
     private fun setScaledContent(content: @Composable () -> Unit) {
-        compose.setContent {
-            OkouTheme(false) {
-                CompositionLocalProvider(LocalPlatformAnimationScale provides animationScale) {
-                    content()
-                }
+        compose.setOkouContent {
+            CompositionLocalProvider(LocalPlatformAnimationScale provides motion.scaleState) {
+                content()
             }
         }
     }
@@ -993,7 +959,7 @@ class ComposerAndSearchMotionTest {
     }
 
     private fun settlePopupMotion() {
-        compose.mainClock.advanceTimeBy(OkouMotion.Short3.toLong() + 32)
+        advance(OkouMotion.Short3.toLong() + 32)
         compose.waitForIdle()
     }
 
@@ -1009,7 +975,7 @@ class ComposerAndSearchMotionTest {
     }
 
     private fun drawPopupFrame() {
-        compose.mainClock.advanceTimeByFrame()
+        advanceFrame()
         compose.waitForIdle()
     }
 }

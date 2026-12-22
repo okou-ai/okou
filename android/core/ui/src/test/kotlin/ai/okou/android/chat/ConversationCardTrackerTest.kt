@@ -217,35 +217,15 @@ class ConversationCardTrackerTest {
         }
 
     @Test
-    fun followupStatusCopyReturnsNullForIdleAndSending() {
-        assertNull(
-            followupStatusCopy(
-                FollowupState.Idle,
-                failedRes = UiR.string.conversation_action_access_followup_failed,
-            ),
-        )
-        assertNull(
-            followupStatusCopy(
-                FollowupState.Sending,
-                failedRes = UiR.string.conversation_action_access_followup_failed,
-            ),
-        )
-    }
-
-    @Test
-    fun followupStatusCopyUsesOptionalResourceForFailed() {
+    fun followupStatusCopyMapsAllStatesAndOptionalFailureResource() {
+        val failedRes = UiR.string.conversation_action_access_followup_failed
+        assertNull(followupStatusCopy(FollowupState.Idle, failedRes = failedRes))
+        assertNull(followupStatusCopy(FollowupState.Sending, failedRes = failedRes))
         assertNull(followupStatusCopy(FollowupState.Failed))
         assertEquals(
-            ActionStatusNote(UiR.string.conversation_action_access_followup_failed, error = true),
-            followupStatusCopy(
-                FollowupState.Failed,
-                failedRes = UiR.string.conversation_action_access_followup_failed,
-            ),
+            ActionStatusNote(failedRes, error = true),
+            followupStatusCopy(FollowupState.Failed, failedRes = failedRes),
         )
-    }
-
-    @Test
-    fun followupStatusCopyMapsSettledOutcomesWithExpectedErrorFlags() {
         assertEquals(
             ActionStatusNote(UiR.string.conversation_action_followup_sent, error = false),
             followupStatusCopy(FollowupState.Sent),

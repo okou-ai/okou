@@ -149,6 +149,50 @@ describe("GET /api/connector-catalog", () => {
     expect(openai?.authMethods).toHaveLength(1);
   });
 
+  it("connector-catalog-032 narrows the list to the requested connectors", async () => {
+    const all = await accept(catalog().list({ headers: signIn() }), [200]);
+    const list = async (query: {
+      readonly connectorSlugs?: string;
+      readonly selector?: string;
+      readonly generation?: string;
+    }) => {
+      const response = await accept(
+        catalog().list({ headers: signIn(), query }),
+        [200],
+      );
+      return response.body.connectors;
+    };
+    const slugsOf = (connectors: Awaited<ReturnType<typeof list>>) => {
+      return connectors
+        .map(({ slug }) => {
+          return slug;
+        })
+        .sort();
+    };
+
+    const named = await list({
+      connectorSlugs: "openai,github,not-a-real-connector",
+    });
+    expect(slugsOf(named)).toStrictEqual(["github", "openai"]);
+    // A narrowed entry is the same entry the full list returns.
+    for (const connector of named) {
+      expect(all.body.connectors).toContainEqual(connector);
+    }
+    expect(slugsOf(await list({ selector: "OPENAI" }))).toStrictEqual([
+      "openai",
+    ]);
+    await expect(
+      list({ selector: "not-a-real-connector" }),
+    ).resolves.toStrictEqual([]);
+    expect(slugsOf(await list({ generation: "text" }))).toStrictEqual(
+      slugsOf(
+        all.body.connectors.filter(({ generation }) => {
+          return generation.includes("text");
+        }),
+      ),
+    );
+  });
+
   it("connector-catalog-008 shares the same public icon descriptor across views", async () => {
     const list = await accept(catalog().list({ headers: signIn() }), [200]);
     const status = await accept(catalog().status({ headers: signIn() }), [200]);

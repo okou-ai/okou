@@ -34,7 +34,7 @@ panes).
 
 - **Titles:** Default `titleLarge` for Settings, For You, tool details, and
   Full Code; centered `labelLarge` browsing scope on media/preview toolbars
-  ([continuous browsing](../features/artifacts-and-viewers.md#continuous-browsing));
+  ([continuous browsing](../features/artifacts.md#continuous-browsing));
   compact `18/24sp` Medium exception on
   [conversation titles](../features/conversation.md#transcript-and-app-bar).
 - **Actions:** Standalone `IconButton` controls use a `48 × 48dp` minimum touch
@@ -83,42 +83,32 @@ verify authorization outcomes against the original attempt on return.
 
 ### Authenticated first-party in-app WebView
 
-First-party `WEB_ORIGIN` destinations that use the signed-in Okou session
-(including Cloud Browser sessions at `/browsers/<threadId>`, Settings
-`Manage account on Web` at `/?settings=preference`, Okou Cloud Computers
-`Manage limit` at `/computers`, workspace plan upgrades at
-`/?settings=billing&billingView=plans`, shared conversation artifacts at
-`/share/threads/<id>`, and same-origin `WEB_ORIGIN` links in conversations,
-documents, local Markdown files, PDFs, or mail review) open in a private
-full-screen authenticated WebView activity (`AuthenticatedWebActivity`) above
-the workspace when Android WebView supports `MULTI_PROFILE` and Chromium
-`>= 138`. Devices that do not meet both checks fall back directly to
+First-party Okou web destinations that rely on the signed-in Okou session (such
+as Cloud Browser sessions, Web account, billing, or computer management pages,
+and shared conversation pages) open in a transient full-screen authenticated
+in-app web view above the workspace whenever the device's system WebView
+supports isolated profiles; otherwise they fall back directly to
 [External links](#external-links) (Custom Tabs). Generated hosted sites and
-presentations on `*.okou.app` are distinct origins and never open in
-`AuthenticatedWebActivity`. The activity is transient: it does not restore
-after process death (returning to the underlying screen instead).
+presentations on `*.okou.app` are distinct origins and always stay outside the
+authenticated in-app web view. After process death, the transient web view does
+not restore and returns to the underlying native screen.
 
-- **Session & storage isolation:** Bind the WebView to a dedicated AndroidX
-  WebKit profile (`okou-auth-web`) isolated from hosted presentation previews,
-  clearing the profile's cookies and web storage before each fresh Clerk Native
-  to Web SSO handoff (`Clerk.auth.loadInWebView`) and on sign-out or account
-  reset.
-- **Navigation safety:** Permit in-WebView top-level navigation only for
-  `WEB_ORIGIN` (blocking `/sign-in*` and `/sign-up*` forms) and the configured
-  Clerk Frontend API host during SSO handoff. Fail closed to the shared error
-  illustration with `Try again` on session-transfer failure, auth-form redirect,
-  main-frame HTTP/network/TLS error, or renderer crash without ever exposing
-  Web login forms or logging/persisting transfer URLs. Route external links and
-  popups to Custom Tabs (and `mailto:` to email apps).
+- **Session isolation & navigation safety:** Isolate web session storage from
+  hosted presentation previews and clear it on fresh sign-in handoff, sign-out,
+  or account reset. Keep in-view navigation strictly on Okou's first-party web
+  origin without ever exposing Web sign-in or sign-up forms; route external
+  links and popups to Custom Tabs (and `mailto:` to email apps). On session
+  transfer failure, auth redirect, network/TLS error, or renderer crash, show
+  the shared failure illustration with a manual `Try again` reload button.
 - **Chrome & Back:** Use the small Material 3 `TopAppBar` (`close` button,
   page title defaulting to `Okou` when no caller title is supplied, `more_horiz`
-  overflow menu with `Open in browser` using only an allowed destination URL),
-  an overlay `LinearProgressIndicator` while loading with no layout shift, and
-  a theme-matched WebView background to avoid white flashes. Honor
-  `safeDrawing`/IME `adjustResize`, file chooser intents, render-process crash
-  recovery, and Back precedence `IME → WebView history → close activity`.
-  Sign-out, workspace switch, or required updates close the activity
-  immediately.
+  overflow menu with `Open in browser` for the allowed destination URL), an
+  overlay `LinearProgressIndicator` while loading with no layout shift, and a
+  theme-matched background to avoid white flashes. Support IME resizing, file
+  choosers, and Back precedence `IME → web history → close`. Close immediately
+  on sign-out, workspace switch, or required updates.
+- For WebView profile isolation and implementation constraints, see
+  [Authenticated In-App WebView](../../../docs/android/android-development.md#authenticated-in-app-webview).
 
 ## Back and restoration
 

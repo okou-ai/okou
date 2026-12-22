@@ -1,3 +1,4 @@
+import { command } from "ccstate";
 import {
   number,
   object,
@@ -6,7 +7,12 @@ import {
   literal,
   type infer as ZodInfer,
 } from "zod";
-import { env, envSingleton } from "../../lib/env";
+import { env } from "../../lib/env";
+import { now } from "../../lib/time";
+import {
+  readProviderResponse$,
+  storeProviderResponse$,
+} from "../external/provider-response-cache";
 import { getStripeClient } from "../external/stripe-client";
 
 const taskLimit = number().int().positive().max(2_147_483_647);
@@ -70,22 +76,36 @@ function parseRewardCatalog(
   });
 }
 
-const cached = envSingleton<{ catalog: RewardCatalog | undefined }>(() => {
-  return { catalog: undefined };
-});
-export async function readConfiguredRewardCatalog(): Promise<RewardCatalog> {
-  const id = env("OKOU_REWARD_CATALOG_PRODUCT_ID");
-  if (!id) {
-    throw new Error("Reward catalog is not configured");
-  }
-  const cache = cached();
-  if (cache.catalog) {
-    return cache.catalog;
-  }
-  const catalog = parseRewardCatalog(
-    await getStripeClient().products.retrieve(id),
-    id,
-  );
-  cache.catalog = catalog;
-  return catalog;
-}
+const REWARD_CATALOG_REUSE_MS = 24 * 60 * 60_000;
+
+/** A Product ID names one immutable catalog version, so its copy cannot drift. */
+export const configuredRewardCatalog$ = command(
+  async ({ set }, signal: AbortSignal): Promise<RewardCatalog> => {
+    const id = env("OKOU_REWARD_CATALOG_PRODUCT_ID");
+    if (!id) {
+      throw new Error("Reward catalog is not configured");
+    }
+    const key = `reward-catalog:${id}`;
+    const stored = rewardCatalogSchema.safeParse(
+      await set(readProviderResponse$, key, signal),
+    );
+    if (stored.success) {
+      return stored.data;
+    }
+    const catalog = parseRewardCatalog(
+      await getStripeClient().products.retrieve(id),
+      id,
+    );
+    signal.throwIfAborted();
+    await set(
+      storeProviderResponse$,
+      {
+        key,
+        value: catalog,
+        expiresAt: new Date(now() + REWARD_CATALOG_REUSE_MS),
+      },
+      signal,
+    );
+    return catalog;
+  },
+);

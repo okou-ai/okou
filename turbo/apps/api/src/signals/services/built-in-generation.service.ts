@@ -10,7 +10,7 @@ import type { BuiltInGenerationResponse } from "@okouai/api-contracts/contracts/
 
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { publishGenerationChanged } from "../external/realtime";
+import { publishGenerationChanged$ } from "../external/realtime";
 import { artifactFileReference } from "./private-artifact-storage.service";
 import { freeImageQuotas } from "@okouai/db/schema/free-image-quota";
 
@@ -324,10 +324,12 @@ function isStuckBuiltInGenerationJob(
   );
 }
 
-async function publishJobSafely(job: BuiltInGenerationJobRow): Promise<void> {
-  const payload = serializeBuiltInGenerationJob(job);
-  await publishGenerationChanged(job, job.id, payload);
-}
+const publishJobSafely$ = command(
+  async ({ set }, job: BuiltInGenerationJobRow): Promise<void> => {
+    const payload = serializeBuiltInGenerationJob(job);
+    await set(publishGenerationChanged$, job, job.id, payload);
+  },
+);
 
 export const createImageGenerationJob$ = command(
   async (
@@ -413,7 +415,7 @@ export const getBuiltInGenerationJob$ = command(
       .returning(builtInGenerationJobColumns());
     signal.throwIfAborted();
     if (expiredJob) {
-      await publishJobSafely(expiredJob);
+      await set(publishJobSafely$, expiredJob);
       signal.throwIfAborted();
       return serializeBuiltInGenerationJob(expiredJob);
     }
@@ -584,7 +586,7 @@ export const completeBuiltInGenerationJob$ = command(
     if (!job) {
       return;
     }
-    await publishJobSafely(job);
+    await set(publishJobSafely$, job);
   },
 );
 
@@ -619,7 +621,7 @@ export const failBuiltInGenerationJob$ = command(
     if (!job) {
       return false;
     }
-    await publishJobSafely(job);
+    await set(publishJobSafely$, job);
     signal.throwIfAborted();
     return true;
   },

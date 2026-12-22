@@ -100,7 +100,7 @@ import {
 } from "../../lib/db-structured-result";
 import { isForeignKeyViolation } from "../../lib/pg-errors";
 import { nowDate } from "../../lib/time";
-import { publishMemberSignal } from "../external/realtime";
+import { publishMemberSignal$ } from "../external/realtime";
 import {
   bestEffort,
   isValidTimeZone,
@@ -2786,7 +2786,8 @@ export const createWorkflowAutomation$ = command(
     }
     signal.throwIfAborted();
     if (result.kind === "ok") {
-      await publishThreadBoundWorkflowAutomationChanged(
+      await set(
+        publishThreadBoundWorkflowAutomationChanged$,
         { userId: result.summary.ownerUserId, orgId: args.orgId },
         result.summary.chatThreadId,
       );
@@ -2802,18 +2803,22 @@ interface OwnedAutomation {
   readonly chatThreadId: string | null;
 }
 
-async function publishThreadBoundWorkflowAutomationChanged(
-  owner: { readonly userId: string; readonly orgId: string },
-  chatThreadId: string | null,
-): Promise<void> {
-  if (chatThreadId === null) {
-    return;
-  }
-  await publishMemberSignal(
-    owner,
-    `chatThreadAutomationsChanged:${chatThreadId}`,
-  );
-}
+const publishThreadBoundWorkflowAutomationChanged$ = command(
+  async (
+    { set },
+    owner: { readonly userId: string; readonly orgId: string },
+    chatThreadId: string | null,
+  ): Promise<void> => {
+    if (chatThreadId === null) {
+      return;
+    }
+    await set(
+      publishMemberSignal$,
+      owner,
+      `chatThreadAutomationsChanged:${chatThreadId}`,
+    );
+  },
+);
 
 export const loadOwnedAutomation$ = command(
   async (
@@ -3429,7 +3434,8 @@ export const deleteWorkflowAutomation$ = command(
       signal,
     );
     signal.throwIfAborted();
-    await publishThreadBoundWorkflowAutomationChanged(
+    await set(
+      publishThreadBoundWorkflowAutomationChanged$,
       { orgId: args.orgId, userId: args.member.userId },
       owned.chatThreadId,
     );
@@ -3882,7 +3888,8 @@ const publishAutomationToggle$ = command(
             signal,
           );
     signal.throwIfAborted();
-    await publishThreadBoundWorkflowAutomationChanged(
+    await set(
+      publishThreadBoundWorkflowAutomationChanged$,
       { orgId: row.orgId, userId: memberUserId },
       resolvedChatThreadId,
     );

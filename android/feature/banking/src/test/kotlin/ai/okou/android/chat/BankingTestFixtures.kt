@@ -267,7 +267,6 @@ internal class BankingTestServer(
     @Volatile var readStatus = 200
     @Volatile var readErrorCode = "FORBIDDEN"
     @Volatile var mutationStatus = 200
-    @Volatile var applyBeforeFailure = false
     @Volatile var connectUrl = "https://connect.finicity.com/fixture"
     @Volatile var beforeRead: () -> Unit = {}
     @Volatile var beforeWrite: () -> Unit = {}
@@ -293,7 +292,7 @@ internal class BankingTestServer(
                         return jsonResponse(status.toWireJson())
                     }
                     beforeWrite()
-                    if (mutationStatus == 200 || applyBeforeFailure) {
+                    if (mutationStatus == 200) {
                         when {
                             path.endsWith("/revoke") ->
                                 status =
@@ -406,15 +405,14 @@ private fun parseSavedGrant(raw: String): SavedGrantPayload {
     return SavedGrantPayload(accountIds, duration, purpose)
 }
 
-internal class BankingTestGate(count: Int = 1, private val timeoutSeconds: Long = 5) {
-    private val remaining = AtomicInteger(count)
+internal class BankingTestGate(private val timeoutSeconds: Long = 5) {
     private val entered = CompletableDeferred<Unit>()
-    private val enteredLatch = CountDownLatch(count)
+    private val enteredLatch = CountDownLatch(1)
     private val release = CountDownLatch(1)
 
     fun hold() {
         enteredLatch.countDown()
-        if (remaining.decrementAndGet() <= 0) entered.complete(Unit)
+        entered.complete(Unit)
         assertTrue(
             "Gate was not released before timeout",
             release.await(timeoutSeconds, TimeUnit.SECONDS),
@@ -432,11 +430,8 @@ internal class BankingTestGate(count: Int = 1, private val timeoutSeconds: Long 
     fun open() = release.countDown()
 }
 
-internal suspend fun withBankingGate(
-    count: Int = 1,
-    block: suspend (BankingTestGate) -> Unit,
-) {
-    val gate = BankingTestGate(count)
+internal suspend fun withBankingGate(block: suspend (BankingTestGate) -> Unit) {
+    val gate = BankingTestGate()
     try {
         block(gate)
     } finally {

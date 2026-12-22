@@ -27,7 +27,10 @@ import {
   connectorDiscoveryItems,
   connectorDiscoveryTarget,
 } from "../discovery";
-import { findConnectorBySelector } from "../connector-selector";
+import {
+  findConnectorBySelector,
+  parseConnectorSelector,
+} from "../connector-selector";
 
 interface SwitchConnectorAccountRequestOptions {
   readonly connectionId: string;
@@ -113,7 +116,9 @@ Notes:
         }
         const [{ connectors }, customConnectors, inventory] = await Promise.all(
           [
-            listConnectorCatalog(),
+            listConnectorCatalog({
+              selector: parseConnectorSelector(slug).value,
+            }),
             listCustomConnectors(),
             listRunConnectorAccounts(),
           ],
@@ -139,12 +144,7 @@ Notes:
         if (!connector) {
           throw new Error(`Unknown or unavailable connector: ${slug}`, {
             cause: new Error(
-              `Available connectors: ${discoveredConnectors
-                .map((item) => {
-                  return item.slug;
-                })
-                .sort()
-                .join(", ")}`,
+              "Find connectors with: okou connector search <keyword>",
             ),
           });
         }

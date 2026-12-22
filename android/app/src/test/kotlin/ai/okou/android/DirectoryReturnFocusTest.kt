@@ -42,24 +42,17 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performKeyInput
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.navigationevent.DirectNavigationEventInput
@@ -78,8 +71,8 @@ import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w840dp-h820dp", application = TestOkouApplication::class)
-class DirectoryReturnFocusTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class DirectoryReturnFocusTest : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
 
     @Test
     fun waitsForTheRowAndRestoresItOnlyOnceAcrossLayoutChanges() = compose.withKeyboardInput {
@@ -90,16 +83,16 @@ class DirectoryReturnFocusTest {
             Directory(loaded, returnFocus, hasRow = loaded, modifier = Modifier.width(width))
         }
 
-        val fallback = compose.onNodeWithTag("fallback")
+        val fallback = tag("fallback")
         fallback.assertIsNotFocused()
         compose.runOnIdle {
             assertNotNull(returnFocus.pending)
             width = 720.dp
             loaded = true
         }
-        compose.onNodeWithTag("row").assertIsFocused()
+        tag("row").assertIsFocused()
 
-        fallback.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        fallback.focus(assertSuccess = false).assertIsFocused()
         compose.runOnIdle { width = 540.dp }
         fallback.assertIsFocused()
     }
@@ -109,12 +102,12 @@ class DirectoryReturnFocusTest {
         var ready by mutableStateOf(false)
         val returnFocus = pendingReturn()
         compose.setContent { Directory(ready, returnFocus, hasRow = !ready) }
-        compose.onNodeWithTag("row").assertExists()
+        tag("row").assertExists()
 
         compose.runOnIdle { ready = true }
 
-        compose.onNodeWithTag("row").assertDoesNotExist()
-        compose.onNodeWithTag("fallback").assertIsFocused()
+        tag("row").assertDoesNotExist()
+        tag("fallback").assertIsFocused()
     }
 
     @Test
@@ -125,8 +118,8 @@ class DirectoryReturnFocusTest {
 
         compose.runOnIdle { ready = true }
 
-        compose.onNodeWithTag("row").assertIsNotEnabled()
-        compose.onNodeWithTag("fallback").assertIsFocused()
+        tag("row").assertIsNotEnabled()
+        tag("fallback").assertIsFocused()
     }
 
     @Test
@@ -148,8 +141,8 @@ class DirectoryReturnFocusTest {
             loaded = true
         }
 
-        val row = compose.onNodeWithTag("row").assertIsNotFocused()
-        compose.onNodeWithTag("fallback").assertIsNotFocused()
+        val row = tag("row").assertIsNotFocused()
+        tag("fallback").assertIsNotFocused()
 
         compose.runOnIdle { returnFocus.returningFrom("row", InputMode.Keyboard) }
         row.assertIsFocused()
@@ -163,13 +156,13 @@ class DirectoryReturnFocusTest {
             Directory(loaded, returnFocus, hasRow = loaded)
         }
 
-        compose.onRoot().performKeyInput { pressKey(Key.Tab) }
-        compose.onNodeWithTag("fallback").assertIsFocused().performKeyInput { pressKey(Key.Tab) }
-        val other = compose.onNodeWithTag("other").assertIsFocused()
+        compose.onRoot().press(Key.Tab)
+        tag("fallback").assertIsFocused().press(Key.Tab)
+        val other = tag("other").assertIsFocused()
 
         compose.runOnIdle { loaded = true }
 
-        compose.onNodeWithTag("row").assertExists()
+        tag("row").assertExists()
         other.assertIsFocused()
     }
 
@@ -206,9 +199,9 @@ class DirectoryReturnFocusTest {
             }
         }
 
-        compose.onNodeWithText("row-8").assertIsDisplayed().assertIsNotFocused()
+        text("row-8").assertIsDisplayed().assertIsNotFocused()
         compose.runOnIdle { assertEquals("row-8", returns.pending?.refreshRow?.key) }
-        compose.onNodeWithTag("directory").performTouchInput { swipeUp() }
+        tag("directory").performTouchInput { swipeUp() }
         fun firstVisible() =
             rows[position.firstVisibleItemIndex] to position.firstVisibleItemScrollOffset
         val afterDrag = compose.runOnIdle {
@@ -229,7 +222,7 @@ class DirectoryReturnFocusTest {
     fun touchModeMissingRowLeavesBothTheNearestAlternativeAndFallbackUnfocused() {
         val returnFocus = DirectoryReturnFocus()
         var rows by mutableStateOf(listOf("row-0", "row-1", "row-2"))
-        compose.setContent {
+        compose.setOkouContent {
             val position = rememberLazyListState()
             val row = remember { FocusRequester() }
             val fallback = remember { FocusRequester() }
@@ -240,48 +233,46 @@ class DirectoryReturnFocusTest {
                     if (index < 0) null else DirectoryReturnFocus.RowPosition(key, index)
                 }
             val canChooseAlternative = request != null && revealRow == null && rows.isNotEmpty()
-            OkouTheme(false) {
-                Column(
-                    Modifier.restoreDirectoryFocus(
-                        returnFocus,
-                        ready = true,
-                        position = position,
-                        row = row,
-                        fallback = fallback,
-                        rowEnabled = revealRow != null,
-                        requestMissingRowAlternative = {
-                            canChooseAlternative &&
-                                returnFocus.requestNearestVisibleRow(position, it.previousIndex)
-                        },
-                        revealRow = revealRow,
-                    ),
+            Column(
+                Modifier.restoreDirectoryFocus(
+                    returnFocus,
+                    ready = true,
+                    position = position,
+                    row = row,
+                    fallback = fallback,
+                    rowEnabled = revealRow != null,
+                    requestMissingRowAlternative = {
+                        canChooseAlternative &&
+                            returnFocus.requestNearestVisibleRow(position, it.previousIndex)
+                    },
+                    revealRow = revealRow,
+                ),
+            ) {
+                Button(
+                    onClick = {},
+                    modifier =
+                        Modifier.focusRequester(fallback)
+                            .focusProperties { canFocus = true }
+                            .testTag("fallback"),
                 ) {
-                    Button(
-                        onClick = {},
-                        modifier =
-                            Modifier.focusRequester(fallback)
-                                .focusProperties { canFocus = true }
-                                .testTag("fallback"),
-                    ) {
-                        Text("Fallback")
-                    }
-                    LazyColumn(state = position) {
-                        items(rows, key = { it }) { key ->
-                            Button(
-                                onClick = {},
-                                modifier =
-                                    Modifier.then(
-                                            if (canChooseAlternative) {
-                                                with(returnFocus) {
-                                                    PreserveReturnRowPosition.alternativeRow(key)
-                                                }
-                                            } else Modifier,
-                                        )
-                                        .focusProperties { canFocus = true }
-                                        .testTag(key),
-                            ) {
-                                Text(key)
-                            }
+                    Text("Fallback")
+                }
+                LazyColumn(state = position) {
+                    items(rows, key = { it }) { key ->
+                        Button(
+                            onClick = {},
+                            modifier =
+                                Modifier.then(
+                                        if (canChooseAlternative) {
+                                            with(returnFocus) {
+                                                PreserveReturnRowPosition.alternativeRow(key)
+                                            }
+                                        } else Modifier,
+                                    )
+                                    .focusProperties { canFocus = true }
+                                    .testTag(key),
+                        ) {
+                            Text(key)
                         }
                     }
                 }
@@ -296,8 +287,8 @@ class DirectoryReturnFocusTest {
                 previousIndex = 2,
             )
         }
-        for (key in rows) compose.onNodeWithTag(key).assertIsNotFocused()
-        compose.onNodeWithTag("fallback").assertIsNotFocused()
+        for (key in rows) tag(key).assertIsNotFocused()
+        tag("fallback").assertIsNotFocused()
         compose.runOnIdle { assertNull(returnFocus.pending) }
 
         compose.runOnIdle {
@@ -310,19 +301,16 @@ class DirectoryReturnFocusTest {
             )
         }
         compose.waitForIdle()
-        compose.onNodeWithTag("fallback").assertIsNotFocused()
+        tag("fallback").assertIsNotFocused()
         compose.runOnIdle { assertNull(returnFocus.pending) }
     }
 
     @Test
     fun focusingTheFindQueryWhileHistoryLoadsCancelsThePendingResult() = compose.withKeyboardInput {
         val visit = awaitingFindVisit("Launch marker", HISTORY_LAST_EVENT)
-        compose.setContent { OkouTheme(false) { ConversationFind(visit, onClose = {}) } }
+        compose.setOkouContent { ConversationFind(visit, onClose = {}) }
         compose.runOnIdle { assertNotNull(visit.returnFocus.pending) }
-        compose
-            .onNodeWithTag("conversation_find_query")
-            .performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
-            .assertIsFocused()
+        tag("conversation_find_query").focus().assertIsFocused()
         compose.runOnIdle { assertNull(visit.returnFocus.pending) }
     }
 
@@ -347,22 +335,15 @@ class DirectoryReturnFocusTest {
                 )
             var showingFind by mutableStateOf(true)
             var focusManagerRef: androidx.compose.ui.focus.FocusManager? = null
-            compose.setContent {
+            compose.setOkouContent {
                 val focusManager = LocalFocusManager.current
                 SideEffect { focusManagerRef = focusManager }
-                OkouTheme(false) {
-                    if (showingFind) ConversationFind(visit = visit, onClose = {})
-                }
+                if (showingFind) ConversationFind(visit = visit, onClose = {})
             }
 
             compose.runOnIdle { visit.hydrateSnapshot(transcript, rows, false, null) }
-            compose.waitUntil(5_000) {
-                compose
-                    .onAllNodesWithText("Launch marker 02", substring = true)
-                    .fetchSemanticsNodes()
-                    .isNotEmpty()
-            }
-            compose.onNodeWithText("Launch marker 02", substring = true).assertIsFocused()
+            waitAny(hasText("Launch marker 02", substring = true), 5_000)
+            text("Launch marker 02", substring = true).assertIsFocused()
 
             compose.runOnIdle {
                 focusManagerRef?.clearFocus()
@@ -375,8 +356,8 @@ class DirectoryReturnFocusTest {
                         .apply { hydrateSnapshot(transcript, rows, false, null) }
                 showingFind = true
             }
-            compose.waitUntil(5_000) { compose.runOnIdle { visit.results?.isEmpty() == true } }
-            compose.onNodeWithTag("conversation_find_query").assertIsFocused()
+            waitIdle(5_000) { visit.results?.isEmpty() == true }
+            tag("conversation_find_query").assertIsFocused()
         }
 
     @Test
@@ -446,40 +427,38 @@ class DirectoryReturnFocusTest {
         var listClicks = 0
         var detailClicks = 0
 
-        compose.setContent {
-            OkouTheme(false) {
-                WorkspaceTwoPaneLayout(
-                    listWidth = 320,
-                    showList = true,
-                    showDetail = true,
-                    list = { modifier ->
-                        Box(
-                            modifier
-                                .testTag("list_pane")
-                                .focusRequester(listFocus)
-                                .onFocusChanged { listHasFocus = it.hasFocus }
-                                .focusable()
-                                .clickable { listClicks++ },
-                        ) {
-                            Text("List content")
-                        }
-                    },
-                    detail = { modifier ->
-                        expandHost = LocalWideDetailExpandHost.current
-                        Box(modifier.testTag("detail_pane").clickable { detailClicks++ }) {
-                            Text("Detail content")
-                        }
-                    },
-                )
-            }
+        compose.setOkouContent {
+            WorkspaceTwoPaneLayout(
+                listWidth = 320,
+                showList = true,
+                showDetail = true,
+                list = { modifier ->
+                    Box(
+                        modifier
+                            .testTag("list_pane")
+                            .focusRequester(listFocus)
+                            .onFocusChanged { listHasFocus = it.hasFocus }
+                            .focusable()
+                            .clickable { listClicks++ },
+                    ) {
+                        Text("List content")
+                    }
+                },
+                detail = { modifier ->
+                    expandHost = LocalWideDetailExpandHost.current
+                    Box(modifier.testTag("detail_pane").clickable { detailClicks++ }) {
+                        Text("Detail content")
+                    }
+                },
+            )
         }
 
         val host = checkNotNull(expandHost)
-        val initialList = compose.onNodeWithTag("list_pane").getUnclippedBoundsInRoot()
-        val initialDetail = compose.onNodeWithTag("detail_pane").getUnclippedBoundsInRoot()
+        val initialList = tag("list_pane").bounds()
+        val initialDetail = tag("detail_pane").bounds()
         assertEquals(319.dp, initialList.right - initialList.left)
         assertEquals(320.dp, initialDetail.left)
-        compose.onNodeWithText("List content").assertIsDisplayed()
+        text("List content").assertIsDisplayed()
 
         compose.runOnIdle { assertTrue(listFocus.requestFocus()) }
         compose.runOnIdle { assertTrue(listHasFocus) }
@@ -488,10 +467,10 @@ class DirectoryReturnFocusTest {
         compose.waitForIdle()
         assertTrue(host.expanded)
         assertFalse(listHasFocus)
-        assertEquals(0.dp, compose.onNodeWithTag("detail_pane").getUnclippedBoundsInRoot().left)
-        compose.onNodeWithText("List content").assertDoesNotExist()
+        assertEquals(0.dp, tag("detail_pane").bounds().left)
+        text("List content").assertDoesNotExist()
 
-        compose.onNodeWithTag("detail_pane").performTouchInput { click(Offset(40f, 40f)) }
+        tag("detail_pane").performTouchInput { click(Offset(40f, 40f)) }
         compose.runOnIdle {
             assertEquals(0, listClicks)
             assertEquals(1, detailClicks)
@@ -500,8 +479,8 @@ class DirectoryReturnFocusTest {
         compose.runOnIdle { host.release(token) }
         compose.waitForIdle()
         assertFalse(host.expanded)
-        assertEquals(320.dp, compose.onNodeWithTag("detail_pane").getUnclippedBoundsInRoot().left)
-        compose.onNodeWithText("List content").assertIsDisplayed()
+        assertEquals(320.dp, tag("detail_pane").bounds().left)
+        text("List content").assertIsDisplayed()
     }
 
     @Test
@@ -511,55 +490,52 @@ class DirectoryReturnFocusTest {
         var showList by mutableStateOf(true)
         var showDetail by mutableStateOf(false)
 
-        compose.setContent {
-            OkouTheme(false) {
-                WorkspaceTwoPaneLayout(
-                    listWidth = listWidth,
-                    showList = showList,
-                    showDetail = showDetail,
-                    list = { modifier ->
-                        var count by remember { mutableIntStateOf(0) }
-                        Box(modifier.testTag("list_counter").clickable { count++ }) {
-                            Text("List $count")
-                        }
-                    },
-                    detail = { modifier ->
-                        var count by remember { mutableIntStateOf(0) }
-                        Box(modifier.testTag("detail_counter").clickable { count++ }) {
-                            Text("Detail $count")
-                        }
-                    },
-                )
-            }
+        compose.setOkouContent {
+            WorkspaceTwoPaneLayout(
+                listWidth = listWidth,
+                showList = showList,
+                showDetail = showDetail,
+                list = { modifier ->
+                    var count by remember { mutableIntStateOf(0) }
+                    Box(modifier.testTag("list_counter").clickable { count++ }) {
+                        Text("List $count")
+                    }
+                },
+                detail = { modifier ->
+                    var count by remember { mutableIntStateOf(0) }
+                    Box(modifier.testTag("detail_counter").clickable { count++ }) {
+                        Text("Detail $count")
+                    }
+                },
+            )
         }
 
-        compose.onNodeWithText("List 0").assertIsDisplayed()
-        compose.onNodeWithTag("list_counter").performClick()
-        compose.onNodeWithText("List 1").assertIsDisplayed()
+        text("List 0").assertIsDisplayed()
+        tag("list_counter").performClick()
+        text("List 1").assertIsDisplayed()
 
         compose.runOnIdle {
             listWidth = 320
             showList = true
             showDetail = true
         }
-        compose.onNodeWithText("List 1").assertIsDisplayed()
-        compose.onNodeWithText("Detail 0").assertIsDisplayed()
-        compose.onNodeWithTag("detail_counter").performClick()
-        compose.onNodeWithText("Detail 1").assertIsDisplayed()
+        assertDisplayed(text("List 1"), text("Detail 0"))
+        tag("detail_counter").performClick()
+        text("Detail 1").assertIsDisplayed()
 
         compose.runOnIdle {
             listWidth = null
             showList = false
             showDetail = true
         }
-        compose.onNodeWithText("Detail 1").assertIsDisplayed()
+        text("Detail 1").assertIsDisplayed()
 
         compose.runOnIdle {
             listWidth = 320
             showList = true
             showDetail = true
         }
-        compose.onNodeWithText("Detail 1").assertIsDisplayed()
+        text("Detail 1").assertIsDisplayed()
     }
 
     @Test
@@ -570,29 +546,27 @@ class DirectoryReturnFocusTest {
         var expanded by mutableStateOf(true)
         compose.runOnUiThread { compose.activity.navigationEventDispatcher.addInput(back) }
 
-        compose.setContent {
-            OkouTheme(false) {
-                WorkspaceTwoPaneLayout(
-                    listWidth = 320,
-                    showList = !expanded,
-                    showDetail = true,
-                    showingFullCode = expanded,
-                    predictiveBack =
-                        if (expanded) {
-                            WorkspacePaneBack(WorkspacePane.Start) { expanded = false }
-                        } else null,
-                    expandedCodeContent = { modifier ->
-                        Box(modifier.background(Color.Blue).testTag("expanded_code"))
-                    },
-                    list = { modifier -> Box(modifier.background(Color.Red).testTag("list_pane")) },
-                    detail = { modifier ->
-                        Box(modifier.background(Color.Green).testTag("detail_pane"))
-                    },
-                )
-            }
+        compose.setOkouContent {
+            WorkspaceTwoPaneLayout(
+                listWidth = 320,
+                showList = !expanded,
+                showDetail = true,
+                showingFullCode = expanded,
+                predictiveBack =
+                    if (expanded) {
+                        WorkspacePaneBack(WorkspacePane.Start) { expanded = false }
+                    } else null,
+                expandedCodeContent = { modifier ->
+                    Box(modifier.background(Color.Blue).testTag("expanded_code"))
+                },
+                list = { modifier -> Box(modifier.background(Color.Red).testTag("list_pane")) },
+                detail = { modifier ->
+                    Box(modifier.background(Color.Green).testTag("detail_pane"))
+                },
+            )
         }
 
-        compose.onNodeWithTag("expanded_code").assertIsDisplayed()
+        tag("expanded_code").assertIsDisplayed()
         compose.runOnIdle {
             back.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0f))
             back.backProgressed(
@@ -610,14 +584,10 @@ class DirectoryReturnFocusTest {
 
         compose.runOnIdle { back.backCompleted() }
         compose.waitForIdle()
-        compose.onNodeWithTag("expanded_code").assertDoesNotExist()
-        compose.onNodeWithTag("list_pane").assertIsDisplayed()
-        compose.onNodeWithTag("detail_pane").assertIsDisplayed()
-        assertEquals(
-            319.dp,
-            compose.onNodeWithTag("list_pane").getUnclippedBoundsInRoot().run { right - left },
-        )
-        assertEquals(320.dp, compose.onNodeWithTag("detail_pane").getUnclippedBoundsInRoot().left)
+        tag("expanded_code").assertDoesNotExist()
+        assertDisplayed(tag("list_pane"), tag("detail_pane"))
+        assertEquals(319.dp, tag("list_pane").bounds().run { right - left })
+        assertEquals(320.dp, tag("detail_pane").bounds().left)
     }
 
     private fun singleEventTranscript(event: HistoryEvent) =
