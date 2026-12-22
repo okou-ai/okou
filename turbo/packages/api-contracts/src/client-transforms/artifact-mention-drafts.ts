@@ -14,6 +14,11 @@ export const chatThreadDraftArtifactTransforms = nativeArtifactTransforms(
   },
 );
 
+// Builds with the same marketing version can have different editors. Keep
+// projecting for older readers until #53163 retires the compatibility path.
+// This opt-in does not apply to legacy drafts or signed feed suggestions.
+const structuredArtifacts = { header: "X-Okou-Draft-Artifacts", value: "1" };
+
 export const threadComposerDraftArtifactTransforms = nativeArtifactTransforms(
   chatThreadDraftContract.readComposer,
   (body) => {
@@ -21,6 +26,7 @@ export const threadComposerDraftArtifactTransforms = nativeArtifactTransforms(
       chatThreadDraftContract.readComposer.responses[200].parse(body),
     );
   },
+  structuredArtifacts,
 );
 
 export const composerDraftArtifactTransforms = nativeArtifactTransforms(
@@ -30,4 +36,5 @@ export const composerDraftArtifactTransforms = nativeArtifactTransforms(
       composerDraftContract.get.responses[200].parse(body),
     );
   },
+  structuredArtifacts,
 );

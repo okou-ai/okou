@@ -108,6 +108,43 @@ final class ChatComposerMentionTests: XCTestCase {
     XCTAssertEqual(sends[0].clientEventId, sends[1].clientEventId)
   }
 
+  func testRemovingOneOfTwoSameNamedDraftArtifactsSendsOnlyTheOtherIdentity() async throws {
+    let fixture = AttachmentFlowFixture()
+    func artifact(_ id: String) -> MessageJSON {
+      .object([
+        "type": .string("artifact"), "artifactId": .string(id),
+        "titleSnapshot": .string("Plan.pdf")
+      ])
+    }
+    let first = artifact("40000000-0000-4000-8000-000000000071")
+    let second = artifact("40000000-0000-4000-8000-000000000072")
+    let draft = ChatDraftDocument(parts: [first, second])
+    fixture.state.value.withLock {
+      $0.composerDrafts["/api/chat-drafts/composer"] = ComposerDraft(document: draft)
+    }
+    let workspace = fixture.http.workspace()
+    defer { await workspace.close().value }
+    await workspace.prepareWorkspaceComposer()
+    try await waitForBusinessResult(watching: workspace.newComposer) {
+      workspace.newComposer.document == draft
+    }
+    let host = UIHostingController(rootView: MentionComposerHarness(workspace: workspace))
+    let window = try await mountMentionHost(host)
+    defer { unmount(window) }
+    let input = try XCTUnwrap(mentionInputs(in: host.view).first)
+    try await focusMentionInput(input)
+    input.selectedRange = NSRange(location: 1, length: 0)
+    input.deleteBackward()
+    try await waitForBusinessResult(watching: workspace.newComposer) {
+      workspace.newComposer.document.parts == [second]
+    }
+    await workspace.sendNewChat()
+    let request = try XCTUnwrap(fixture.state.value.withLock { $0.messages.first })
+    let sent = try JSONDecoder().decode(MentionSend.self, from: request)
+    XCTAssertEqual(sent.userMessage.parts, [second])
+    XCTAssertTrue(sent.hasTextContent)
+  }
+
   func testKeyboardSelectsTheIntendedDesktopAndSendsItsIdentityAfterEditing() async throws {
     let fixture = AttachmentFlowFixture(computerDirectory: { request in
       XCTAssertEqual(request.value(forHTTPHeaderField: "X-Okou-Service-Access"), "1")
