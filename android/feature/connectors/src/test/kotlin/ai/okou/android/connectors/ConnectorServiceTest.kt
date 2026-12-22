@@ -20,6 +20,7 @@ import java.net.SocketTimeoutException
 import kotlin.time.Instant
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
