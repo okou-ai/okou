@@ -184,10 +184,13 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
         onPrune(id)
     }
 
-    fun refreshVisible(matches: (String, E) -> Boolean) {
-        for (id in cards.visibleKeys) {
-            val entry = entries.value[id] ?: continue
-            if (matches(id, entry)) onPrepare(id, entry.request)
+    fun refreshActive(matches: (String, E) -> Boolean) {
+        val visible = cards.visibleKeys
+        for ((id, entry) in entries.value) {
+            // A confirmed write can still be running after navigation.
+            if ((id in visible || entry.phase == Phase.Applying) && matches(id, entry)) {
+                onPrepare(id, entry.request)
+            }
         }
     }
 

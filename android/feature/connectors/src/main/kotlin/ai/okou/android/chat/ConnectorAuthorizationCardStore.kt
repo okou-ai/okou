@@ -231,7 +231,7 @@ internal constructor(
     fun onChatChanges(changes: ChatChanges) {
         if (!changes.resync && !changes.connectorAccountAccess && changes.connectorSlugs.isEmpty())
             return
-        book.refreshVisible { _, entry ->
+        book.refreshActive { _, entry ->
             changes.resync ||
                 when (val action = entry.action) {
                     is Authorize -> action.slug in changes.connectorSlugs
@@ -471,7 +471,7 @@ internal constructor(
         connectorId: String?,
         slug: String?,
     ) {
-        book.refreshVisible { otherId, other ->
+        book.refreshActive { otherId, other ->
             otherId != completedId &&
                 when (val otherAction = other.action) {
                     is CustomConnect ->

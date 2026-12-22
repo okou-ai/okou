@@ -2,6 +2,7 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.isWorkspaceSessionFailure
+import ai.okou.android.api.readWithBoundedRetry
 import ai.okou.android.chat.ConnectorCardPhase as Phase
 import ai.okou.android.chat.ConnectorConversationAction.MemberApproval
 import ai.okou.android.chat.ConnectorConversationAction.Permissions
@@ -27,6 +28,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -171,7 +173,7 @@ internal constructor(
             permissionInvalidations.collect { change ->
                 if (change == ConnectorPermissionInvalidation.Refresh) return@collect
                 val sourceCardId = (change as? ConnectorPermissionInvalidation.CardApplied)?.cardId
-                book.refreshVisible { id, entry ->
+                book.refreshActive { id, entry ->
                     id != sourceCardId && entry.action is Permissions
                 }
             }
@@ -255,7 +257,7 @@ internal constructor(
         ) {
             return
         }
-        book.refreshVisible { _, entry ->
+        book.refreshActive { _, entry ->
             changes.resync ||
                 when (val action = entry.action) {
                     is MemberApproval ->
@@ -271,7 +273,7 @@ internal constructor(
     }
 
     fun refreshCustomMembers(connectorId: String) {
-        book.refreshVisible { _, entry ->
+        book.refreshActive { _, entry ->
             val action = entry.action
             action is MemberApproval &&
                 action.custom &&
@@ -436,7 +438,6 @@ internal constructor(
             book.launchFollowup(id, entry, prompt)
             return
         }
-        val pendingPermissions = entry.permissionsNeedingChange
         val effectiveDuration =
             (action as? Permissions)?.let {
                 entry.selectedDuration ?: duration ?: entry.chosenDuration ?: it.duration
@@ -481,13 +482,13 @@ internal constructor(
                         applyPermissions(
                             id,
                             entry,
-                            pendingPermissions,
                             action.allow,
                             checkNotNull(effectiveDuration),
                         )
                 }
                 val applied = entries.value.getValue(id)
                 if (book.publishRecorded(id, applied, watch?.outcome)) return@launchExclusive
+                if (applied.phase != Phase.Applying) return@launchExclusive
                 val active = applied.withActivePermissions(clock.now())
                 if (active.needsPolicyChange) {
                     book.put(id, active.withDuration(null).copy(phase = Phase.Ready))
@@ -537,13 +538,16 @@ internal constructor(
     private suspend fun applyPermissions(
         id: String,
         review: Entry,
-        pending: Set<Permission>,
         allow: Boolean,
         duration: PermissionDuration,
     ) {
-        for ((index, group) in pending.groupBy { it.slug }.entries.withIndex()) {
+        val remaining = review.permissionsNeedingChange.toMutableSet()
+        val groups = remaining.groupBy { it.slug }
+        for ((index, group) in groups.entries.withIndex()) {
             val (slug, items) = group
-            val permissions = items.map { it.name }
+            val permissions = items.filter { it in remaining }.map { it.name }
+            if (permissions.isEmpty()) continue
+            remaining.removeAll(items)
             val rules =
                 try {
                     actions.patch(slug, permissions, allow, duration)
@@ -583,7 +587,35 @@ internal constructor(
                     },
                 ),
             )
+            if (remaining.isEmpty() && review.request.prompt == null) return
+            while (book.cards.takePending(id)) {
+                val checked = recheckPermissions(id)
+                if (checked.phase != Phase.Applying) return
+                val needed = checked.permissionsNeedingChange
+                // Only the unsaved part of the original decision is still approved.
+                if (!remaining.containsAll(needed)) return
+                remaining.retainAll(needed)
+            }
         }
+    }
+
+    // Check queued changes inside the write job, before another group or the follow-up.
+    private suspend fun recheckPermissions(id: String): Entry {
+        val current = entries.value.getValue(id)
+        val refreshed =
+            try {
+                readWithBoundedRetry({ scope.isActive }) { load(id, current) }
+            } catch (error: ApiFailure) {
+                book.report(error)
+                val phase =
+                    if (error.isConnectorUnavailable()) Phase.Unavailable else Phase.ReadFailed
+                current.copy(phase = phase)
+            }
+        return book.put(
+            id,
+            if (refreshed.phase == Phase.Ready) refreshed.copy(phase = Phase.Applying)
+            else refreshed,
+        )
     }
 
     private fun pruneInactive(id: String) {

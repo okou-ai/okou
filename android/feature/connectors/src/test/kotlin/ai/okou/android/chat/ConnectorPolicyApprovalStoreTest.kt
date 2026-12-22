@@ -234,6 +234,119 @@ class ConnectorPolicyApprovalStoreTest {
         }
     }
 
+    private suspend fun whileSavingFirstGroup(
+        fixture: ConnectorApiFixture,
+        policy: ConnectorPolicyApprovalStore,
+        id: String,
+        ready: ConnectorPolicyApprovalStore.Entry,
+        change: () -> Unit,
+    ) {
+        val release = CountDownLatch(1)
+        fixture.firewallWriteGate = release
+        try {
+            policy.confirmPolicy(id, ready)
+            withContext(Dispatchers.IO) {
+                assertTrue(fixture.firewallWriteStarted.await(5, TimeUnit.SECONDS))
+            }
+            change()
+            policy.notifyPerms()
+        } finally {
+            release.countDown()
+            fixture.firewallWriteGate = null
+        }
+    }
+
+    @Test
+    fun grantRevokedDuringAnotherWriteRequiresReviewBeforeFollowup() =
+        withPolicy { fixture, continuation, policy ->
+            fixture.authorizeGmail()
+            fixture.setFirewallGrant(gmail.slug, gmail.name, "allow")
+            val id = cardId(27)
+            val ready = policy.activateReady(id, req(listOf(calendar, gmail), "Check both"))
+            assertEquals(setOf(calendar), ready.permissionsNeedingChange)
+
+            whileSavingFirstGroup(fixture, policy, id, ready) {
+                fixture.setFirewallGrant(gmail.slug, gmail.name, "deny")
+            }
+
+            val updated = policy.awaitEntry(id) { it.phase == Phase.Ready || it.followup.isReceipt }
+            assertReverted(updated, gmail)
+            policy.confirmPolicy(id, ready)
+            runCurrent()
+            assertEquals(1, fixture.firewallWrites.size)
+            assertTrue(continuation.accepted.isEmpty())
+
+            policy.confirmPolicy(id, updated)
+            val _ = policy.awaitEntry(id) { it.followup == FollowupState.Sent }
+            assertEquals(2, fixture.firewallWrites.size)
+            assertEquals(listOf(id), continuation.accepted)
+        }
+
+    @Test
+    fun permissionChangeAfterNavigationStillStopsThePendingFollowup() =
+        withPolicy { fixture, continuation, policy ->
+            fixture.authorizeGmail()
+            fixture.setFirewallGrant(gmail.slug, gmail.name, "allow")
+            val id = cardId(30)
+            val request = req(listOf(calendar, gmail), "Check both")
+            val ready = policy.activateReady(id, request)
+            whileSavingFirstGroup(fixture, policy, id, ready) {
+                policy.deactivate(id)
+                fixture.setFirewallGrant(gmail.slug, gmail.name, "deny")
+            }
+
+            val _ = policy.entries.first { it[id]?.phase != Phase.Applying }
+            assertTrue(continuation.accepted.isEmpty())
+            assertReverted(policy.activateReady(id, request), gmail)
+            assertEquals(1, fixture.firewallWrites.size)
+        }
+
+    @Test
+    fun concurrentGrantSkipsTheRemainingWriteAndKeepsItsDuration() =
+        withPolicy { fixture, continuation, policy ->
+            fixture.authorizeGmail()
+            val id = cardId(28)
+            val ready = policy.activateReady(id, req(listOf(calendar, gmail), "Check both"))
+            assertEquals(setOf(calendar, gmail), ready.permissionsNeedingChange)
+
+            whileSavingFirstGroup(fixture, policy, id, ready) {
+                fixture.setFirewallGrant(gmail.slug, gmail.name, "allow")
+            }
+
+            val sent = policy.awaitEntry(id) { it.followup == FollowupState.Sent }
+            val grant = sent.permissions.single { it.permission == gmail }.grant
+            assertNull(checkNotNull(grant).expiresAt)
+            assertEquals(1, fixture.firewallWrites.size)
+            assertEquals(listOf(id), continuation.accepted)
+        }
+
+    @Test
+    fun failedCheckDuringSaveBlocksFurtherWritesAndFollowupUntilReview() =
+        withPolicy { fixture, continuation, policy ->
+            fixture.authorizeGmail()
+            val id = cardId(29)
+            val ready = policy.activateReady(id, req(listOf(calendar, gmail), "Check both"))
+            whileSavingFirstGroup(fixture, policy, id, ready) { fixture.failPermissionReads = true }
+
+            val failed =
+                policy.awaitEntry(id) { it.phase == Phase.ReadFailed || it.followup.isReceipt }
+            assertEquals(Phase.ReadFailed, failed.phase)
+            policy.confirmPolicy(id, failed)
+            policy.retryFollowup(id)
+            runCurrent()
+            assertEquals(1, fixture.firewallWrites.size)
+            assertTrue(continuation.accepted.isEmpty())
+
+            fixture.failPermissionReads = false
+            policy.notifyPerms()
+            val updated = policy.awaitPhase(id, Phase.Ready)
+            assertEquals(setOf(gmail), updated.permissionsNeedingChange)
+            policy.confirmPolicy(id, updated)
+            val _ = policy.awaitEntry(id) { it.followup == FollowupState.Sent }
+            assertEquals(2, fixture.firewallWrites.size)
+            assertEquals(listOf(id), continuation.accepted)
+        }
+
     @Test
     fun expiredPermissionDuringFailedFollowupRevertsInsteadOfRetrying() {
         val start = Clock.System.now()
