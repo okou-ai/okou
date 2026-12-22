@@ -222,7 +222,7 @@
     },
     "customDomain": {
       "addressHint": "選擇分享此網站時使用的網址。",
-      "automaticHint": "在 DNS 服務商處確認歸屬 TXT 和網站 CNAME。HTTPS 將自動設定，完成後返回此處點擊驗證。",
+      "automaticHint": "請在 DNS 服務商後台確認用於驗證網域擁有權的 TXT 記錄，以及指向網站的 CNAME 記錄。系統會自動設定 HTTPS，完成後請回到這裡點選「驗證」。",
       "backgroundHint": "可以關閉此視窗，系統會在背景繼續檢查。",
       "checkFailed": "需要處理",
       "checking": "驗證中…",
@@ -245,14 +245,14 @@
       "copyRecordValue": "複製 {{type}} 值 {{name}}",
       "disconnectConfirm": "此網域將與網站中斷連線。",
       "dnsConfigured": "DNS 已設定",
-      "dnsHelp": "請在 DNS 服務商新增這些記錄，再按驗證。",
+      "dnsHelp": "在 DNS 服務商後台新增下列記錄，然後點選「驗證」。",
       "domain": "網域",
       "findingProvider": "正在尋找 DNS 設定方式…",
       "hostnameExample": "www.example.com",
       "httpsReady": "HTTPS 已就緒",
       "keepTxtValues": "保留同名的現有 TXT 值，每個值分別新增為一筆 TXT 記錄。",
       "manage": "管理 {{hostname}}",
-      "manualHint": "將記錄複製到 DNS 設定，完成後回來按驗證。",
+      "manualHint": "將下列記錄複製到 DNS 設定中，然後回到這裡點選「驗證」。",
       "needsSetup": "繼續設定",
       "okouUrl": "Okou 網址",
       "openDns": "開啟 {{provider}} DNS",
@@ -264,7 +264,7 @@
       "removeConfirm": "分享連結將恢復為 {{url}}。",
       "removeHostname": "移除 {{hostname}}",
       "removeTitle": "移除自訂網域？",
-      "removing": "此網域已中斷連線。按移除即可清除設定。",
+      "removing": "此網域已中斷連線。點選「移除」即可清除剩餘設定。",
       "setUpDns": "設定 DNS 記錄",
       "setupStages": "網域設定步驟",
       "timedOut": "檢查逾時",
@@ -603,7 +603,7 @@
       "devices": "裝置"
     },
     "connectionKinds": {
-      "desktop": "Desktop",
+      "desktop": "桌面",
       "ios": "iOS",
       "ssh": "SSH",
       "vnc": "VNC"
@@ -1014,7 +1014,7 @@
         "name": "Team"
       },
       "upgrade": "升級",
-      "upgradeTo": "升級到{{plan}}",
+      "upgradeTo": "升級至 {{plan}}",
       "usagePacks": {
         "bonusCredits": "贈送積分",
         "bonusIncluded": "含 {{credits}} 贈送積分",
@@ -1333,11 +1333,11 @@
           "title": "為你推薦的來源",
           "whatsNew": "新功能"
         },
-        "subtitle": "Okou 為你挑出的待處理事項",
+        "subtitle": "Okou 為你挑選的待辦事項",
         "title": "為你推薦"
       },
       "homeCard": {
-        "completeDescription": "有值得你花時間的事時，Okou 會把下一件帶到這裡。",
+        "completeDescription": "有新的推薦時，Okou 會在這裡告訴你。",
         "completeTitle": "全部處理完了",
         "feedback": "建議操作",
         "reflection": "看看 Okou 眼中的你"
@@ -1348,13 +1348,13 @@
       "lessLikeThis": "少推薦這類內容",
       "lessRecorded": "會少推薦類似的建議",
       "messageSent": "訊息已傳送",
-      "openChat": "開啟聊天",
+      "openChat": "開啟對話",
       "reasonLabel": "補充原因（選填）",
       "saveReason": "儲存",
       "sending": "正在傳送…",
       "sendNew": "傳送到新對話",
-      "sent": "已傳送到新聊天",
-      "sentToChat": "已傳送到該聊天",
+      "sent": "已傳送到新對話",
+      "sentToChat": "已傳送到該對話",
       "unavailable": "這則建議已無法使用，建議清單已重新整理。",
       "undoFeedback": "復原",
       "viewSource": "查看來源",
@@ -1746,7 +1746,7 @@
       },
       "temporarilySwitchTo": "臨時切換到",
       "thisChatOnly": "僅限本次對話",
-      "ultrafastTemporary": "Ultrafast 無法設為預設。",
+      "ultrafastTemporary": "無法將極速模式設為預設模式。",
       "useForFutureChats": "以後的對話都用這個",
       "useSuggestion": "使用這項建議",
       "workflows": {
@@ -1956,7 +1956,7 @@
       "sourcePartsHeading_other": "從{{description}}引用了 {{count}} 段內容"
     },
     "fork": {
-      "action": "Fork",
+      "action": "建立分支",
       "description": "以選取內容建立新聊天",
       "from": "分支自「{{title}}」",
       "fromHere": "從這裡分支",
@@ -2008,7 +2008,7 @@
             "notConnected": "未連線",
             "pickerFailed": "無法載入連接器。",
             "pickerLoading": "正在載入連接器…",
-            "title": "連接你常用的工具"
+            "title": "將常用工具連接到 {{assistantName}}"
           },
           "invite": {
             "confirm": "邀請同事",
@@ -2020,8 +2020,8 @@
           "slack": {
             "confirm": "新增到 Slack",
             "description": "把 {{assistantName}} 新增到團隊的 Slack 工作區。",
-            "note": "同事可以直接在頻道裡用 @ 提問，不必先來找你。頻道成員都能在同一個討論串裡看到回覆。",
-            "title": "在 Slack 裡協作"
+            "note": "同事可以直接在頻道裡提問，並在同一個討論串查看回覆。",
+            "title": "在 Slack 裡與 {{assistantName}} 協作"
           },
           "workflow": {
             "description": "把常做的事儲存為工作流，團隊就能重複使用。例如，你可以設定每天早上自動整理郵件。",
@@ -2353,7 +2353,7 @@
         "minutes": "{{range}} 分鐘"
       },
       "expandWorkHistory": "展開工作記錄",
-      "fastModelName": "{{model}}快速模式",
+      "fastModelName": "{{model}} · 快速",
       "fastModeOff": "快速模式已關閉",
       "fastModeOn": "快速模式已開啟",
       "fastModeWillBeOff": "快速模式將關閉",
@@ -2370,7 +2370,7 @@
       "thinking": {
         "default": "思考中…"
       },
-      "ultrafastModelName": "{{model}} · Ultrafast",
+      "ultrafastModelName": "{{model}} · 極速",
       "viewLogs": "檢視執行日誌",
       "workedFor": "共工作 {{duration}}",
       "workingFor": "已工作 {{duration}}"
@@ -2434,25 +2434,25 @@
     },
     "subscriptionReset": {
       "account": "{{provider}} · {{account}} · {{plan}}",
-      "alreadyRedeemed": "此重設請求已經兌換。",
+      "alreadyRedeemed": "這次重設要求已處理。",
       "confirm_other": "{{count}} 次重設",
-      "confirmation": "重設會消耗一次重設額度。只有點擊重設才會提交請求。",
+      "confirmation": "重設用量會消耗 1 次重設額度。按下按鈕後才會送出要求。",
       "confirmUnknown": "— 次重設",
       "credits_other": "剩餘重設次數：{{count}}",
       "creditsUnknown": "剩餘重設次數：未知",
       "error": "無法確認重設結果。",
-      "expiresAt": "重設次數到期：{{time}}",
+      "expiresAt": "重設額度將於 {{time}} 到期",
       "loadFailed": "無法讀取訂閱用量。",
       "loading": "正在讀取訂閱…",
       "noCredit": "沒有可用的重設次數。",
-      "nothingToReset": "沒有需要重設的已耗盡用量時段。",
+      "nothingToReset": "用量尚未達到上限，目前無需重設。",
       "reconnect": "請在「設定 > 模型」中重新連線此訂閱。",
       "reset": "用量已成功重設。",
       "resetting": "正在重設…",
-      "title": "Reset card",
+      "title": "重設訂閱用量",
       "unavailable": "目前工作區無法存取此訂閱。",
       "unknown": "未知",
-      "unsupported": "不支援手動重設；用量將自然恢復。"
+      "unsupported": "可用額度會自動恢復，不支援手動重設。"
     },
     "taskChips": {
       "colorPlay": "隨心換色",
@@ -2590,7 +2590,7 @@
         "preferredCharts": "偏好的圖表",
         "recommendedForData": "匹配你的資料",
         "recommendedFrom": "根據 {{filename}} 推薦",
-        "searchCharts": "搜尋 62 種圖表型別",
+        "searchCharts": "搜尋圖表",
         "selectedCount_one": "已選 {{count}} 項",
         "selectedCount_other": "已選 {{count}} 項",
         "summary": "{{output}} · 方式 {{methodCount}} · 圖表 {{chartCount}}",
@@ -2609,7 +2609,7 @@
             "description": "給收到的郵件分類，並準備好回覆草稿供你確認。",
             "prompt": "幫我按緊急程度整理 Gmail 裡收到的郵件，併為需要回復的郵件準備草稿。回覆由我自己確認後傳送。開啟之前，幫我確定收件箱範圍和分類規則。",
             "templateTitle": "整理 Gmail 並起草回覆",
-            "title": "讓重要郵件不卡住"
+            "title": "優先處理重要郵件"
           },
           "invoices": {
             "description": "把打了標籤的發票郵件歸檔到 Drive，並留下清晰記錄。",
@@ -2620,8 +2620,8 @@
           "meetings": {
             "description": "提前瞭解你要見的人、他們的背景，以及該問什麼。",
             "prompt": "幫我為接下來的外部會議做準備。調研我要見的人和公司，附上來源連結，並給出有價值的交流話題。幫我選擇要包含的日曆和會議，以及每份簡報的傳送時間。",
-            "templateTitle": "調研你的日曆會議",
-            "title": "帶著準備走進會議"
+            "templateTitle": "為行事曆中的會議做準備",
+            "title": "準備對外會議"
           },
           "metrics": {
             "description": "訪客、註冊和啟用，匯成每天一份好讀的快照。",
@@ -2641,14 +2641,14 @@
           },
           "reply": {
             "description": "盯住一個對話，回覆一到就告訴你要點和下一步。",
-            "prompt": "幫我盯住一個 Gmail 對話，等我在等的那個人回覆。每有一封新回覆就提醒我一次，總結要點和下一步，必要時準備一封跟進草稿。回覆由我自己傳送。幫我選擇要盯的對話，以及提醒的接收位置。",
-            "title": "不錯過你在等的那封回覆"
+            "prompt": "請追蹤 Gmail 中的一個郵件討論串。指定聯絡人每次回覆時，只提醒我一次，並整理重點與下一步行動。若需跟進，請準備草稿，由我自行寄出。先和我確認要追蹤哪個討論串，以及在哪裡接收提醒。",
+            "title": "收到新回覆時提醒我"
           },
           "weekly": {
             "description": "已完成的工作、待定的決定，以及下週的優先事項。",
-            "prompt": "幫我生成每週工作小結，包含完成的成果、待定的決定、跟進事項和接下來的承諾。使用我選擇的工作資料來源，整理成簡潔的 Slack 更新。幫我選擇資料來源、每週傳送時間和接收位置。",
+            "prompt": "請根據我選定的工作資料，整理一份簡短的 Slack 週報，列出本週成果、待決事項、需要跟進的工作和接下來的安排。先和我確認資料來源、每週傳送的時間和接收位置。",
             "templateTitle": "個人週報",
-            "title": "清清爽爽收尾一週"
+            "title": "回顧本週工作"
           }
         }
       }
@@ -3017,8 +3017,7 @@
       "connected": "已連線",
       "disconnectAccount": "斷開帳號連線",
       "disconnectDescription": "中斷連線後，原本使用此帳號的對話會改用預設帳號（如有）。你在原平台上的帳號不會被刪除。",
-      "disconnectDescriptionWithCount": "中斷連線後，原本使用此帳號的 {{value}} 個對話會改用預設帳號（如有）。你在原平台上的帳號不會被刪除。",
-      "disconnectDescriptionWithCount_other": "",
+      "disconnectDescriptionWithCount_other": "中斷連線後，原本使用此帳號的 {{count}} 個對話會改用預設帳號（如有）。你在原平台上的帳號不會被刪除。",
       "disconnectTitle": "斷開{{account}}的連線？",
       "fallbackByMethod": {
         "api": "API 金鑰",
@@ -4710,7 +4709,7 @@
         "importedCopy": "已匯入為 Okou 工作流。",
         "importedCount_other": "已匯入 {{count}} 個 · 繼續等待",
         "importedLabel": "已匯入的技能",
-        "importedTitle": "你的工作流已就緒",
+        "importedTitle": "工作流已匯入 Okou",
         "loadingResults": "正在載入已匯入的技能…",
         "preparing": "正在開啟匯入會話…",
         "promptCopy": "它會讀取你本機上的技能，並寫入 Okou。",
@@ -5178,7 +5177,7 @@
     "bannerTitle": "如何使用遠端存取"
   },
   "remoteControlSetup": {
-    "computerUse": "Computer use",
+    "computerUse": "電腦操作",
     "resourceUnavailable": "此設定無法使用，或你已失去存取權限。"
   },
   "remoteDesktop": {
@@ -5321,7 +5320,7 @@
     "updating": "正在升級…",
     "usage": {
       "browser": "瀏覽器",
-      "computer": "Computer",
+      "computer": "電腦",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
       "direct": "直連",
@@ -5552,7 +5551,7 @@
     },
     "models": {
       "actions": {
-        "resetUsage": "重置用量"
+        "resetUsage": "重設用量"
       },
       "antigravity": {
         "title": "Google AI"
@@ -5676,7 +5675,7 @@
         "pro": "Pro",
         "speed": "速度",
         "standard": "標準",
-        "ultrafast": "Ultrafast",
+        "ultrafast": "極速",
         "ultrafastUsage": "會消耗更多 Codex 額度。"
       },
       "reset": {

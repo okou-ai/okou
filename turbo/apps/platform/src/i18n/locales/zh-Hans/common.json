@@ -222,7 +222,7 @@
     },
     "customDomain": {
       "addressHint": "选择分享此网站时使用的网址。",
-      "automaticHint": "在 DNS 服务商处确认归属 TXT 和网站 CNAME。HTTPS 将自动配置，完成后返回这里点击验证。",
+      "automaticHint": "在 DNS 服务商处确认用于验证域名所有权的 TXT 记录和指向网站的 CNAME 记录。HTTPS 会自动配置，完成后请回到这里点击「验证」。",
       "backgroundHint": "可以关闭此窗口，系统会在后台继续检查。",
       "checkFailed": "需要处理",
       "checking": "验证中…",
@@ -245,14 +245,14 @@
       "copyRecordValue": "复制 {{type}} 值 {{name}}",
       "disconnectConfirm": "此域名将与网站断开连接。",
       "dnsConfigured": "DNS 已配置",
-      "dnsHelp": "在 DNS 服务商处配置这些记录，然后点击验证",
+      "dnsHelp": "在 DNS 服务商处添加以下记录，然后点击「验证」。",
       "domain": "域名",
       "findingProvider": "正在查找 DNS 配置方式…",
       "hostnameExample": "www.example.com",
       "httpsReady": "HTTPS 已就绪",
       "keepTxtValues": "保留同名的已有 TXT 值，每个值分别添加为一条 TXT 记录。",
       "manage": "管理 {{hostname}}",
-      "manualHint": "将记录复制到 DNS 设置，完成后回来点验证。",
+      "manualHint": "将以下记录复制到 DNS 设置中，然后回到这里点击「验证」。",
       "needsSetup": "继续设置",
       "okouUrl": "Okou 网址",
       "openDns": "打开 {{provider}} DNS",
@@ -264,7 +264,7 @@
       "removeConfirm": "分享链接将恢复为 {{url}}。",
       "removeHostname": "移除 {{hostname}}",
       "removeTitle": "移除自定义域名？",
-      "removing": "此域名已断开连接。点击移除以完成配置清理。",
+      "removing": "此域名已断开连接。点击「移除」即可清除剩余配置。",
       "setUpDns": "设置 DNS 记录",
       "setupStages": "域名设置步骤",
       "timedOut": "检查超时",
@@ -603,7 +603,7 @@
       "devices": "设备"
     },
     "connectionKinds": {
-      "desktop": "Desktop",
+      "desktop": "桌面",
       "ios": "iOS",
       "ssh": "SSH",
       "vnc": "VNC"
@@ -1014,7 +1014,7 @@
         "name": "Team"
       },
       "upgrade": "升级",
-      "upgradeTo": "升级到{{plan}}",
+      "upgradeTo": "升级到 {{plan}}",
       "usagePacks": {
         "bonusCredits": "赠送积分",
         "bonusIncluded": "含 {{credits}} 赠送积分",
@@ -1333,11 +1333,11 @@
           "title": "为你推荐的来源",
           "whatsNew": "新功能"
         },
-        "subtitle": "Okou 为你挑出的待处理事项",
+        "subtitle": "Okou 为你挑选的待办事项",
         "title": "为你推荐"
       },
       "homeCard": {
-        "completeDescription": "有值得你花时间的事时，Okou 会把下一件带到这里。",
+        "completeDescription": "有新的推荐时，Okou 会在这里告诉你。",
         "completeTitle": "全部处理完了",
         "feedback": "建议操作",
         "reflection": "看看 Okou 眼中的你"
@@ -1348,13 +1348,13 @@
       "lessLikeThis": "少推荐这类内容",
       "lessRecorded": "会少推荐类似的建议",
       "messageSent": "消息已发送",
-      "openChat": "打开聊天",
+      "openChat": "打开对话",
       "reasonLabel": "补充原因（选填）",
       "saveReason": "保存",
       "sending": "正在发送…",
       "sendNew": "发送到新对话",
-      "sent": "已发送到新聊天",
-      "sentToChat": "已发送到该聊天",
+      "sent": "已发送到新对话",
+      "sentToChat": "已发送到该对话",
       "unavailable": "这条建议已不可用，建议列表已刷新。",
       "undoFeedback": "撤销",
       "viewSource": "查看来源",
@@ -1746,7 +1746,7 @@
       },
       "temporarilySwitchTo": "临时切换到",
       "thisChatOnly": "仅本次对话",
-      "ultrafastTemporary": "Ultrafast 不能设为默认。",
+      "ultrafastTemporary": "无法将极速模式设为默认模式。",
       "useForFutureChats": "以后的对话都用这个",
       "useSuggestion": "使用这条建议",
       "workflows": {
@@ -1956,7 +1956,7 @@
       "sourcePartsHeading_other": "从{{description}}引用了 {{count}} 段内容"
     },
     "fork": {
-      "action": "Fork",
+      "action": "新建分支",
       "description": "以选中内容创建新聊天",
       "from": "分支自「{{title}}」",
       "fromHere": "从这里分支",
@@ -2008,7 +2008,7 @@
             "notConnected": "未连接",
             "pickerFailed": "连接器加载失败。",
             "pickerLoading": "正在加载连接器…",
-            "title": "连接你常用的工具"
+            "title": "将常用工具连接到 {{assistantName}}"
           },
           "invite": {
             "confirm": "邀请同事",
@@ -2020,8 +2020,8 @@
           "slack": {
             "confirm": "添加到 Slack",
             "description": "把 {{assistantName}} 添加到团队的 Slack 工作区。",
-            "note": "同事可以直接在频道里用 @ 提问，不用先来找你。频道成员都能在同一条讨论串里看到回复。",
-            "title": "在 Slack 里协作"
+            "note": "同事可以直接在频道里提问，在同一条讨论串里查看回复。",
+            "title": "在 Slack 里和 {{assistantName}} 协作"
           },
           "workflow": {
             "description": "把常做的事保存为工作流，团队就能反复使用。比如，你可以设定每天早上自动整理邮件。",
@@ -2353,7 +2353,7 @@
         "minutes": "{{range}} 分钟"
       },
       "expandWorkHistory": "展开工作记录",
-      "fastModelName": "{{model}}快速模式",
+      "fastModelName": "{{model}} · 快速",
       "fastModeOff": "快速模式已关闭",
       "fastModeOn": "快速模式已开启",
       "fastModeWillBeOff": "快速模式将关闭",
@@ -2370,7 +2370,7 @@
       "thinking": {
         "default": "思考中…"
       },
-      "ultrafastModelName": "{{model}} · Ultrafast",
+      "ultrafastModelName": "{{model}} · 极速",
       "viewLogs": "查看运行日志",
       "workedFor": "共工作 {{duration}}",
       "workingFor": "已工作 {{duration}}"
@@ -2434,25 +2434,25 @@
     },
     "subscriptionReset": {
       "account": "{{provider}} · {{account}} · {{plan}}",
-      "alreadyRedeemed": "此重置请求已经兑换。",
+      "alreadyRedeemed": "这次重置请求已处理。",
       "confirm_other": "{{count}} 次重置",
-      "confirmation": "重置会消耗一次重置额度。只有点击重置才会提交请求。",
+      "confirmation": "重置用量会消耗 1 次重置额度。点击按钮后才会提交请求。",
       "confirmUnknown": "— 次重置",
       "credits_other": "剩余重置次数：{{count}}",
       "creditsUnknown": "剩余重置次数：未知",
       "error": "无法确认重置结果。",
-      "expiresAt": "重置次数到期：{{time}}",
+      "expiresAt": "重置额度将于 {{time}} 到期",
       "loadFailed": "无法读取订阅用量。",
       "loading": "正在读取订阅…",
       "noCredit": "没有可用的重置次数。",
-      "nothingToReset": "没有需要重置的已耗尽用量窗口。",
+      "nothingToReset": "用量还没达到上限，暂时无需重置。",
       "reconnect": "请在「设置 > 模型」中重新连接此订阅。",
       "reset": "用量已成功重置。",
       "resetting": "正在重置…",
-      "title": "Reset card",
+      "title": "重置订阅用量",
       "unavailable": "当前工作区无法访问此订阅。",
       "unknown": "未知",
-      "unsupported": "不支持手动重置；用量将自然恢复。"
+      "unsupported": "可用额度会自动恢复，不支持手动重置。"
     },
     "taskChips": {
       "colorPlay": "随心换色",
@@ -2590,7 +2590,7 @@
         "preferredCharts": "首选图表",
         "recommendedForData": "匹配你的数据",
         "recommendedFrom": "根据 {{filename}} 推荐",
-        "searchCharts": "搜索 62 种图表类型",
+        "searchCharts": "搜索图表",
         "selectedCount_one": "已选 {{count}} 项",
         "selectedCount_other": "已选 {{count}} 项",
         "summary": "{{output}} · 方式 {{methodCount}} · 图表 {{chartCount}}",
@@ -2609,7 +2609,7 @@
             "description": "给收到的邮件分类，并准备好回复草稿供你确认。",
             "prompt": "帮我按紧急程度整理 Gmail 里收到的邮件，并为需要回复的邮件准备草稿。回复由我自己确认后发送。开启之前，帮我确定收件箱范围和分类规则。",
             "templateTitle": "整理 Gmail 并起草回复",
-            "title": "让重要邮件不卡住"
+            "title": "优先处理重要邮件"
           },
           "invoices": {
             "description": "把打了标签的发票邮件归档到 Drive，并留下清晰记录。",
@@ -2620,8 +2620,8 @@
           "meetings": {
             "description": "提前了解你要见的人、他们的背景，以及该问什么。",
             "prompt": "帮我为接下来的外部会议做准备。调研我要见的人和公司，附上来源链接，并给出有价值的交流话题。帮我选择要包含的日历和会议，以及每份简报的发送时间。",
-            "templateTitle": "调研你的日历会议",
-            "title": "带着准备走进会议"
+            "templateTitle": "为日历中的会议做准备",
+            "title": "准备外部会议"
           },
           "metrics": {
             "description": "访客、注册和激活，汇成每天一份好读的快照。",
@@ -2641,14 +2641,14 @@
           },
           "reply": {
             "description": "盯住一个对话，回复一到就告诉你要点和下一步。",
-            "prompt": "帮我盯住一个 Gmail 对话，等我在等的那个人回复。每有一封新回复就提醒我一次，总结要点和下一步，必要时准备一封跟进草稿。回复由我自己发送。帮我选择要盯的对话，以及提醒的接收位置。",
-            "title": "不错过你在等的那封回复"
+            "prompt": "请跟踪 Gmail 中的一个邮件会话。指定联系人每次发来新回复时，只提醒我一次，概括要点和下一步行动。需要跟进时，请准备一份草稿，由我自己发送。先和我确认要跟踪哪个会话，以及在哪里接收提醒。",
+            "title": "新回复到达时提醒我"
           },
           "weekly": {
             "description": "已完成的工作、待定的决定，以及下周的优先事项。",
-            "prompt": "帮我生成每周工作小结，包含完成的成果、待定的决定、跟进事项和接下来的承诺。使用我选择的工作数据源，整理成简洁的 Slack 更新。帮我选择数据源、每周发送时间和接收位置。",
+            "prompt": "请根据我选定的工作资料，整理一份简短的 Slack 周报，列出本周成果、待定事项、需要跟进的工作和接下来的安排。先和我确认资料来源、每周发送的时间和接收位置。",
             "templateTitle": "个人周报",
-            "title": "清清爽爽收尾一周"
+            "title": "回顾本周工作"
           }
         }
       }
@@ -3017,8 +3017,7 @@
       "connected": "已连接",
       "disconnectAccount": "断开账号连接",
       "disconnectDescription": "断开后，原先使用此账号的对话将改用默认账号（如有）。你在原平台上的账号不会被删除。",
-      "disconnectDescriptionWithCount": "断开后，原先使用此账号的 {{value}} 个对话将改用默认账号（如有）。你在原平台上的账号不会被删除。",
-      "disconnectDescriptionWithCount_other": "",
+      "disconnectDescriptionWithCount_other": "断开后，原先使用此账号的 {{count}} 个对话将改用默认账号（如有）。你在原平台上的账号不会被删除。",
       "disconnectTitle": "断开{{account}}的连接？",
       "fallbackByMethod": {
         "api": "API 密钥",
@@ -4710,7 +4709,7 @@
         "importedCopy": "已导入为 Okou 工作流。",
         "importedCount_other": "已导入 {{count}} 个 · 继续等待",
         "importedLabel": "已导入的技能",
-        "importedTitle": "你的工作流已就绪",
+        "importedTitle": "工作流已导入 Okou",
         "loadingResults": "正在加载已导入的技能…",
         "preparing": "正在打开导入会话…",
         "promptCopy": "它会读取你本机上的技能，并写入 Okou。",
@@ -5178,7 +5177,7 @@
     "bannerTitle": "如何使用远程访问"
   },
   "remoteControlSetup": {
-    "computerUse": "Computer use",
+    "computerUse": "电脑操作",
     "resourceUnavailable": "此配置已不可用，或你没有访问权限。"
   },
   "remoteDesktop": {
@@ -5321,7 +5320,7 @@
     "updating": "正在升级…",
     "usage": {
       "browser": "浏览器",
-      "computer": "Computer",
+      "computer": "电脑",
       "cpuLabel": "CPU",
       "cpuUsage": "CPU 使用率",
       "direct": "直连",
@@ -5676,7 +5675,7 @@
         "pro": "Pro",
         "speed": "速度",
         "standard": "标准",
-        "ultrafast": "Ultrafast",
+        "ultrafast": "极速",
         "ultrafastUsage": "会消耗更多 Codex 额度。"
       },
       "reset": {
