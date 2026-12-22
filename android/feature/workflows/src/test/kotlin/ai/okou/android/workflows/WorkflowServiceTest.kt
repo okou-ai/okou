@@ -398,7 +398,7 @@ class WorkflowServiceTest {
             Json.encodeToJsonElement(RuleFields(fields).createRequest()),
         )
         assertTrue(
-            fields.sameSchedule(
+            fields.matchesDraft(
                 fields.copy(
                     timezone = "Europe/Paris",
                     interval = "120",
