@@ -80,13 +80,13 @@ final class ComputerDesktopInput {
   @ObservationIgnored private var sending: Task<Void, Never>?
   private var closed = false
   @ObservationIgnored private var dragging = false
-  @ObservationIgnored private var previousTouch: CGPoint?
   private(set) var modifiers: [DesktopModifier: DesktopModifier.Hold] = [:]
   @ObservationIgnored private var lastTap: (key: DesktopModifier, time: ContinuousClock.Instant)?
   @ObservationIgnored private var held: [DesktopModifier] = []
   @ObservationIgnored private var remainder = CGSize.zero
   private(set) var controlling: Bool
   @ObservationIgnored private(set) var position = CGPoint(x: 0.5, y: 0.5)
+  @ObservationIgnored private var previousTouch: CGPoint?
 
   init(
     format: DesktopFormat, watching: Bool,
