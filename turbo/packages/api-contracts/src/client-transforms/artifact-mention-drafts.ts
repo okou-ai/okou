@@ -14,7 +14,7 @@ export const chatThreadDraftArtifactTransforms = nativeArtifactTransforms(
   },
 );
 
-// Builds with the same marketing version can have different editors. Keep
+// Builds with the same X-Client-Version can have different editors. Keep
 // projecting for older readers until #53163 retires the compatibility path.
 // This opt-in does not apply to legacy drafts or signed feed suggestions.
 const structuredArtifacts = { header: "X-Okou-Draft-Artifacts", value: "1" };
