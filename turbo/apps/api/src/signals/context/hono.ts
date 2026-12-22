@@ -3,6 +3,20 @@ import { uuid } from "zod";
 import type { AppRoute } from "@okouai/api-contracts/contracts/trpc-contract";
 import { command, computed, state } from "ccstate";
 import type { Context } from "hono";
+import { inferArtifactFormat } from "../../lib/mimetype";
+import type { AuthContext } from "../../types/auth";
+
+declare module "hono" {
+  interface ContextVariableMap {
+    artifactUpload?: {
+      readonly user_id: string;
+      readonly org_id: string;
+      readonly run_id: string;
+      readonly artifact_id: string;
+      readonly artifact_format: string;
+    };
+  }
+}
 
 export interface RequestBodyPolicy {
   readonly maxBytes: number;
@@ -13,6 +27,26 @@ const innerRequestBodyPolicy$ = state<RequestBodyPolicy | undefined>(undefined);
 const innerHonoContext$ = state<Context>({} as Context);
 const innerRoute$ = state<AppRoute | null>(null);
 const innerApiStartTime$ = state<number | null>(null);
+
+export const setArtifactUploadLog$ = command(
+  (
+    { get },
+    auth: AuthContext,
+    createdArtifactId: string | undefined,
+    file: { readonly filename: string; readonly contentType: string },
+  ) => {
+    if (!createdArtifactId || auth.tokenType !== "agent" || !auth.orgId) {
+      return;
+    }
+    get(innerHonoContext$).set("artifactUpload", {
+      user_id: auth.userId,
+      org_id: auth.orgId,
+      run_id: auth.runId,
+      artifact_id: createdArtifactId,
+      artifact_format: inferArtifactFormat(file.filename, file.contentType),
+    });
+  },
+);
 
 export const initHono$ = command(
   (

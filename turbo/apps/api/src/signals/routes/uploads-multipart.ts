@@ -6,6 +6,7 @@ import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import { badRequestMessage, notFound } from "../../lib/error";
 import { authContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
+import { setArtifactUploadLog$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
 import {
   abortMultipartS3Upload,
@@ -76,7 +77,7 @@ const completeMultipartInner$ = command(
     }
 
     if (completed.isPrivate) {
-      await set(
+      const createdArtifactId = await set(
         completePrivateArtifact$,
         {
           id,
@@ -91,6 +92,8 @@ const completeMultipartInner$ = command(
         },
         signal,
       );
+      signal.throwIfAborted();
+      set(setArtifactUploadLog$, auth, createdArtifactId, completed);
     } else {
       await set(
         registerLegacyArtifactFile$,

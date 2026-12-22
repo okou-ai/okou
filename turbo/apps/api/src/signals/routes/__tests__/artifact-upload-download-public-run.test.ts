@@ -231,7 +231,7 @@ test(
 );
 
 test(
-  "uploads-complete-001 puts a Run’s finished Markdown file in the owner’s catalog",
+  "uploads-complete-001 keeps a Run’s Markdown and PDF as separate catalog entries on replay",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const { actor, execution } = await paidScene();
@@ -260,7 +260,25 @@ test(
       [200],
     );
     expect(completed.body).toMatchObject({ url: staged.url, contentType });
+    const pdf = await prepare({ headers: bearer(token), body: pdfRequest });
+    await store(pdf, pdfContents);
+    await accept(
+      uploads.complete({ headers: bearer(token), body: { id: pdf.id } }),
+      [200],
+    );
+    const replay = await accept(
+      uploads.complete({ headers: bearer(token), body: { id: staged.id } }),
+      [200],
+    );
+    expect(replay.body).toStrictEqual(completed.body);
     const catalog = await chat.listArtifactCatalog(actor, { kind: "file" });
+    expect(
+      catalog.artifacts
+        .map((entry) => {
+          return entry.title;
+        })
+        .sort(),
+    ).toStrictEqual([filename, pdfRequest.filename]);
     const item = catalog.artifacts.find((entry) => {
       return entry.title === filename;
     });

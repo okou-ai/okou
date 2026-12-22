@@ -71,7 +71,6 @@ import {
   canonicalOkouArtifactCatalogUrl,
 } from "../../lib/file-url";
 import { hostedLinkOrigin } from "../../lib/link-layout";
-import { inferArtifactFormat } from "../../lib/mimetype";
 import {
   nullableDriverValueDecoder,
   pgBooleanDecoder,
@@ -85,10 +84,9 @@ import {
   sharedThreadArtifactAuthorUserId,
   sharedThreadArtifactLogicalKey,
 } from "../../lib/shared-thread-artifact";
-import { getDatasetName, ingestToAxiom } from "../external/axiom";
 import { db$, writeDb$, type ReadonlyDb } from "../external/db";
 import { publishMemberSignal$ } from "../external/realtime";
-import { safeJsonParse, safeSync, safeUrlParse } from "../utils";
+import { safeJsonParse, safeUrlParse } from "../utils";
 import { inferMimetype } from "./chat-event-shared.service";
 import { artifactReferenceRecord$ } from "./artifact-reference.service";
 import { probeLegacyArtifactSharePolicy$ } from "./artifact-share-probe.service";
@@ -338,35 +336,6 @@ const ARTIFACT_UPSERT_RETURNING = {
   chatThreadId: artifacts.chatThreadId,
 } as const;
 
-// One run may publish several formats. Count distinct (run_id, artifact_id)
-// so retries of the same catalog write don't inflate artifact counts.
-function recordArtifactFormat(
-  identity: {
-    readonly runId?: string | null;
-    readonly userId: string;
-    readonly orgId: string;
-  },
-  artifactId: string,
-  format: string,
-): void {
-  if (!identity.runId) {
-    return;
-  }
-  safeSync(() => {
-    return ingestToAxiom(getDatasetName("web-logs"), [
-      {
-        _time: nowDate().toISOString(),
-        type: "artifact_published",
-        run_id: identity.runId,
-        user_id: identity.userId,
-        org_id: identity.orgId,
-        artifact_id: artifactId,
-        artifact_format: format,
-      },
-    ]);
-  });
-}
-
 function isSharedCatalogRow(
   row: { readonly orgId: string; readonly authorUserId: string },
   viewer: { readonly orgId: string; readonly userId: string },
@@ -409,7 +378,7 @@ export const notifyArtifactCatalogChanged$ = command(
   },
 );
 
-/** Synchronously register or update a file deliverable in `artifacts`. */
+/** Return the new catalog ID only for the first publication, including concurrent completions. */
 export const upsertFileArtifact$ = command(
   async (
     { set },
@@ -425,7 +394,7 @@ export const upsertFileArtifact$ = command(
       readonly createdAt?: Date;
     },
     signal: AbortSignal,
-  ): Promise<void> => {
+  ): Promise<string | undefined> => {
     const ownership = await set(
       resolveAuthorAndThread$,
       {
@@ -481,6 +450,7 @@ export const upsertFileArtifact$ = command(
       .onConflictDoNothing()
       .returning(ARTIFACT_UPSERT_RETURNING);
     signal.throwIfAborted();
+    const createdArtifactId = row?.id;
     if (!row) {
       [row] = await db
         .update(artifacts)
@@ -499,13 +469,9 @@ export const upsertFileArtifact$ = command(
         throw new Error("File artifact conflict did not match a catalog row");
       }
     }
-    recordArtifactFormat(
-      args,
-      row.id,
-      inferArtifactFormat(args.filename, args.contentType),
-    );
     await set(notifyArtifactCatalogChanged$, { ...row, orgId: args.orgId });
     signal.throwIfAborted();
+    return createdArtifactId;
   },
 );
 
@@ -594,7 +560,6 @@ export const upsertGeneratedImageArtifact$ = command(
     if (!row) {
       throw new Error("Generated image artifact upsert returned no row");
     }
-    recordArtifactFormat(args, row.id, inferArtifactFormat(args.filename));
     await set(notifyArtifactCatalogChanged$, { ...row, orgId: args.orgId });
     signal.throwIfAborted();
   },
@@ -731,7 +696,6 @@ export const upsertHostedSiteArtifact$ = command(
     if (!saved) {
       throw new Error("Hosted site artifact upsert returned no row");
     }
-    recordArtifactFormat(args, saved.id, "html");
     await set(notifyArtifactCatalogChanged$, { ...saved, orgId: args.orgId });
     signal.throwIfAborted();
   },
