@@ -5206,6 +5206,7 @@
     "agentAccess": "エージェントの権限",
     "allowDuration": "{{duration}} 許可",
     "alwaysAllowed": "常に許可",
+    "androidPhone": "Android スマートフォン",
     "applyProfiles": "選択を適用",
     "approval": "リモートデバイスへのアクセス",
     "approvalReason": "アクセスの理由",

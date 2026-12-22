@@ -5232,6 +5232,7 @@
     "agentAccess": "Agent permissions",
     "allowDuration": "Allow for {{duration}}",
     "alwaysAllowed": "Always allowed",
+    "androidPhone": "Android phone",
     "applyProfiles": "Apply selection",
     "approval": "Remote device access",
     "approvalReason": "Reason for access",

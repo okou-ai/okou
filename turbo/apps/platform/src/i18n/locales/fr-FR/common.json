@@ -5286,6 +5286,7 @@
     "agentAccess": "Autorisations de l’agent",
     "allowDuration": "Autoriser {{duration}}",
     "alwaysAllowed": "Toujours autorisé",
+    "androidPhone": "Téléphone Android",
     "applyProfiles": "Appliquer la sélection",
     "approval": "Accès à un appareil distant",
     "approvalReason": "Motif de la demande",

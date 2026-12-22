@@ -93,7 +93,7 @@ test("phones count toward the limit without offering computer actions", async ()
   await setupPage({ context, path: "/computers" });
   await screen.findByText("2 of 2 registered");
   expect(screen.getByText("Pixel")).toBeVisible();
-  expect(screen.getByText("Android")).toBeVisible();
+  expect(screen.getByText("Android phone")).toBeVisible();
   await expect(findFastControl("link", /Work Mac/)).resolves.toBeVisible();
   expect(queryFastControl("link", /Pixel/)).toBeNull();
   expect(

@@ -5206,6 +5206,7 @@
     "agentAccess": "Agent 访问权限",
     "allowDuration": "允许 {{duration}}",
     "alwaysAllowed": "始终允许",
+    "androidPhone": "Android 手机",
     "applyProfiles": "应用选择",
     "approval": "远程设备访问",
     "approvalReason": "访问原因",
