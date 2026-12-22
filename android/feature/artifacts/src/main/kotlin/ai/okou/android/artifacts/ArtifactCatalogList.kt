@@ -9,10 +9,11 @@ import ai.okou.android.LaunchedWhileInteractive
 import ai.okou.android.LocalCalendarDay
 import ai.okou.android.OkouActionButton
 import ai.okou.android.OkouActionTreatment
+import ai.okou.android.OkouSegmentedItem
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceMenuItem
 import ai.okou.android.WorkspaceSearchGroupHeading
-import ai.okou.android.WorkspaceToolDirectoryRow
+import ai.okou.android.WorkspaceToolDirectoryMedia
 import ai.okou.android.WorkspaceToolDirectoryRowSkeleton
 import ai.okou.android.WorkspaceToolDirectorySkeletonLine
 import ai.okou.android.WorkspaceToolFilterButton
@@ -24,11 +25,13 @@ import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
 import ai.okou.android.retainSearchResultsWhileComposing
+import ai.okou.android.showFeedbackFailure
 import ai.okou.android.workspaceHubListBottomPadding
 import ai.okou.android.workspaceSearchEmptyBottomPadding
 import android.graphics.Bitmap
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -44,6 +47,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
@@ -55,6 +59,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +73,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlinx.coroutines.launch
 
 private data class ArtifactCatalogListState(
     val page: ArtifactPage?,
@@ -123,6 +129,8 @@ fun ArtifactCatalogBody(
     startupRecovery: (@Composable () -> Unit)? = null,
 ) {
     val filter = query.filter
+    val feedbackScope = rememberCoroutineScope()
+    val favoriteFailure = stringResource(R.string.artifact_favorite_failed)
     val returnRequest = returnFocus.pending
     val current = state.takeIf { it.query == query }
     val listState = ArtifactCatalogListState(current?.page, current?.failedRead, current?.reading)
@@ -139,7 +147,7 @@ fun ArtifactCatalogBody(
     val localDates = rememberLocalActivityDates()
     val groups =
         remember(page, localDates) {
-            localDates.groupByDay(page?.items.orEmpty()) { checkNotNull(it.createdAt) }
+            localDates.groupByDay(page?.items.orEmpty()) { it.listedAt }
         }
     val rowFocus = remember { FocusRequester() }
     val returnRow = returnRequest?.let { request ->
@@ -221,7 +229,7 @@ fun ArtifactCatalogBody(
                         ArtifactEmpty(
                             viewport,
                             hasKeyword = query.keyword.isNotBlank(),
-                            filtered = filter != ArtifactFilter.All,
+                            filter = filter,
                             onClear = onClearQuery,
                             onShowAll = {
                                 onFilter(ArtifactFilter.All)
@@ -263,11 +271,16 @@ fun ArtifactCatalogBody(
                             )
                         ArtifactRow(
                             item = item,
-                            date = localDates.clockTime(checkNotNull(item.createdAt)),
+                            date = localDates.clockTime(item.listedAt),
                             selected = item.id == selectedId,
                             model = model,
                             segmented = SegmentedRowPosition(rowIndex, segmentCount),
                             modifier = focusModifier,
+                            onFavoriteFailure = {
+                                feedbackScope.launch {
+                                    refreshSnackbar.showFeedbackFailure(favoriteFailure)
+                                }
+                            },
                         ) {
                             val visit =
                                 groups.values
@@ -340,24 +353,72 @@ fun rememberArtifactCatalogSkeleton(
 }
 
 @Composable
-private fun ArtifactRow(
+internal fun ArtifactRow(
     item: ArtifactItem,
     date: String,
     selected: Boolean,
     model: ArtifactCatalogModel?,
     segmented: SegmentedRowPosition,
     modifier: Modifier,
+    onFavoriteFailure: () -> Unit,
     onClick: () -> Unit,
 ) {
-    WorkspaceToolDirectoryRow(
-        title = item.title,
-        selected = selected,
-        onClick = onClick,
-        modifier = modifier.testTag("artifact_row"),
-        segmented = segmented,
-        leading = { ArtifactThumbnail(item, model) },
-    ) {
-        Text(stringResource(UiR.string.okou_metadata, stringResource(item.kind.label()), date))
+    val unavailable = item.kind == ArtifactKind.Unavailable
+    val media: @Composable () -> Unit = {
+        Box {
+            WorkspaceToolDirectoryMedia { ArtifactThumbnail(item, model) }
+            if (model?.actions?.favorite(item) == true) {
+                Icon(
+                    painterResource(R.drawable.okou_ic_star),
+                    stringResource(R.string.artifact_favorites),
+                    Modifier.align(Alignment.BottomEnd)
+                        .background(MaterialTheme.colorScheme.primary, CircleShape)
+                        .size(18.dp)
+                        .padding(2.dp),
+                    tint = MaterialTheme.colorScheme.onPrimary,
+                )
+            }
+        }
+    }
+    val menu: @Composable () -> Unit = {
+        if (model != null) {
+            ViewerOverflowMenu(
+                label = R.string.artifact_actions,
+                overflowActions =
+                    artifactMenuActions(model, item, onFavoriteFailure = onFavoriteFailure),
+            )
+        }
+    }
+    if (unavailable) {
+        OkouSegmentedItem(
+            position = segmented,
+            modifier = modifier.testTag("artifact_row"),
+            leadingContent = media,
+            supportingContent = { Text(date) },
+            trailingContent = menu,
+        ) {
+            Text(stringResource(R.string.artifact_unavailable))
+        }
+    } else {
+        OkouSegmentedItem(
+            position = segmented,
+            selected = selected,
+            onClick = onClick,
+            modifier = modifier.testTag("artifact_row"),
+            leadingContent = media,
+            supportingContent = {
+                Text(
+                    stringResource(
+                        UiR.string.okou_metadata,
+                        stringResource(item.kind.label()),
+                        date,
+                    ),
+                )
+            },
+            trailingContent = menu,
+        ) {
+            Text(item.title)
+        }
     }
 }
 
@@ -444,13 +505,15 @@ fun ArtifactRowPlaceholder(
 private fun ArtifactEmpty(
     viewportHeight: Dp,
     hasKeyword: Boolean,
-    filtered: Boolean,
+    filter: ArtifactFilter,
     onClear: () -> Unit,
     onShowAll: () -> Unit,
 ) {
+    val filtered = filter != ArtifactFilter.All
     val label =
         when {
             hasKeyword -> R.string.artifact_no_matches
+            filter == ArtifactFilter.Favorites -> R.string.artifact_favorites_empty
             filtered -> R.string.artifact_empty_type
             else -> R.string.artifact_empty
         }
@@ -526,6 +589,7 @@ fun ArtifactReadNotice(@StringRes label: Int, modifier: Modifier = Modifier) {
 fun ArtifactFilter.label(): Int =
     when (this) {
         ArtifactFilter.All -> UiR.string.chat_search_all
+        ArtifactFilter.Favorites -> R.string.artifact_favorites
         ArtifactFilter.Files -> R.string.artifact_filter_files
         ArtifactFilter.Websites -> R.string.artifact_filter_sites
         ArtifactFilter.Images -> R.string.artifact_filter_images
@@ -546,6 +610,7 @@ fun ArtifactKind.label(): Int =
         ArtifactKind.Audio -> R.string.artifact_audio
         ArtifactKind.Avatar -> MediaR.string.artifact_avatar
         ArtifactKind.SharedConversation -> R.string.artifact_shared_chat
+        ArtifactKind.Unavailable -> R.string.artifact_unavailable
     }
 
 fun ArtifactKind.icon(): Int =
@@ -561,5 +626,6 @@ fun ArtifactKind.icon(): Int =
         ArtifactKind.Video,
         ArtifactKind.Avatar -> MediaR.drawable.okou_ic_videocam
         ArtifactKind.SharedConversation -> UiR.drawable.okou_ic_chat
+        ArtifactKind.Unavailable -> UiR.drawable.okou_ic_block
         ArtifactKind.Audio -> UiR.drawable.okou_ic_audio_file
     }

@@ -96,7 +96,12 @@ import { usageRecordContract } from "../contracts/usage-record";
 import { usageMembersContract } from "../contracts/usage";
 import { artifactAccessContract } from "../contracts/artifact-access";
 import { sharedThreadVisibilityContract } from "../contracts/shared-thread-visibility";
-import { artifactCatalogContract } from "../contracts/artifact-catalog";
+import {
+  artifactCatalogContract,
+  artifactDetailSchema,
+  artifactSummarySchema,
+} from "../contracts/artifact-catalog";
+import { artifactFavoritesContract } from "../contracts/artifact-favorites";
 import { chatRelationsContract } from "../contracts/chat-relations";
 import { artifactDownloadsContract } from "../contracts/artifact-downloads";
 import { artifactReferencesContract } from "../contracts/artifact-references";
@@ -666,6 +671,49 @@ export const kotlinRouteBindings: readonly KotlinRouteBinding[] = [
     name: "artifactDetail",
     response: "ArtifactDetail",
     route: artifactCatalogContract.get,
+  },
+  {
+    domain: "artifacts",
+    name: "deleteArtifact",
+    response: "ArtifactDeleted",
+    route: artifactCatalogContract.delete,
+  },
+  {
+    domain: "artifacts",
+    name: "artifactFavorites",
+    response: "ArtifactFavorites",
+    route: artifactFavoritesContract.list,
+  },
+  {
+    domain: "artifacts",
+    name: "artifactFavoriteStatus",
+    response: "ArtifactFavoriteStatus",
+    route: artifactFavoritesContract.status,
+  },
+  {
+    domain: "artifacts",
+    name: "resolveArtifactFavorite",
+    response: "ArtifactFavoriteResolution",
+    route: artifactFavoritesContract.resolve,
+  },
+  {
+    domain: "artifacts",
+    name: "favoriteArtifact",
+    response: "ArtifactFavorited",
+    request: "ArtifactFavoriteRequest",
+    route: artifactFavoritesContract.create,
+  },
+  {
+    domain: "artifacts",
+    name: "unfavoriteArtifact",
+    response: "ArtifactUnfavorited",
+    route: artifactFavoritesContract.remove,
+  },
+  {
+    domain: "artifacts",
+    name: "favoriteArtifactDetail",
+    response: "FavoriteArtifactDetail",
+    route: artifactFavoritesContract.get,
   },
   {
     domain: "artifacts",
@@ -1846,6 +1894,26 @@ const modelPreferenceReadSchema = v2ModelPreferenceSchema
     selectedExpandedImageModel: string().nullish(),
   });
 
+// Project the favorite detail intersection onto the three preview resource shapes.
+const [
+  fileDetail,
+  imageDetail,
+  avatarDetail,
+  siteDetail,
+  deckDetail,
+  threadDetail,
+] = artifactDetailSchema.options;
+const favoriteDetailBase = fileDetail
+  .pick({
+    id: true,
+    title: true,
+    createdAt: true,
+    updatedAt: true,
+    thumbnail: true,
+    sourceChatThreadId: true,
+  })
+  .extend({ isOwner: boolean() });
+
 export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   ...accountAuthTypes,
   ...customConnectorTypeBindings,
@@ -2111,6 +2179,13 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
   ).values(),
   {
     domain: "artifacts",
+    name: "ArtifactCatalogArtifactsItem",
+    schema: artifactSummarySchema,
+    direction: "output",
+    reusableOutput: true,
+  },
+  {
+    domain: "artifacts",
     name: "ArtifactCatalog",
     schema: artifactCatalogContract.list.responses[200],
     direction: "output",
@@ -2119,6 +2194,73 @@ export const kotlinTypeBindings: readonly KotlinTypeBinding[] = [
     domain: "artifacts",
     name: "ArtifactDetail",
     schema: artifactCatalogContract.get.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "artifacts",
+    name: "ArtifactDeleted",
+    schema: artifactCatalogContract.delete.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "artifacts",
+    name: "ArtifactFavorites",
+    schema: artifactFavoritesContract.list.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "artifacts",
+    name: "ArtifactFavoriteStatus",
+    schema: artifactFavoritesContract.status.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "artifacts",
+    name: "ArtifactFavoriteResolution",
+    schema: artifactFavoritesContract.resolve.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "artifacts",
+    name: "ArtifactFavoriteRequest",
+    schema: artifactFavoritesContract.create.body,
+    direction: "input",
+  },
+  {
+    domain: "artifacts",
+    name: "ArtifactFavorited",
+    schema: artifactFavoritesContract.create.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "artifacts",
+    name: "ArtifactUnfavorited",
+    schema: artifactFavoritesContract.remove.responses[200],
+    direction: "output",
+  },
+  {
+    domain: "artifacts",
+    name: "FavoriteArtifactDetail",
+    schema: artifactFavoritesContract.get.responses[200],
+    readSchema: union([
+      favoriteDetailBase.extend({
+        kind: zEnum([
+          fileDetail.shape.kind.value,
+          imageDetail.shape.kind.value,
+          avatarDetail.shape.kind.value,
+        ]),
+        file: fileDetail.shape.file,
+      }),
+      favoriteDetailBase.extend({
+        kind: zEnum([siteDetail.shape.kind.value, deckDetail.shape.kind.value]),
+        site: siteDetail.shape.site,
+      }),
+      favoriteDetailBase.extend({
+        kind: threadDetail.shape.kind,
+        sharedThreadId: threadDetail.shape.sharedThreadId,
+      }),
+    ]),
+    unionFields: ["id", "title", "createdAt", "updatedAt", "isOwner"],
     direction: "output",
   },
   {

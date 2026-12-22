@@ -34,6 +34,8 @@ interface ArtifactCatalogCache {
 
     suspend fun deleteArtifactCatalog(threadId: String? = null)
 
+    suspend fun invalidateArtifactCatalogs(ids: Set<String>)
+
     suspend fun loadRelatedResources(threadId: String): ConfirmedRelatedChats?
 
     suspend fun saveRelatedResources(threadId: String, data: ConfirmedRelatedChats?)
@@ -130,6 +132,23 @@ class ArtifactPreviewVisit(
     var entries by mutableStateOf(entries)
         private set
 
+    private val retired = mutableSetOf<String>()
+    internal var removals by mutableStateOf(0)
+        private set
+
+    internal fun retire(ids: Set<String>) {
+        retired.addAll(ids)
+        val selected = entries[selectedIndex].source
+        if (selected in ids) {
+            denyAccess()
+            return
+        }
+        if (entries.none { it.source in ids }) return
+        entries = entries.filterNot { it.source in ids }
+        selectedIndex = entries.indexOfFirst { it.source == selected }
+        removals++
+    }
+
     var nextCursor by mutableStateOf(cursor)
         private set
 
@@ -170,7 +189,13 @@ class ArtifactPreviewVisit(
     internal fun applyAppend() {
         val page = receivedPage ?: return
         val ids = entries.mapTo(mutableSetOf()) { it.source }
-        entries = entries + page.items.filter { ids.add(it.id) }.map(ArtifactItem::previewEntry)
+        entries =
+            entries +
+                page.items
+                    .filter {
+                        it.kind != ArtifactKind.Unavailable && it.id !in retired && ids.add(it.id)
+                    }
+                    .map(ArtifactItem::previewEntry)
         nextCursor = page.nextCursor
         receivedPage = null
         edge = ArtifactPreviewEdge.Idle
@@ -203,12 +228,13 @@ fun List<ArtifactItem>.artifactVisit(
     query: ArtifactQuery? = null,
     cursor: String? = null,
 ): ArtifactPreviewVisit? {
-    val start = indexOfFirst { it.id == selectedId }
+    val available = filterNot { it.kind == ArtifactKind.Unavailable }
+    val start = available.indexOfFirst { it.id == selectedId }
     return if (start < 0) null
     else {
         ArtifactPreviewVisit(
             query?.chatThreadId,
-            map(ArtifactItem::previewEntry),
+            available.map(ArtifactItem::previewEntry),
             start,
             query,
             cursor,

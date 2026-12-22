@@ -355,7 +355,7 @@ internal fun VoiceDrafts(
                                 input.convert(clip)
                             }
                         }
-                        VoiceButton(R.drawable.ic_delete, R.string.voice_delete, canEdit) {
+                        VoiceButton(UiR.drawable.okou_ic_delete, R.string.voice_delete, canEdit) {
                             model.removeAttachment(clip.key, source)
                             input?.error = 0
                         }

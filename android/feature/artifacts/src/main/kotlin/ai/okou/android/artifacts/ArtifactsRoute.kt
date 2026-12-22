@@ -74,7 +74,13 @@ fun ArtifactDetailPane(
     val gallery = model?.previewVisit?.takeIf { it.initialLink == selectedId }
 
     LaunchedWhenInteractive(model, selectedId, gallery) {
-        if (gallery == null) model?.select(selectedId)
+        if (gallery == null)
+            model
+                ?.previewStore
+                ?.select(
+                    selectedId,
+                    fromFavorites = page.catalogOpening?.query?.filter == ArtifactFilter.Favorites,
+                )
     }
 
     if (selectedId != null) {

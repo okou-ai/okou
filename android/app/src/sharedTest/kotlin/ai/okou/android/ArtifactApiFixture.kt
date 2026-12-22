@@ -11,8 +11,11 @@ import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.RecordedRequest
@@ -173,6 +176,8 @@ internal class ArtifactApiFixture(
     }
     var pageSize = 40
     @Volatile var removedCatalogIds: Set<String> = emptySet()
+    @Volatile var favoriteIds: Set<String> = emptySet()
+    @Volatile var editorIds: Set<String> = emptySet()
     var downloadGranted = true
     val catalogQueries = CopyOnWriteArrayList<Pair<String?, String?>>()
     val catalogScopes = CopyOnWriteArrayList<Pair<String?, String?>>()
@@ -198,6 +203,37 @@ internal class ArtifactApiFixture(
         api.interceptCommand { request ->
             when (val path = checkNotNull(request.requestUrl).encodedPath) {
                 "/api/artifacts/catalog" -> page(request)
+                "/api/artifact-favorites/status" -> {
+                    val ids =
+                        checkNotNull(request.requestUrl?.queryParameter("artifactIds")).split(",")
+                    val statuses = buildJsonObject { ids.forEach { put(it, it in favoriteIds) } }
+                    jsonResponse("""{"favorites":$statuses}""")
+                }
+                "/api/artifact-favorites" -> {
+                    if (request.method == "POST") {
+                        val id =
+                            Json.parseToJsonElement(request.body.readUtf8())
+                                .jsonObject
+                                .getValue("artifactId")
+                                .jsonPrimitive
+                                .content
+                        favoriteIds = setOf(id) + favoriteIds
+                        jsonResponse("""{"artifactId":"$id","favorited":true}""")
+                    } else {
+                        val favorites = favoriteIds.map { id ->
+                            val item = allItems.first { it.id == id }
+                            buildJsonObject {
+                                put("artifactId", id)
+                                put("createdAt", checklist.date)
+                                put(
+                                    "artifact",
+                                    if (id in removedCatalogIds) JsonNull else wire(item),
+                                )
+                            }
+                        }
+                        jsonResponse("""{"favorites":${JsonArray(favorites)},"nextCursor":null}""")
+                    }
+                }
                 "/api/host/sites/fixture/preview" -> {
                     assertEquals("fixture.okou.app", request.requestUrl?.queryParameter("hostname"))
                     val grant =
@@ -249,7 +285,19 @@ internal class ArtifactApiFixture(
                 }
                 else -> {
                     val detail = allItems.firstOrNull { path == "/api/artifacts/catalog/${it.id}" }
+                    val favorite = allItems.firstOrNull {
+                        path == "/api/artifact-favorites/${it.id}"
+                    }
                     when {
+                        favorite != null && request.method == "DELETE" -> {
+                            favoriteIds = favoriteIds - favorite.id
+                            jsonResponse("""{"artifactId":"${favorite.id}","favorited":false}""")
+                        }
+                        favorite != null -> detail(favorite, favorite = true)
+                        detail != null && request.method == "DELETE" -> {
+                            removedCatalogIds = removedCatalogIds + detail.id
+                            jsonResponse("""{"deleted":true}""")
+                        }
                         detail != null -> detail(detail)
                         path == "/api/artifact-references/checklist1.md" ->
                             reference(checklist, "checklist", true)
@@ -345,6 +393,7 @@ internal class ArtifactApiFixture(
     }
 
     private fun wire(item: Item) = buildJsonObject {
+        if (item.id in editorIds) put("accessRole", "editor")
         put("id", item.id)
         put("title", item.title)
         put("kind", item.kind)
@@ -362,9 +411,10 @@ internal class ArtifactApiFixture(
         )
     }
 
-    private fun detail(item: Item) =
+    private fun detail(item: Item, favorite: Boolean = false) =
         jsonResponse(
             buildJsonObject {
+                if (favorite) put("isOwner", item.id !in editorIds)
                 wire(item).forEach { (name, value) -> put(name, value) }
                 if (
                     item == summary ||

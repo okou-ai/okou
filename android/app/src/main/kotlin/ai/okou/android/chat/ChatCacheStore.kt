@@ -496,6 +496,15 @@ internal constructor(
             }
         }
 
+        override suspend fun invalidateArtifactCatalogs(ids: Set<String>) {
+            withContext(dispatcher) {
+                persist(clear = {}, saved = {}) { dao ->
+                    ids.chunked(500).forEach { dao.invalidateArtifactCatalogs(key, it) }
+                    true
+                }
+            }
+        }
+
         override suspend fun deleteArtifactCatalog(threadId: String?) {
             withContext(dispatcher) {
                 persist(clear = {}, saved = {}) { dao ->

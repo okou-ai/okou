@@ -1659,6 +1659,7 @@ class SessionModel(
                     catalogChanges = chats.artifactCatalogChanges,
                     unavailableThreads = chats.history.unavailableThreads,
                     onCatalogDenied = onCatalogDenied,
+                    onArtifactsUnavailable = search::artifactsUnavailable,
                     authorized = { current(ticket, snapshot) },
                 ) {
                     workspaceFailure(ticket, snapshot, it)
@@ -1671,6 +1672,7 @@ class SessionModel(
                 onCatalogRefreshed = search::catalogRefreshed,
                 sharedInlineImages = chatArtifacts.inlineImages,
                 sharedLinkEditors = chatArtifacts.linkEditors,
+                sharedActions = chatArtifacts.actions,
                 authorized = { current(ticket, snapshot) },
             ) {
                 workspaceFailure(ticket, snapshot, it)

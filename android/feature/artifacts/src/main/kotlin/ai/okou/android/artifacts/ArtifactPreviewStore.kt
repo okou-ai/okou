@@ -112,6 +112,9 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
     private val slots = listOf(rootSlot, overlaySlot)
 
     private var sourceReturnVisit: ArtifactPreviewVisit? = null
+    private var restoredFavorite: String? = null
+    internal var removedSelection by mutableStateOf<String?>(null)
+        private set
 
     private val failedLocalPdfs = mutableStateSetOf<String>()
     private val failedLocalFiles = mutableSetOf<String>()
@@ -297,6 +300,24 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         }
     }
 
+    internal fun evictArtifacts(ids: Set<String>) {
+        listOfNotNull(previewVisit, overlayPreviewVisit, sourceReturnVisit).forEach {
+            it.retire(ids)
+        }
+        val removed = linkedMapOf<String, PreviewRecord>()
+        evictMatching(activePreviews, removed) { key, _ -> key in ids }
+        evictMatching(previews, removed) { key, _ -> key in ids }
+        for (key in ids) {
+            previewJobs.remove(key)?.cancel()
+            if (isSelected(key)) removedSelection = key
+            slots.forEach { it.adjacentIds.remove(key) }
+            previewObservers.sync(key)
+        }
+        forgetEvictedMedia(removed.values)
+        invalidateDocuments(ids)
+        overlays.clear(ids)
+    }
+
     fun evictDenied() {
         previewVisit?.denyAccess()
         overlayPreviewVisit?.denyAccess()
@@ -320,8 +341,15 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         documentReturn = null
     }
 
-    fun select(id: String?, item: ArtifactItem? = null, sourceChatId: String? = null) =
+    fun select(
+        id: String?,
+        item: ArtifactItem? = null,
+        sourceChatId: String? = null,
+        fromFavorites: Boolean = false,
+    ) {
+        restoredFavorite = id.takeIf { fromFavorites }
         selectInSlot(rootSlot, id, item, sourceChatId)
+    }
 
     fun selectForVisit(
         visit: ArtifactPreviewVisit,
@@ -366,6 +394,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             overlays.clear()
         }
         val previousSelectedId = slot.switchSelection(id, sourceChatId, retainNeighbors)
+        if (removedSelection == previousSelectedId) removedSelection = null
         if (previousSelectedId != null && previousSelectedId != id) {
             deactivatedIds += previousSelectedId
         }
@@ -477,6 +506,8 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
         documentOverlay = null
         documentReturn = null
         previewVisit = visit
+        removedSelection = null
+        restoredFavorite = null
         syncedIds.forEach(previewObservers::sync)
     }
 
@@ -889,7 +920,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                         if (!catalog.isAuthorized()) return@retryArtifactOperation null
                         val file =
                             cached
-                                ?: service.info(id).let { info ->
+                                ?: readInfo(id).let { info ->
                                     if (!catalog.isAuthorized()) return@retryArtifactOperation null
                                     (info.resource as? ArtifactResource.File)?.let {
                                         (info.resolvedAccess ?: service.fileAccess(it, info.item))
@@ -994,7 +1025,7 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             (target as? PreviewTarget.MessageLink)?.artifact is MessageArtifact.PublishedFile
         var stage = ReadStage.Unverified
         return try {
-            val details = service.info(id)
+            val details = readInfo(id)
             if (!unverifiedTarget) stage = ReadStage.Detail
             if (
                 !catalog.isAuthorized() ||
@@ -1532,8 +1563,19 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
             siteUrl
         }
 
+    private suspend fun readInfo(id: String): ArtifactInfo {
+        val visit = previewVisit
+        return if (
+            restoredFavorite == id ||
+                (visit?.query?.filter == ArtifactFilter.Favorites &&
+                    visit.entries.any { it.source == id })
+        ) {
+            service.favoriteInfo(id)
+        } else service.info(id)
+    }
+
     private suspend fun resolvePreviewInfo(id: String): ArtifactInfo? {
-        val details = service.info(id)
+        val details = readInfo(id)
         if (failClosedIfUnavailable(id, details)) return null
         val site = details.resource as? ArtifactResource.Site
         val info =

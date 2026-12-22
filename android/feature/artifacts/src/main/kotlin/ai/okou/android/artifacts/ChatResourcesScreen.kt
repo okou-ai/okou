@@ -9,6 +9,7 @@ import ai.okou.android.LiveDestinationBackHandler
 import ai.okou.android.LocalDestinationInteractive
 import ai.okou.android.OkouNavDisplay
 import ai.okou.android.PaneReadAnnouncements
+import ai.okou.android.PaneReadNotice
 import ai.okou.android.SegmentedRowPosition
 import ai.okou.android.WorkspaceDetailTopBar
 import ai.okou.android.WorkspacePageDirection
@@ -18,6 +19,7 @@ import ai.okou.android.chat.ConversationLink
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.directoryReturnRowFocus
 import ai.okou.android.feature.artifacts.R
+import ai.okou.android.nextPaneFeedbackOrder
 import ai.okou.android.rememberContentReadSkeleton
 import ai.okou.android.rememberLocalActivityDates
 import ai.okou.android.restoreDirectoryFocus
@@ -332,6 +334,7 @@ private fun ChatResourcesList(
     }
     val result = state.page.takeIf { matchesQuery }
     val artifacts = result?.items.orEmpty()
+    var favoriteFailure by remember(model, query) { mutableStateOf<PaneReadNotice?>(null) }
     val reading = state.reading.takeIf { matchesQuery }
     val related = state.relatedChats.takeIf { matchesQuery }
     val workflows = state.workflows.takeIf { matchesQuery && workflowIds.isNotEmpty() }
@@ -608,16 +611,20 @@ private fun ChatResourcesList(
                                 } == true
                             },
                         )
-                    ChatResourceRow(
-                        item.title,
-                        stringResource(
-                            UiR.string.okou_metadata,
-                            stringResource(item.kind.label()),
-                            dates.timestamp(checkNotNull(item.createdAt)),
-                        ),
-                        item.kind.icon(),
-                        SegmentedRowPosition(index, artifactSegmentCount),
-                        focusModifier,
+                    ArtifactRow(
+                        item = item,
+                        date = dates.timestamp(item.listedAt),
+                        selected = false,
+                        model = model,
+                        segmented = SegmentedRowPosition(index, artifactSegmentCount),
+                        modifier = focusModifier,
+                        onFavoriteFailure = {
+                            favoriteFailure =
+                                PaneReadNotice(
+                                    nextPaneFeedbackOrder(),
+                                    R.string.artifact_favorite_failed,
+                                )
+                        },
                     ) {
                         recordOpeningRow(item.id)
                         val visit = artifacts.artifactVisit(item.id, query, result?.nextCursor)
@@ -803,6 +810,7 @@ private fun ChatResourcesList(
                 )
             }
             ResourcesRefreshFeedbackHost(
+                favoriteFailure = favoriteFailure,
                 artifactFailure = state.refreshFailure.takeIf { matchesQuery },
                 workflowFailure = workflows?.refreshFailure,
                 relatedFailure = related?.refreshFailure,

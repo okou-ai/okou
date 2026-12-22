@@ -5,6 +5,7 @@ import ai.okou.android.api.ApiTransport
 import ai.okou.android.api.FALLBACK_BINARY_MIME_TYPE
 import ai.okou.android.api.SignedTransferClient
 import ai.okou.android.api.SignedTransferHttpException
+import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItem
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant1
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2
 import ai.okou.android.api.generated.artifacts.ArtifactCatalogArtifactsItemVariant2Kind
@@ -19,12 +20,21 @@ import ai.okou.android.api.generated.artifacts.ArtifactDetailVariant4
 import ai.okou.android.api.generated.artifacts.ArtifactDetailVariant5
 import ai.okou.android.api.generated.artifacts.ArtifactDetailVariant6
 import ai.okou.android.api.generated.artifacts.ArtifactDownloadVariant1
+import ai.okou.android.api.generated.artifacts.ArtifactFavoriteRequestVariant1
+import ai.okou.android.api.generated.artifacts.ArtifactFavoritesQuery
 import ai.okou.android.api.generated.artifacts.ArtifactReference
 import ai.okou.android.api.generated.artifacts.ArtifactReferenceTargetKind
 import ai.okou.android.api.generated.artifacts.ArtifactsApi
+import ai.okou.android.api.generated.artifacts.FavoriteArtifactDetail
+import ai.okou.android.api.generated.artifacts.FavoriteArtifactDetailVariant1
+import ai.okou.android.api.generated.artifacts.FavoriteArtifactDetailVariant1Kind
+import ai.okou.android.api.generated.artifacts.FavoriteArtifactDetailVariant2
+import ai.okou.android.api.generated.artifacts.FavoriteArtifactDetailVariant2Kind
+import ai.okou.android.api.generated.artifacts.FavoriteArtifactDetailVariant3
 import ai.okou.android.api.generated.artifacts.ResolveArtifactReferenceQuery
 import ai.okou.android.api.generated.artifacts.artifactCatalog
 import ai.okou.android.api.generated.artifacts.artifactDetail
+import ai.okou.android.api.generated.artifacts.artifactFavorites
 import ai.okou.android.api.generated.artifacts.resolveArtifactReference
 import ai.okou.android.api.imageVersion
 import ai.okou.android.api.isTransientApiFailure
@@ -47,6 +57,7 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 enum class ArtifactFilter {
     All,
+    Favorites,
     Files,
     Websites,
     Images,
@@ -56,6 +67,7 @@ enum class ArtifactFilter {
 internal fun ArtifactFilter.toWireKind(): ArtifactCatalogQueryKind? =
     when (this) {
         ArtifactFilter.All -> null
+        ArtifactFilter.Favorites -> error("Favorites has its own collection")
         ArtifactFilter.Files -> ArtifactCatalogQueryKind.FILE
         ArtifactFilter.Websites -> ArtifactCatalogQueryKind.HOSTED_SITE
         ArtifactFilter.Images -> ArtifactCatalogQueryKind.IMAGE
@@ -75,7 +87,12 @@ data class ArtifactItem(
     val createdAt: Long?,
     val thumbnail: String? = null,
     val updatedAt: String? = null,
+    val isOwner: Boolean? = null,
+    val favoritedAt: Long? = null,
 ) {
+    val listedAt: Long
+        get() = checkNotNull(favoritedAt ?: createdAt)
+
     val catalogImageIdentity: String?
         get() = updatedAt?.let { "$id@$it" }
 }
@@ -352,6 +369,35 @@ class ArtifactService(
         cursor: String?,
         limit: Int = 40,
     ): ArtifactPage {
+        if (query.filter == ArtifactFilter.Favorites) {
+            val page =
+                transport.read(service) {
+                    artifactFavorites(
+                        it,
+                        ArtifactFavoritesQuery(
+                            limit = limit.toLong(),
+                            cursor = cursor,
+                            keyword = query.keyword.ifBlank { null },
+                        ),
+                    )
+                }
+            if (page.nextCursor != null && page.nextCursor == cursor) {
+                throw ApiFailure.IncompatibleResponse()
+            }
+            return withContext(Dispatchers.Default) {
+                ArtifactPage(
+                    page.favorites.map { favorite ->
+                        val saved = parseArtifactTimestamp(favorite.createdAt)
+                        val item = favorite.artifact?.toItem()
+                        if (item != null && item.id != favorite.artifactId)
+                            throw ApiFailure.IncompatibleResponse()
+                        item?.copy(favoritedAt = saved, isOwner = null)
+                            ?: unavailableFavorite(favorite.artifactId, saved)
+                    },
+                    page.nextCursor,
+                )
+            }
+        }
         val page =
             transport.read(service) {
                 artifactCatalog(
@@ -370,43 +416,39 @@ class ArtifactService(
         }
         return withContext(Dispatchers.Default) {
             ArtifactPage(
-                page.artifacts.map { item ->
-                    when (item) {
-                        is ArtifactCatalogArtifactsItemVariant1 ->
-                            ArtifactItem(
-                                item.id,
-                                item.title,
-                                ArtifactKind.SharedConversation,
-                                parseArtifactTimestamp(item.createdAt),
-                                item.thumbnail?.url,
-                                item.updatedAt,
-                            )
-                        is ArtifactCatalogArtifactsItemVariant2 ->
-                            ArtifactItem(
-                                item.id,
-                                item.title,
-                                when (item.kind) {
-                                    ArtifactCatalogArtifactsItemVariant2Kind.FILE ->
-                                        ArtifactKind.File
-                                    ArtifactCatalogArtifactsItemVariant2Kind.HOSTED_SITE ->
-                                        ArtifactKind.Website
-                                    ArtifactCatalogArtifactsItemVariant2Kind.IMAGE ->
-                                        ArtifactKind.Image
-                                    ArtifactCatalogArtifactsItemVariant2Kind.PRESENTATION ->
-                                        ArtifactKind.Presentation
-                                    ArtifactCatalogArtifactsItemVariant2Kind.AVATAR ->
-                                        ArtifactKind.Avatar
-                                },
-                                parseArtifactTimestamp(item.createdAt),
-                                item.thumbnail?.url,
-                                item.updatedAt,
-                            )
-                    }
-                },
+                page.artifacts.map { it.toItem() },
                 page.nextCursor,
             )
         }
     }
+
+    internal suspend fun favoriteStatus(ids: List<String>): Map<String, Boolean> =
+        transport.read(service) { artifactFavoriteStatus(it, ids.joinToString(",")) }.favorites
+
+    internal suspend fun resolveFavorite(url: String) =
+        transport.read(service) { resolveArtifactFavorite(it, url) }
+
+    internal suspend fun setFavorite(id: String, favorite: Boolean) {
+        val confirmed =
+            if (favorite) {
+                transport
+                    .write(service) { favoriteArtifact(it, ArtifactFavoriteRequestVariant1(id)) }
+                    .artifactId
+            } else {
+                transport.write(service) { unfavoriteArtifact(it, id) }.artifactId
+            }
+        if (confirmed != id) throw ApiFailure.IncompatibleResponse()
+    }
+
+    internal suspend fun delete(id: String) {
+        transport.write(service) { deleteArtifact(it, id) }
+    }
+
+    internal suspend fun favoriteInfo(id: String): ArtifactInfo =
+        transport
+            .read(service) { favoriteArtifactDetail(it, id) }
+            .also { if (it.id != id) throw ApiFailure.IncompatibleResponse() }
+            .toInfo(webOrigin)
 
     fun parseArtifact(id: String): MessageArtifact? = parseMessageArtifact(id, webOrigin, apiOrigin)
 
@@ -1391,7 +1433,129 @@ fun fileArtifactKind(contentType: String, filename: String): ArtifactKind {
     }
 }
 
+internal fun unavailableFavorite(id: String, saved: Long) =
+    ArtifactItem(id, "", ArtifactKind.Unavailable, null, favoritedAt = saved)
+
+private fun ArtifactCatalogArtifactsItem.toItem(): ArtifactItem =
+    when (this) {
+        is ArtifactCatalogArtifactsItemVariant1 ->
+            ArtifactItem(
+                id,
+                title,
+                ArtifactKind.SharedConversation,
+                parseArtifactTimestamp(createdAt),
+                thumbnail?.url,
+                updatedAt,
+                isOwner = accessRole == null,
+            )
+        is ArtifactCatalogArtifactsItemVariant2 ->
+            ArtifactItem(
+                id,
+                title,
+                when (kind) {
+                    ArtifactCatalogArtifactsItemVariant2Kind.FILE -> ArtifactKind.File
+                    ArtifactCatalogArtifactsItemVariant2Kind.HOSTED_SITE -> ArtifactKind.Website
+                    ArtifactCatalogArtifactsItemVariant2Kind.IMAGE -> ArtifactKind.Image
+                    ArtifactCatalogArtifactsItemVariant2Kind.PRESENTATION ->
+                        ArtifactKind.Presentation
+                    ArtifactCatalogArtifactsItemVariant2Kind.AVATAR -> ArtifactKind.Avatar
+                },
+                parseArtifactTimestamp(createdAt),
+                thumbnail?.url,
+                updatedAt,
+                isOwner = accessRole == null,
+            )
+    }
+
+private fun FavoriteArtifactDetail.toInfo(webOrigin: String): ArtifactInfo {
+    fun item(kind: ArtifactKind, thumbnail: String?) =
+        ArtifactItem(
+            id,
+            title,
+            kind,
+            parseArtifactTimestamp(createdAt),
+            thumbnail,
+            updatedAt,
+            isOwner,
+        )
+    return when (this) {
+        is FavoriteArtifactDetailVariant1 -> {
+            val kind =
+                when (kind) {
+                    FavoriteArtifactDetailVariant1Kind.FILE ->
+                        fileArtifactKind(file.contentType, file.filename)
+                    FavoriteArtifactDetailVariant1Kind.IMAGE -> ArtifactKind.Image
+                    FavoriteArtifactDetailVariant1Kind.AVATAR -> ArtifactKind.Avatar
+                }
+            ArtifactInfo(
+                item(kind, thumbnail?.url),
+                sourceChatThreadId,
+                ArtifactResource.File(
+                    file.url,
+                    file.filename,
+                    file.contentType,
+                    file.previewImageUrl,
+                    file.id,
+                    file.size.takeIf { it.isFinite() && it >= 0.0 }?.toLong(),
+                ),
+            )
+        }
+        is FavoriteArtifactDetailVariant2 -> {
+            val kind =
+                when (kind) {
+                    FavoriteArtifactDetailVariant2Kind.HOSTED_SITE -> ArtifactKind.Website
+                    FavoriteArtifactDetailVariant2Kind.PRESENTATION -> ArtifactKind.Presentation
+                }
+            siteInfo(
+                item(kind, thumbnail?.url),
+                sourceChatThreadId,
+                site.url,
+                site.id,
+                site.deploymentVersion,
+                webOrigin,
+            )
+        }
+        is FavoriteArtifactDetailVariant3 ->
+            ArtifactInfo(
+                item(ArtifactKind.SharedConversation, thumbnail?.url),
+                sourceChatThreadId,
+                ArtifactResource.Unsupported,
+                webOrigin.toHttpUrlOrNull()?.threadShareUrl(sharedThreadId),
+            )
+    }
+}
+
+private fun siteInfo(
+    item: ArtifactItem,
+    source: String?,
+    url: String,
+    siteId: String,
+    version: Double?,
+    webOrigin: String,
+): ArtifactInfo {
+    val canonical = parseHttpsUrl(url)
+    return ArtifactInfo(
+        item,
+        source,
+        canonical?.let { ArtifactResource.Site(it) } ?: ArtifactResource.Unsupported,
+        canonical?.takeUnless { isEditableHostedSiteUrl(it, webOrigin) },
+        linkSource =
+            canonical?.let {
+                ArtifactLinkSource.Website(it, siteId, version?.toInt(), artifactId = item.id)
+            },
+    )
+}
+
 private fun ArtifactDetail.toInfo(webOrigin: String): ArtifactInfo {
+    val owner =
+        when (this) {
+            is ArtifactDetailVariant1 -> accessRole == null
+            is ArtifactDetailVariant2 -> accessRole == null
+            is ArtifactDetailVariant3 -> accessRole == null
+            is ArtifactDetailVariant4 -> accessRole == null
+            is ArtifactDetailVariant5 -> accessRole == null
+            is ArtifactDetailVariant6 -> accessRole == null
+        }
     fun entry(
         id: String,
         title: String,
@@ -1400,7 +1564,6 @@ private fun ArtifactDetail.toInfo(webOrigin: String): ArtifactInfo {
         source: String?,
         resource: ArtifactResource,
         browser: HttpUrl? = null,
-        linkSource: ArtifactLinkSource? = null,
         thumbnail: String? = null,
         updated: String? = null,
     ) =
@@ -1412,40 +1575,12 @@ private fun ArtifactDetail.toInfo(webOrigin: String): ArtifactInfo {
                 parseArtifactTimestamp(created),
                 thumbnail,
                 updated,
+                isOwner = owner,
             ),
             source,
             resource,
             browser,
-            linkSource = linkSource,
         )
-
-    fun site(
-        id: String,
-        title: String,
-        kind: ArtifactKind,
-        created: String,
-        source: String?,
-        url: String,
-        siteId: String,
-        version: Double?,
-        thumbnail: String? = null,
-    ): ArtifactInfo {
-        val canonical = parseHttpsUrl(url)
-        val browser = canonical?.takeUnless { isEditableHostedSiteUrl(it, webOrigin) }
-        return entry(
-            id,
-            title,
-            kind,
-            created,
-            source,
-            canonical?.let { ArtifactResource.Site(it) } ?: ArtifactResource.Unsupported,
-            browser,
-            canonical?.let {
-                ArtifactLinkSource.Website(it, siteId, version?.toInt(), artifactId = id)
-            },
-            thumbnail,
-        )
-    }
 
     return when (this) {
         is ArtifactDetailVariant1 ->
@@ -1503,27 +1638,35 @@ private fun ArtifactDetail.toInfo(webOrigin: String): ArtifactInfo {
                 updated = updatedAt,
             )
         is ArtifactDetailVariant4 ->
-            site(
-                id,
-                title,
-                ArtifactKind.Website,
-                createdAt,
+            siteInfo(
+                ArtifactItem(
+                    id,
+                    title,
+                    ArtifactKind.Website,
+                    parseArtifactTimestamp(createdAt),
+                    thumbnail?.url,
+                    isOwner = owner,
+                ),
                 sourceChatThreadId,
                 site.url,
                 site.id,
                 site.deploymentVersion,
-                thumbnail?.url,
+                webOrigin,
             )
         is ArtifactDetailVariant5 ->
-            site(
-                id,
-                title,
-                ArtifactKind.Presentation,
-                createdAt,
+            siteInfo(
+                ArtifactItem(
+                    id,
+                    title,
+                    ArtifactKind.Presentation,
+                    parseArtifactTimestamp(createdAt),
+                    isOwner = owner,
+                ),
                 sourceChatThreadId,
                 site.url,
                 site.id,
                 site.deploymentVersion,
+                webOrigin,
             )
         is ArtifactDetailVariant6 ->
             entry(

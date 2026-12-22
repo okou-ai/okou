@@ -90,7 +90,8 @@ internal fun ArtifactPreviewPages(
 ) {
     val isStandalone = standalone != null
     // The preview slot can host another visit. Resume only this visit's settled page.
-    val pager = remember(visit) { PagerState(visit.selectedIndex) { visit.entries.size } }
+    val pager =
+        remember(visit, visit.removals) { PagerState(visit.selectedIndex) { visit.entries.size } }
     val settlement = rememberPagerSettlement(pager)
     val currentSettlement by rememberUpdatedState(settlement)
     val expanded = rememberImageViewerExpanded(overlay?.initiallyExpanded == true)
@@ -98,6 +99,10 @@ internal fun ArtifactPreviewPages(
     val paging = !settlement.isSettled
     val selectedEntry = visit.entries[settledPage]
     val selected = selectedEntry.source
+    if (isStandalone && model.previewStore.removedSelection == selected) {
+        LaunchedWhenInteractive(model, selected) { onBack() }
+        return
+    }
     val findPageKey = Triple(visit, settledPage, selected)
     val find = rememberPreviewFindController(pageKey = findPageKey, store = findStore)
     val restoreSourceFocus = page.restoreSourceArtifactId == selected
@@ -255,8 +260,29 @@ internal fun ArtifactPreviewPages(
     val toolbarShare = if (presentation) null else export.share
     val toolbarOpenWith = export.openWith
     val linkSource = current?.linkSource.takeUnless { currentUnavailable }
+    val actionItem =
+        current?.info?.item?.takeUnless {
+            currentUnavailable || selectedEntry.localFile != null || it.id != selected
+        }
+    val target = remember(model, selected) { parsePreviewTarget(selected, model::parseArtifact) }
+    val artifactActions =
+        if (
+            actionItem != null &&
+                (target is PreviewTarget.Artifact || target is PreviewTarget.MessageLink)
+        ) {
+            artifactMenuActions(
+                model,
+                actionItem,
+                link = (target as? PreviewTarget.MessageLink)?.artifact?.canonicalLink,
+            ) {
+                export.onLinkCopyFeedback(
+                    CopyFeedbackNotice(R.string.artifact_favorite_failed, isError = true),
+                )
+            }
+        } else ViewerOverflowActions.None
     val hasMediaActions =
-        toolbarSource != null ||
+        artifactActions.hasActions ||
+            toolbarSource != null ||
             toolbarOpenWith != null ||
             toolbarShare != null ||
             toolbarSave != null ||
@@ -307,6 +333,7 @@ internal fun ArtifactPreviewPages(
                                 onShare = toolbarShare,
                                 onSource = toolbarSource?.let { { openSource(it) } },
                                 links = links,
+                                artifactActions = artifactActions,
                                 restoreSourceFocus =
                                     restoreToolbarFocus || find.pendingRestoreTriggerFocus,
                                 onSourceFocusRestored = {

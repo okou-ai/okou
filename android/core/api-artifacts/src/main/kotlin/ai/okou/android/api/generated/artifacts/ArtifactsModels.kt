@@ -2,6 +2,7 @@
 // Regenerate: cd turbo && pnpm -F @okouai/api-contracts generate:kotlin
 package ai.okou.android.api.generated.artifacts
 
+import ai.okou.android.api.generated.CanonicalFalse
 import ai.okou.android.api.generated.CanonicalTrue
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
@@ -2166,6 +2167,252 @@ object ArtifactDetailSerializer : KSerializer<ArtifactDetail> {
 }
 
 @Serializable
+data class ArtifactDeleted(
+    val `deleted`: CanonicalTrue,
+)
+
+@Serializable
+data class ArtifactFavoritesFavoritesItem(
+    val `artifactId`: String,
+    val `createdAt`: String,
+    val `artifact`: ArtifactCatalogArtifactsItem?,
+)
+
+@Serializable
+data class ArtifactFavorites(
+    val `favorites`: List<ArtifactFavoritesFavoritesItem>,
+    val `nextCursor`: String?,
+    val `projectId`: String? = null,
+)
+
+@Serializable
+data class ArtifactFavoriteStatus(
+    val `favorites`: Map<String, Boolean>,
+)
+
+@Serializable
+data class ArtifactFavoriteResolution(
+    val `artifactId`: String,
+    val `favorited`: Boolean,
+)
+
+@Serializable(with = ArtifactFavoriteRequestSerializer::class)
+sealed interface ArtifactFavoriteRequest
+
+@Serializable
+data class ArtifactFavoriteRequestVariant1(
+    val `artifactId`: String,
+) : ArtifactFavoriteRequest
+
+@Serializable
+data class ArtifactFavoriteRequestVariant2(
+    val `url`: String,
+) : ArtifactFavoriteRequest
+
+object ArtifactFavoriteRequestSerializer : KSerializer<ArtifactFavoriteRequest> {
+    override val descriptor =
+        buildClassSerialDescriptor(
+            "ai.okou.android.api.generated.artifacts.ArtifactFavoriteRequest",
+        )
+
+    override fun deserialize(decoder: Decoder): ArtifactFavoriteRequest {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException("Expected JSON object for ArtifactFavoriteRequest")
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException("Expected object for ArtifactFavoriteRequest")
+        val matches = listOf(value.containsKey("artifactId"), value.containsKey("url"))
+        if (matches.count { it } != 1)
+            throw SerializationException("Unknown or ambiguous ArtifactFavoriteRequest variant")
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(
+                    ArtifactFavoriteRequestVariant1.serializer(),
+                    value,
+                )
+            1 ->
+                input.json.decodeFromJsonElement(
+                    ArtifactFavoriteRequestVariant2.serializer(),
+                    value,
+                )
+            else -> throw SerializationException("Unknown ArtifactFavoriteRequest variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: ArtifactFavoriteRequest) {
+        when (value) {
+            is ArtifactFavoriteRequestVariant1 ->
+                encoder.encodeSerializableValue(ArtifactFavoriteRequestVariant1.serializer(), value)
+            is ArtifactFavoriteRequestVariant2 ->
+                encoder.encodeSerializableValue(ArtifactFavoriteRequestVariant2.serializer(), value)
+        }
+    }
+}
+
+@Serializable
+data class ArtifactFavorited(
+    val `artifactId`: String,
+    val `favorited`: CanonicalTrue,
+)
+
+@Serializable
+data class ArtifactUnfavorited(
+    val `artifactId`: String,
+    val `favorited`: CanonicalFalse,
+)
+
+@Serializable(with = FavoriteArtifactDetailSerializer::class)
+sealed interface FavoriteArtifactDetail {
+    val `id`: String
+    val `title`: String
+    val `createdAt`: String
+    val `updatedAt`: String
+    val `isOwner`: Boolean
+}
+
+@Serializable
+data class FavoriteArtifactDetailVariant1Thumbnail(
+    val `url`: String,
+)
+
+@Serializable
+enum class FavoriteArtifactDetailVariant1Kind {
+    @SerialName("file") FILE,
+    @SerialName("image") IMAGE,
+    @SerialName("avatar") AVATAR,
+}
+
+@Serializable
+data class FavoriteArtifactDetailVariant1File(
+    val `id`: String,
+    val `filename`: String,
+    val `contentType`: String,
+    val `size`: Double,
+    val `url`: String,
+    val `previewImageUrl`: String?,
+)
+
+@Serializable
+data class FavoriteArtifactDetailVariant1(
+    override val `id`: String,
+    override val `title`: String,
+    override val `createdAt`: String,
+    override val `updatedAt`: String,
+    val `thumbnail`: FavoriteArtifactDetailVariant1Thumbnail?,
+    val `sourceChatThreadId`: String? = null,
+    override val `isOwner`: Boolean,
+    val `kind`: FavoriteArtifactDetailVariant1Kind,
+    val `file`: FavoriteArtifactDetailVariant1File,
+) : FavoriteArtifactDetail
+
+@Serializable
+data class FavoriteArtifactDetailVariant2Thumbnail(
+    val `url`: String,
+)
+
+@Serializable
+enum class FavoriteArtifactDetailVariant2Kind {
+    @SerialName("hosted-site") HOSTED_SITE,
+    @SerialName("presentation") PRESENTATION,
+}
+
+@Serializable
+data class FavoriteArtifactDetailVariant2Site(
+    val `id`: String,
+    val `slug`: String,
+    val `publicSlug`: String,
+    val `url`: String,
+    val `deploymentVersion`: Double?,
+    val `entrypoint`: String,
+    val `spaFallback`: Boolean,
+)
+
+@Serializable
+data class FavoriteArtifactDetailVariant2(
+    override val `id`: String,
+    override val `title`: String,
+    override val `createdAt`: String,
+    override val `updatedAt`: String,
+    val `thumbnail`: FavoriteArtifactDetailVariant2Thumbnail?,
+    val `sourceChatThreadId`: String? = null,
+    override val `isOwner`: Boolean,
+    val `kind`: FavoriteArtifactDetailVariant2Kind,
+    val `site`: FavoriteArtifactDetailVariant2Site,
+) : FavoriteArtifactDetail
+
+@Serializable
+data class FavoriteArtifactDetailVariant3Thumbnail(
+    val `url`: String,
+)
+
+@Serializable
+enum class FavoriteArtifactDetailVariant3Kind {
+    @SerialName("shared-thread") SHARED_THREAD,
+}
+
+@Serializable
+data class FavoriteArtifactDetailVariant3(
+    override val `id`: String,
+    override val `title`: String,
+    override val `createdAt`: String,
+    override val `updatedAt`: String,
+    val `thumbnail`: FavoriteArtifactDetailVariant3Thumbnail?,
+    val `sourceChatThreadId`: String? = null,
+    override val `isOwner`: Boolean,
+    val `kind`: FavoriteArtifactDetailVariant3Kind,
+    val `sharedThreadId`: String,
+) : FavoriteArtifactDetail
+
+object FavoriteArtifactDetailSerializer : KSerializer<FavoriteArtifactDetail> {
+    override val descriptor =
+        buildClassSerialDescriptor("ai.okou.android.api.generated.artifacts.FavoriteArtifactDetail")
+
+    override fun deserialize(decoder: Decoder): FavoriteArtifactDetail {
+        val input =
+            decoder as? JsonDecoder
+                ?: throw SerializationException("Expected JSON object for FavoriteArtifactDetail")
+        val value =
+            input.decodeJsonElement() as? JsonObject
+                ?: throw SerializationException("Expected object for FavoriteArtifactDetail")
+        val matches =
+            listOf(
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("file", "image", "avatar")
+                } == true,
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("hosted-site", "presentation")
+                } == true,
+                (value["kind"] as? JsonPrimitive)?.let {
+                    it.isString && it.content in setOf("shared-thread")
+                } == true,
+            )
+        if (matches.count { it } != 1)
+            throw SerializationException("Unknown or ambiguous FavoriteArtifactDetail variant")
+        return when (matches.indexOf(true)) {
+            0 ->
+                input.json.decodeFromJsonElement(FavoriteArtifactDetailVariant1.serializer(), value)
+            1 ->
+                input.json.decodeFromJsonElement(FavoriteArtifactDetailVariant2.serializer(), value)
+            2 ->
+                input.json.decodeFromJsonElement(FavoriteArtifactDetailVariant3.serializer(), value)
+            else -> throw SerializationException("Unknown FavoriteArtifactDetail variant")
+        }
+    }
+
+    override fun serialize(encoder: Encoder, value: FavoriteArtifactDetail) {
+        when (value) {
+            is FavoriteArtifactDetailVariant1 ->
+                encoder.encodeSerializableValue(FavoriteArtifactDetailVariant1.serializer(), value)
+            is FavoriteArtifactDetailVariant2 ->
+                encoder.encodeSerializableValue(FavoriteArtifactDetailVariant2.serializer(), value)
+            is FavoriteArtifactDetailVariant3 ->
+                encoder.encodeSerializableValue(FavoriteArtifactDetailVariant3.serializer(), value)
+        }
+    }
+}
+
+@Serializable
 enum class ArtifactReferenceTargetKind {
     @SerialName("file") FILE,
     @SerialName("html") HTML,
@@ -2425,6 +2672,27 @@ data class ArtifactDetailQuery(
     val `sourceKind`: ArtifactDetailQuerySourceKind? = null,
     val `chatThreadId`: String? = null,
     val `forChat`: ArtifactDetailQueryForChat? = null,
+)
+
+@Serializable
+enum class ArtifactFavoritesQueryCategory {
+    @SerialName("document") DOCUMENT,
+    @SerialName("presentation") PRESENTATION,
+    @SerialName("website") WEBSITE,
+    @SerialName("spreadsheet") SPREADSHEET,
+    @SerialName("image") IMAGE,
+    @SerialName("video") VIDEO,
+    @SerialName("audio") AUDIO,
+    @SerialName("other") OTHER,
+}
+
+@Serializable
+data class ArtifactFavoritesQuery(
+    val `limit`: Long? = null,
+    val `cursor`: String? = null,
+    val `category`: ArtifactFavoritesQueryCategory? = null,
+    val `projectId`: String? = null,
+    val `keyword`: String? = null,
 )
 
 @Serializable

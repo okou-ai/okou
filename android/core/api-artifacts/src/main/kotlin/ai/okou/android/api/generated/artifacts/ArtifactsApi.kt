@@ -8,9 +8,11 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.doubleOrNull
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.Header
 import retrofit2.http.PATCH
+import retrofit2.http.POST
 import retrofit2.http.Path
 import retrofit2.http.Query
 import retrofit2.http.QueryMap
@@ -28,6 +30,48 @@ interface ArtifactsApi {
         @Path("artifactId") `pathArtifactId`: String,
         @QueryMap parameters: Map<String, String>,
     ): Response<ArtifactDetail>
+
+    @DELETE("/api/artifacts/catalog/{artifactId}")
+    suspend fun `deleteArtifact`(
+        @Header("Authorization") token: String,
+        @Path("artifactId") `pathArtifactId`: String,
+    ): Response<ArtifactDeleted>
+
+    @GET("/api/artifact-favorites")
+    suspend fun `artifactFavoritesWire`(
+        @Header("Authorization") token: String,
+        @QueryMap parameters: Map<String, String>,
+    ): Response<ArtifactFavorites>
+
+    @GET("/api/artifact-favorites/status")
+    suspend fun `artifactFavoriteStatus`(
+        @Header("Authorization") token: String,
+        @Query("artifactIds") `queryArtifactIds`: String,
+    ): Response<ArtifactFavoriteStatus>
+
+    @GET("/api/artifact-favorites/resolve")
+    suspend fun `resolveArtifactFavorite`(
+        @Header("Authorization") token: String,
+        @Query("url") `queryUrl`: String,
+    ): Response<ArtifactFavoriteResolution>
+
+    @POST("/api/artifact-favorites")
+    suspend fun `favoriteArtifact`(
+        @Header("Authorization") token: String,
+        @Body body: ArtifactFavoriteRequest,
+    ): Response<ArtifactFavorited>
+
+    @DELETE("/api/artifact-favorites/{artifactId}")
+    suspend fun `unfavoriteArtifact`(
+        @Header("Authorization") token: String,
+        @Path("artifactId") `pathArtifactId`: String,
+    ): Response<ArtifactUnfavorited>
+
+    @GET("/api/artifact-favorites/{artifactId}")
+    suspend fun `favoriteArtifactDetail`(
+        @Header("Authorization") token: String,
+        @Path("artifactId") `pathArtifactId`: String,
+    ): Response<FavoriteArtifactDetail>
 
     @GET("/api/artifact-references/{reference}")
     suspend fun `resolveArtifactReferenceWire`(
@@ -211,6 +255,72 @@ fun ArtifactDetailQuery.toQueryParameters(): Map<String, String> {
             .count { it } == 1,
     ) {
         "Invalid ArtifactDetailQuery"
+    }
+    return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
+}
+
+suspend fun ArtifactsApi.`artifactFavorites`(
+    token: String,
+    query: ArtifactFavoritesQuery,
+): Response<ArtifactFavorites> = `artifactFavoritesWire`(token, query.toQueryParameters())
+
+fun ArtifactFavoritesQuery.toQueryParameters(): Map<String, String> {
+    val value = Json.encodeToJsonElement(ArtifactFavoritesQuery.serializer(), this) as JsonObject
+    require(
+        listOf(
+                (value.keys.all {
+                    it in setOf("limit", "cursor", "category", "projectId", "keyword")
+                } &&
+                    (!value.containsKey("limit") ||
+                        value["limit"].let { field ->
+                            (field is JsonPrimitive &&
+                                !field.isString &&
+                                field.doubleOrNull?.let {
+                                    it.isFinite() && it % 1.0 == 0.0 && it <= 50.0 && it > 0.0
+                                } == true)
+                        }) &&
+                    (!value.containsKey("cursor") ||
+                        value["cursor"].let { field ->
+                            (field is JsonPrimitive &&
+                                field.isString &&
+                                field.content.length <= 2048)
+                        }) &&
+                    (!value.containsKey("category") ||
+                        value["category"].let { field ->
+                            (field is JsonPrimitive &&
+                                field.isString &&
+                                field.content in
+                                    setOf(
+                                        "document",
+                                        "presentation",
+                                        "website",
+                                        "spreadsheet",
+                                        "image",
+                                        "video",
+                                        "audio",
+                                        "other",
+                                    ))
+                        }) &&
+                    (!value.containsKey("projectId") ||
+                        value["projectId"].let { field ->
+                            (field is JsonPrimitive &&
+                                field.isString &&
+                                Regex(
+                                        "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)\$",
+                                    )
+                                    .containsMatchIn(field.content))
+                        }) &&
+                    (!value.containsKey("keyword") ||
+                        value["keyword"].let { field ->
+                            (field is JsonPrimitive &&
+                                field.isString &&
+                                field.content.length >= 1 &&
+                                field.content.length <= 256)
+                        })),
+            )
+            .count { it } == 1,
+    ) {
+        "Invalid ArtifactFavoritesQuery"
     }
     return value.mapValues { (_, field) -> (field as JsonPrimitive).content }
 }
