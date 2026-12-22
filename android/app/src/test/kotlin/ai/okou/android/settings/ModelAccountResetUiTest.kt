@@ -42,9 +42,12 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.semantics.SemanticsActions
@@ -408,6 +411,46 @@ class ModelAccountResetUiTest {
             accountRow.assertIsFocused()
         }
     }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun switchingToTouchDuringResetSkipsTheFallbackWhenTheLastCreditIsUsed() =
+        compose.withKeyboardInput {
+            val account = account(resetCredits = 1L)
+            val state = mutableStateOf(accountsState(account))
+            val input =
+                object : InputModeManager {
+                    override var inputMode = InputMode.Keyboard
+
+                    override fun requestInputMode(inputMode: InputMode) =
+                        inputMode == this.inputMode
+                }
+            compose.setContent {
+                CompositionLocalProvider(LocalInputModeManager provides input) {
+                    OkouTheme(dark = false) {
+                        Column(Modifier.width(360.dp)) {
+                            TestModelAccounts(
+                                state.value,
+                                resetAccount = { id ->
+                                    state.value = state.value.copy(resetting = setOf(id))
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+            val reset = compose.onNodeWithText("Reset usage")
+            reset.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            reset.performKeyInput { pressKey(Key.Enter) }
+            confirmResetDialog()
+            compose.onNodeWithText("Resetting…").assertExists()
+            compose.runOnIdle {
+                input.inputMode = InputMode.Touch
+                state.value = accountsState(account.copy(subscriptionResetCredits = 0L))
+            }
+            reset.assertDoesNotExist()
+            compose.onNodeWithText("active@example.test").assertIsNotFocused()
+        }
 
     @Test
     fun settingsFeedbackShowsNoticesForNothingToResetNoCreditAndFailure() =

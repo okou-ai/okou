@@ -29,6 +29,7 @@ import ai.okou.android.preferences.memberPreferenceSaveError
 import ai.okou.android.rememberContentPresentationSkeleton
 import ai.okou.android.rememberDestinationResumed
 import ai.okou.android.rememberSystemTimeFormatRevision
+import ai.okou.android.restoreFocusIfKeyboard
 import ai.okou.android.settingsDetailsStacked
 import ai.okou.android.settingsRowRipple
 import ai.okou.android.showFeedbackFailure
@@ -79,6 +80,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -806,6 +808,7 @@ private fun ModelAccountRow(
     val showReset = resetCredits != null
     val rowFocus = remember { FocusRequester() }
     val reconnectFocus = remember { FocusRequester() }
+    val inputMode = LocalInputModeManager.current
     val resetButtonFocus = remember { FocusRequester() }
     var resetFocused by remember { mutableStateOf(false) }
     // Capture focus before Compose detaches a hidden reset button.
@@ -821,16 +824,14 @@ private fun ModelAccountRow(
         if (restoreFocusAfterReset) {
             if (resetDialogOpen || resetting) return@LaunchedWhenInteractive
             onResetFocusRestored()
-            if (!showReset || !resetButtonFocus.requestFocus()) {
-                if (!rowFocus.requestFocus() && account.needsReconnect) {
-                    reconnectFocus.requestFocus()
-                }
+            if (showReset && resetButtonFocus.restoreFocusIfKeyboard(inputMode)) {
+                return@LaunchedWhenInteractive
             }
         } else if (restoreHiddenResetFocus) {
             resetFocused = false
-            if (!rowFocus.requestFocus() && account.needsReconnect) {
-                reconnectFocus.requestFocus()
-            }
+        } else return@LaunchedWhenInteractive
+        if (!rowFocus.restoreFocusIfKeyboard(inputMode) && account.needsReconnect) {
+            reconnectFocus.restoreFocusIfKeyboard(inputMode)
         }
     }
     CompositionLocalProvider(LocalContentColor provides foreground) {
