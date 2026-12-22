@@ -120,11 +120,6 @@ async function resolveConnection(
     return entry.id === connectionId.toLowerCase();
   });
   if (match) {
-    if (!inspect && match.kind === "android") {
-      throw new Error(
-        "No remote operations are available on this Android phone.",
-      );
-    }
     if (!inspect && !(match.supportsTunnelV3 && match.serviceSessions))
       throw new Error(
         "This computer does not support Tunnel v3 service sessions.",
@@ -725,12 +720,6 @@ export function createRemoteCommand(): Command {
         for (const device of connections) {
           console.log(`${device.kind}: ${describeConnection(device)}`);
         }
-        if (
-          connections.every((device) => {
-            return device.kind === "android";
-          })
-        )
-          return;
         console.log(
           "Use --connection-id for exec, upload, download, resources and pipe. Request Control with okou remote request-access <id>. For TCP forwarding only, add --service network. Respect deny.",
         );

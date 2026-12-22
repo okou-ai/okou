@@ -202,13 +202,13 @@ function supportsTarget(
   service: ServiceChange["service"],
   capabilities: readonly string[],
   desktop: boolean,
-  node: boolean,
+  mac: boolean,
   own: boolean,
 ) {
   switch (service) {
     case "all":
     case "mac": {
-      return !node && own;
+      return mac && own;
     }
     case "resources": {
       return capabilities.includes(NODE_RESOURCES_CAPABILITY);
@@ -289,12 +289,13 @@ export const changeRemoteService$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!host?.sessionId || isAndroidHost(host.capabilities)) {
+    if (!host?.sessionId) {
       return undefined;
     }
     const node = isNodeHostSessionId(host.sessionId);
+    const mac = !node && !isAndroidHost(host.capabilities);
     const change =
-      requested.service === "ios-connection" && !node
+      requested.service === "ios-connection" && mac
         ? { ...requested, service: "mac" as const }
         : requested;
     const desktop = host.capabilities.includes(NODE_SCREEN_CAPABILITY);
@@ -304,9 +305,7 @@ export const changeRemoteService$ = command(
       resources: own && host.capabilities.includes(NODE_RESOURCES_CAPABILITY),
     });
     const { approval, action, timestamp, expiry, batch, legacyNode } = policy;
-    if (
-      !supportsTarget(change.service, host.capabilities, desktop, node, own)
-    ) {
+    if (!supportsTarget(change.service, host.capabilities, desktop, mac, own)) {
       return undefined;
     }
     if (!own) {

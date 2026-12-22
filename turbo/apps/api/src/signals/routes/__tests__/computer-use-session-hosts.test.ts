@@ -1138,7 +1138,7 @@ describe("Native Computer Use session authentication", () => {
     expect(list.body.projects).toStrictEqual([]);
   });
 
-  it("lists a restricted Android host beside a desktop for its owner and Run without authorizing access", async () => {
+  it("authorizes Android hosts through standard Control and Network grants and Run tickets", async () => {
     setupOkouRelayEnv();
     const { owner } = standaloneOwner();
     const chat = await publicChatActor(context, {
@@ -1159,22 +1159,33 @@ describe("Native Computer Use session authentication", () => {
       authorization: "Bearer " + okouTokenFromExecution(execution),
     };
     signInAndroid(owner);
+    context.mocks.ably.presenceGet.mockResolvedValue({
+      items: [{ clientId: owner.userId }],
+    });
+
     const headers = sessionHeaders;
-    const desktop = await accept(
-      deviceHost().register({ headers, body: runtimeBody() }),
-      [200],
-    );
-    const phone = androidBody();
-    const {
-      body: { hostId: connectionId },
-    } = await accept(deviceHost().register({ headers, body: phone }), [200]);
+    const host = sessionHosts();
+    const v3 = deviceHost();
     const devices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
     );
     const node = setupApp({ context, routes: nodeTunnelRoutes })(
       nodeTunnelContract,
     );
+    const desktop = await accept(
+      v3.register({ headers, body: runtimeBody() }),
+      [200],
+    );
+    const phone = androidBody();
+    const {
+      body: { hostId: connectionId, connectionGeneration },
+    } = await accept(v3.register({ headers, body: phone }), [200]);
     const params = { deviceId: connectionId };
+    const defaultServices = [
+      { service: "exec", action: "ask", expiresAt: null },
+      { service: "fs", action: "ask", expiresAt: null },
+      { service: "forward", action: "ask", expiresAt: null },
+    ];
     for (const directory of [
       (await accept(devices.list({ headers }), [200])).body,
       (
@@ -1193,7 +1204,10 @@ describe("Native Computer Use session authentication", () => {
           expect.objectContaining({
             id: connectionId,
             accessAllowed: false,
-            services: [],
+            accessExpiresAt: null,
+            supportsTunnelV3: true,
+            serviceSessions: true,
+            services: defaultServices,
             connections: [
               expect.objectContaining({
                 id: connectionId,
@@ -1206,35 +1220,157 @@ describe("Native Computer Use session authentication", () => {
       const android = directory.devices.find((device) => {
         return device.id === connectionId;
       });
+      expect(android?.batchAccess).toBeUndefined();
+      expect(android?.unifiedAccess).toBeUndefined();
       expect(android?.software).toBeUndefined();
       expect(android?.ownerAccess).toBeUndefined();
       expect(android?.sharing).toBeUndefined();
     }
+
+    const endpoint = phone.irohTransport.endpointId;
+    const control = (
+      services: ("svc:exec" | "svc:fs" | "svc:resources")[] = [
+        "svc:exec",
+        "svc:fs",
+      ],
+      renewEndpoint?: string,
+    ) => {
+      return node.connectV3({
+        headers: agentHeaders,
+        query: { service: "control", renewEndpoint },
+        body: { connectionId, services },
+      });
+    };
+    const network = (renewEndpoint?: string) => {
+      return node.connectV3({
+        headers: agentHeaders,
+        query: { service: "network", renewEndpoint },
+        body: { connectionId, services: ["tcp"] },
+      });
+    };
+    const claims = (ticket: string): unknown => {
+      return JSON.parse(
+        Buffer.from(ticket.split(".")[1] ?? "", "base64url").toString(),
+      );
+    };
+
+    // Interactive owner sessions, unapproved dials, and unsupported targets are rejected.
+    await accept(
+      node.connectV3({
+        headers,
+        query: { service: "control" },
+        body: { connectionId, services: ["svc:fs"] },
+      }),
+      [404],
+    );
+    await accept(control(), [403]);
+    await accept(network(), [403]);
+    for (const service of ["desktop", "resources", "all", "mac"] as const) {
+      await accept(
+        devices.setServiceAccess({
+          headers,
+          params,
+          body: { service, action: "allow", expiresIn: "1h" },
+        }),
+        [404],
+      );
+    }
+
+    // Granting Control admits exec+fs Run tickets and renewal while keeping Network and resources rejected.
     await accept(
       devices.setServiceAccess({
         headers,
         params,
-        body: { service: "fs", action: "allow", expiresIn: "1h" },
+        body: { service: "control", action: "allow", expiresIn: "1h" },
       }),
-      [404],
+      [204],
     );
-    const control = {
-      query: { service: "control" as const },
-      body: { connectionId, services: ["svc:fs" as const] },
+    await accept(network(), [403]);
+    const unsupported = await accept(control(["svc:resources"]), [409]);
+    expect(unsupported.body.error.code).toBe("HOST_UNSUPPORTED");
+
+    const first = await accept(control(), [200]);
+    const directory = await accept(
+      devices.listForRun({ headers: agentHeaders, query: {} }),
+      [200],
+    );
+    const phoneEntry = directory.body.devices.find((device) => {
+      return device.id === connectionId;
+    });
+    expect(phoneEntry?.services).toStrictEqual([
+      { service: "exec", action: "allow", expiresAt: expect.any(String) },
+      { service: "fs", action: "allow", expiresAt: expect.any(String) },
+      { service: "forward", action: "ask", expiresAt: null },
+    ]);
+    const deadline = Math.floor(
+      Date.parse(phoneEntry?.services?.[0]?.expiresAt ?? "") / 1000,
+    );
+    const expectedControl = {
+      sub: `${owner.orgId}:${owner.userId}:${deadline}`,
+      aud: connectionId,
+      eid: endpoint,
+      access_exp: deadline,
+      operations: ["exec", "fs"],
+      scope: ["svc:control"],
+      access_version: {
+        generation: connectionGeneration,
+        control: 0,
+        network: 0,
+      },
     };
-    await accept(node.connectV3({ headers, ...control }), [404]);
-    await accept(node.connectV3({ headers: agentHeaders, ...control }), [403]);
-    await accept(
-      node.connectV3({
-        headers: agentHeaders,
-        query: {
-          service: "network",
-          renewEndpoint: phone.irohTransport.endpointId,
-        },
-        body: { connectionId, services: ["tcp"] },
-      }),
-      [403],
+    expect(claims(first.body.ticket)).toMatchObject(expectedControl);
+    const renewed = await accept(
+      control(["svc:exec", "svc:fs"], endpoint),
+      [200],
     );
+    expect(claims(renewed.body.ticket)).toMatchObject(expectedControl);
+    await accept(control(["svc:fs"]), [200]);
+
+    // Network grants and revocation counters remain independent of Control.
+    await accept(
+      devices.setServiceAccess({
+        headers,
+        params,
+        body: { service: "forward", action: "allow", expiresIn: "1h" },
+      }),
+      [204],
+    );
+    const tcp = await accept(network(), [200]);
+    expect(claims(tcp.body.ticket)).toMatchObject({
+      operations: ["tcp"],
+      scope: ["svc:network"],
+      access_version: {
+        generation: connectionGeneration,
+        control: 0,
+        network: 0,
+      },
+    });
+    await accept(
+      devices.setServiceAccess({
+        headers,
+        params,
+        body: { service: "control", action: "deny" },
+      }),
+      [204],
+    );
+    await accept(control(["svc:exec", "svc:fs"], endpoint), [403]);
+    const independentNetwork = await accept(network(endpoint), [200]);
+    expect(claims(independentNetwork.body.ticket)).toMatchObject({
+      access_version: { control: 1, network: 0 },
+    });
+    const versions = await accept(
+      host.v3Access({
+        headers,
+        params: { hostId: connectionId },
+        body: { connectionGeneration },
+      }),
+      [200],
+    );
+    expect(versions.body).toStrictEqual({
+      generation: connectionGeneration,
+      control: 1,
+      network: 0,
+    });
   });
 
   it("shares the free computer limit across Desktop and Node and releases it on revocation", async () => {
