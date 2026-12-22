@@ -912,7 +912,7 @@ Android CI, Android Capture, Release Please and manual APK builds call
 [the Android Node workflow](../.github/workflows/android-node.yml) with the
 same commit used for APK assembly. Its read-only matrix prepares `arm64-v8a`,
 `armeabi-v7a` and `x86_64` in parallel. Each job uploads its library as
-a three-day artifact for the current run. Device shards, Release smoke,
+a three-day artifact for the current run. Device shards, Release smoke, Play,
 captures and signed builds wait for the matrix and pass the merged directory to Gradle
 via `okouNodeJniDir`. Gradle checks all three libraries during variant
 configuration. Only `arm64-v8a` libraries go into the Release APK.
@@ -1012,7 +1012,7 @@ from the repository root with GNU tar and zstd for offline transfer tests.
 [Android](../.github/workflows/android.yml) and
 [Android Capture](../.github/workflows/android-capture.yml) share per-entry Gradle
 Build Cache artifacts across `build`, `lint`, `build-test`, `instrumentation`,
-`release-smoke`, and `capture` in the development R2 bucket at
+`release-smoke`, `play-bundle`, and `capture` in the development R2 bucket at
 `android-gradle-dependencies/gradle-cache-v1/<gradle-key>` under the existing
 14-day lifecycle prefix.
 
@@ -1071,8 +1071,9 @@ Play and Release share the application ID, version and R8 optimization.
 The bundle includes `arm64-v8a`, `armeabi-v7a` and `x86_64`. Google Play
 delivers the native libraries for the device's ABI. The Play mapping is
 `app/build/outputs/mapping/play/mapping.txt`.
-Android CI checks the bundle on the same changes that trigger shallow dependency
-discovery and on manual runs. The bundle still includes the direct updater,
+On changes that trigger shallow dependency discovery and on manual runs,
+Android CI runs `play-bundle` in parallel with `release-smoke` after the native
+libraries are ready. The bundle still includes the direct updater,
 installation permissions and receiver. Do not submit it to Play yet.
 
 ## GitHub Releases

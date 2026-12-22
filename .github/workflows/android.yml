@@ -533,8 +533,33 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 1
+      - name: Retain Release smoke evidence
+        id: smoke-evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-release-smoke-api35-${{ github.sha }}${{ github.run_attempt != '1' && format('-attempt-{0}', github.run_attempt) || '' }}
+          path: android/build/reports/release/
+          if-no-files-found: warn
+          retention-days: 1
+      - *report-r2-gradle-cache
+
+  play-bundle:
+    needs: [detect, node]
+    if: needs.detect.outputs.shallow-discovery == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - *android-checkout
+      - *android-java
+      - *android-gradle
+      - *android-cache-checksum
+      - *restore-android-r2
+      - *start-r2-gradle-cache
+      - *android-complete-history
+      - *android-sdk
+      - *node-jni
       - name: Verify the unsigned Play bundle
-        if: needs.detect.outputs.shallow-discovery == 'true'
         working-directory: android
         env:
           ORG_GRADLE_PROJECT_okouNodeJniDir: ${{ runner.temp }}/node-jni
@@ -552,15 +577,6 @@ jobs:
           # Dependencies can add native libraries for other ABIs.
           unzip -Z1 "$bundle" 'base/lib/*/*.so' | cut -d/ -f3 | sort -u |
             diff -u <(printf '%s\n' "${abis[@]}") -
-      - name: Retain Release smoke evidence
-        id: smoke-evidence
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: android-release-smoke-api35-${{ github.sha }}${{ github.run_attempt != '1' && format('-attempt-{0}', github.run_attempt) || '' }}
-          path: android/build/reports/release/
-          if-no-files-found: warn
-          retention-days: 1
       - *report-r2-gradle-cache
 
   # Refresh only from a clean main runner that never installs the app. Cache
@@ -724,7 +740,7 @@ jobs:
 
   ci-gate-android:
     needs:
-      [detect, build, lint, build-test, node, instrumentation, release-smoke]
+      [detect, build, lint, build-test, node, instrumentation, release-smoke, play-bundle]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -740,6 +756,8 @@ jobs:
           NODE: ${{ needs.node.result }}
           INSTRUMENTATION: ${{ needs.instrumentation.result }}
           RELEASE_SMOKE: ${{ needs.release-smoke.result }}
+          PLAY_NEEDED: ${{ needs.detect.outputs.shallow-discovery }}
+          PLAY_BUNDLE: ${{ needs.play-bundle.result }}
         run: |
           if [ "$DETECT" != success ]; then
             echo "::error::Android CI selection must succeed; got $DETECT"
@@ -753,6 +771,13 @@ jobs:
             echo 'Release-please: skipping Android validation; production builds its own APK.'
             exit 0
           fi
+          case "$PLAY_NEEDED:$PLAY_BUNDLE" in
+            true:success|false:skipped) ;;
+            *)
+              echo "::error::Unexpected Play bundle result: needed=$PLAY_NEEDED, play-bundle=$PLAY_BUNDLE"
+              exit 1
+              ;;
+          esac
           case "$NEEDED:$BUILD:$LINT:$JVM:$NODE:$INSTRUMENTATION:$RELEASE_SMOKE" in
             true:success:success:success:success:success:success)
               echo 'All Android jobs succeeded.'

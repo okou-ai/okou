@@ -298,17 +298,20 @@ for event in ['pull_request', 'merge_group', 'push']:
 # Android must publish a result even when detection fails or native work is skipped.
 android = workflow('android')
 android_gate = android['ci-gate-android']
-validation_jobs = ['build', 'lint', 'build-test', 'node', 'instrumentation', 'release-smoke']
+validation_jobs = ['build', 'lint', 'build-test', 'node', 'instrumentation', 'release-smoke', 'play-bundle']
 assert {'detect', *validation_jobs} <= set(android_gate['needs'])
-for needed in ['true', 'false']:
+for needed, play in [(True, True), (True, False), (False, False)]:
+    selected = dict.fromkeys(validation_jobs, needed)
+    selected['play-bundle'] = play
     values = {
         'needs.detect.result': 'success',
         'needs.detect.outputs.skip': 'false',
-        'needs.detect.outputs.needed': needed,
-        **{f'needs.{job}.result': 'success' if needed == 'true' else 'skipped' for job in validation_jobs},
+        'needs.detect.outputs.needed': str(needed).lower(),
+        'needs.detect.outputs.shallow-discovery': str(play).lower(),
+        **{f'needs.{job}.result': 'success' if enabled else 'skipped' for job, enabled in selected.items()},
     }
     for job in validation_jobs:
-        assert condition(android[job], values) == (needed == 'true')
+        assert condition(android[job], values) == selected[job]
     assert condition(android_gate, values, cancelled=True)
     gate(android, 'ci-gate-android', values, True)
     for failure in ['failure', 'cancelled', 'skipped']:
@@ -318,15 +321,16 @@ for needed in ['true', 'false']:
         assert condition(android_gate, blocked)
         gate(android, 'ci-gate-android', blocked, False)
     for job in validation_jobs:
-        for result in ['failure', 'cancelled', 'skipped' if needed == 'true' else 'success']:
+        for result in ['failure', 'cancelled', 'skipped' if selected[job] else 'success']:
             blocked = values | {f'needs.{job}.result': result}
             if job == 'node':
-                for consumer in ['instrumentation', 'release-smoke']:
+                for consumer in ['instrumentation', 'release-smoke', 'play-bundle']:
                     assert not condition(android[consumer], blocked)
             assert condition(android_gate, blocked)
             gate(android, 'ci-gate-android', blocked, False)
     for invalid in ['', 'unknown']:
         gate(android, 'ci-gate-android', values | {'needs.detect.outputs.needed': invalid}, False)
+        gate(android, 'ci-gate-android', values | {'needs.detect.outputs.shallow-discovery': invalid}, False)
 
 print('native-only workflow selection and gates: ok')
 PY

@@ -340,7 +340,7 @@ with tempfile.TemporaryDirectory() as temp:
         assert result.returncode == expected_rc, (workflow_name, access, secret, result.returncode, result.stderr)
         assert (runner / 'gmd-avd-url').exists() == expects_url, (workflow_name, access, secret)
         assert (runner / 'request').exists() == expects_url, (workflow_name, access, secret)
-validation_jobs = ('build', 'lint', 'build-test', 'instrumentation', 'release-smoke')
+validation_jobs = ('build', 'lint', 'build-test', 'instrumentation', 'release-smoke', 'play-bundle')
 for consumer in [android[name] for name in validation_jobs] + [capture_job, job, manual_job]:
     steps = consumer['steps']
     setup, = (s for s in steps if s.get('uses', '').startswith('gradle/actions/setup-gradle@'))
@@ -449,6 +449,7 @@ expected_gradle_steps = {
     'build-test': ('Run Debug JVM test shard',),
     'instrumentation': ('Run Debug device test shard',),
     'release-smoke': ('Smoke-test the optimized Release APK',),
+    'play-bundle': ('Verify the unsigned Play bundle',),
 }
 def assert_trusted_r2_if(expr, label):
     cond = (
@@ -1385,26 +1386,24 @@ for label, body in (
     assert gmd_image in body, (label, gmd_image)
 
 for native in validation_jobs:
-    if native in ('instrumentation', 'release-smoke'):
+    if native in ('instrumentation', 'release-smoke', 'play-bundle'):
         assert android[native]['needs'] == ['detect', 'node']
     else:
         assert android[native]['needs'] == 'detect'
 
 # Only the current run's per-ABI artifacts may be handed to Gradle, including in signing and capture jobs.
-for consumer in (android['instrumentation'], android['release-smoke'], capture_job, job, manual_job):
+for consumer in (android['instrumentation'], android['release-smoke'], android['play-bundle'], capture_job, job, manual_job):
     steps = consumer['steps']
     fetch, = (s for s in steps if s.get('uses', '').startswith('actions/download-artifact@'))
-    builds = [s for s in steps if 'ORG_GRADLE_PROJECT_okouNodeJniDir' in s.get('env', {})]
-    assert len(builds) == (2 if consumer is android['release-smoke'] else 1)
+    build, = (s for s in steps if 'ORG_GRADLE_PROJECT_okouNodeJniDir' in s.get('env', {}))
+    assert steps.index(fetch) < steps.index(build)
     assert 'if' not in fetch and not fetch.get('continue-on-error')
-    for build in builds:
-        assert steps.index(fetch) < steps.index(build)
-        assert build['env']['ORG_GRADLE_PROJECT_okouNodeJniDir']
-        assert fetch['with'] == {
-            'pattern': 'node-jni-*',
-            'merge-multiple': True,
-            'path': build['env']['ORG_GRADLE_PROJECT_okouNodeJniDir'],
-        }
+    assert build['env']['ORG_GRADLE_PROJECT_okouNodeJniDir']
+    assert fetch['with'] == {
+        'pattern': 'node-jni-*',
+        'merge-multiple': True,
+        'path': build['env']['ORG_GRADLE_PROJECT_okouNodeJniDir'],
+    }
 
 # Exercise capture's managed emulator preparation and GMD snapshot restore step:
 # retry on corrupt system image ZIP, conditional --restore-gmd, guaranteed gmd-avd-url cleanup,
@@ -2093,12 +2092,12 @@ print(os.environ['QUEUED_BRANCH'])
 
     gate_env = dict(IS_RELEASE='false', DETECT='success',
                     NEEDED='true', BUILD='success', LINT='success', JVM='success', NODE='success',
-                    INSTRUMENTATION='success', RELEASE_SMOKE='success')
+                    INSTRUMENTATION='success', RELEASE_SMOKE='success', PLAY_NEEDED='false', PLAY_BUNDLE='skipped')
     skipped = dict(BUILD='skipped', LINT='skipped', JVM='skipped', NODE='skipped',
                    INSTRUMENTATION='skipped', RELEASE_SMOKE='skipped')
     for values, passed in [
         ({}, True),
-        (skipped | {'IS_RELEASE': 'true', 'NEEDED': ''}, True),
+        (skipped | {'IS_RELEASE': 'true', 'NEEDED': '', 'PLAY_NEEDED': ''}, True),
         (skipped | {'NEEDED': 'false'}, True),
         ({'DETECT': 'failure', 'IS_RELEASE': 'true'}, False),
         ({'IS_RELEASE': ''}, False),
