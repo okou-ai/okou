@@ -1,0 +1,4 @@
+The first-parent main commit adding this marker is the minimum API rollback
+target for Sandbox hosts that publish an epoch without a TCP capability flag.
+An older API refuses network grants while those Guests drain, even if Runner
+has already rolled back. Use a compatible API artifact or recover forward.

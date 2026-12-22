@@ -1,6 +1,6 @@
 import { defineConfig } from "vitest/config";
 
-// Rust node ↔ TypeScript client interop. Build crates/target/debug/okou-node first.
+// Rust node ↔ TypeScript client interop. Build okou-node with --features dev-relay for the loopback Ably peer.
 export default defineConfig({
   test: {
     globals: true,
