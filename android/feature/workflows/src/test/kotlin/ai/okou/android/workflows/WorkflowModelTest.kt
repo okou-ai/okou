@@ -488,9 +488,21 @@ internal abstract class WorkflowModelTestFixture {
 
         var commandRead: suspend () -> List<ComposerWorkflow> = { error("Unexpected command read") }
 
-        override suspend fun composerWorkflows() = commandRead()
+        var commandReads = 0
+            private set
 
-        override suspend fun recentComposerWorkflows() = listOf(summary.id)
+        var recentReads = 0
+            private set
+
+        override suspend fun composerWorkflows(): List<ComposerWorkflow> {
+            commandReads++
+            return commandRead()
+        }
+
+        override suspend fun recentComposerWorkflows(): List<String> {
+            recentReads++
+            return listOf(summary.id)
+        }
 
         override suspend fun recordComposerWorkflowUse(ids: List<String>) = error("unused")
 
@@ -1908,15 +1920,27 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
         assertEquals(0, service.catalogReads)
         val directory = service.holdCatalog()
         openSearch()
-        service.commandRead = { error("The pending directory already covers commands") }
         model.repository.refresh()
         runCurrent()
         completeAndRun(directory, summaryList)
         assertEquals(listOf(previous.copy(description = null)), commands)
+        assertEquals(1, service.commandReads)
         assertEquals(listOf(workflowId), model.repository.state.value.snapshot?.recent)
         assertEquals(0, service.detailReads)
         assertEquals(0, service.ruleReads)
         assertEquals(0, service.connectionReads)
+    }
+
+    @Test
+    fun emptyCommandsDoNotLoadRecentsOrManagementData() = workflowTest {
+        service.commandRead = { emptyList() }
+        model.repository.refresh()
+        runCurrent()
+        assertEquals(emptyList<ComposerWorkflow>(), commands)
+        assertEquals(1, service.commandReads)
+        assertEquals(0, service.recentReads)
+        assertEquals(0, service.catalogReads)
+        assertEquals(0, service.detailReads)
     }
 
     @Test
@@ -1959,6 +1983,24 @@ internal class WorkflowWriteModelTest : WorkflowModelTestFixture() {
         runCurrent()
         assertEquals(listOf(command), commands)
         assertEquals(1, service.catalogReads)
+        assertNull(ui.catalog)
+    }
+
+    @Test
+    fun deniedCommandReadClearsCachedDetailBeforeReentry() = workflowTest {
+        openWorkflow()
+        showDirectory(false)
+        service.commandRead = { throw httpError(403) }
+        model.repository.refresh()
+        runCurrent()
+        assertNull(commands)
+        assertNull(ui.catalog)
+        assertNull(ui.detail)
+
+        val _ = service.holdCatalog()
+        val _ = service.holdDetail()
+        showDirectory()
+        assertColdDetail()
         assertNull(ui.catalog)
     }
 

@@ -333,6 +333,7 @@ class WorkflowModel(
             viewModelScope,
             authorized,
             ::reportSessionFailure,
+            onAccessDenied = ::clearAccess,
         )
     private val catalogRead = repository.catalogRead
     internal val imports =
@@ -797,7 +798,7 @@ class WorkflowModel(
                 }
             },
             receive = ::publishCatalog,
-            denied = ::clearAccess,
+            denied = repository::denyAccess,
             failure = {
                 mutable.value = mutable.value.copy(catalogStartedAt = null, catalogFailure = it)
             },
@@ -984,7 +985,6 @@ class WorkflowModel(
     }
 
     private fun clearAccess() {
-        repository.clear()
         imports.close()
         chat.value.threadId?.let(::forgetChatAutomations)
         ruleStore.clear()

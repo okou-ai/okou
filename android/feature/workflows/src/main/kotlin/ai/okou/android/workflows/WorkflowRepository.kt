@@ -45,6 +45,7 @@ class WorkflowRepository(
     private val scope: CoroutineScope,
     private val authorized: () -> Boolean,
     private val report: (Exception) -> Unit,
+    private val onAccessDenied: () -> Unit = {},
 ) {
     private val mutable = MutableStateFlow(WorkflowDirectoryState())
     val state = mutable.asStateFlow()
@@ -107,6 +108,11 @@ class WorkflowRepository(
         if (changed) commandRead?.cancel()
     }
 
+    internal fun denyAccess() {
+        clear()
+        onAccessDenied()
+    }
+
     internal fun clear() {
         commandRead?.cancel()
         recentRead?.cancel()
@@ -156,24 +162,24 @@ class WorkflowRepository(
         publish(rows, commands, removed = false)
     }
 
+    private fun canReadRecent(): Boolean {
+        val current = state.value
+        return authorized() && !current.failed && !current.snapshot?.workflows.isNullOrEmpty()
+    }
+
     fun refresh() {
         val pendingCatalog = refreshCatalog() ?: return
         if (recentRead?.isActive == true) return
         recentRead = scope.launch {
             pendingCatalog.join()
             val generation = recentUpdates.withLock {
-                val current = mutable.value
-                if (!authorized() || current.failed || current.snapshot == null) return@launch
+                if (!canReadRecent()) return@launch
                 recentGeneration.get()
             }
             val recent =
                 try {
                     readWithBoundedRetry({
-                        val current = mutable.value
-                        authorized() &&
-                            recentGeneration.get() == generation &&
-                            !current.failed &&
-                            current.snapshot != null
+                        canReadRecent() && recentGeneration.get() == generation
                     }) {
                         service.recentComposerWorkflows()
                     }
@@ -184,14 +190,7 @@ class WorkflowRepository(
                     return@launch
                 }
             recentUpdates.withLock {
-                val current = mutable.value
-                if (
-                    !authorized() ||
-                        recentGeneration.get() != generation ||
-                        current.failed ||
-                        current.snapshot == null
-                )
-                    return@withLock
+                if (!canReadRecent() || recentGeneration.get() != generation) return@withLock
                 updateRecent(recent, confirmed = true)
             }
         }
@@ -199,11 +198,8 @@ class WorkflowRepository(
 
     private fun refreshCatalog(): Job? {
         if (!authorized()) return null
-        commandRead
-            ?.takeIf { it.isActive }
-            ?.let {
-                return it
-            }
+        val pending = commandRead
+        if (pending?.isActive == true) return pending
         mutable.value = mutable.value.copy(failed = false)
         return scope
             .launch {
@@ -229,7 +225,7 @@ class WorkflowRepository(
                 if (failure == null || !authorized()) return@launch
                 currentCoroutineContext().ensureActive()
                 if (failure is ApiFailure.Http && failure.status in setOf(403, 404)) {
-                    clear()
+                    denyAccess()
                 } else {
                     mutable.value = mutable.value.copy(failed = true)
                 }

@@ -439,11 +439,12 @@ internal fun ComposerWorkflowRows(
 ) {
     val grouped = candidates.recent.isNotEmpty()
     if (candidates.rows.isEmpty()) {
+        val snapshot = state.snapshot
         val label =
             when {
-                state.snapshot == null && state.failed -> R.string.composer_workflow_read_failed
-                state.snapshot == null -> R.string.composer_workflow_loading
-                state.snapshot.workflows.isEmpty() -> R.string.composer_workflow_empty
+                snapshot == null && state.failed -> R.string.composer_workflow_read_failed
+                snapshot == null -> R.string.composer_workflow_loading
+                snapshot.workflows.isEmpty() -> R.string.composer_workflow_empty
                 else -> R.string.composer_workflow_no_match
             }
         Text(
