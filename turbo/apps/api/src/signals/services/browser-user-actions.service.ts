@@ -51,7 +51,7 @@ import { nullableDriverValueDecoder } from "../../lib/db-structured-result";
 import { logger } from "../../lib/log";
 import { nowDate, nowDateSql } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
-import { publishBrowserUserActionChangedSafely } from "../external/realtime";
+import { publishBrowserUserActionChangedSafely$ } from "../external/realtime";
 import {
   deleteS3Objects,
   downloadS3BufferWithMaxBytes,
@@ -193,10 +193,10 @@ const expired = () => {
  * Expiry is derived from the browser lease, not persisted. A write that finds
  * it notifies the thread so every open card reads the expired state.
  */
-const expiredAfterNotify = async (row: RequestRow) => {
-  await publishBrowserUserActionChangedSafely(row, row.chatThreadId);
+const expiredAfterNotify$ = command(async ({ set }, row: RequestRow) => {
+  await set(publishBrowserUserActionChangedSafely$, row, row.chatThreadId);
   return expired();
-};
+});
 const conflict = (message: string, code = "BROWSER_USER_ACTION_CONFLICT") => {
   return failure(409, code, message);
 };
@@ -260,7 +260,7 @@ export const prepareBrowserUserFileUpload$ = command(
       return conflict("Browser file upload is not available");
     }
     if (!(await set(requestHasLiveBrowser$, row))) {
-      return await expiredAfterNotify(row);
+      return await set(expiredAfterNotify$, row);
     }
     const uploadUrl = await get(
       generatePresignedPutUrl(
@@ -278,7 +278,7 @@ export const prepareBrowserUserFileUpload$ = command(
     // The signed PUT and the provider's idle lease use the same duration.
     // Its absolute timeout and request state still gate the subsequent apply.
     if (!(await set(touchExactProvider$, row, signal))) {
-      return await expiredAfterNotify(row);
+      return await set(expiredAfterNotify$, row);
     }
     signal.throwIfAborted();
     return { kind: "ok", value: { uploadUrl } };
@@ -515,7 +515,8 @@ const transitionBrowserUserAction$ = command(
       .returning();
     signal?.throwIfAborted();
     if (updated) {
-      await publishBrowserUserActionChangedSafely(
+      await set(
+        publishBrowserUserActionChangedSafely$,
         updated,
         updated.chatThreadId,
       );
@@ -1577,7 +1578,7 @@ export const preflightBrowserUserAction$ = command(
     const leased = await set(touchExactProvider$, located, signal);
     signal.throwIfAborted();
     if (!leased) {
-      return await expiredAfterNotify(located);
+      return await set(expiredAfterNotify$, located);
     }
     const inspected = await inspectPendingBrowserUserAction(
       located,
@@ -1599,7 +1600,7 @@ export const preflightBrowserUserAction$ = command(
       return conflict("Browser input state changed during preflight");
     }
     if (!(await set(requestHasLiveBrowser$, current))) {
-      return await expiredAfterNotify(current);
+      return await set(expiredAfterNotify$, current);
     }
     if (inspection.kind === "stale") {
       const stale = await set(
@@ -1820,7 +1821,7 @@ export const applyBrowserUserAction$ = command(
     const live = await set(requestHasLiveBrowser$, located);
     signal.throwIfAborted();
     if (!live) {
-      return await expiredAfterNotify(located);
+      return await set(expiredAfterNotify$, located);
     }
     const [claimed] = await db
       .update(browserUserActionRequests)
@@ -1894,7 +1895,7 @@ export const cancelBrowserUserAction$ = command(
     let current = row;
     if (current.status !== "cancelled") {
       if (!(await set(requestHasLiveBrowser$, current))) {
-        return await expiredAfterNotify(current);
+        return await set(expiredAfterNotify$, current);
       }
       if (current.status !== "pending") {
         return conflict(

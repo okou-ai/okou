@@ -6,7 +6,7 @@ import { discordOrgConnections } from "@okouai/db/schema/discord-org-connection"
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
 import { nullableDriverValueDecoder } from "../../lib/db-structured-result";
-import { publishDiscordChanged } from "./discord-realtime.service";
+import { publishDiscordChanged$ } from "./discord-realtime.service";
 import { notifyDiscordConnection$ } from "./discord-oauth-welcome.service";
 
 export type DiscordOauthAttempt = typeof discordOauthStates.$inferSelect;
@@ -218,7 +218,7 @@ export const persistDiscordOauth$ = command(
         }
       }
     }
-    await publishDiscordChanged(members);
+    await set(publishDiscordChanged$, members);
     signal.throwIfAborted();
     if (committed.connectionId === proposedConnectionId) {
       await set(

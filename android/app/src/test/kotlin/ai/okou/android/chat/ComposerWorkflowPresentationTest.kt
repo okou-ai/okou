@@ -1,43 +1,66 @@
 package ai.okou.android.chat
 
+import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.ComposerApiFixture
 import ai.okou.android.ComposerWorkflowApiFixture
 import ai.okou.android.OkouTheme
+import ai.okou.android.R
 import ai.okou.android.SettingsSheet
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.api.ApiFailure
+import ai.okou.android.desc
+import ai.okou.android.tag
+import ai.okou.android.text
+import ai.okou.android.waitExists
+import ai.okou.android.waitTag
+import ai.okou.android.withTestFontScale
+import ai.okou.android.withTouchModeDisabled
 import ai.okou.android.workflows.ComposerWorkflow
 import ai.okou.android.workflows.ComposerWorkflowService
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.WindowInfo
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertHasNoClickAction
+import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -51,6 +74,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -61,48 +85,44 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
-class ComposerWorkflowPresentationTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class ComposerWorkflowPresentationTest : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
     @get:Rule val temporary = TemporaryFolder()
 
     private val alpha = item("alpha")
     private val beta = item("beta")
+    private val queuePosition = LazyListState()
+    private val queueWindowSize = mutableStateOf(IntSize(400, 800))
 
     @Test
     fun cachedRowsKeepTheirContentAndBoundsUntilTypingAndDeletionUseTheLatestData() {
         Picker(listOf(alpha, beta)).use { picker ->
             picker.mount()
             picker.awaitIdle()
-            val alphaBounds = compose.onNodeWithText("/deploy-alpha").getUnclippedBoundsInRoot()
-            val betaBounds = compose.onNodeWithText("/deploy-beta").getUnclippedBoundsInRoot()
+            val alphaBounds = text("/deploy-alpha").getUnclippedBoundsInRoot()
+            val betaBounds = text("/deploy-beta").getUnclippedBoundsInRoot()
             val renamed = alpha.copy(name = "deploy-alpha-new")
             picker.refresh(listOf(renamed, beta), listOf(beta.id))
 
-            compose.onNodeWithText("Recently used").assertDoesNotExist()
-            compose.onNodeWithText("/deploy-alpha-new").assertDoesNotExist()
-            assertEquals(
-                alphaBounds,
-                compose.onNodeWithText("/deploy-alpha").getUnclippedBoundsInRoot(),
-            )
-            assertEquals(
-                betaBounds,
-                compose.onNodeWithText("/deploy-beta").getUnclippedBoundsInRoot(),
-            )
-            compose.onNodeWithText("/deploy-alpha").performClick()
+            text("Recently used").assertDoesNotExist()
+            text("/deploy-alpha-new").assertDoesNotExist()
+            assertEquals(alphaBounds, text("/deploy-alpha").getUnclippedBoundsInRoot())
+            assertEquals(betaBounds, text("/deploy-beta").getUnclippedBoundsInRoot())
+            text("/deploy-alpha").performClick()
             assertEquals(alpha, picker.selected)
 
-            val search = compose.onNodeWithTag("composer-workflow-search")
+            val search = tag("composer-workflow-search")
             search.performClick().performTextInput("deploy")
-            compose.waitUntilExactlyOneExists(hasText("/deploy-alpha-new"), 5_000)
-            compose.onNodeWithText("/deploy-alpha").assertDoesNotExist()
+            waitExists(hasText("/deploy-alpha-new"), 5_000)
+            text("/deploy-alpha").assertDoesNotExist()
             picker.refresh(listOf(beta), emptyList())
-            compose.onNodeWithText("/deploy-alpha-new").assertIsDisplayed()
+            text("/deploy-alpha-new").assertIsDisplayed()
 
             search.performTextReplacement("")
-            compose.waitUntilExactlyOneExists(hasText("/deploy-beta"), 5_000)
-            compose.onNodeWithText("/deploy-alpha-new").assertDoesNotExist()
-            compose.onNodeWithText("Recently used").assertDoesNotExist()
-            compose.onNodeWithText("/deploy-beta").performClick()
+            waitExists(hasText("/deploy-beta"), 5_000)
+            text("/deploy-alpha-new").assertDoesNotExist()
+            text("Recently used").assertDoesNotExist()
+            text("/deploy-beta").performClick()
             assertEquals(beta, picker.selected)
         }
     }
@@ -113,13 +133,13 @@ class ComposerWorkflowPresentationTest {
             picker.mount()
             picker.awaitIdle()
             picker.refresh(listOf(beta), listOf(beta.id))
-            compose.onNodeWithText("/deploy-alpha").assertIsDisplayed()
+            text("/deploy-alpha").assertIsDisplayed()
             compose.runOnIdle { picker.visible = false }
-            compose.onNodeWithText("/deploy-alpha").assertDoesNotExist()
+            text("/deploy-alpha").assertDoesNotExist()
             compose.runOnIdle { picker.visible = true }
             picker.awaitIdle()
-            compose.onNodeWithText("/deploy-beta").assertIsDisplayed()
-            compose.onNodeWithText("/deploy-alpha").assertDoesNotExist()
+            text("/deploy-beta").assertIsDisplayed()
+            text("/deploy-alpha").assertDoesNotExist()
         }
     }
 
@@ -129,10 +149,10 @@ class ComposerWorkflowPresentationTest {
             val response = CompletableDeferred<List<ComposerWorkflow>>()
             picker.read = { response.await() }
             picker.mount()
-            compose.onNodeWithText("Loading workflows").assertIsDisplayed()
+            text("Loading workflows").assertIsDisplayed()
             compose.runOnIdle { response.complete(listOf(alpha)) }
             picker.awaitIdle()
-            compose.onNodeWithText("/deploy-alpha").assertIsDisplayed()
+            text("/deploy-alpha").assertIsDisplayed()
         }
     }
 
@@ -141,15 +161,12 @@ class ComposerWorkflowPresentationTest {
         Picker(emptyList()).use { picker ->
             picker.mount()
             picker.awaitIdle()
-            compose.onNodeWithText("No workflows available").assertIsDisplayed()
+            text("No workflows available").assertIsDisplayed()
             picker.refresh(listOf(alpha), emptyList())
-            compose.onNodeWithText("No workflows available").assertIsDisplayed()
-            compose.onNodeWithText("/deploy-alpha").assertDoesNotExist()
-            compose
-                .onNodeWithTag("composer-workflow-search")
-                .performClick()
-                .performTextInput("deploy")
-            compose.waitUntilExactlyOneExists(hasText("/deploy-alpha"), 5_000)
+            text("No workflows available").assertIsDisplayed()
+            text("/deploy-alpha").assertDoesNotExist()
+            tag("composer-workflow-search").performClick().performTextInput("deploy")
+            waitExists(hasText("/deploy-alpha"), 5_000)
         }
     }
 
@@ -158,7 +175,7 @@ class ComposerWorkflowPresentationTest {
         Picker(listOf(alpha)).use { picker ->
             picker.mount()
             picker.awaitIdle()
-            compose.onNodeWithText("/deploy-alpha").assertIsDisplayed()
+            text("/deploy-alpha").assertIsDisplayed()
             val response = CompletableDeferred<List<ComposerWorkflow>>()
             compose.runOnIdle {
                 picker.read = { response.await() }
@@ -178,9 +195,9 @@ class ComposerWorkflowPresentationTest {
             picker.awaitCatalogIdle()
             assertEquals(listOf(beta), picker.catalog.state.value.snapshot?.workflows)
             scenario.moveToState(Lifecycle.State.RESUMED)
-            compose.waitUntilExactlyOneExists(hasText("/deploy-beta"), 5_000)
-            compose.onNodeWithText("/deploy-alpha").assertDoesNotExist()
-            compose.onNodeWithText("/deploy-beta").performClick()
+            waitExists(hasText("/deploy-beta"), 5_000)
+            text("/deploy-alpha").assertDoesNotExist()
+            text("/deploy-beta").performClick()
             assertEquals(beta, picker.selected)
         }
     }
@@ -195,16 +212,16 @@ class ComposerWorkflowPresentationTest {
                 picker.catalog.refresh()
             }
             picker.awaitIdle()
-            compose.onNodeWithText("/deploy-alpha").assertDoesNotExist()
-            compose.onNodeWithText("Workflows are temporarily unavailable").assertIsDisplayed()
+            text("/deploy-alpha").assertDoesNotExist()
+            text("Workflows are temporarily unavailable").assertIsDisplayed()
             compose.runOnIdle {
                 picker.rows = listOf(beta)
                 picker.read = { picker.rows }
                 picker.catalog = picker.newCatalog()
             }
             picker.awaitIdle()
-            compose.onNodeWithText("/deploy-beta").assertIsDisplayed()
-            compose.onNodeWithText("/deploy-alpha").assertDoesNotExist()
+            text("/deploy-beta").assertIsDisplayed()
+            text("/deploy-alpha").assertDoesNotExist()
             // Replace a usable owner too: the current query must not retain beta.
             compose.runOnIdle {
                 picker.rows = listOf(alpha)
@@ -212,8 +229,8 @@ class ComposerWorkflowPresentationTest {
             }
             picker.awaitIdle()
             assertEquals(listOf(alpha), picker.catalog.state.value.snapshot?.workflows)
-            compose.onNodeWithText("/deploy-alpha").assertIsDisplayed()
-            compose.onNodeWithText("/deploy-beta").assertDoesNotExist()
+            text("/deploy-alpha").assertIsDisplayed()
+            text("/deploy-beta").assertDoesNotExist()
         }
     }
 
@@ -221,23 +238,23 @@ class ComposerWorkflowPresentationTest {
     fun firstVisibleSuggestionsUseUpdatesReceivedWhileSnackbarSuppressedThem() {
         withComposer { model, feedback ->
             showNotice(model, feedback)
-            compose.onNodeWithTag("message_input").performClick().performTextInput("/")
+            tag("message_input").performClick().performTextInput("/")
             awaitMain { model.workflowCatalog?.state?.value?.snapshot != null }
-            compose.onNodeWithTag("composer-workflow-popup").assertDoesNotExist()
+            tag("composer-workflow-popup").assertDoesNotExist()
             promoteReview(model)
             compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
-            compose.waitUntilExactlyOneExists(hasTestTag("composer-workflow-popup"), 5_000)
-            compose.onNodeWithText("Recently used").assertIsDisplayed()
-            compose.onNodeWithText("/review-changes").assertIsDisplayed()
+            waitTag("composer-workflow-popup", 5_000)
+            text("Recently used").assertIsDisplayed()
+            text("/review-changes").assertIsDisplayed()
         }
     }
 
     @Test
     fun enterKeepsTheHighlightedTargetDuringAVisibleRefresh() {
         withComposer { model, _ ->
-            val input = compose.onNodeWithTag("message_input")
+            val input = tag("message_input")
             input.performClick().performTextInput("/")
-            compose.waitUntilExactlyOneExists(hasText("/daily-digest"), 5_000)
+            waitExists(hasText("/daily-digest"), 5_000)
             input.performKeyInput { pressKey(Key.DirectionDown) }
             promoteReview(model)
             input.performKeyInput { pressKey(Key.Enter) }
@@ -248,17 +265,17 @@ class ComposerWorkflowPresentationTest {
     @Test
     fun enterCannotSelectAnOffscreenHighlightFromThePreviousPopup() {
         withComposer { model, feedback ->
-            val input = compose.onNodeWithTag("message_input")
+            val input = tag("message_input")
             input.performClick().performTextInput("/")
-            compose.waitUntilExactlyOneExists(hasText("/daily-digest"), 5_000)
+            waitExists(hasText("/daily-digest"), 5_000)
             input.performKeyInput { pressKey(Key.DirectionUp) }
-            compose.onNodeWithText("/weekly-plan").assertIsDisplayed()
+            text("/weekly-plan").assertIsDisplayed()
             showNotice(model, feedback)
-            compose.onNodeWithTag("composer-workflow-popup").assertDoesNotExist()
+            tag("composer-workflow-popup").assertDoesNotExist()
             promoteReview(model)
             compose.runOnIdle { feedback.currentSnackbarData?.dismiss() }
-            compose.onNodeWithText("Recently used").assertIsDisplayed()
-            compose.onNodeWithText("/weekly-plan").assertIsNotDisplayed()
+            text("Recently used").assertIsDisplayed()
+            text("/weekly-plan").assertIsNotDisplayed()
             input.performKeyInput { pressKey(Key.Enter) }
             assertEquals(
                 "/",
@@ -266,6 +283,198 @@ class ComposerWorkflowPresentationTest {
             )
         }
     }
+
+    @Test
+    fun queueRowGrowsWithItsTextAndKeepsTheSeparateSkipButton() {
+        val multiline = "First line\nSecond line\nThird line"
+        val rows =
+            queueEntries(3).mapIndexed { index, entry ->
+                val blocks =
+                    when (index) {
+                        0 -> emptyList()
+                        2 -> listOf(HistoryBlock(HistoryBlockKind.Text, multiline))
+                        else -> entry.message.blocks
+                    }
+                ConversationMessage(entry.message.copy(blocks = blocks))
+            }
+        showQueue(mutableStateOf(rows))
+
+        queueItem(2).assertHasNoClickAction()
+        val (single, supporting, wrapped) =
+            (0..2).map { index ->
+                val bounds = queueItem(index).assertIsDisplayed().getUnclippedBoundsInRoot()
+                bounds.bottom - bounds.top
+            }
+        assertTrue(single < supporting)
+        assertTrue(supporting < wrapped)
+
+        val skip = compose.activity.getString(R.string.conversation_skip_automation)
+        desc("$skip, $multiline")
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+            .assertHeightIsEqualTo(48.dp)
+            .assertWidthIsEqualTo(48.dp)
+    }
+
+    @Test
+    fun keepsTheFirstVisibleRowWhenTheOpenPanelChangesLayout() {
+        showQueue(mutableStateOf(queueEntries(40)))
+        compose.runOnIdle { queuePosition.requestScrollToItem(16, scrollOffset = 13) }
+        queueItem(16).assertIsDisplayed()
+
+        listOf(IntSize(400, 440), IntSize(900, 800), IntSize(400, 800)).forEach { window ->
+            compose.runOnIdle { queueWindowSize.value = window }
+            queueItem(16).assertIsDisplayed()
+            val header = tag("compact-panel-top-app-bar")
+            if (window.height < 480) header.assertHeightIsEqualTo(64.dp)
+            else header.assertDoesNotExist()
+            compose.runOnIdle {
+                assertEquals(16, queuePosition.firstVisibleItemIndex)
+                assertEquals(13, queuePosition.firstVisibleItemScrollOffset)
+            }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w480dp-h280dp")
+    fun shortQueueKeepsItsBackTargetAndCanScrollAtLargeTextSize() =
+        withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
+            assertEquals(2f, compose.activity.resources.configuration.fontScale, 0f)
+            queueWindowSize.value = IntSize(480, 280)
+            showQueue(mutableStateOf(queueEntries(40)))
+            val back = desc("Back")
+            back.assertHeightIsEqualTo(48.dp)
+            queue().performScrollToIndex(16)
+            queueItem(16).assertIsDisplayed()
+            text("Queue (40)").assertIsDisplayed()
+            back.assertIsDisplayed()
+        }
+
+    @Test
+    fun restoredPanelUsesTheLoadedQueueToChooseItsHeight() {
+        val pendingEntries = mutableStateOf<List<ConversationMessage>>(emptyList())
+        showQueue(pendingEntries)
+        text("No queued items").assertIsDisplayed()
+
+        compose.runOnIdle {
+            queuePosition.requestScrollToItem(16, scrollOffset = 13)
+            pendingEntries.value = queueEntries(40)
+        }
+        queueItem(16).assertIsDisplayed()
+        queueItem(19).assertIsDisplayed()
+        val openedTop = text("Queue (40)").getUnclippedBoundsInRoot().top
+
+        compose.runOnIdle { pendingEntries.value = emptyList() }
+        text("No queued items").assertIsDisplayed()
+        assertEquals(openedTop, text("Queue (0)").getUnclippedBoundsInRoot().top)
+    }
+
+    @Test
+    fun movesFocusToTheNextSurvivingRowOutsideTheViewportAfterABatchRemoval() =
+        withTouchModeDisabled {
+            val entries = mutableStateOf(queueEntries(40))
+            showQueue(entries)
+            queueItem(2).performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            queue().performScrollToIndex(16)
+            queueItem(2).assertIsFocused()
+            compose.runOnIdle {
+                assertTrue(queuePosition.layoutInfo.visibleItemsInfo.none { it.key == "queued-3" })
+                entries.value = entries.value.drop(1).filterNot { it.message.id == "queued-2" }
+            }
+
+            queueItem(3).assertIsDisplayed().assertIsFocused()
+        }
+
+    @Test
+    fun movesFocusToThePreviousRowAndThenTheTitleWhenTheQueueEmpties() = withTouchModeDisabled {
+        val entries = mutableStateOf(queueEntries(2))
+        showQueue(entries)
+        queueItem(1).performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        compose.runOnIdle { entries.value = entries.value.take(1) }
+        queueItem(0).assertIsFocused()
+
+        compose.runOnIdle { entries.value = emptyList() }
+        text("Queue (0)").assertIsDisplayed().assertIsFocused()
+        text("No queued items").assertIsDisplayed()
+    }
+
+    @Test
+    fun skipFeedbackKeepsKeyboardFocusOnTheQueueRow() = withTouchModeDisabled {
+        val feedback = SnackbarHostState()
+        showQueue(mutableStateOf(queueEntries(3)), feedback)
+        val row = queueItem(1)
+        row.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        val message = compose.activity.getString(R.string.conversation_skip_failed)
+        compose.runOnIdle {
+            compose.activity.lifecycleScope.launch {
+                feedback.showSnackbar(message, duration = SnackbarDuration.Indefinite)
+            }
+        }
+        text(message).assertIsDisplayed()
+        row.assertIsFocused()
+        queue().performScrollToIndex(2)
+        val lastRowBounds = queueItem(2).assertIsDisplayed().getUnclippedBoundsInRoot()
+        val noticeBounds =
+            tag("queue_control_feedback").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue(
+            "Notice $noticeBounds covers the last queue row $lastRowBounds",
+            lastRowBounds.bottom <= noticeBounds.top,
+        )
+        compose.runOnIdle { checkNotNull(feedback.currentSnackbarData).dismiss() }
+        text(message).assertDoesNotExist()
+        row.assertIsFocused()
+    }
+
+    private fun showQueue(
+        entries: State<List<ConversationMessage>>,
+        feedback: SnackbarHostState? = null,
+    ) {
+        compose.setContent {
+            val window = LocalWindowInfo.current
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalWindowInfo provides
+                    object : WindowInfo by window {
+                        override val containerSize: IntSize
+                            get() =
+                                with(density) {
+                                    IntSize(
+                                        queueWindowSize.value.width.dp.roundToPx(),
+                                        queueWindowSize.value.height.dp.roundToPx(),
+                                    )
+                                }
+                    },
+            ) {
+                OkouTheme {
+                    ConversationQueueModal(
+                        entries.value,
+                        null,
+                        feedback?.takeIf { it.currentSnackbarData != null },
+                        queuePosition,
+                        onDismiss = {},
+                    )
+                }
+            }
+        }
+    }
+
+    private fun queueEntries(count: Int) =
+        List(count) { index ->
+            ConversationMessage(
+                HistoryMessage(
+                    id = "queued-$index",
+                    runId = null,
+                    role = HistoryRole.User,
+                    blocks =
+                        listOf(HistoryBlock(HistoryBlockKind.Text, "Waiting automation $index")),
+                    queued = true,
+                ),
+            )
+        }
+
+    private fun queue() = tag("conversation_queue")
+
+    private fun queueItem(index: Int) = tag("message_queued-$index")
 
     private fun showNotice(model: ChatComposerModel, feedback: SnackbarHostState) {
         compose.runOnIdle {

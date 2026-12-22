@@ -117,7 +117,9 @@ export function createApnsProvider(
   mockEnv("APNS_SANDBOX_PRIVATE_KEY_BASE64", undefined);
   mockEnv("APNS_SANDBOX_KEY_ID", undefined);
   mockEnv("APNS_SANDBOX_TEAM_ID", undefined);
-  mockEnv("APNS_KEY_ID", "TESTKEY001");
+  // The stored provider token is keyed by key id, so each signing key has its own.
+  const keyId = randomUUID().replaceAll("-", "").slice(0, 10).toUpperCase();
+  mockEnv("APNS_KEY_ID", keyId);
   mockEnv("APNS_TEAM_ID", "TESTTEAM01");
   if (environment === "sandbox") {
     mockEnv("APNS_PRIVATE_KEY_BASE64", undefined);
@@ -129,7 +131,7 @@ export function createApnsProvider(
         "base64",
       ),
     );
-    mockEnv("APNS_SANDBOX_KEY_ID", "TESTKEY002");
+    mockEnv("APNS_SANDBOX_KEY_ID", keyId);
     mockEnv("APNS_SANDBOX_TEAM_ID", "TESTTEAM01");
   }
   const requests: {
@@ -205,6 +207,7 @@ export function createApnsProvider(
     handler,
     requests,
     responses,
+    keyId,
     publicKey,
     nextRequest: () => {
       return once(arrivals, "request");

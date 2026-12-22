@@ -24,7 +24,7 @@ import { feedPreferences } from "@okouai/db/schema/feed-preference";
 import { nullableDriverValueDecoder } from "../../lib/db-structured-result";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
-import { publishAgentSuggestionsChangedSafely } from "../external/realtime";
+import { publishAgentSuggestionsChangedSafely$ } from "../external/realtime";
 import { canonicalChatEventUserMessage } from "./canonical-chat-event-read.service";
 import { userFeatureSwitchContext } from "./feature-switches.service";
 import {
@@ -349,7 +349,7 @@ export const deliverFirstSuggestion$ = command(
       .onConflictDoNothing();
     signal.throwIfAborted();
     if (inserted.rowCount) {
-      await publishAgentSuggestionsChangedSafely(owner);
+      await set(publishAgentSuggestionsChangedSafely$, owner);
       signal.throwIfAborted();
     }
   },

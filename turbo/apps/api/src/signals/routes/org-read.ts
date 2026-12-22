@@ -5,7 +5,7 @@ import { remoteDeviceStatementTime } from "../services/remote-device-access";
 import { and, eq, sql } from "drizzle-orm";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
 import { orgMetadata } from "@okouai/db/schema/org-metadata";
-import { publishComputerAccessLimitChangedSafely } from "../external/realtime";
+import { publishComputerAccessLimitChangedSafely$ } from "../external/realtime";
 import { writeDb$ } from "../external/db";
 import { recentlyVerified$ } from "../auth/clerk-session";
 import {
@@ -308,7 +308,7 @@ const setComputerAccessLimit$ = command(
         },
       };
     }
-    await publishComputerAccessLimitChangedSafely(auth.orgId);
+    await set(publishComputerAccessLimitChangedSafely$, auth.orgId);
     signal.throwIfAborted();
     return { status: 204 as const, body: undefined };
   },

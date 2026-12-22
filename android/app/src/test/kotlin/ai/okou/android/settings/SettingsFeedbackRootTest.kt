@@ -3,6 +3,7 @@ package ai.okou.android.settings
 import ai.okou.android.*
 import ai.okou.android.auth.SessionModel
 import ai.okou.android.feature.settings.R as SettingsR
+import ai.okou.android.state.SettingsDestination
 import android.content.Intent
 import android.os.Looper
 import androidx.browser.customtabs.CustomTabsIntent
@@ -12,7 +13,6 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
-import androidx.test.platform.app.InstrumentationRegistry
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -112,17 +112,6 @@ class SettingsFeedbackRootTest {
     ) =
         """{"preference":{"selectedModel":${if (selected) "\"$id\"" else "null"},"serviceTier":null,"modelSettings":{},"selectedImageModel":null},"models":[{"id":"$id","name":"$name","shortName":"$name","provider":"$provider"}]}"""
 
-    private fun withKeyboard(exercise: () -> Unit) {
-        val inst = InstrumentationRegistry.getInstrumentation()
-        inst.setInTouchMode(false)
-        try {
-            compose.activityRule.scenario.recreate()
-            exercise()
-        } finally {
-            inst.resetInTouchMode()
-        }
-    }
-
     private fun assertCustomTabAndBrowserError(
         trigger: SemanticsNodeInteraction,
         expectedUrl: String,
@@ -153,7 +142,7 @@ class SettingsFeedbackRootTest {
     }
 
     @Test
-    fun backDuringChildEntryRestoresTheOriginatingSettingsRow() = withKeyboard {
+    fun backDuringChildEntryRestoresTheOriginatingSettingsRow() = compose.withKeyboardInput {
         try {
             openSettings()
             val row = text("Account and security").performScrollTo()
@@ -488,7 +477,7 @@ class SettingsFeedbackRootTest {
     @Test
     fun openModelAccountsFromReconnectFailureCardReturnsDirectlyWithDraftIntact() {
         app.settings.onlyGoogleAi = true
-        withKeyboard {
+        compose.withKeyboardInput {
             openRecoveryFailure("reconnect_required")
             await("Open Model accounts")
             val settingsModel = settingsModel()
@@ -588,5 +577,150 @@ class SettingsFeedbackRootTest {
         clickBack(2)
         await("google-work@example.com")
         absent("google-personal@example.com")
+    }
+
+    @Test
+    fun debugSwitchDisabledHidesDeveloperOptionsInSettings() {
+        app.settings.enabledFeatureSwitches = emptyList()
+        openSettings()
+        val model = settingsModel()
+        compose.waitUntil("Feature switch read settles as disabled", 10_000) {
+            // The cache read resumes on Android's main looper, outside the Compose test clock.
+            shadowOf(Looper.getMainLooper()).idle()
+            app.settings.featureSwitchReads.get() > 0 &&
+                model.uiState.value.conversationOptions.value?.debug == false
+        }
+        compose.waitForIdle()
+        text(app.getString(SettingsR.string.settings_developer_options)).assertDoesNotExist()
+    }
+
+    @OptIn(ExperimentalTestApi::class)
+    @Test
+    fun debugSwitchEnabledOpensDeveloperOptionsRestoresFocusAndExitsWhenRevoked() {
+        val commitSha =
+            app.assets.open("build_commit_sha.txt").bufferedReader().use { it.readLine() }
+        app.settings.enabledFeatureSwitches = listOf("_debug")
+        compose.withKeyboardInput {
+            openSettings()
+            val model = settingsModel()
+            compose.waitUntil("Debug option read enables Developer options", 10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.uiState.value.conversationOptions.value?.debug == true
+            }
+            val developerRow = hasText(app.getString(SettingsR.string.settings_developer_options))
+            awaitNode(developerRow)
+
+            val entry = compose.onNode(developerRow).performScrollTo()
+            entry.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+            entry.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+
+            await(app.getString(SettingsR.string.settings_developer_build_commit))
+            shown(commitSha)
+            text("Push diagnostics").performScrollTo().assertIsDisplayed()
+            text("Registration result").performScrollTo().assertIsDisplayed()
+            text("Push handling").performScrollTo().assertIsDisplayed()
+
+            clickBack()
+            awaitNode(developerRow and isFocused())
+
+            compose.onNode(developerRow).assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            await(commitSha)
+
+            app.settings.enabledFeatureSwitches = emptyList()
+            compose.runOnIdle {
+                model.visible(null)
+                model.visible(SettingsDestination.DeveloperOptions)
+            }
+            compose.waitUntil("Revoked debug switch refreshes to disabled", 10_000) {
+                shadowOf(Looper.getMainLooper()).idle()
+                model.uiState.value.conversationOptions.value?.debug == false
+            }
+
+            await(app.getString(SettingsR.string.settings_default_model))
+            compose.onNode(developerRow).assertDoesNotExist()
+            absent(commitSha)
+        }
+    }
+
+    @Test
+    fun searchFiltersDynamicCatalogAndResetCancellationKeepsServerSettings() {
+        app.settings.enabledFeatureSwitches = listOf("_debug", "remoteDevices")
+        compose.withKeyboardInput {
+            openFeatureSwitches(keyboard = true)
+            compose
+                .onNodeWithContentDescription("Search feature switches")
+                .performTextInput("future")
+            text("futureFeature").assertExists()
+            absent("_debug")
+            compose.onNodeWithContentDescription("Clear search").performClick()
+            compose.onNodeWithContentDescription("Search feature switches").assertIsFocused()
+            text("_debug").assertExists()
+            text("Maintainer: All maintainers").performScrollTo().performClick()
+            text("liangyou@okou.ai").performClick()
+            absent("_debug")
+            text("futureFeature").assertExists()
+            compose.onNodeWithContentDescription("More actions").performClick()
+            text("Reset all").performClick()
+            shown("Reset all feature switches?")
+            text("Cancel").performClick()
+            assertEquals(0, app.settings.featureResets.get())
+            clickBack()
+            text("Build commit").assertExists()
+            text("Push diagnostics").assertExists()
+            awaitNode(hasText("Feature switches") and isFocused())
+            clickBack()
+            awaitNode(hasText("Developer options") and isFocused())
+        }
+    }
+
+    @Test
+    fun failedSaveShowsTheSettingsSnackbarAndRestoresBothControls() {
+        app.settings.enabledFeatureSwitches = listOf("_debug", "remoteDevices")
+        openFeatureSwitches()
+        app.settings.featureWriteStatus = 503
+        val row = text("futureFeature").performScrollTo()
+        row.assertIsOff().performClick()
+        await("Couldn’t confirm the feature switch changes.")
+        row.assertIsOff().assertIsEnabled()
+
+        compose.onNodeWithContentDescription("More actions").performClick()
+        text("Reset all").assertIsEnabled()
+        assertEquals(listOf(mapOf("futureFeature" to true)), app.settings.featureWrites.toList())
+    }
+
+    @Test
+    fun debugDisableRequiresConfirmationThenLeavesBothDeveloperDestinations() {
+        app.settings.enabledFeatureSwitches = listOf("_debug", "remoteDevices")
+        openFeatureSwitches()
+        text("_debug").performScrollTo().performClick()
+        shown("Turn off Developer options?")
+        shown(
+            "Developer options will disappear from Settings. You can’t turn them back on in the app.",
+        )
+        text("Cancel").performClick()
+        assertEquals(emptyList<Map<String, Boolean>>(), app.settings.featureWrites.toList())
+        text("_debug").performScrollTo().performClick()
+        compose.onNodeWithText("Turn off", substring = false).performClick()
+        await("Default model")
+        absent("Developer options")
+        assertEquals(listOf(mapOf("_debug" to false)), app.settings.featureWrites.toList())
+    }
+
+    private fun openFeatureSwitches(keyboard: Boolean = false) {
+        fun activate(label: String) {
+            val row = text(label).performScrollTo()
+            if (keyboard) {
+                row.performSemanticsAction(SemanticsActions.RequestFocus) { assertTrue(it()) }
+                row.assertIsFocused().performKeyInput { pressKey(Key.Enter) }
+            } else {
+                row.performClick()
+            }
+        }
+        openSettings()
+        await("Developer options")
+        activate("Developer options")
+        await("Build commit")
+        activate("Feature switches")
+        await("futureFeature")
     }
 }

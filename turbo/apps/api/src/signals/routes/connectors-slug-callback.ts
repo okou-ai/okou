@@ -33,7 +33,7 @@ import { oauthFailureDiagnostics } from "@okouai/connectors/auth-providers/oauth
 import { setResHeader$ } from "../context/hono";
 import { pathParamsOf, queryOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
-import { publishMemberSignal } from "../external/realtime";
+import { publishMemberSignal$ } from "../external/realtime";
 import { env, optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import {
@@ -42,7 +42,7 @@ import {
   type StoredBuiltinOAuthState,
 } from "../services/connector-oauth-state.service";
 import { recordConnectorOAuthCompletion$ } from "../services/connector-oauth-completion.service";
-import { publishBuiltinConnectorInvalidationAfterCommit } from "../services/connector-client-invalidation.service";
+import { publishBuiltinConnectorInvalidationAfterCommit$ } from "../services/connector-client-invalidation.service";
 import {
   connectorActionResolverForSnapshot,
   type ConnectorActionResolver,
@@ -357,7 +357,7 @@ const linkGithubIntegrationAfterConnectorConnect$ = command(
     signal.throwIfAborted();
 
     if (githubUserId) {
-      await publishMemberSignal(args.identity, "github:changed");
+      await set(publishMemberSignal$, args.identity, "github:changed");
       signal.throwIfAborted();
     }
   },
@@ -500,7 +500,8 @@ const persistAndFinishBuiltinCallback$ = command(
     if (args.diagnostics) {
       args.diagnostics.stage = "publish_invalidation";
     }
-    await publishBuiltinConnectorInvalidationAfterCommit(
+    await set(
+      publishBuiltinConnectorInvalidationAfterCommit$,
       {
         orgId: args.identity.orgId,
         userId: args.identity.userId,

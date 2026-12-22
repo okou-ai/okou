@@ -478,8 +478,7 @@ internal class RunControlsModelTest : RunControlsModelTestFixture() {
                     input(automation, 3, run = null, type = "input.automation"),
                 )
                 .map(HistoryEvent::decode)
-        val projected =
-            projectHistory(HistoryCheckpoint(CHAT_PERSONAL, rows, HistoryCursor(automation, 3)))
+        val projected = projectEvents(rows)
         var reads = 0
         val messages =
             object : AbstractList<HistoryMessage>() {

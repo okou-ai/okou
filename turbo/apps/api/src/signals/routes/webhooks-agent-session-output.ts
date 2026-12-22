@@ -5,7 +5,7 @@ import { eventDeliveryUnavailable } from "../../lib/error";
 import { now, nowDate } from "../../lib/time";
 import { authorization$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
-import { publishSessionOutputDelta } from "../external/realtime";
+import { publishSessionOutputDelta$ } from "../external/realtime";
 import { recordSandboxOperation } from "../external/sandbox-op-log";
 import type { RouteEntry } from "../route-entry";
 import { assistantEventIdForRunEvent } from "../services/assistant-event-id";
@@ -18,7 +18,7 @@ import {
 const sessionOutputBody$ = bodyResultOf(webhookSessionOutputContract.send);
 
 const publishSandboxSessionOutput$ = command(
-  async ({ get }, signal: AbortSignal) => {
+  async ({ get, set }, signal: AbortSignal) => {
     const receivedAt = now();
     const bodyResult = await get(sessionOutputBody$);
     signal.throwIfAborted();
@@ -38,7 +38,8 @@ const publishSandboxSessionOutput$ = command(
     }
 
     const result = await settleIncludingAbort(
-      publishSessionOutputDelta(
+      set(
+        publishSessionOutputDelta$,
         { userId: auth.userId, orgId: auth.orgId },
         {
           ...body,

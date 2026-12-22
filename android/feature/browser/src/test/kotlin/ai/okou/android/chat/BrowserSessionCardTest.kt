@@ -8,6 +8,7 @@ import ai.okou.android.artifacts.ArtifactImageFiles
 import ai.okou.android.jsonResponse
 import ai.okou.android.resolvePalette
 import android.util.Base64
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,20 +27,24 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.unit.Density
@@ -71,6 +76,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowDialog
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = BrowserTestApplication::class)
@@ -78,6 +84,48 @@ class BrowserSessionCardTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val defaultSessionUrl = "/browsers/$BROWSER_TEST_THREAD"
+    private val samplePng by lazy {
+        Base64.decode(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC",
+            Base64.DEFAULT,
+        )
+    }
+
+    private fun pngResponse() =
+        MockResponse().setHeader("Content-Type", "image/png").setBody(Buffer().write(samplePng))
+
+    private fun withImageServer(
+        dispatch: (RecordedRequest) -> MockResponse,
+        block: (MockWebServer) -> Unit,
+    ) {
+        MockWebServer().use { imageServer ->
+            imageServer.dispatcher =
+                object : Dispatcher() {
+                    override fun dispatch(request: RecordedRequest): MockResponse =
+                        dispatch(request)
+                }
+            imageServer.start()
+            block(imageServer)
+        }
+    }
+
+    private fun renderTimeActions(time: String, secure: Boolean = false): MutableList<String> {
+        val picked = mutableListOf<String>()
+        compose.setContent {
+            OkouTheme(dark = false) {
+                ConversationDateTimeActions(
+                    date = null,
+                    time = time,
+                    enabled = true,
+                    secure = secure,
+                    clear = null,
+                    pickDate = {},
+                    pickTime = { picked += it },
+                )
+            }
+        }
+        return picked
+    }
 
     private fun assertOpenedBrowser() {
         assertEquals(
@@ -202,41 +250,29 @@ class BrowserSessionCardTest {
 
     @Test
     fun screenshotRejectsUnsafeUrlsAndReusesCacheAcrossForegroundAndSignatureRotation() {
-        val png =
-            Base64.decode(
-                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC",
-                Base64.DEFAULT,
-            )
         val recordedImages = CopyOnWriteArrayList<RecordedRequest>()
         val secondAttemptEntered = CountDownLatch(1)
         val secondResumeEntered = CountDownLatch(1)
         val secondResumeRelease = CountDownLatch(1)
         val secondAttempts = AtomicInteger(0)
-        MockWebServer().use { imageServer ->
-            imageServer.dispatcher =
-                object : Dispatcher() {
-                    override fun dispatch(request: RecordedRequest): MockResponse {
-                        recordedImages.add(request)
-                        if (request.path?.startsWith("/shot-2.png") == true) {
-                            when (secondAttempts.incrementAndGet()) {
-                                1 -> {
-                                    secondAttemptEntered.countDown()
-                                    return MockResponse()
-                                        .setResponseCode(503)
-                                        .setHeader("Retry-After", "60")
-                                }
-                                2 -> {
-                                    secondResumeEntered.countDown()
-                                    assertTrue(secondResumeRelease.await(10, TimeUnit.SECONDS))
-                                }
-                            }
-                        }
-                        return MockResponse()
-                            .setHeader("Content-Type", "image/png")
-                            .setBody(Buffer().write(png))
+        withImageServer({ request ->
+            recordedImages.add(request)
+            if (request.path?.startsWith("/shot-2.png") == true) {
+                when (secondAttempts.incrementAndGet()) {
+                    1 -> {
+                        secondAttemptEntered.countDown()
+                        return@withImageServer MockResponse()
+                            .setResponseCode(503)
+                            .setHeader("Retry-After", "60")
+                    }
+                    2 -> {
+                        secondResumeEntered.countDown()
+                        assertTrue(secondResumeRelease.await(10, TimeUnit.SECONDS))
                     }
                 }
-            imageServer.start()
+            }
+            pngResponse()
+        }) { imageServer ->
             val signedFirst = imageServer.url("/shot-1.png?X-Amz-Signature=sig1").toString()
             val rotatedFirst = imageServer.url("/shot-1.png?X-Amz-Signature=sig2").toString()
             val signedSecond = imageServer.url("/shot-2.png?X-Amz-Signature=sig3").toString()
@@ -481,27 +517,15 @@ class BrowserSessionCardTest {
     @Config(qualifiers = "en-rUS-w768dp-h720dp-mdpi")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun screenshotSnapsOnReducedMotionAndCacheHit() {
-        val png =
-            Base64.decode(
-                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGN4X28IAAQAAaCXWPbdAAAAAElFTkSuQmCC",
-                Base64.DEFAULT,
-            )
         val recordedImages = CopyOnWriteArrayList<RecordedRequest>()
         val downloadEntered = CountDownLatch(1)
         val releaseDownload = CountDownLatch(1)
-        MockWebServer().use { imageServer ->
-            imageServer.dispatcher =
-                object : Dispatcher() {
-                    override fun dispatch(request: RecordedRequest): MockResponse {
-                        recordedImages.add(request)
-                        downloadEntered.countDown()
-                        assertTrue(releaseDownload.await(10, TimeUnit.SECONDS))
-                        return MockResponse()
-                            .setHeader("Content-Type", "image/png")
-                            .setBody(Buffer().write(png))
-                    }
-                }
-            imageServer.start()
+        withImageServer({ request ->
+            recordedImages.add(request)
+            downloadEntered.countDown()
+            assertTrue(releaseDownload.await(10, TimeUnit.SECONDS))
+            pngResponse()
+        }) { imageServer ->
             val signedShot = imageServer.url("/snap-shot.png?X-Amz-Signature=sig1").toString()
             BrowserHttpFixture().use { api ->
                 api.commandResponse = { request ->
@@ -598,6 +622,55 @@ class BrowserSessionCardTest {
                 }
             }
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
+    fun timePickerUsesOkouConfirmationDialogWithSecureFlagAndEmitsCanonicalTime() {
+        val picked = renderTimeActions(time = "09:30", secure = true)
+
+        compose.onNodeWithText("Choose time").performClick()
+        compose.onNode(isDialog()).assertIsDisplayed()
+        assertTrue(compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isEmpty())
+        compose.runOnIdle {
+            val dialog = checkNotNull(ShadowDialog.getLatestDialog())
+            assertTrue(
+                checkNotNull(dialog.window).attributes.flags and
+                    WindowManager.LayoutParams.FLAG_SECURE != 0,
+            )
+        }
+        compose.onNodeWithText("Cancel").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText("Select").assertHeightIsAtLeast(48.dp).performClick()
+
+        compose.runOnIdle { assertEquals(listOf("09:30"), picked) }
+        compose.onNode(isDialog()).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w412dp-h892dp-mdpi")
+    fun timePickerCancelClosesWithoutEmittingTime() {
+        val picked = renderTimeActions(time = "14:45")
+
+        compose.onNodeWithText("Choose time").performClick()
+        compose.onNode(isDialog()).assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+
+        compose.runOnIdle { assertTrue(picked.isEmpty()) }
+        compose.onNode(isDialog()).assertDoesNotExist()
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w320dp-h480dp-mdpi")
+    fun narrowWindowTimePickerFallsBackToTimeInputAndConfirms() {
+        val picked = renderTimeActions(time = "08:15")
+
+        compose.onNodeWithText("Choose time").performClick()
+        compose.onNode(isDialog()).assertIsDisplayed()
+        assertTrue(compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty())
+        compose.onNodeWithText("Select").performScrollTo().assertIsDisplayed().performClick()
+
+        compose.runOnIdle { assertEquals(listOf("08:15"), picked) }
+        compose.onNode(isDialog()).assertDoesNotExist()
     }
 
     private fun assertStatusColor(label: String, expected: Color) {

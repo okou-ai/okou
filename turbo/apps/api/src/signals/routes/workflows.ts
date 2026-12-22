@@ -64,7 +64,7 @@ import {
 } from "../services/workflow-recap.service";
 import { bodyResultOf, pathParamsOf } from "../context/request";
 import { db$, writeDb$ } from "../external/db";
-import { publishMemberSignal } from "../external/realtime";
+import { publishMemberSignal$ } from "../external/realtime";
 import { ApiDispatchTimingCollector } from "../services/api-dispatch-timing.service";
 import {
   autonomyBudgetExhausted,
@@ -192,19 +192,23 @@ const requireWorkflowSlugAvailable$ = command(
   },
 );
 
-async function publishCreatedWorkflow(
-  owner: { readonly userId: string; readonly orgId: string },
-  chatThreadId: string | null,
-  signal: AbortSignal,
-): Promise<void> {
-  if (chatThreadId) {
-    await publishMemberSignal(
-      owner,
-      `chatThreadWorkflowsChanged:${chatThreadId}`,
-    );
-    signal.throwIfAborted();
-  }
-}
+const publishCreatedWorkflow$ = command(
+  async (
+    { set },
+    owner: { readonly userId: string; readonly orgId: string },
+    chatThreadId: string | null,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    if (chatThreadId) {
+      await set(
+        publishMemberSignal$,
+        owner,
+        `chatThreadWorkflowsChanged:${chatThreadId}`,
+      );
+      signal.throwIfAborted();
+    }
+  },
+);
 
 const createWorkflowBody$ = bodyResultOf(workflowsCollectionContract.create);
 const updateWorkflowBody$ = bodyResultOf(workflowsDetailContract.update);
@@ -571,7 +575,8 @@ const prepareAndCreateWorkflow$ = command(
         (async () => {
           const result = await settleIncludingAbort(pendingPublication);
           if (result.ok && result.value.kind === "created") {
-            await publishMemberSignal(
+            await set(
+              publishMemberSignal$,
               { userId: args.member.userId, orgId: args.orgId },
               "skillImportChanged",
             );
@@ -707,7 +712,7 @@ const createWorkflowInner$ = command(
     if (recapTarget) {
       await set(publishChatThreadMessageCreated$, recapTarget, signal);
     }
-    await publishCreatedWorkflow(auth, inserted.chatThreadId, signal);
+    await set(publishCreatedWorkflow$, auth, inserted.chatThreadId, signal);
     return { status: 201 as const, body: summary };
   },
 );
@@ -756,9 +761,6 @@ const getWorkflowOwnerProfileInner$ = command(
       throw result.error;
     }
     const profile = result.value;
-    if (profile === undefined) {
-      return providerUnavailable("Workflow owner profile lookup is busy");
-    }
     return {
       status: 200 as const,
       body: profile ?? { displayName: null, imageUrl: null },

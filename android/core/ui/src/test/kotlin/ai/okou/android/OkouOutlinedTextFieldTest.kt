@@ -18,8 +18,11 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableFloatState
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.test.ComposeUiTestConfig
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
@@ -51,6 +55,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.compose.ui.window.Dialog
@@ -163,25 +168,19 @@ class OkouOutlinedTextFieldTest {
         var measuredSupport = 0.dp
         var measuredLabel = 0.dp
         val multilineMin = 112.dp
-        compose.setContent {
-            OkouTheme(dark = false) {
-                CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                    val fieldWidth = with(LocalDensity.current) { 180.dp.roundToPx() }
-                    measuredLabel = okouFormLabelHeight("Instructions", fieldWidth)
-                    measuredSupport = okouFormSupportingHeight(supporting.value, fieldWidth)
-                    Box(Modifier.width(180.dp)) {
-                        OkouOutlinedTextField(
-                            state = state,
-                            label = "Instructions",
-                            modifier = Modifier.testTag("multiline_field"),
-                            supportingText = supporting.value,
-                            isError = supporting.value != null,
-                            minInputHeight = multilineMin,
-                            lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8),
-                        )
-                    }
-                }
-            }
+        renderThemedField(width = 180.dp, platformScale = platformScale) {
+            val fieldWidth = with(LocalDensity.current) { 180.dp.roundToPx() }
+            measuredLabel = okouFormLabelHeight("Instructions", fieldWidth)
+            measuredSupport = okouFormSupportingHeight(supporting.value, fieldWidth)
+            OkouOutlinedTextField(
+                state = state,
+                label = "Instructions",
+                modifier = Modifier.testTag("multiline_field"),
+                supportingText = supporting.value,
+                isError = supporting.value != null,
+                minInputHeight = multilineMin,
+                lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = 8),
+            )
         }
 
         val field = compose.onNodeWithTag("multiline_field")
@@ -276,21 +275,15 @@ class OkouOutlinedTextFieldTest {
         val referenceError = "Maximum code length is 2048."
         val errorMessage = mutableStateOf<String?>(null)
         val state = TextFieldState()
-        compose.setContent {
-            OkouTheme(dark = false) {
-                CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                    Box(Modifier.width(360.dp)) {
-                        OkouOutlinedTextField(
-                            state = state,
-                            label = "Authorization code",
-                            modifier = Modifier.testTag("stable_field"),
-                            supportingText = errorMessage.value,
-                            supportingReferences = listOf(referenceError),
-                            isError = errorMessage.value != null,
-                        )
-                    }
-                }
-            }
+        renderThemedField(width = 360.dp, platformScale = platformScale) {
+            OkouOutlinedTextField(
+                state = state,
+                label = "Authorization code",
+                modifier = Modifier.testTag("stable_field"),
+                supportingText = errorMessage.value,
+                supportingReferences = listOf(referenceError),
+                isError = errorMessage.value != null,
+            )
         }
 
         val field = compose.onNodeWithTag("stable_field")
@@ -304,21 +297,15 @@ class OkouOutlinedTextFieldTest {
         val platformScale = mutableFloatStateOf(1f)
         val errorMessage = mutableStateOf<String?>(null)
         val state = TextFieldState()
-        compose.setContent {
-            OkouTheme(dark = false) {
-                CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                    Box(Modifier.width(180.dp)) {
-                        OkouOutlinedTextField(
-                            state = state,
-                            label = "Name",
-                            modifier = Modifier.testTag("animated_field"),
-                            supportingText = errorMessage.value,
-                            supportingReferences = listOf("Required"),
-                            isError = errorMessage.value != null,
-                        )
-                    }
-                }
-            }
+        renderThemedField(width = 180.dp, platformScale = platformScale) {
+            OkouOutlinedTextField(
+                state = state,
+                label = "Name",
+                modifier = Modifier.testTag("animated_field"),
+                supportingText = errorMessage.value,
+                supportingReferences = listOf("Required"),
+                isError = errorMessage.value != null,
+            )
         }
 
         val field = compose.onNodeWithTag("animated_field")
@@ -326,12 +313,7 @@ class OkouOutlinedTextFieldTest {
 
         compose.withManualClock {
             trigger { errorMessage.value = wrappedError }
-            val heights = buildList {
-                repeat(6) {
-                    drawFrame()
-                    add(field.getUnclippedBoundsInRoot().height)
-                }
-            }
+            val heights = collectHeights(field)
 
             compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 64L)
             compose.waitForIdle()
@@ -359,26 +341,12 @@ class OkouOutlinedTextFieldTest {
     fun okouAnimateContentSizeAnimatesAtNormalMotionAndSnapsAtZeroPlatformScale() {
         val platformScale = mutableFloatStateOf(1f)
         val expanded = mutableStateOf(false)
-        compose.setContent {
-            CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                Box(Modifier.width(200.dp).testTag("size_box")) {
-                    Box(Modifier.fillMaxWidth().okouAnimateContentSize()) {
-                        Box(Modifier.fillMaxWidth().height(if (expanded.value) 120.dp else 40.dp))
-                    }
-                }
-            }
-        }
-        val box = compose.onNodeWithTag("size_box")
+        val box = renderAnimateSizeBox("size_box", enabled = true, platformScale, expanded)
         assertEquals(40.dp, box.getUnclippedBoundsInRoot().height)
 
         compose.withManualClock {
             trigger { expanded.value = true }
-            val heights = buildList {
-                repeat(6) {
-                    drawFrame()
-                    add(box.getUnclippedBoundsInRoot().height)
-                }
-            }
+            val heights = collectHeights(box)
 
             compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 64L)
             compose.waitForIdle()
@@ -402,16 +370,7 @@ class OkouOutlinedTextFieldTest {
     fun okouAnimateContentSizeSnapsWhenDisabledEvenAtNormalMotion() {
         val platformScale = mutableFloatStateOf(1f)
         val expanded = mutableStateOf(false)
-        compose.setContent {
-            CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                Box(Modifier.width(200.dp).testTag("disabled_box")) {
-                    Box(Modifier.fillMaxWidth().okouAnimateContentSize(enabled = false)) {
-                        Box(Modifier.fillMaxWidth().height(if (expanded.value) 120.dp else 40.dp))
-                    }
-                }
-            }
-        }
-        val box = compose.onNodeWithTag("disabled_box")
+        val box = renderAnimateSizeBox("disabled_box", enabled = false, platformScale, expanded)
         assertEquals(40.dp, box.getUnclippedBoundsInRoot().height)
 
         compose.withManualClock {
@@ -551,7 +510,7 @@ class OkouOutlinedTextFieldTest {
     }
 
     @Test
-    fun descendantInputFocusDoesNotDrawReadingScrollOutline() {
+    fun readingScrollDrawsViewportOutlineOnlyWhenContainerHasDirectFocus() {
         val scroll = ScrollState(0)
         val colors = lightColorScheme(onSurface = Color.Red, surface = Color.White)
         compose.setContent {
@@ -582,34 +541,52 @@ class OkouOutlinedTextFieldTest {
 
         compose.runOnIdle { assertTrue(scroll.canScrollForward) }
         compose.onNodeWithTag("child_input").assertIsFocused()
-        val pixels = compose.onNodeWithTag("reading_box").captureToImage().toPixelMap()
-        assertEquals(Color.White, pixels[2, pixels.height / 2])
+        val readingBox = compose.onNodeWithTag("reading_box")
+        val childFocused = readingBox.captureToImage().toPixelMap()
+        assertEquals(Color.White, childFocused[2, childFocused.height / 2])
+
+        readingBox.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        val containerFocused = readingBox.captureToImage().toPixelMap()
+        assertEquals(Color.Red, containerFocused[2, containerFocused.height / 2])
     }
 
-    @Test
-    fun focusedScrollableReadingContainerDrawsViewportOutline() {
-        val scroll = ScrollState(0)
-        val colors = lightColorScheme(onSurface = Color.Red, surface = Color.White)
+    private fun renderThemedField(
+        width: Dp,
+        platformScale: MutableFloatState,
+        content: @Composable () -> Unit,
+    ) {
         compose.setContent {
-            MaterialTheme(colorScheme = colors) {
-                Surface(color = Color.White) {
-                    Box(
-                        Modifier.size(200.dp, 120.dp)
-                            .testTag("reading_box")
-                            .keyboardReadingScroll(scroll),
-                    ) {
-                        Box(Modifier.fillMaxWidth().height(240.dp))
+            OkouTheme(dark = false) {
+                CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
+                    Box(Modifier.width(width)) { content() }
+                }
+            }
+        }
+    }
+
+    private fun renderAnimateSizeBox(
+        tag: String,
+        enabled: Boolean,
+        platformScale: MutableFloatState,
+        expanded: MutableState<Boolean>,
+    ): SemanticsNodeInteraction {
+        compose.setContent {
+            CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
+                Box(Modifier.width(200.dp).testTag(tag)) {
+                    Box(Modifier.fillMaxWidth().okouAnimateContentSize(enabled = enabled)) {
+                        Box(Modifier.fillMaxWidth().height(if (expanded.value) 120.dp else 40.dp))
                     }
                 }
             }
         }
-
-        compose.runOnIdle { assertTrue(scroll.canScrollForward) }
-        val readingBox = compose.onNodeWithTag("reading_box")
-        readingBox.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-        val pixels = readingBox.captureToImage().toPixelMap()
-        assertEquals(Color.Red, pixels[2, pixels.height / 2])
+        return compose.onNodeWithTag(tag)
     }
+
+    private fun collectHeights(node: SemanticsNodeInteraction, frames: Int = 6): List<Dp> =
+        List(frames) {
+            drawFrame()
+            node.getUnclippedBoundsInRoot().height
+        }
 
     private fun trigger(update: () -> Unit) {
         compose.runOnIdle {

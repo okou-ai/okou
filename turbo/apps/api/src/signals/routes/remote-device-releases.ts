@@ -3,7 +3,7 @@ import { accept } from "@okouai/connectors/accept";
 import { command } from "ccstate";
 import { literal, object, string } from "zod";
 import { setResHeader$ } from "../context/hono";
-import { loadDesktopUpdateRelease } from "../services/desktop-updates.service";
+import { loadDesktopUpdateRelease$ } from "../services/desktop-updates.service";
 import { settle } from "../utils";
 
 const NODE_UPDATE_MANIFEST_URL =
@@ -29,7 +29,8 @@ export const computerReleases$ = command(
     const [node, desktop] = await Promise.all([
       settle(latestNode(signal), signal),
       settle(
-        loadDesktopUpdateRelease(
+        set(
+          loadDesktopUpdateRelease$,
           {
             line: DESKTOP_UPDATE_LINE_OKOU,
             channel: "stable",

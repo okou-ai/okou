@@ -19,7 +19,7 @@ import { now, nowDate } from "../../lib/time";
 import { db$ } from "../external/db";
 import {
   type RealtimeMember,
-  publishPersonalModelProvidersChangedSafely,
+  publishPersonalModelProvidersChangedSafely$,
 } from "../external/realtime";
 import { settle } from "../utils";
 import { readJwtExp } from "./codex-auth-json-parser";
@@ -543,7 +543,7 @@ export const refreshCodexTokens$ = command(
 
     for (const member of changedMembers.values()) {
       signal.throwIfAborted();
-      await publishPersonalModelProvidersChangedSafely(member);
+      await set(publishPersonalModelProvidersChangedSafely$, member);
       signal.throwIfAborted();
     }
 

@@ -8,7 +8,7 @@ import {
 } from "@okouai/db/schema/email-integration";
 import { nowDate } from "../../lib/time";
 import { writeDb$ } from "../external/db";
-import { publishMemberSignal } from "../external/realtime";
+import { publishMemberSignal$ } from "../external/realtime";
 import { buildEmailChannelOutbound } from "./email-channel-delivery.service";
 import type { OutboundEmail } from "./email-common.service";
 import type { EmailRunSource } from "./email-run-source.service";
@@ -99,7 +99,7 @@ export const changeEmailSession$ = command(
     if (!result) {
       return null;
     }
-    await publishMemberSignal(args, "email:changed");
+    await set(publishMemberSignal$, args, "email:changed");
     signal.throwIfAborted();
     const id = randomUUID();
     return buildEmailChannelOutbound({

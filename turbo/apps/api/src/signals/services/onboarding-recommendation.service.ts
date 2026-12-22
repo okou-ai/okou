@@ -32,7 +32,7 @@ import { optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { db$, writeDb$ } from "../external/db";
-import { publishOnboardingRecommendationChangedSafely } from "../external/realtime";
+import { publishOnboardingRecommendationChangedSafely$ } from "../external/realtime";
 import { OPENROUTER_TEXT_MODEL } from "../external/openrouter-models";
 import {
   generateOpenRouterText,
@@ -999,7 +999,7 @@ export const executeOnboardingRecommendationWork$ = command(
       await set(transitionBackgroundJob$, job, { kind: "fail", error }, signal);
       signal.throwIfAborted();
     }
-    await publishOnboardingRecommendationChangedSafely(job);
+    await set(publishOnboardingRecommendationChangedSafely$, job);
     signal.throwIfAborted();
   },
 );

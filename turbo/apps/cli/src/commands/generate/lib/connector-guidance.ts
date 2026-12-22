@@ -32,7 +32,7 @@ async function resolveConnector(
   provider: string,
   generationType: GenerationType,
 ): Promise<ConnectorGuidance | null> {
-  const catalog = await listConnectorCatalog();
+  const catalog = await listConnectorCatalog({ selector: provider });
   const connector = findConnector(catalog.connectors, provider);
   if (!connector) return null;
 

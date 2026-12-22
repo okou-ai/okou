@@ -11,7 +11,7 @@ import { nowDate } from "../../lib/time";
 import { clerk$, isClerkResourceNotFound } from "../external/clerk";
 import { db$, writeDb$ } from "../external/db";
 import { settle } from "../utils";
-import { publishDiscordChanged } from "./discord-realtime.service";
+import { publishDiscordChanged$ } from "./discord-realtime.service";
 import { discordOauthStates } from "@okouai/db/schema/discord-oauth-state";
 import { getDiscordAppConfig } from "./discord-config";
 
@@ -399,7 +399,7 @@ export const selectDiscordDmBinding$ = command(
     const [selected] = await set(commitDiscordDmSelection$, binding, signal);
     if (selected) {
       // Committed preferences publish before observing post-commit cancellation.
-      await publishDiscordChanged(bindings);
+      await set(publishDiscordChanged$, bindings);
     }
     signal.throwIfAborted();
     return selected !== undefined;
@@ -504,7 +504,7 @@ export const disconnectDiscordBinding$ = command(
   async ({ set }, args: DiscordBindingDisconnect, signal: AbortSignal) => {
     const rows = await set(commitDiscordBindingDisconnect$, args, signal);
     // Committed changes publish before observing a post-commit cancellation.
-    await publishDiscordChanged(rows);
+    await set(publishDiscordChanged$, rows);
     signal.throwIfAborted();
     return rows.length > 0;
   },

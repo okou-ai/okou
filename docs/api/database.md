@@ -227,8 +227,10 @@ adding indexes:
 - **Avoid ad-hoc application caches and cross-surface locks.** Do not add
   in-memory or distributed caches merely to hide an unindexed or fixable query:
   cache invalidation and consistency bugs cost more than a fast indexed lookup.
-  Reserve caching for immutable hash-addressed data or explicit short-lived
-  authorization grants. Avoid complex cross-tab or distributed locking schemes
+  In-memory caches that outlive a request are not allowed at all; see
+  [No cross-request state](api-ccstate.md#no-cross-request-state). Reserve
+  database-backed copies for provider responses, immutable hash-addressed data
+  or explicit short-lived authorization grants. Avoid complex cross-tab or distributed locking schemes
   unless their benefit clearly outweighs the coordination complexity.
 
 ### Respect Serverless Connection Pools

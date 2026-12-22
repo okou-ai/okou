@@ -1,5 +1,5 @@
 {
-  "id": "910d14cc-84dc-4f75-b403-ad022ab4b0ed",
+  "id": "b40d9df3-e235-47e2-ac86-b06b24df121e",
   "prevId": "0c2a5996-0826-497d-8750-fb11e48391a8",
   "version": "7",
   "dialect": "postgresql",
@@ -12191,6 +12191,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "typing_access_key": {
+          "name": "typing_access_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "typing_access_until": {
+          "name": "typing_access_until",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp",
@@ -23395,69 +23407,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.onboarding_suggestion_drafts": {
-      "name": "onboarding_suggestion_drafts",
-      "schema": "",
-      "columns": {
-        "job_id": {
-          "name": "job_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "sources": {
-          "name": "sources",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "title": {
-          "name": "title",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "rationale": {
-          "name": "rationale",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "label": {
-          "name": "label",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "prompt": {
-          "name": "prompt",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "onboarding_suggestion_drafts_job_id_background_jobs_id_fk": {
-          "name": "onboarding_suggestion_drafts_job_id_background_jobs_id_fk",
-          "tableFrom": "onboarding_suggestion_drafts",
-          "tableTo": "background_jobs",
-          "columnsFrom": [
-            "job_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.openai_image_webhook_receipts": {
       "name": "openai_image_webhook_receipts",
       "schema": "",
@@ -26444,6 +26393,37 @@
           "value": "(\"projects\".\"connection_id\" IS NULL AND \"projects\".\"path\" IS NULL) OR (\"projects\".\"connection_id\" IS NOT NULL AND \"projects\".\"path\" IS NOT NULL AND char_length(\"projects\".\"path\") > 0)"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.provider_response_cache": {
+      "name": "provider_response_cache",
+      "schema": "",
+      "columns": {
+        "key": {
+          "name": "key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "value": {
+          "name": "value",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.push_subscriptions": {
@@ -34620,6 +34600,49 @@
           "with": {}
         }
       },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.workflow_owner_profile_cache": {
+      "name": "workflow_owner_profile_cache",
+      "schema": "",
+      "columns": {
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "found": {
+          "name": "found",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "image_url": {
+          "name": "image_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
       "foreignKeys": {},
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
