@@ -10,7 +10,8 @@ const SLUG = "chrome-extension";
 const WEB_STORE_SCOPE = "https://www.googleapis.com/auth/chromewebstore";
 
 function requireWebStoreAccess(scopes: readonly string[]) {
-  if (!scopes.includes(WEB_STORE_SCOPE)) {
+  const grantedScopes = new Set(scopes);
+  if (!grantedScopes.has(WEB_STORE_SCOPE)) {
     throw new Error("Grant Chrome Web Store access to connect this account.");
   }
 }

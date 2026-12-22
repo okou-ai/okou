@@ -429,6 +429,8 @@ runs:
         # Optional until each environment is configured for the staff rollout.
         add_doppler_config LINKEDIN_OAUTH_CLIENT_ID
         add_doppler_config LINKEDIN_OAUTH_CLIENT_SECRET
+        add_doppler_config CHROME_WEB_STORE_OAUTH_CLIENT_ID
+        add_doppler_config CHROME_WEB_STORE_OAUTH_CLIENT_SECRET
 
         add_doppler_config GOOGLE_ADS_DEVELOPER_TOKEN
         add_oauth_client_config_key CODEX_OAUTH_CLIENT_ID

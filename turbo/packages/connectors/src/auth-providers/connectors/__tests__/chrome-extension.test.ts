@@ -27,9 +27,9 @@ const selection = {
   } as const,
   method: {
     client: {
-      clientIdEnv: "GOOGLE_OAUTH_CLIENT_ID",
+      clientIdEnv: "CHROME_WEB_STORE_OAUTH_CLIENT_ID",
       clientRegistration: "static",
-      clientSecretEnv: "GOOGLE_OAUTH_CLIENT_SECRET",
+      clientSecretEnv: "CHROME_WEB_STORE_OAUTH_CLIENT_SECRET",
       clientType: "confidential",
     },
     storage: {
@@ -150,6 +150,11 @@ it("grants offline access through the registered method and refreshes without ro
 it.each([
   {
     scope: email,
+    refreshToken: "test-refresh",
+    error: "Grant Chrome Web Store access",
+  },
+  {
+    scope: webStore + ".readonly " + email,
     refreshToken: "test-refresh",
     error: "Grant Chrome Web Store access",
   },
