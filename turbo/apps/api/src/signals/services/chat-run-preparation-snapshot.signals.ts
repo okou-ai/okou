@@ -32,7 +32,7 @@ import {
   type SQL,
 } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
-import { performance } from "node:perf_hooks";
+
 import { DEFAULT_RUNNER_PROFILE } from "@okouai/api-contracts/contracts/runner-dispatch";
 import {
   array,
@@ -45,12 +45,6 @@ import {
   type infer as zInfer,
 } from "zod";
 
-import {
-  withPgPoolAcquisitionCapture,
-  withPgQueryExecutionCapture,
-  type PgPoolAcquisitionCapture,
-  type PgQueryExecutionCapture,
-} from "../../lib/db-instrumentation";
 import { pgInt8ToSafeIntegerSchema } from "../../lib/db-raw-rows";
 import { optionalEnv } from "../../lib/env";
 import {
@@ -660,10 +654,9 @@ export function createChatRunPreparationSnapshot(
   enqueued?: EnqueuedChatPreparation,
 ) {
   return computed(async (get) => {
-    const startedAt = performance.now();
     // The identity context supplies the limit for either occupancy snapshot.
     const capacity = await get(bootstrap.concurrencyCapacity$);
-    const capacityReadyAt = performance.now();
+
     if (
       enqueued &&
       requestInput &&
@@ -673,28 +666,16 @@ export function createChatRunPreparationSnapshot(
       return {
         ...enqueued.snapshot,
         enqueueCapacityLimit: capacity === 0 ? null : capacity,
-        timing: {
-          snapshot_source: "enqueue_receipt",
-          capacity_ready_ms: capacityReadyAt - startedAt,
-          db_pool_acquire_count: 0,
-          db_client_call_count: 0,
-        },
       };
     }
     const database = get(db$);
-    const pool: PgPoolAcquisitionCapture = { acquisitions: [] };
-    const client: PgQueryExecutionCapture = { executions: [] };
-    const [row] = await withPgPoolAcquisitionCapture(pool, () => {
-      return withPgQueryExecutionCapture(client, async () => {
-        return await preparationSnapshotQuery(
-          database,
-          claim,
-          bootstrap,
-          capacity,
-          requestInput,
-        );
-      });
-    });
+    const [row] = await preparationSnapshotQuery(
+      database,
+      claim,
+      bootstrap,
+      capacity,
+      requestInput,
+    );
     if (!row) {
       throw new Error("Chat preparation occupancy returned no row");
     }
@@ -704,37 +685,6 @@ export function createChatRunPreparationSnapshot(
       bootstrap.userId,
       requestInput,
     );
-    const remainderMs = performance.now() - capacityReadyAt;
-    const { acquisitions } = pool;
-    const { executions } = client;
-    const checkout = acquisitions.length === 1 ? acquisitions[0] : undefined;
-    const query = executions.length === 1 ? executions[0] : undefined;
-    return {
-      ...snapshot,
-      enqueueCapacityLimit: null,
-      timing: {
-        snapshot_source: "query",
-        capacity_ready_ms: capacityReadyAt - startedAt,
-        db_pool_acquire_count: acquisitions.length,
-        db_client_call_count: executions.length,
-        ...(checkout
-          ? {
-              db_pool_acquire_ms: checkout.durationMs,
-              db_pool_acquire_path: checkout.path,
-            }
-          : {}),
-        ...(query ? { db_client_call_ms: query.durationMs } : {}),
-        ...(checkout && query
-          ? {
-              // The driver call includes network and decoding. The remaining
-              // wall time includes query construction and result assembly.
-              snapshot_api_remainder_ms: Math.max(
-                0,
-                remainderMs - checkout.durationMs - query.durationMs,
-              ),
-            }
-          : {}),
-      },
-    };
+    return { ...snapshot, enqueueCapacityLimit: null };
   });
 }

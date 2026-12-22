@@ -9,6 +9,7 @@ import { loadWechatQueuedDelivery$ } from "./wechat-context.service";
 import { reconcileWechatThreadTyping$ } from "./wechat-thread-typing.service";
 import { sendWechatChatReply$ } from "./wechat-delivery.service";
 import { writeDb$ } from "../external/db";
+import { recordLastEventToComplete$ } from "./internal-chat-run-output-timing.service";
 import { clearCanonicalSlackThreadStatusIfIdle$ } from "./canonical-slack-thread-status.service";
 import { touchChatThreadLastMessageAtIndependently$ } from "./chat-event-shared.service";
 import {
@@ -782,6 +783,18 @@ const prepareCompletedTerminalChatCallbackWork$ = command(
       lastEventSequence: args.run.lastEventSequence,
     });
     signal.throwIfAborted();
+    waitUntil(
+      "record_last_event_to_complete",
+      tapError(
+        set(recordLastEventToComplete$, args.runId, args.run.completedAt),
+        (error) => {
+          log.warn("Failed to record last_event_to_complete", {
+            runId: args.runId,
+            error,
+          });
+        },
+      ),
+    );
     const inserted = await set(
       insertRunCompletionMarker$,
       terminalThreadEventScope(args),

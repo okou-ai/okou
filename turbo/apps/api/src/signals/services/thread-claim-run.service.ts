@@ -17,7 +17,7 @@ import { formatIntegrationRunError$ } from "./integration-run-errors.service";
 import { initializeMemberMemory$ } from "./member-memory-initialization.service";
 import { settleRejectedAutomationInput$ } from "./workflow-schedule-failure.service";
 import { emailDeliveryTargetSchema } from "./email-chat-callback-payload";
-import { performance } from "node:perf_hooks";
+
 import { setImmediate } from "node:timers/promises";
 import {
   agentRunConnectorDiagnosticRegistrationPayloadSchema,
@@ -70,12 +70,7 @@ import {
   parseRawRows,
   pgTimestampWithoutTimezoneToDateSchema,
 } from "../../lib/db-raw-rows";
-import {
-  withPgPoolAcquisitionCapture,
-  withPgQueryExecutionCapture,
-  type PgPoolAcquisitionCapture,
-  type PgQueryExecutionCapture,
-} from "../../lib/db-instrumentation";
+
 import { env, optionalEnv } from "../../lib/env";
 import {
   AUTONOMY_BUDGET_EXHAUSTED_MESSAGE,
@@ -86,7 +81,7 @@ import {
 import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
 
-import { monotonicNow, now, nowDate, nowDateSql } from "../../lib/time";
+import { now, nowDate, nowDateSql } from "../../lib/time";
 import {
   publishChatIndicatorsChangedSafely,
   publishThreadListChanged,
@@ -120,7 +115,7 @@ import type {
   BootstrapFeatureSwitchContext,
 } from "./agent-run-context.signals";
 import type { ResolvedModelProviderEnvironment } from "./agent-run-contracts";
-import { AdmissionAttemptTiming } from "./api-dispatch-admission-timing.service";
+
 import {
   runRoutePricingFromSnapshot,
   validateModelUsage,
@@ -130,7 +125,6 @@ import {
   canonicalChatEventInsertSql,
   type PreparedChatEventRow,
 } from "./chat-event-append.service";
-import { recordThreadRunActivationMarkers } from "./chat-first-assistant-event-metric.service";
 import {
   queuedThreadInputCondition,
   type QueuedUserMessage,
@@ -489,7 +483,6 @@ interface RunPlan {
   readonly runner: ThreadRunnerFacts;
   readonly persisted: ThreadRunPersistenceContext;
   readonly networkPolicyInputs: ExecutionNetworkPolicyInputs | null;
-  readonly timingDimensions: Readonly<Record<string, number>>;
 }
 
 function unreadyQueueHeadRejection(
@@ -602,7 +595,6 @@ async function resolveFoldedInitialOwner(
 /** Bind prepared launch facts to this admission's pending persistence. */
 function finalizeClaimRunContext(
   context: Omit<ThreadRunContext, "persistence">,
-  timing: ApiDispatchTimingCollector,
 ): ThreadRunContext {
   return {
     ...context,
@@ -611,7 +603,6 @@ function finalizeClaimRunContext(
       context: context.input.context,
       identity: context.identity,
       launch: context.launch,
-      timing,
     }),
   };
 }
@@ -768,11 +759,6 @@ export function createThreadClaimRunObjects(
             committedAt,
             {
               capture_scope: "request_observed_commit",
-              ...(requestInput?.enqueueObservationId
-                ? {
-                    enqueue_observation_id: requestInput.enqueueObservationId,
-                  }
-                : {}),
             },
           );
         }
@@ -1054,8 +1040,6 @@ export function createThreadClaimRunObjects(
   const runTemplates$ = threadContext.templates$;
   const assembledPrompt$ = computed(
     async (get): Promise<ChatQueueRunAssembly> => {
-      const timing = get(threadContext.dispatchTiming$);
-      const startedAt = performance.now();
       const [args, material, model, session, head, features, templates] =
         await Promise.all([
           get(promptArgs$),
@@ -1066,12 +1050,7 @@ export function createThreadClaimRunObjects(
           get(bootstrap.featureSwitches$),
           get(runTemplates$),
         ]);
-      timing.recordDuration(
-        "api_dispatch_prepare_prompt_assembly_join",
-        "nested",
-        performance.now() - startedAt,
-        now(),
-      );
+
       const { triggerSource, channel } = material;
       const rejection: ClaimRejectionContext = channel
         ? { userId: args.userId, delivery: { kind: "channel", channel } }
@@ -1494,15 +1473,8 @@ export function createThreadClaimRunObjects(
   );
   const preparedRunPrompt$ = computed(
     async (get): Promise<PreparedRunPrompt | CreateRunErrorResult> => {
-      const timing = get(threadContext.dispatchTiming$);
-      const startedAt = performance.now();
       const route = await get(threadContext.modelRoute$);
-      timing.recordDuration(
-        "api_dispatch_prepare_prompt_model_route",
-        "nested",
-        performance.now() - startedAt,
-        now(),
-      );
+
       if (isRouteError(route)) {
         return route;
       }
@@ -1607,16 +1579,11 @@ export function createThreadClaimRunObjects(
   });
   const runPlan$ = computed(
     async (get): Promise<RunPlan | CreateRunErrorResult | null> => {
-      const startedAt = performance.now();
       const input = await get(preparedRunInput$);
       if (!input || isRouteError(input)) {
         return input;
       }
-      const preparedInputReadyAt = performance.now();
       const { args, runPrompt } = input;
-      let routeWaitMs = 0;
-      let connectorAdmissionWaitMs = 0;
-      let usageWaitMs = 0;
       const usage = (async () => {
         const runtime = await get(runModelInputs$);
         if (
@@ -1645,17 +1612,10 @@ export function createThreadClaimRunObjects(
         return usageError === null ? runtime : providerUnavailable(usageError);
       })();
       const [route, connector, runtimeResult] = await Promise.all([
-        get(authorizedRunRoute$).finally(() => {
-          routeWaitMs = performance.now() - preparedInputReadyAt;
-        }),
-        get(connectorAdmission$).finally(() => {
-          connectorAdmissionWaitMs = performance.now() - preparedInputReadyAt;
-        }),
-        settle(usage).finally(() => {
-          usageWaitMs = performance.now() - preparedInputReadyAt;
-        }),
+        get(authorizedRunRoute$),
+        get(connectorAdmission$),
+        settle(usage),
       ]);
-      const dependenciesReadyAt = performance.now();
       // Preserve the existing rejection order when both branches reject admission.
       if (isRouteError(route)) {
         return route;
@@ -1691,17 +1651,9 @@ export function createThreadClaimRunObjects(
       }
       const integration = await get(runIntegration$);
       const apiStartTime = await get(runnerApiStartTime$);
-      const finalizedAt = performance.now();
       return {
         args,
         networkPolicyInputs: connector.networkPolicyInputs,
-        timingDimensions: {
-          run_plan_prepared_input_wait_ms: preparedInputReadyAt - startedAt,
-          run_plan_route_wait_ms: routeWaitMs,
-          run_plan_connector_admission_wait_ms: connectorAdmissionWaitMs,
-          run_plan_usage_wait_ms: usageWaitMs,
-          run_plan_finalize_ms: finalizedAt - dependenciesReadyAt,
-        },
         persisted: {
           inputEvent: event,
           content,
@@ -1952,15 +1904,8 @@ export function createThreadClaimRunObjects(
     if (isRouteError(route)) {
       return route;
     }
-    const timing = get(threadContext.dispatchTiming$);
     const [packageSources, ordinaryAutomation] = await Promise.all([
-      timing.measure(
-        "api_dispatch_prepare_execution_package_wait",
-        "nested",
-        () => {
-          return get(threadContext.executionPackageSources$);
-        },
-      ),
+      get(threadContext.executionPackageSources$),
       automation ? get(threadContext.automationTarget$) : null,
     ]);
     const selected = selectExecutionPackages(
@@ -2036,15 +1981,8 @@ export function createThreadClaimRunObjects(
   );
   const prepareRunnerStorage$ = command(
     async ({ get, set }, args: ThreadRunnerFacts, signal: AbortSignal) => {
-      const timing = get(threadContext.dispatchTiming$);
       const [input, memory] = await joinAll([
-        timing.measure(
-          "api_dispatch_prepare_launch_runner_input",
-          "nested",
-          () => {
-            return set(prepareRunnerInput$, args, signal);
-          },
-        ),
+        set(prepareRunnerInput$, args, signal),
         get(preparedMemory$),
       ]);
       signal.throwIfAborted();
@@ -2058,16 +1996,8 @@ export function createThreadClaimRunObjects(
       // another writer established HEAD after this pick captured Memory.
       const head =
         memory.head ??
-        (await timing.measure(
-          "api_dispatch_prepare_launch_memory_initialization",
-          "nested",
-          async () => {
-            return (
-              (await set(initializeMemberMemory$, memoryOwner, signal)) ??
-              (await get(memoryHeadAfterInitialization$))
-            );
-          },
-        ));
+        (await set(initializeMemberMemory$, memoryOwner, signal)) ??
+        (await get(memoryHeadAfterInitialization$));
       signal.throwIfAborted();
       if (!head) {
         throw new Error("Member Memory has no HEAD after initialization");
@@ -2133,22 +2063,7 @@ export function createThreadClaimRunObjects(
   );
   const prepareRunnerResources$ = command(
     async ({ get, set }, signal: AbortSignal) => {
-      const timing = get(threadContext.dispatchTiming$);
-      let runPlanDimensions: Readonly<Record<string, number>> | undefined;
-      const plan = await timing.measure(
-        "api_dispatch_prepare_launch_run_plan",
-        "nested",
-        async () => {
-          const resolved = await get(runPlan$);
-          if (resolved && !isRouteError(resolved)) {
-            runPlanDimensions = resolved.timingDimensions;
-          }
-          return resolved;
-        },
-        () => {
-          return runPlanDimensions;
-        },
-      );
+      const plan = await get(runPlan$);
       signal.throwIfAborted();
       const runnerLaunch =
         !plan || isRouteError(plan)
@@ -2169,29 +2084,10 @@ export function createThreadClaimRunObjects(
         await get(automationAssembly$);
         signal.throwIfAborted();
       }
-      const timing = get(threadContext.dispatchTiming$);
-      const [{ plan: input, runnerLaunch }, assembly] = await timing.measure(
-        "api_dispatch_prepare_launch_resources_join",
-        "nested",
-        () => {
-          return joinAll([
-            timing.measure(
-              "api_dispatch_prepare_launch_runner_resources",
-              "nested",
-              () => {
-                return set(prepareRunnerResources$, signal);
-              },
-            ),
-            timing.measure(
-              "api_dispatch_prepare_launch_assembly",
-              "nested",
-              () => {
-                return get(assembly$);
-              },
-            ),
-          ]);
-        },
-      );
+      const [{ plan: input, runnerLaunch }, assembly] = await joinAll([
+        set(prepareRunnerResources$, signal),
+        get(assembly$),
+      ]);
       signal.throwIfAborted();
       if (assembly.kind !== "assembled") {
         return assembly;
@@ -2225,55 +2121,19 @@ export function createThreadClaimRunObjects(
       timing: ClaimRunTiming,
       signal: AbortSignal,
     ): Promise<ThreadRunContext | null> => {
-      const head = await timing.run.measure(
-        "api_dispatch_prepare_launch_initialize",
-        "nested",
-        () => {
-          return set(initializeRunPreparation$, timing, signal);
-        },
-      );
+      const head = await set(initializeRunPreparation$, timing, signal);
       signal.throwIfAborted();
       if (!head) {
         return null;
       }
       // Observe elapsed waits on the existing shared nodes. Some work starts
       // earlier, and parallel waits can overlap within the same Run.
-      const [resources] = await timing.run.measure(
-        "api_dispatch_prepare_launch_preparation_join",
-        "nested",
-        () => {
-          return joinAll([
-            timing.run.measure(
-              "api_dispatch_prepare_launch_resources",
-              "nested",
-              () => {
-                return set(prepareLaunchResources$, head, signal);
-              },
-            ),
-            timing.run.measure(
-              "api_dispatch_prepare_launch_memory",
-              "nested",
-              () => {
-                return get(preparedMemory$);
-              },
-            ),
-            timing.run.measure(
-              "api_dispatch_prepare_launch_connector_sources",
-              "nested",
-              () => {
-                return get(bootstrap.connectors$);
-              },
-            ),
-            timing.run.measure(
-              "api_dispatch_prepare_launch_connector_thread_selection",
-              "nested",
-              () => {
-                return get(threadContext.connectorThreadSelections$);
-              },
-            ),
-          ]);
-        },
-      );
+      const [resources] = await joinAll([
+        set(prepareLaunchResources$, head, signal),
+        get(preparedMemory$),
+        get(bootstrap.connectors$),
+        get(threadContext.connectorThreadSelections$),
+      ]);
       signal.throwIfAborted();
       if (resources.kind === "missing-resources") {
         throw new Error("Prepared claim is missing launch resources");
@@ -2300,39 +2160,17 @@ export function createThreadClaimRunObjects(
         pickedEvent !== null &&
         pickedEvent.thread.predecessorRunId === null &&
         pickedEvent.preparation.promptHistory === "no_run_events";
-      await timing.run.measure(
-        "api_dispatch_prepare_launch_queue_observation",
-        "nested",
-        () => {
-          return set(
-            recordQueuedInputAdmissionTiming$,
-            head,
-            timing.run,
-            signal,
-          );
-        },
-      );
+      await set(recordQueuedInputAdmissionTiming$, head, timing.run, signal);
       signal.throwIfAborted();
-      const preparedContext = await timing.run.measure(
-        "api_dispatch_prepare_atomic_launch_persistence",
-        "nested",
-        () => {
-          return Promise.resolve(
-            finalizeClaimRunContext(
-              {
-                input: { args: input.args, context: input.persisted },
-                identity: { runId },
-                launch: runnerLaunch,
-                networkPolicyInputs: input.networkPolicyInputs,
-                head,
-                launchRecord: assembly.launchRecord,
-                optimisticIsFirstRun,
-              },
-              timing.run,
-            ),
-          );
-        },
-      );
+      const preparedContext = finalizeClaimRunContext({
+        input: { args: input.args, context: input.persisted },
+        identity: { runId },
+        launch: runnerLaunch,
+        networkPolicyInputs: input.networkPolicyInputs,
+        head,
+        launchRecord: assembly.launchRecord,
+        optimisticIsFirstRun,
+      });
       signal.throwIfAborted();
       timing.phase.checkpoint("api_dispatch_phase_prepare_launch", now());
       return preparedContext;
@@ -2407,17 +2245,7 @@ export function createThreadClaimRunObjects(
         context: input.context,
         identity,
         launch,
-        timing: timing.run,
       };
-      const poolCapture: PgPoolAcquisitionCapture = { acquisitions: [] };
-      const admissionTiming = new AdmissionAttemptTiming({
-        poolCapture,
-        runId: identity.runId,
-        runnerGroup: launch.runnerGroup,
-        profile: launch.profile,
-        dimensions: input.args.timingDimensions,
-        triggerSource: input.context.content.triggerSource,
-      });
       const proactive =
         context.head.contextType === "proactive"
           ? await get(threadContext.proactiveInput$)
@@ -2435,54 +2263,38 @@ export function createThreadClaimRunObjects(
         persistence: context.persistence,
         dispatchInput,
         initialOwner,
-        admissionTiming,
-        poolCapture,
       };
-      const commitTiming = timing.run;
-      const commitStartedAt = performance.now();
-      const committed: AtomicLaunchCommitCompletion = await (async () => {
-        const result = await set(
-          commitThreadLaunch$,
-          preparedCommit,
-          {
-            orgId: claim.orgId,
-            chatThreadId: claim.chatThreadId,
-            claimId: claim.claimId,
-            queuedAt: claim.queuedAt,
-            ...(enqueueCapacityLimit === null ? {} : { enqueueCapacityLimit }),
-            ...(proactive
-              ? {
-                  proactive: {
-                    id: context.head.id,
-                    userId: context.head.userId,
-                    suggestionsEnabled: proactive.suggestionsEnabled,
-                    includeReflection: proactive.includeReflection,
-                    cardDeliveryEnabled: proactive.cardDeliveryEnabled,
-                  },
-                }
-              : {}),
-            automationQueueEventId:
-              context.head.contextType === "automation"
-                ? context.head.id
-                : null,
-          },
-          signal,
-        );
-        if (result.kind === "pending") {
-          set(internalCommittedRunId$, result.admittedLaunch.run.id);
-        }
-        const transactionReturnedAt =
-          result.kind === "pending" ? result.publicationReturnedAt : now();
-        await admissionTiming.finish(queueFirstAdmissionOutcome[result.kind]);
-        return { result, transactionReturnedAt };
-      })().finally(() => {
-        commitTiming.recordDuration(
-          "api_dispatch_insert_run_with_concurrency",
-          "top_level",
-          performance.now() - commitStartedAt,
-          now(),
-        );
-      });
+      const result = await set(
+        commitThreadLaunch$,
+        preparedCommit,
+        {
+          orgId: claim.orgId,
+          chatThreadId: claim.chatThreadId,
+          claimId: claim.claimId,
+          queuedAt: claim.queuedAt,
+          ...(enqueueCapacityLimit === null ? {} : { enqueueCapacityLimit }),
+          ...(proactive
+            ? {
+                proactive: {
+                  id: context.head.id,
+                  userId: context.head.userId,
+                  suggestionsEnabled: proactive.suggestionsEnabled,
+                  includeReflection: proactive.includeReflection,
+                  cardDeliveryEnabled: proactive.cardDeliveryEnabled,
+                },
+              }
+            : {}),
+          automationQueueEventId:
+            context.head.contextType === "automation" ? context.head.id : null,
+        },
+        signal,
+      );
+      if (result.kind === "pending") {
+        set(internalCommittedRunId$, result.admittedLaunch.run.id);
+      }
+      const transactionReturnedAt =
+        result.kind === "pending" ? result.publicationReturnedAt : now();
+      const committed = { result, transactionReturnedAt };
       signal.throwIfAborted();
       return set(recordRunCommit$, context, committed, timing, signal);
     },
@@ -2499,12 +2311,6 @@ export function createThreadClaimRunObjects(
         });
         signal.throwIfAborted();
       }
-      recordThreadRunActivationMarkers(
-        {
-          runId: pending.admittedLaunch.run.id,
-        },
-        pending.apiStartTime,
-      );
     },
   );
 
@@ -2620,21 +2426,9 @@ export function createThreadClaimRunObjects(
     },
   );
 
-  const hasFirstPickableChatEvent$ = computed((get) => {
+  const hasFirstPickableChatEvent$ = computed(async (get) => {
     get(pickStartedAt$);
-    let dimensions: Readonly<Record<string, string | number>> | undefined;
-    return get(threadContext.dispatchTiming$).measure(
-      "api_dispatch_prepare_launch_pick_snapshot",
-      "nested",
-      async () => {
-        const snapshot = await get(preparation$);
-        dimensions = snapshot.timing;
-        return snapshot.pickedEvent !== null;
-      },
-      () => {
-        return dimensions;
-      },
-    );
+    return (await get(preparation$)).pickedEvent !== null;
   });
   const failRunAdmission$ = command(
     async (
@@ -2860,12 +2654,6 @@ type CommittedAtomicLaunchResult = Extract<
   { readonly kind: "pending" }
 >;
 
-const queueFirstAdmissionOutcome = Object.freeze({
-  pending: "pending",
-  "queue-first-claim-lost": "queue_first_claim_lost",
-  "org-full": "org_full",
-} as const);
-
 type PendingThreadContinuation = Pick<
   ChatThreadContinuation,
   "admission" | "sessionHash"
@@ -2904,7 +2692,6 @@ interface ThreadLaunchCommitInput {
   readonly context: ThreadRunPersistenceContext;
   readonly identity: LaunchRunIdentity;
   readonly launch: PreparedRunnerLaunch;
-  readonly timing: ApiDispatchTimingCollector;
 }
 
 interface LaunchRunRowsArgs {
@@ -3010,8 +2797,6 @@ interface PreparedThreadLaunchCommit extends ThreadLaunchCommitInput {
   readonly dispatchInput: DirectRunInput;
   readonly initialOwner: DirectRunTarget | null;
   readonly persistence: PreparedAtomicLaunchPersistence;
-  readonly admissionTiming: AdmissionAttemptTiming;
-  readonly poolCapture: PgPoolAcquisitionCapture;
 }
 
 function prepareAtomicLaunchPersistence(
@@ -3465,7 +3250,7 @@ async function pendingLaunchCommitResult(
   }>,
 ): Promise<AtomicLaunchCommitResult> {
   const { persisted, publicationReturnedAt } = await publication;
-  args.admissionTiming.callbackFinished();
+
   if (persisted.kind !== "pending") {
     return persisted;
   }
@@ -3837,64 +3622,30 @@ const commitThreadLaunch$ = command(
   ): Promise<AtomicLaunchCommitResult> => {
     signal.throwIfAborted();
     const db = set(writeDb$);
-    const { admissionTiming, timing } = args;
-    admissionTiming.transactionStarted();
-    admissionTiming.admissionStarted();
     const planArgs: AtomicLaunchRowsPlanArgs = {
       commit: args,
       claim,
       claimedInput: prepareClaimedInput(args),
     };
     const context = buildAtomicLaunchCteContext(planArgs);
-    const leafStartedAt = admissionTiming.leafStartedAt();
     const publication = (async () => {
       signal.throwIfAborted();
-      const capture: PgQueryExecutionCapture = { executions: [] };
-      const databaseStartedAt = performance.now();
-      const persisted = await withPgQueryExecutionCapture(capture, async () => {
-        const buildStartedAt = monotonicNow();
-        const plan = pendingAtomicLaunchPlan(planArgs, context);
-        timing.recordDuration(
-          "api_dispatch_persist_atomic_launch_build",
-          "nested",
-          monotonicNow() - buildStartedAt,
-          now(),
-        );
+      const plan = pendingAtomicLaunchPlan(planArgs, context);
+      signal.throwIfAborted();
+      const outcome = await settle(
+        (async () => {
+          return parseRawRows(pendingLaunchRowSchema, await db.execute(plan));
+        })(),
+      );
+      if (!outcome.ok) {
         signal.throwIfAborted();
-        const outcome = await settle(
-          withPgPoolAcquisitionCapture(args.poolCapture, async () => {
-            return parseRawRows(pendingLaunchRowSchema, await db.execute(plan));
-          }),
-        );
-        if (!outcome.ok) {
-          signal.throwIfAborted();
-          throwPendingLaunchGuardFailure(outcome.error);
-          throw outcome.error;
-        }
-        // Publication has committed. Return its durable identity before the
-        // caller observes cancellation; do not orphan an accepted pending Run.
-        const materializeStartedAt = monotonicNow();
-        const result = pendingAtomicLaunchResult(outcome.value[0]);
-        timing.recordDuration(
-          "api_dispatch_persist_atomic_launch_materialize",
-          "nested",
-          monotonicNow() - materializeStartedAt,
-          now(),
-        );
-        return result;
-      }).finally(() => {
-        timing.recordDatabaseElapsed(
-          "api_dispatch_persist_atomic_launch",
-          "api_dispatch_persist_atomic_launch_sql_call",
-          "api_dispatch_persist_atomic_launch_application_remainder",
-          databaseStartedAt,
-          capture.executions,
-        );
-      });
+        throwPendingLaunchGuardFailure(outcome.error);
+        throw outcome.error;
+      }
+      // Return the committed identity before observing cancellation.
+      const persisted = pendingAtomicLaunchResult(outcome.value[0]);
       return { persisted, publicationReturnedAt: now() };
-    })().finally(() => {
-      admissionTiming.recordLeafElapsed("persistence", leafStartedAt);
-    });
+    })();
     return await pendingLaunchCommitResult(args, publication);
   },
 );
