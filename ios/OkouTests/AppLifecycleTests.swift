@@ -337,7 +337,7 @@ private final class LifecycleHTTPFixture: Sendable {
         case "/api/ios-notifications/reconcile" where request.httpMethod == "POST":
           return ChatHTTPResponse(body: #"{"unreadCount":0,"badgeCount":0,"removeIdentifiers":[]}"#)
         case "/api/realtime/token" where request.httpMethod == "GET":
-          return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Fixture offline"}}"#)
+          throw URLError(.notConnectedToInternet)
         default: throw URLError(.unsupportedURL)
         }
       })

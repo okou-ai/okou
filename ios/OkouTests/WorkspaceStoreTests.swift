@@ -238,7 +238,7 @@ final class WorkspaceStoreTests: XCTestCase {
         requests.withLock { $0.append(path) }
         if path == endpoint {
           return ChatHTTPResponse(
-            status: 426, body: "{\"error\":{\"message\":\"Update required\"}}")
+            status: 426, errorCode: "IOS_UPDATE_REQUIRED", message: "Update required")
         }
         switch path {
         case "/api/chat-threads/snapshot": return threadSnapshot(title: "Chat")

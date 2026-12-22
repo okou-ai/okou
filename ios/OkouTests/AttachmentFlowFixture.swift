@@ -84,8 +84,7 @@ final class AttachmentFlowFixture: Sendable {
         state.value.withLock { $0.creations += 1 }
         if let creationResponse { return try await creationResponse(request) }
         guard await creation() else {
-          return ChatHTTPResponse(
-            status: 503, body: "{\"error\":{\"message\":\"Creation failed\"}}")
+          throw URLError(.cannotConnectToHost)
         }
         return ChatHTTPResponse(
           status: 201, body: "{\"id\":\"\(Self.threadID)\",\"createdAt\":\"2026-10-19T10:00:00Z\"}")
@@ -301,11 +300,13 @@ final class AttachmentFlowFixture: Sendable {
       }
       return failed
     }
-    return ChatHTTPResponse(
-      status: failed ? 503 : 201,
-      body: failed
-        ? "{\"error\":{\"message\":\"Unknown delivery\"}}"
-        : "{\"threadId\":\"\(id)\",\"createdAt\":\"2026-10-19T10:00:00Z\"}")
+    if failed {
+      if acceptBeforeFailure { throw URLError(.networkConnectionLost) }
+      return ChatHTTPResponse(
+        status: 503, errorCode: "EVENT_DELIVERY_UNAVAILABLE", message: "Unknown delivery")
+    }
+    return try ChatHTTPResponse(
+      status: 201, json: ["threadId": id, "createdAt": "2026-10-19T10:00:00Z"])
   }
 
   @MainActor func conversation(

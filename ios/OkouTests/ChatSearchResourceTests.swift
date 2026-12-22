@@ -78,7 +78,7 @@ final class ChatSearchResourceTests: XCTestCase {
       switch query(request, "keyword") {
       case "empty": return ChatHTTPResponse(body: "{\"results\":[]}")
       case "denied":
-        return ChatHTTPResponse(status: 403, body: "{\"error\":{\"message\":\"Forbidden\"}}")
+        return ChatHTTPResponse(status: 403, errorCode: "FORBIDDEN", message: "Forbidden")
       default:
         let current = attempt.withLock {
           $0 += 1

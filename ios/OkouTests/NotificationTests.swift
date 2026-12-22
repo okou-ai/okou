@@ -55,9 +55,10 @@ final class NotificationTests: XCTestCase {
       let fixture = ConversationHistoryFixture(additional: { request in
         if request.url?.path == "/api/ios-push-registrations" {
           attempts.withLock { $0.append(request.httpMethod ?? "") }
-          return ChatHTTPResponse(
-            status: status.withLock { $0 },
-            body: #"{"error":{"message":"Push setup unavailable"}}"#)
+          let result = status.withLock { $0 }
+          if result == 200 { return ChatHTTPResponse(body: #"{"success":true}"#) }
+          if result == 503 { throw URLError(.cannotConnectToHost) }
+          return try ChatHTTPResponse.accessFailure(result, message: "Push setup unavailable")
         }
         throw URLError(.unsupportedURL)
       })

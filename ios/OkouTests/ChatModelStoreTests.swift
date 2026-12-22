@@ -111,7 +111,7 @@ final class ChatModelCommandTests: XCTestCase {
         saveStarted.fulfill()
         await gate.wait()
         checking.withLock { $0 = true }
-        return ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Save unavailable\"}}")
+        throw URLError(.networkConnectionLost)
       }
       if request.httpMethod == "GET",
         request.url?.path == "/api/chat-threads/\(ModelHTTPFixtures.threadID)/metadata",
@@ -177,7 +177,8 @@ final class ChatModelCommandTests: XCTestCase {
           return $0.count
         }
         if count == 1 {
-          return ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Uncertain send\"}}")
+          return ChatHTTPResponse(
+            status: 503, errorCode: "EVENT_DELIVERY_UNAVAILABLE", message: "Uncertain send")
         }
         return ChatHTTPResponse(
           status: 201, body: "{\"threadId\":\"\(ModelHTTPFixtures.threadID)\"}")
@@ -309,7 +310,7 @@ final class ChatModelPreferenceTests: XCTestCase {
     let fixture = ChatHTTPFixture.api { request in
       if request.httpMethod == "PUT", request.url?.path == "/api/user-model-preference" {
         return ChatHTTPResponse(
-          status: 503, body: "{\"error\":{\"message\":\"Preference save unavailable\"}}")
+          status: 500, errorCode: "INTERNAL_SERVER_ERROR", message: "Preference save unavailable")
       }
       return try ModelHTTPFixtures.response(request)
     }

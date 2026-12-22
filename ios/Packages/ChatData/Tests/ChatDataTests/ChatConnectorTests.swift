@@ -155,7 +155,7 @@ final class ChatConnectorTests: XCTestCase {
         request.url!.path, "/api/connector-accounts/oauth-completions/\(FixtureData.attemptID)")
       XCTAssertEqual(connectorQuery("kind", in: request), "custom")
       XCTAssertEqual(connectorQuery("customConnectorId", in: request), FixtureData.customID)
-      return ChatHTTPResponse(status: 404, body: "{\"error\":{\"message\":\"Pending\"}}")
+      return ChatHTTPResponse(status: 404, errorCode: "NOT_FOUND", message: "Pending")
     }
     let result = try await ChatConnectorService(client: fixture.client).oauthCompletion(
       attemptID: FixtureData.attemptID, target: .custom(FixtureData.customID))

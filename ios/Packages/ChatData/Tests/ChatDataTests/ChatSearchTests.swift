@@ -37,7 +37,7 @@ final class ChatSearchTests: XCTestCase, @unchecked Sendable {
         matchesChatRequest(
           request, method: "GET", path: "/api/chat/search", query: ["keyword": "private"])
       else { throw URLError(.unsupportedURL) }
-      return ChatHTTPResponse(status: 403, body: "{\"error\":{\"message\":\"Forbidden\"}}")
+      return ChatHTTPResponse(status: 403, errorCode: "FORBIDDEN", message: "Forbidden")
     }
     do {
       _ = try await ChatSync(client: fixture.client).searchMessages(keyword: "private")

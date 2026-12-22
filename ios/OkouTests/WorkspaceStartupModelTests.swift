@@ -130,7 +130,7 @@ final class WorkspaceStartupModelTests: XCTestCase {
           return ChatHTTPResponse(
             body: #"{"draftUserMessage":null,"draftAttachments":null}"#)
         case "/api/realtime/token":
-          return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Fixture offline"}}"#)
+          throw URLError(.notConnectedToInternet)
         default: throw URLError(.unsupportedURL)
         }
       })

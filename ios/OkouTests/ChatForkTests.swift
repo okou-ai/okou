@@ -114,7 +114,8 @@ private final class ForkFixture: Sendable {
         }
         if let firstSendStatus, count == 1 {
           return ChatHTTPResponse(
-            status: firstSendStatus, body: #"{"error":{"message":"Delivery unavailable"}}"#)
+            status: firstSendStatus, errorCode: "EVENT_DELIVERY_UNAVAILABLE",
+            message: "Delivery unavailable")
         }
         return ChatHTTPResponse(
           status: 201, body: "{\"threadId\":\"\(writes.value.withLock { $0.threadID })\"}")

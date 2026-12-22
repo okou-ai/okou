@@ -36,7 +36,7 @@ final class ChatProjectStoreTests: XCTestCase {
           return false
         }
         if fail {
-          return ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Try again\"}}")
+          throw URLError(.cannotConnectToHost)
         }
         return ChatHTTPResponse(body: record(body.name))
       }
@@ -250,7 +250,7 @@ final class ChatProjectStoreTests: XCTestCase {
         }
         guard request.url?.path == "/api/projects/snapshot" else { throw URLError(.unsupportedURL) }
         if denied.withLock({ $0 }) {
-          return ChatHTTPResponse(status: status, body: #"{"error":{"message":"Denied"}}"#)
+          return try ChatHTTPResponse.accessFailure(status, message: "Denied")
         }
         return projectList(name: "Confirmed project")
       }

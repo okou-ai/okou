@@ -128,9 +128,9 @@ final class SearchUnreadFixture: Sendable {
           return gate
         }
         if let gate { await gate.wait() }
-        return state.value.withLock { value in
+        return try state.value.withLock { value in
           if value.failWrites {
-            return ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Try later\"}}")
+            throw URLError(.cannotConnectToHost)
           }
           value.unread.formIntersection([3])
           return ChatHTTPResponse(status: 204, body: "")

@@ -190,7 +190,7 @@ final class FailureRecoveryTests: XCTestCase {
       }
       XCTAssertEqual(try fixture.sent().map(\.clientEventId), [pending.id])
       fixture.state.value.withLock {
-        $0.sendStatus = 200
+        $0.sendStatus = 201
         $0.persistSend = true
       }
       await chat.retry(pending)
@@ -255,7 +255,7 @@ final class FailureRecoveryAccountTests: XCTestCase {
     let gate = HTTPResponseGate()
     let started = expectation(description: "Model switch reached the HTTP boundary")
     fixture.state.value.withLock {
-      $0.modelSaveStatus = 503
+      $0.loseModelSaveResponse = true
       $0.modelSaveGate = gate
       $0.modelSaveRequested = { started.fulfill() }
     }
@@ -373,7 +373,7 @@ final class FailureRecoveryAccountTests: XCTestCase {
     let session = await fixture.open()
     defer { session.close() }
     let conversation = session.chat
-    fixture.state.value.withLock { $0.accountStatusAfterReset = 503 }
+    fixture.state.value.withLock { $0.accountStatusAfterReset = 500 }
     await conversation.recoverFailure(FailureRecoveryFixture.failureID, resetUsage: true)
     XCTAssertEqual(fixture.state.value.withLock { $0.resetKeys.count }, 1)
     XCTAssertTrue(fixture.state.value.withLock { $0.sends.isEmpty })

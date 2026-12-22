@@ -18,7 +18,8 @@ final class WorkspaceNewChatTests: XCTestCase {
         throw URLError(.unsupportedURL)
       }
       requests.withLock { $0.append("/api/chat/events") }
-      return ChatHTTPResponse(status: 503, body: "{\"error\":{\"message\":\"Unavailable\"}}")
+      return ChatHTTPResponse(
+        status: 503, errorCode: "EVENT_DELIVERY_UNAVAILABLE", message: "Unavailable")
     }
     let store = fixture.workspace()
     defer { await store.close().value }
