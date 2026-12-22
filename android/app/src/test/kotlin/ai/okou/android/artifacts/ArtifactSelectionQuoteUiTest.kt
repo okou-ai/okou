@@ -115,13 +115,22 @@ internal class ArtifactSelectionQuoteUiTest {
         var dataProvider: TextContextMenuDataProvider? = null
             private set
 
+        private var activeSession: CompletableDeferred<Unit>? = null
+
         override suspend fun showTextContextMenu(dataProvider: TextContextMenuDataProvider) {
+            val deferred = CompletableDeferred<Unit>()
             this.dataProvider = dataProvider
+            this.activeSession = deferred
             try {
-                CompletableDeferred<Unit>().await()
+                deferred.await()
             } finally {
                 if (this.dataProvider === dataProvider) this.dataProvider = null
+                if (this.activeSession === deferred) this.activeSession = null
             }
+        }
+
+        fun dismiss() {
+            activeSession?.complete(Unit)
         }
     }
 
@@ -1378,20 +1387,30 @@ internal class ArtifactSelectionQuoteUiTest {
         )
         assertCleanText(quoted.last().quote)
 
-        resetClipboard()
-        compose
-            .onNode(
-                hasTestTag("conversation_code_source") and
-                    hasText("flowchart LR", substring = true),
-            )
-            .performScrollTo()
-            .performTouchInput { longClick(Offset(16.dp.toPx(), 10.dp.toPx())) }
-        await { provider.dataProvider != null }
-        invokeMenuItem(
-            provider,
-            readMenuItems(provider).single { it.key == TextContextMenuKeys.CopyKey },
-        )
-        assertTrue(validMermaid.contains(awaitClipboardUpdate()))
+        fun copySelectedCode(substring: String): String {
+            resetClipboard()
+            compose
+                .onNode(
+                    hasTestTag("conversation_code_source") and hasText(substring, substring = true),
+                )
+                .performScrollTo()
+                .performTouchInput { longClick(Offset(16.dp.toPx(), 10.dp.toPx())) }
+            await { provider.dataProvider != null }
+            val copyItem = readMenuItems(provider).single { it.key == TextContextMenuKeys.CopyKey }
+            val session = FakeSession()
+            compose.runOnIdle { copyItem.onClick.invoke(session) }
+            assertTrue(session.closed)
+            val copied = awaitClipboardUpdate()
+            provider.dismiss()
+            await { provider.dataProvider == null }
+            return copied
+        }
+
+        val copiedMermaid = copySelectedCode("flowchart LR")
+        assertTrue(copiedMermaid.isNotBlank() && validMermaid.contains(copiedMermaid))
+
+        val copiedCode = copySelectedCode("const val step1")
+        assertTrue(copiedCode.isNotBlank() && kotlinSource.contains(copiedCode))
 
         // Dedicated card actions continue to work.
         resetClipboard()
