@@ -15,6 +15,7 @@ import ai.okou.android.api.generated.workflows.WorkflowDetailFilesItem
 import ai.okou.android.api.generated.workflows.WorkflowDetailVisibility
 import ai.okou.android.api.generated.workflows.WorkflowSummaryVisibility
 import ai.okou.android.feature.workflows.R
+import ai.okou.android.state.WorkflowTab
 import java.nio.charset.CharacterCodingException
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
@@ -99,6 +100,45 @@ internal class WorkflowManagementTest : WorkflowModelTestFixture() {
         assertEquals(WorkflowDetailVisibility.PUBLIC, ui.detail?.visibility)
         assertEquals(WorkflowAccessOrganizationRole.VIEWER, ui.access?.organizationRole)
         assertEquals(1, service.detailReads)
+    }
+
+    @Test
+    fun tabChangesDuringARoleReadRefreshDetailOnceUnlessAccessWasDenied() {
+        for (denied in listOf(false, true)) {
+            workflowTest {
+                val catalog = service.holdCatalog()
+                val role = CompletableDeferred<Unit>()
+                val access = service.access
+                service.access = {
+                    role.await()
+                    access(it)
+                }
+                openWorkflow()
+                val shared = service.summary.copy(visibility = WorkflowSummaryVisibility.PUBLIC)
+                completeAndRun(catalog, listOf(shared))
+                assertNull(ui.access)
+                selectAndRun(workflowId, WorkflowTab.Automations)
+                selectAndRun(workflowId, WorkflowTab.Instructions)
+                assertEquals(1, service.detailReads)
+
+                if (denied) {
+                    failAndRun(role, httpError(403))
+                    assertNull(ui.detail)
+                    assertEquals(1, service.detailReads)
+                } else {
+                    service.detail =
+                        service.detail.copy(
+                            visibility = WorkflowDetailVisibility.PUBLIC,
+                            instruction = "Updated elsewhere",
+                        )
+                    release(role)
+                    assertEquals(2, service.detailReads)
+                    assertEquals("Updated elsewhere", ui.detail?.instruction)
+                    assertEquals(WorkflowAccessOrganizationRole.VIEWER, ui.access?.organizationRole)
+                }
+                assertNull(ui.detailReadStart)
+            }
+        }
     }
 
     @Test
