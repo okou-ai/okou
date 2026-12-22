@@ -1814,12 +1814,18 @@
       "decline": "Rechazar",
       "declineAnswer": "Rechazar responder",
       "gmail": {
+        "allowAnyRecipient": "Permitir siempre para cualquier destinatario",
+        "allowOnce": "Permitir una vez",
+        "allowRecipient": "Permitir siempre solo para este destinatario",
+        "allowRecipients": "Permitir siempre solo para estos destinatarios",
+        "denySend": "No permitir",
         "name": "Gmail",
         "policyReason": "Tu organización requiere aprobación para que Okou pueda leer estos correos.",
         "readConversation": "Leer una conversación de correo",
         "readEmail": "Leer un correo",
         "reviewRequest": "Revisar esta solicitud de Gmail",
-        "searchEmails": "Buscar en tus correos"
+        "searchEmails": "Buscar en tus correos",
+        "sendEmail": "¿Permites que Okou envíe este correo a través de Gmail?"
       },
       "grantScope": "Se aplica a todas tus cuentas y chats de este espacio de trabajo y a todas las rutas con este nombre de herramienta.",
       "grantTitle": "¿Permitir que {{slug}} use {{toolName}}?",

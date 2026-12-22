@@ -793,6 +793,90 @@ test.each([
   },
 );
 
+test.each([
+  [
+    "this recipient",
+    "Always allow for this recipient only",
+    "ALLOW_AUDIENCE_ALWAYS",
+  ],
+  ["these recipients", "Always allow for any recipient", "ALLOW_TOOL_ALWAYS"],
+] as const)(
+  "Gmail distinguishes the send permission for %s from sending to anyone",
+  async (audience, label, choice) => {
+    const id = crypto.randomUUID();
+    const requestId = crypto.randomUUID();
+    const draft = gmailDraft({
+      subject: "Release notes",
+      body: "Please check the release dates.",
+      cc: audience === "these recipients" ? ["editor@example.com"] : [],
+    });
+    const drafts = new Map([[id, draft]]);
+    mockMailDrafts(drafts);
+    context.mocks.api(mailContract.sendReviewedDraft, ({ body, respond }) => {
+      if (!body.answer) {
+        return respond(202, {
+          requestId,
+          payload: {
+            v: 1,
+            source: "gmail",
+            message: "Your organization requires approval for external mail.",
+            requestedSchema: {
+              type: "object",
+              properties: {
+                approval_choice: {
+                  type: "string",
+                  title: `Allow Okou to use send_message for ${audience}?`,
+                  enum: [
+                    "ALLOW_ONCE",
+                    "ALLOW_AUDIENCE_ALWAYS",
+                    "ALLOW_TOOL_ALWAYS",
+                    "DENY_ONCE",
+                  ],
+                  enumNames: [
+                    "Allow once",
+                    `Always allow for ${audience}`,
+                    "Always allow this tool",
+                    "Don't allow",
+                  ],
+                },
+              },
+              required: ["approval_choice"],
+            },
+          },
+        });
+      }
+      expect(body.answer).toStrictEqual({ requestId, choice });
+      const sent: MailDraft = { ...draft, status: "sent", sentAt: TIMESTAMP };
+      drafts.set(id, sent);
+      return respond(200, {
+        mailDraftId: id,
+        mailDraftUrl: mailUrl(id),
+        mailDraft: sent,
+      });
+    });
+    installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+    await setupPage({
+      context,
+      path: RUN_PATH,
+      host: "app.okou.ai",
+      featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+    });
+    await readyChat();
+    const panel = await openMail("Open draft email: Release notes");
+    click(action("Send", panel));
+    await within(panel).findByText("Allow Okou to send this email via Gmail?");
+    expect(
+      within(panel).getByText(
+        "Your organization requires approval for external mail.",
+      ),
+    ).toBeInTheDocument();
+    expect(action(`Always allow for ${audience} only`, panel)).toBeEnabled();
+    expect(action("Always allow for any recipient", panel)).toBeEnabled();
+    click(action(label, panel));
+    await within(panel).findByText("Sent");
+  },
+);
+
 test("A Gmail connection timeout lets the user retry the read in place", async () => {
   const id = "a0000000-0000-4000-a000-000000000720";
   let reads = 0;

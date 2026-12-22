@@ -1793,12 +1793,18 @@
       "decline": "拒绝",
       "declineAnswer": "拒绝回答",
       "gmail": {
+        "allowAnyRecipient": "始终允许发给任意收件人",
+        "allowOnce": "仅允许这一次",
+        "allowRecipient": "始终允许发给这位收件人",
+        "allowRecipients": "始终允许发给这些收件人",
+        "denySend": "不允许",
         "name": "Gmail",
         "policyReason": "根据组织的要求，Okou 读取这些邮件前需要你允许。",
         "readConversation": "阅读邮件对话",
         "readEmail": "阅读邮件",
         "reviewRequest": "确认这次 Gmail 请求",
-        "searchEmails": "搜索邮件"
+        "searchEmails": "搜索邮件",
+        "sendEmail": "允许 Okou 通过 Gmail 发送这封邮件吗？"
       },
       "grantScope": "适用于当前工作区中你的所有账号和聊天，包括所有使用该工具名的调用路径。",
       "grantTitle": "允许 {{slug}} 使用 {{toolName}}？",
