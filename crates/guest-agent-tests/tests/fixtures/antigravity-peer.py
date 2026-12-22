@@ -324,13 +324,14 @@ if mode == "unknown-model":
     sys.exit(0)
 send_result(model_req["id"], {})
 
-(effort_req,) = read_expected_requests("session/set_config_option")
-assert effort_req["params"] == {
-    "sessionId": session,
-    "configId": "thought_level",
-    "value": "high",
-}
-send_result(effort_req["id"], {})
+if mode != "no-effort":
+    (effort_req,) = read_expected_requests("session/set_config_option")
+    assert effort_req["params"] == {
+        "sessionId": session,
+        "configId": "thought_level",
+        "value": "high",
+    }
+    send_result(effort_req["id"], {})
 
 # 4. initial session/prompt
 (prompt_req,) = read_expected_requests("session/prompt")

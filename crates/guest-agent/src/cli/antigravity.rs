@@ -79,7 +79,6 @@ const EXCLUDED_BUILTIN_SKILLS: &[&str] = &[
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ModelSpec {
     pub(super) family: String,
-    pub(super) effort: String,
     pub(super) slug: String,
 }
 
@@ -105,11 +104,7 @@ impl Drop for Launch {
 impl Launch {
     pub(super) fn prepare(runtime: &CliRuntimeConfig<'_>) -> Result<Self, AgentError> {
         let family = runtime.user_env.get(MODEL_ENV).map(String::as_str);
-        let effort = runtime
-            .user_env
-            .get("OKOU_REASONING_EFFORT")
-            .map(String::as_str);
-        let model = model_spec(family, effort)?;
+        let model = model_spec(family, runtime.reasoning_effort)?;
         let runtime_dir = runtime_dir(runtime.home_dir.as_ref());
         let agents_dir = prepare_runtime_agents_dir(&runtime_dir)?;
         let binary = "/usr/local/bin/agy";
@@ -232,16 +227,12 @@ fn model_spec(model: Option<&str>, effort: Option<&str>) -> Result<ModelSpec, Ag
     let family = model
         .filter(|value| !value.trim().is_empty())
         .ok_or_else(|| AgentError::Execution("Missing Antigravity model".into()))?;
-    let effort = effort.unwrap_or("medium");
-    if effort.trim().is_empty() {
-        return Err(AgentError::Execution(
-            "Missing Antigravity reasoning effort".into(),
-        ));
-    }
     Ok(ModelSpec {
         family: family.to_owned(),
-        effort: effort.to_owned(),
-        slug: format!("{family}-{effort}"),
+        slug: match effort {
+            Some(effort) => format!("{family}-{effort}"),
+            None => family.to_owned(),
+        },
     })
 }
 

@@ -25,17 +25,15 @@ fn session_update(update: serde_json::Value) -> AcpNotification {
 }
 
 #[test]
-fn model_spec_uses_the_catalog_selection_and_defaults_only_an_omitted_effort() {
+fn model_slug_reflects_the_supplied_model_and_optional_effort() {
     let spec = model_spec(Some("gemini-helium"), Some("xhigh")).unwrap();
     assert_eq!(spec.family, "gemini-helium");
-    assert_eq!(spec.effort, "xhigh");
     assert_eq!(spec.slug, "gemini-helium-xhigh");
 
     let default_spec = model_spec(Some("gemini-4-neon"), None).unwrap();
-    assert_eq!(default_spec.slug, "gemini-4-neon-medium");
+    assert_eq!(default_spec.slug, "gemini-4-neon");
     assert!(model_spec(None, None).is_err());
     assert!(model_spec(Some(" "), None).is_err());
-    assert!(model_spec(Some("gemini-4-neon"), Some("")).is_err());
 }
 
 #[test]

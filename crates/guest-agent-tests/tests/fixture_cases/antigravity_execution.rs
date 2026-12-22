@@ -116,7 +116,6 @@ fn runtime_with_timeout(
     config.test_antigravity_cli_path = Some(root.join("agy-peer").display().to_string());
     config.user_env = HashMap::from([
         ("OKOU_ANTIGRAVITY_MODEL".into(), "gemini-4-argon".into()),
-        ("OKOU_REASONING_EFFORT".into(), "high".into()),
         ("OKOU_CHAT_THREAD_ID".into(), THREAD.into()),
         ("GEMINI_API_KEY".into(), "must-not-reach-the-peer".into()),
         ("AGY_ADC_AUTH".into(), "true".into()),
@@ -139,6 +138,11 @@ fn runtime_with_timeout(
         ("AGY_TEST_CASE".into(), mode.into()),
         ("AGY_TEST_DIR".into(), dir.display().to_string()),
     ]);
+    if mode != "no-effort" {
+        config
+            .user_env
+            .insert("OKOU_REASONING_EFFORT".into(), "high".into());
+    }
     if mode == "web-search-enabled" {
         config
             .user_env
@@ -174,6 +178,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
     let mut shared_http = None;
     for mode in [
         "success",
+        "no-effort",
         "terminal-tool-call",
         "web-search-enabled",
         "image-generation-enabled",
@@ -241,6 +246,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                 | "terminal-tool-call"
                 | "web-search-enabled"
                 | "image-generation-enabled"
+                | "no-effort"
                 | "empty-append"
                 | "close-eof"
                 | "resume"
@@ -752,6 +758,7 @@ async fn antigravity_turn_delivery_failure_and_cancellation()
                 }
                 "web-search-enabled"
                 | "image-generation-enabled"
+                | "no-effort"
                 | "empty-append"
                 | "close-eof"
                 | "recovery"
