@@ -1,14 +1,12 @@
-import { createHmac } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { runWebhookContract } from "@okouai/api-contracts/contracts/webhooks";
 import { expect } from "vitest";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
-import { mockEnv } from "../../../../lib/env";
+import { env, mockEnv } from "../../../../lib/env";
 import { webhooksAgentHealthUsageRoutes } from "../../webhooks-agent-health-usage";
 import { createFirewallApi } from "./api-bdd-firewall";
 import type { RunnerExecutionInput } from "./chat-events-fixture";
-
-const token = "synthetic-router-receipt-token";
 
 export function configureDataReceipts() {
   mockEnv(
@@ -16,7 +14,7 @@ export function configureDataReceipts() {
     "https://okou-api-preview-staging.vm0.workers.dev",
   );
   mockEnv("OKOU_DATA_ROUTER_URL", "https://router.example.test/mcp");
-  mockEnv("OKOU_DATA_TOKEN", token);
+  mockEnv("OKOU_DATA_TOKEN", randomBytes(32).toString("base64url"));
 }
 
 /** Act as the supplier, using only credentials issued through firewall authorization. */
@@ -24,6 +22,10 @@ export async function dataReceiptClient(
   context: TestContext,
   execution: RunnerExecutionInput,
 ) {
+  const token = env("OKOU_DATA_TOKEN");
+  if (!token) {
+    throw new Error("Missing test Router credential");
+  }
   const entry = execution.firewalls?.find((item) => {
     return item.kind === "inline" && item.firewall.name === "data-router";
   });
