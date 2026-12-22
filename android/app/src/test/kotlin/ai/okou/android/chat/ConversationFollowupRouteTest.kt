@@ -246,25 +246,25 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                 }
             }
         }
-        compose.waitUntilExactlyOneExists(hasTestTag("options-action-prefill"), 5_000)
-        compose.onNodeWithTag("conversation_finish_mark").assertIsDisplayed()
-        compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
-        compose.onNodeWithTag("options-action-selector").performClick()
-        compose.onNodeWithText("Warm intro").performClick()
-        compose.onNodeWithTag("options-action-prefill").performClick()
+        waitExists(hasTestTag("options-action-prefill"), 5_000)
+        tag("conversation_finish_mark").assertIsDisplayed()
+        tag("conversation_followup").assertDoesNotExist()
+        tag("options-action-selector").performClick()
+        text("Warm intro").performClick()
+        tag("options-action-prefill").performClick()
         compose.runOnIdle { assertEquals("Tweak Warm intro to sound more casual", inserted) }
-        compose.onNodeWithTag("options-action-confirm").performClick()
-        compose.waitUntilExactlyOneExists(hasTestTag("options-action-confirmed"), 5_000)
-        compose.onNodeWithTag("options-action-confirmed").assert(hasText("Warm intro"))
-        compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
+        tag("options-action-confirm").performClick()
+        waitExists(hasTestTag("options-action-confirmed"), 5_000)
+        tag("options-action-confirmed").assert(hasText("Warm intro"))
+        tag("conversation_followup").assertDoesNotExist()
         assertTrue(requests.isEmpty())
 
         val next =
             completedTurn(4, "Continue.", "Draft saved.", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
         fixture.setHistoryEvents(CHAT_PERSONAL, first + next)
         compose.runOnIdle { model.history.refresh() }
-        compose.waitUntilExactlyOneExists(hasText("Review the draft") and hasClickAction(), 5_000)
-        compose.onNodeWithTag("conversation_followup").assertIsDisplayed()
+        waitExists(hasText("Review the draft") and hasClickAction(), 5_000)
+        tag("conversation_followup").assertIsDisplayed()
         assertEquals(listOf(eventId(4)), requests)
     }
 
@@ -280,14 +280,11 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         }
 
         val _ = openConversation {}
-        compose
-            .onNode(
-                hasText("Scheduled for", substring = true) and hasText("2026", substring = true),
-            )
+        node(hasText("Scheduled for", substring = true) and hasText("2026", substring = true))
             .assertIsDisplayed()
-        compose.onNodeWithTag("conversation_finish_mark").assertIsDisplayed()
-        compose.waitUntilExactlyOneExists(hasTestTag("conversation_followup"), 5_000)
-        compose.onNodeWithTag("conversation_followup").assert(hasText("Add a reminder"))
+        tag("conversation_finish_mark").assertIsDisplayed()
+        waitExists(hasTestTag("conversation_followup"), 5_000)
+        tag("conversation_followup").assert(hasText("Add a reminder"))
     }
 
     @Test
@@ -312,21 +309,21 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
                 )
         }
         val chip = hasText("Use Brief") and hasClickAction()
-        compose.waitUntilExactlyOneExists(chip, 5_000)
+        waitExists(chip, 5_000)
         compose.runOnIdle { enabled.value = true }
-        compose.onNodeWithTag("conversation_finish_row").assertIsDisplayed()
-        compose.onNode(chip).assertDoesNotExist()
+        tag("conversation_finish_row").assertIsDisplayed()
+        node(chip).assertDoesNotExist()
         compose.runOnIdle {
             model.history.endVisit(checkNotNull(visit.value))
             visit.value = null
             showing.value = false
         }
-        compose.onNodeWithTag("conversation").assertDoesNotExist()
+        tag("conversation").assertDoesNotExist()
         compose.runOnIdle { showing.value = true }
-        compose.onNodeWithTag("conversation_finish_row").assertIsDisplayed()
-        compose.onNode(chip).assertDoesNotExist()
+        tag("conversation_finish_row").assertIsDisplayed()
+        node(chip).assertDoesNotExist()
         compose.runOnIdle { enabled.value = false }
-        compose.onNode(chip).assertIsDisplayed()
+        node(chip).assertIsDisplayed()
         assertEquals(1, requests.get())
     }
 
@@ -347,20 +344,20 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
         }
         releaseLatches(delayed) {
             val _ = openConversation(chatFormsEnabled = enabled) {}
-            compose.onNodeWithTag("conversation_finish_row").assertIsDisplayed()
+            tag("conversation_finish_row").assertIsDisplayed()
             assertEquals(0, requests.get())
             compose.runOnIdle { enabled.value = false }
             compose.waitUntil("follow-up request started for ordinary code", 5_000) {
                 compose.runOnIdle { requests.get() == 1 }
             }
             compose.runOnIdle { enabled.value = true }
-            compose.onNodeWithTag("conversation_followup").assertDoesNotExist()
+            tag("conversation_followup").assertDoesNotExist()
         }
 
         // Returning to ordinary code must not reuse the request retired by the card.
         compose.runOnIdle { enabled.value = false }
-        compose.waitUntilExactlyOneExists(hasTestTag("conversation_followup"), 5_000)
-        compose.onNodeWithTag("conversation_followup").assert(hasText("Suggestion 2"))
+        waitExists(hasTestTag("conversation_followup"), 5_000)
+        tag("conversation_followup").assert(hasText("Suggestion 2"))
         assertEquals(2, requests.get())
     }
 
