@@ -854,4 +854,147 @@ class ForYouSingleShotReadRetryTest {
                 heldDeck.cancel()
             }
         }
+
+    @Test
+    fun workspaceSessionFailureInActionMarkReadAndCheckSourceEvictsBeforeCallback() {
+        for (immediate in listOf(false, true)) {
+            val failures = mutableListOf<Exception>()
+            var stateAtSessionFailure: ForYouState? = null
+            var modelRef: ForYouModel? = null
+            check(
+                sessionFailure = { error ->
+                    stateAtSessionFailure = modelRef?.state?.value
+                    failures += error
+                },
+                immediate = immediate,
+            ) { service, model ->
+                modelRef = model
+
+                // Case 1: act() 401 evicts cards/titles/busy, cancels sibling summary, suppresses
+                // deckDirty restart, and skips failure notice before invoking sessionFailure.
+                service.unreadRead = { 3L }
+                service.cardsRead = { cards(suggestion("live"), suggestion("other")) }
+                service.sourceRead = { id -> ChatThreadMetadata(id, "Title for $id") }
+                model.foreground(true)
+                model.visible(true)
+                runCurrent()
+                model.checkSource("option-a")
+                runCurrent()
+                assertEquals("Title for option-a", model.state.value.sourceTitles["option-a"])
+
+                val heldDeck1 = CompletableDeferred<ForYouCards>()
+                val heldSummary1 = CompletableDeferred<Long>()
+                service.cardsRead = { heldDeck1.await() }
+                service.unreadRead = { heldSummary1.await() }
+                service.feedbackWrite = { throw ApiFailure.Http(401, null, null, null) }
+                try {
+                    model.load()
+                    runCurrent()
+                    model.shown("live")
+                    runCurrent()
+                    service.cardAttempts = 0
+                    model.act(
+                        "live",
+                        ForYouAction.Respond(ForYouFeedbackRequestKind.LATER, inPanel = false),
+                    )
+                    runCurrent()
+
+                    assertEquals(1, failures.size)
+                    val observedAct = checkNotNull(stateAtSessionFailure)
+                    assertNull(observedAct.cards)
+                    assertTrue(observedAct.readFailed)
+                    assertEquals(0L, observedAct.unreadCount)
+                    assertFalse(observedAct.busy)
+                    assertTrue(observedAct.sourceTitles.isEmpty())
+                    assertNull(observedAct.notice)
+                    assertEquals(0, service.cardAttempts)
+                    assertNull(model.state.value.notice)
+
+                    val _ = heldSummary1.complete(9L)
+                    runCurrent()
+                    assertEquals(0L, model.state.value.unreadCount)
+                    assertNull(model.state.value.cards)
+                } finally {
+                    heldDeck1.cancel()
+                    heldSummary1.cancel()
+                }
+
+                // Case 2: shown() UpdateRequired evicts warm state and cancels sibling deck read.
+                stateAtSessionFailure = null
+                service.unreadRead = { 2L }
+                service.cardsRead = { cards(suggestion("live")) }
+                service.sourceRead = { id -> ChatThreadMetadata(id, "Title for $id") }
+                service.mark = {}
+                model.foreground(false)
+                model.foreground(true)
+                runCurrent()
+                model.checkSource("option-a")
+                runCurrent()
+
+                val heldDeck2 = CompletableDeferred<ForYouCards>()
+                service.cardsRead = { heldDeck2.await() }
+                service.mark = { throw ApiFailure.UpdateRequired(RequiredUpdate("2.0.0")) }
+                try {
+                    model.load()
+                    runCurrent()
+                    model.shown("live")
+                    runCurrent()
+
+                    assertEquals(2, failures.size)
+                    val observedShown = checkNotNull(stateAtSessionFailure)
+                    assertNull(observedShown.cards)
+                    assertTrue(observedShown.readFailed)
+                    assertEquals(0L, observedShown.unreadCount)
+                    assertTrue(observedShown.sourceTitles.isEmpty())
+
+                    val _ = heldDeck2.complete(cards(suggestion("stale")))
+                    runCurrent()
+                    assertNull(model.state.value.cards)
+                } finally {
+                    heldDeck2.cancel()
+                }
+
+                // Case 3: checkSource() keeps per-chat 403 local to unavailableSources, while
+                // Unauthenticated evicts warm state and cancels sibling deck read before callback.
+                stateAtSessionFailure = null
+                service.unreadRead = { 2L }
+                service.cardsRead = { cards(suggestion("live")) }
+                service.sourceRead = { id ->
+                    if (id == "option-b") throw ApiFailure.Http(403, null, null, null)
+                    else throw ApiFailure.Unauthenticated()
+                }
+                model.foreground(false)
+                model.foreground(true)
+                runCurrent()
+
+                model.checkSource("option-b")
+                runCurrent()
+                assertEquals(2, failures.size)
+                assertEquals(listOf("live"), model.state.value.cards?.map { it.id })
+                assertTrue("option-b" in model.state.value.unavailableSources)
+
+                val heldDeck3 = CompletableDeferred<ForYouCards>()
+                service.cardsRead = { heldDeck3.await() }
+                try {
+                    model.load()
+                    runCurrent()
+                    model.checkSource("option-a")
+                    runCurrent()
+
+                    assertEquals(3, failures.size)
+                    val observedSource = checkNotNull(stateAtSessionFailure)
+                    assertNull(observedSource.cards)
+                    assertTrue(observedSource.readFailed)
+                    assertEquals(0L, observedSource.unreadCount)
+                    assertTrue(observedSource.unavailableSources.isEmpty())
+
+                    val _ = heldDeck3.complete(cards(suggestion("stale")))
+                    runCurrent()
+                    assertNull(model.state.value.cards)
+                } finally {
+                    heldDeck3.cancel()
+                }
+            }
+        }
+    }
 }

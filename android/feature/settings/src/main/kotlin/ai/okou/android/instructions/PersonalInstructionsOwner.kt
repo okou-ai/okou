@@ -339,7 +339,8 @@ internal class PersonalInstructionsOwner(
                 }
             }
         op.job = job
-        job.start()
+        job.invokeOnCompletion { if (operation === op) finish(op, interrupted = true) }
+        if (operation === op) job.start()
     }
 
     private fun rememberConfirmed(saved: PersonalInstructions): PersonalInstructionsState {
@@ -400,7 +401,8 @@ internal class PersonalInstructionsOwner(
                 }
             }
         op.job = job
-        job.start()
+        job.invokeOnCompletion { if (operation === op) finish(op, interrupted = true) }
+        if (operation === op) job.start()
     }
 
     private suspend fun submit(

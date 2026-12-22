@@ -364,7 +364,9 @@ internal constructor(
                         }
                     currentCoroutineContext().ensureActive()
                     if (error is ApiFailure.Http && error.status == 404) load()
-                    else if (error != null) report(error)
+                    else if (error != null && error.isWorkspaceSessionFailure()) {
+                        evictAuthorizationLost(error, owner)
+                    }
                 } finally {
                     if (reading[id] === owner) reading.remove(id)
                 }
@@ -385,7 +387,9 @@ internal constructor(
                     throw cancelled
                 } catch (error: Exception) {
                     currentCoroutineContext().ensureActive()
-                    report(error)
+                    if (error.isWorkspaceSessionFailure()) {
+                        evictAuthorizationLost(error, owner)
+                    }
                 } finally {
                     if (sourceReads[id] === owner) sourceReads.remove(id)
                 }
@@ -529,7 +533,10 @@ internal constructor(
                     throw cancelled
                 } catch (error: Exception) {
                     currentCoroutineContext().ensureActive()
-                    report(error)
+                    if (error.isWorkspaceSessionFailure()) {
+                        evictAuthorizationLost(error, owner)
+                        return@launch
+                    }
                     if (authorized()) {
                         if (sendingDirection) {
                             val target = ComposerTarget(suggestionId = card.id)
@@ -765,14 +772,14 @@ internal constructor(
         summaryDirty = false
         deckDirty = false
         val retiringSummary = summary?.takeIf { it !== callerJob }
-        if (retiringSummary != null) summary = null
+        summary = null
         val retiringDeck = deck?.takeIf { it !== callerJob }
-        if (retiringDeck != null) deck = null
-        val retiringAction = actionJob
+        deck = null
+        val retiringAction = actionJob?.takeIf { it !== callerJob }
         actionJob = null
-        val retiringReads = reading.values.toList()
+        val retiringReads = reading.values.filter { it !== callerJob }
         reading.clear()
-        val retiringSources = sourceReads.values.toList()
+        val retiringSources = sourceReads.values.filter { it !== callerJob }
         sourceReads.clear()
         mutable.value =
             pruneForDeck(emptyList())
@@ -791,16 +798,7 @@ internal constructor(
         retiringAction?.cancel()
         retiringReads.forEach(Job::cancel)
         retiringSources.forEach(Job::cancel)
-        report(error)
-    }
-
-    private fun report(error: Exception) {
-        if (authorized() && error.isWorkspaceSessionFailure()) {
-            summaryDirty = false
-            deckDirty = false
-            mutable.update { it.copy(unreadCount = 0) }
-            sessionFailure(error)
-        }
+        if (authorized() && error.isWorkspaceSessionFailure()) sessionFailure(error)
     }
 
     private suspend fun requireCurrent() {

@@ -1218,4 +1218,109 @@ internal class PersonalInstructionsCoalescingTest : PersonalInstructionsModelTes
                 }
             }
         }
+
+    @Test
+    fun preExecutionScopeCancelHandsOffQueuedOpenAndUnfreezesQueuedSave() =
+        runIsolatedMainTest { dispatcher ->
+            val service = Service()
+            withDraftStore(dispatcher) { store ->
+                val scopeA = CoroutineScope(SupervisorJob() + dispatcher)
+                val scopeB = CoroutineScope(SupervisorJob() + dispatcher)
+                val scopeC = CoroutineScope(SupervisorJob() + dispatcher)
+                val scopeD = CoroutineScope(SupervisorJob() + dispatcher)
+                val connA = PersonalInstructionsOwner.Connection(service, scopeA, { true }, {})
+                val connB = PersonalInstructionsOwner.Connection(service, scopeB, { true }, {})
+                val connC = PersonalInstructionsOwner.Connection(service, scopeC, { true }, {})
+                val connD = PersonalInstructionsOwner.Connection(service, scopeD, { true }, {})
+                val owner = store.attach(identity, connA)
+                store.attach(identity, connB)
+                store.attach(identity, connC)
+                store.attach(identity, connD)
+                val observed = mutableListOf<PersonalInstructionsState>()
+                val collector = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher())
+                try {
+                    collector.launch { owner.uiState.collect { observed += it } }
+
+                    // 1) Pre-execution scopeA.cancel() before runCurrent() hands off queued open
+                    // to joining connB without flashing Failed or deadlocking.
+                    owner.open(connA, restoring = false)
+                    val startedAt = checkNotNull(owner.uiState.value.initialReadStartedAt)
+                    owner.open(connB, restoring = false)
+                    observed.clear()
+
+                    scopeA.cancel()
+                    assertEquals(InstructionsRequest.Reading, owner.uiState.value.request)
+                    assertSame(startedAt, owner.uiState.value.initialReadStartedAt)
+                    assertTrue(
+                        "Unexpected Failed or None flash on pre-execution open cancel: $observed",
+                        observed.none {
+                            it.read == InstructionsRead.Failed ||
+                                it.request == InstructionsRequest.None
+                        },
+                    )
+                    runCurrent()
+                    assertEquals(1, service.reads)
+                    assertEquals(InstructionsPhase.Ready, owner.uiState.value.phase)
+                    assertEquals(service.saved.content, owner.uiState.value.content)
+
+                    // 2) Pre-execution scopeC.cancel() before runCurrent() unfreezes queued save
+                    // in Preparing, restores the pre-save draft, and lets connB save cleanly.
+                    owner.open(connC, restoring = false)
+                    runCurrent()
+                    owner.edit(connC, "Queued edit before cancel")
+                    val expectedDraft = checkNotNull(owner.uiState.value.draft)
+                    assertFalse(expectedDraft.attempted)
+                    owner.save(connC)
+                    assertEquals(InstructionsRequest.Preparing, owner.uiState.value.request)
+
+                    scopeC.cancel()
+                    runCurrent()
+                    assertEquals(InstructionsRequest.None, owner.uiState.value.request)
+                    assertEquals(expectedDraft, owner.uiState.value.draft)
+                    assertEquals(
+                        InstructionsPersistence.Durable,
+                        owner.uiState.value.persistence,
+                    )
+                    assertTrue(service.writes.isEmpty())
+
+                    owner.save(connB)
+                    runCurrent()
+                    assertEquals(1, service.writes.size)
+                    assertTrue(owner.uiState.value.saveConfirmed)
+                    assertEquals("Queued edit before cancel", owner.uiState.value.content)
+
+                    // 3) Solo pre-execution scopeD.cancel() with no joining window resets to
+                    // Failed/None so a later open can recover cleanly.
+                    owner.closePanel(connB, clearFeedback = true)
+                    owner.closePanel(connC, clearFeedback = true)
+                    testScheduler.advanceTimeBy(600_000)
+                    owner.open(connD, restoring = false)
+                    assertEquals(InstructionsRequest.Reading, owner.uiState.value.request)
+
+                    scopeD.cancel()
+                    runCurrent()
+                    assertEquals(InstructionsRequest.None, owner.uiState.value.request)
+                    assertEquals(InstructionsRead.Failed, owner.uiState.value.read)
+                    assertNull(owner.uiState.value.initialReadStartedAt)
+
+                    owner.open(connB, restoring = false)
+                    runCurrent()
+                    assertEquals(InstructionsPhase.Ready, owner.uiState.value.phase)
+                } finally {
+                    collector.cancel()
+                    connA.retire()
+                    store.detach(identity, connA, owner)
+                    connB.retire()
+                    store.detach(identity, connB, owner)
+                    connC.retire()
+                    store.detach(identity, connC, owner)
+                    connD.retire()
+                    store.detach(identity, connD, owner)
+                    scopeA.cancel()
+                    scopeB.cancel()
+                    scopeC.cancel()
+                    scopeD.cancel()
+                }
+            }
+        }
 }
