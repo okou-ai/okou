@@ -390,8 +390,9 @@ the native build.
 ```
 
 The computer viewer and the restricted Node host use one
-`libokou_node_android.so` per ABI. Local Gradle builds compile both ARM ABIs for
-Release and also x86 and x86_64 for Debug. Keep the JVM verifier coordinate in
+`libokou_node_android.so` per ABI. Local Gradle builds compile only `arm64-v8a`
+for Release. Debug also builds `armeabi-v7a`, `x86_64` and `x86`.
+Keep the JVM verifier coordinate in
 `gradle/libs.versions.toml` aligned with `rustls-platform-verifier-android`
 in `crates/Cargo.lock` and pin the verifier's Maven archive in settings.
 The application context must reach both iroh DNS and rustls before opening
@@ -914,7 +915,7 @@ same commit used for APK assembly. Its read-only matrix prepares `arm64-v8a`,
 a three-day artifact for the current run. Device shards, Release smoke and
 signed builds wait for the matrix and pass the merged directory to Gradle
 via `okouNodeJniDir`. Gradle checks all four libraries during variant
-configuration. Release APKs still contain only the two ARM variants.
+configuration. Only `arm64-v8a` libraries go into the Release APK.
 
 The three workflows cache each compressed library in the private R2 development
 bucket at `android-gradle-dependencies/node-jni-v1/<sha256>.so.zst` under the
@@ -1067,19 +1068,23 @@ the Cargo workspace. A release of the JNI crate, including a bridge-only fix,
 triggers at least an Android patch release through `release-dependencies`.
 Direct Android changes can still request a larger bump in the same release.
 
-Release Please and the manual APK workflow build the JNI library from the
-same checkout as the app. Gradle runs `:app:buildReleaseNode` as part of
-`:app:assembleRelease`. These jobs can run when the Linux and macOS Node
-releases are skipped. The PR smoke test instead supplies the native outputs
-from its ABI matrix. In all three paths the shared APK builder runs
-`scripts/check-release-node.py` on the aligned APK before signing. It
-requires one shared transport per ARM ABI and checks the JNI callbacks and
-platform certificate verifier after R8.
+Release APKs require an Android OS that supports `arm64-v8a`. A 32-bit OS
+cannot install or upgrade to the APK, even on a 64-bit processor. Earlier
+clients may still offer the update because discovery checks the app version
+and minimum SDK.
+
+Release Please, the manual APK workflow and the PR smoke test use the
+[shared native build](#ci-and-distribution). Local builds without prepared
+libraries run `:app:buildReleaseNode` as part of `:app:assembleRelease`.
+Before signing, the shared APK builder runs `scripts/check-release-node.py`
+on the aligned APK. It requires a single ARM64 Node transport, rejects
+libraries for other ABIs and checks the JNI callbacks and platform
+certificate verifier after R8.
 
 Release enables AGP's `optimization` pipeline: R8 removes unused code, optimizes
 and shortens identifiers, and shrinks resources using the default Android rules
 and dependency-provided consumer rules. Direct-distribution Release APKs also
-restrict native libraries to ARM ABIs (`arm64-v8a` and `armeabi-v7a`), filter
+restrict native libraries to `arm64-v8a`, filter
 `resources.arsc` with `androidResources.localeFilters` to the app's 12 supported
 locales plus matching third-party library region configs (`pt-rBR`, `zh-rCN`,
 `zh-rTW`, `zh-rHK`), and enable `useLegacyPackaging = true` for `dex` and
