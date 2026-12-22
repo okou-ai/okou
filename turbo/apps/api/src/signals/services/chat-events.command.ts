@@ -260,6 +260,11 @@ type OrganizationAuthContext = AuthContext & {
   readonly orgId: string;
 };
 interface NormalSendRequest {
+  /** Files already staged by a trusted route, outside the durable upload library. */
+  readonly runAttachments?: readonly Extract<
+    UserMessageDocument["parts"][number],
+    { type: "file" }
+  >[];
   readonly enqueueTiming?: ChatEnqueueTimingCollector;
   readonly bootstrap?: NormalSendBootstrap;
   readonly onAcceptedDocument?: (document: UserMessageDocument) => void;
@@ -1357,6 +1362,7 @@ function normalSendUserMessage(
   const userMessage: UserMessageDocument = {
     ...document,
     parts: [
+      ...(args.runAttachments ?? []),
       ...document.parts,
       presentationPreferenceContextPart(presentationPreference),
     ],

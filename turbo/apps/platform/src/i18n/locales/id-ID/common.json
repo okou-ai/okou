@@ -1944,8 +1944,14 @@
       "title": "Teruskan ke"
     },
     "gmailAttachment": {
-      "hint": "Pilih file tersimpan dan periksa di chat sebelum mengirim.",
+      "approve": "Izinkan sekali dan lanjutkan",
+      "closed": "Permintaan ini sudah ditutup.",
+      "failed": "Pengiriman belum terkonfirmasi. Periksa chat ini sebelum mencoba lagi.",
+      "hint": "Pilih atau letakkan lampiran tersimpan.",
+      "invalid": "Pilih hingga 10 file yang tidak kosong dengan total maksimal 25 MB.",
       "pick": "Pilih file",
+      "review": "Okou akan mengunggah salinan pribadi dan melanjutkan chat ini dalam proses baru. Hanya proses itu yang dapat meminta file selama maksimal 24 jam.",
+      "submitted": "File telah dikirim untuk satu proses.",
       "title": "Tambahkan lampiran Gmail"
     },
     "homePage": {

@@ -2,7 +2,9 @@ import {
   mailContract,
   type MailDraft,
 } from "@okouai/api-contracts/contracts/mail";
-import { screen, waitFor, within } from "@testing-library/react";
+import { gmailAttachmentInputId } from "@okouai/api-contracts/validators/gmail-attachments";
+import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { HttpResponse } from "msw";
 import { expect, test } from "vitest";
 
@@ -18,6 +20,7 @@ import {
   FIRST_CAPABILITY_RUN_ID,
   readyChat,
   RUN_PATH,
+  RUN_THREAD_ID,
   SECOND_CAPABILITY_RUN_ID,
 } from "./chat-capability-test-helpers.ts";
 import {
@@ -136,11 +139,131 @@ function action(name: string, container: ParentNode): HTMLElement {
   return found;
 }
 
-test("Gmail attachment handoff opens only the current chat picker", async () => {
+test("Gmail approval submits only reviewed files once, without the composer", async () => {
+  const sourceEventId = "a0000000-0000-4000-a000-000000000710";
+  const events = completedConversation(
+    `Save invoice.pdf in Gmail.\n\n[Choose file](${RUN_PATH}#gmail-attachment)`,
+  );
   installCapabilityChat({
-    events: completedConversation(
-      `Save invoice.pdf in Gmail.\n\n[Choose file](${RUN_PATH}#gmail-attachment)`,
-    ),
+    events: [events[0]!, { ...events[1]!, id: sourceEventId }],
+  });
+  const submitted: FormData[] = [];
+  context.mocks.http.post(
+    `*${webFilesContract.continueWithGmailAttachments.path.replace(":threadId", RUN_THREAD_ID).replace(":sourceEventId", sourceEventId)}`,
+    async ({ request }) => {
+      submitted.push(await request.formData());
+      return HttpResponse.json({ threadId: RUN_THREAD_ID }, { status: 201 });
+    },
+  );
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  const input = await screen.findByLabelText("Choose file", {
+    selector: 'input[type="file"]',
+  });
+  const invoice = new File(["invoice"], "invoice.pdf", {
+    type: "application/pdf",
+  });
+  const other = new File(["private"], "other.pdf", { type: "application/pdf" });
+  fireEvent.change(input, { target: { files: [invoice, other] } });
+  click(await screen.findByLabelText("Remove other.pdf"));
+  expect(screen.queryByText("other.pdf")).toBeNull();
+  click(await findButton("Cancel"));
+  expect(screen.queryByText("invoice.pdf")).toBeNull();
+  expect(submitted).toHaveLength(0);
+  fireEvent.drop(input, { dataTransfer: { files: [invoice, other] } });
+  click(await screen.findByLabelText("Remove other.pdf"));
+  const approve = await findButton("Allow once and continue");
+  expect(submitted).toHaveLength(0);
+  click(approve);
+  fireEvent.click(approve);
+  await screen.findByText("Files submitted for one run.");
+  expect(submitted).toHaveLength(1);
+  expect(submitted[0]!.get("decision")).toBe("allow_once");
+  expect(submitted[0]!.getAll("file")).toMatchObject([
+    { name: "invoice.pdf", size: 7 },
+  ]);
+  expect(screen.queryByText("Allow once and continue")).toBeNull();
+});
+
+test("Gmail review blocks empty files and keeps the selection on a failed submission", async () => {
+  const events = completedConversation(
+    `Save invoice.pdf in Gmail.\n\n[Choose file](${RUN_PATH}#gmail-attachment)`,
+  );
+  const sourceEventId = "a0000000-0000-4000-a000-000000000711";
+  installCapabilityChat({
+    events: [events[0]!, { ...events[1]!, id: sourceEventId }],
+  });
+  let submitted = 0;
+  context.mocks.http.post(
+    `*${webFilesContract.continueWithGmailAttachments.path.replace(":threadId", RUN_THREAD_ID).replace(":sourceEventId", sourceEventId)}`,
+    () => {
+      submitted++;
+      return HttpResponse.json(
+        { error: { code: "NOT_FOUND", message: "Request unavailable" } },
+        { status: 404 },
+      );
+    },
+  );
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  const input = await screen.findByLabelText("Choose file", {
+    selector: 'input[type="file"]',
+  });
+  fireEvent.change(input, { target: { files: [new File([], "empty.txt")] } });
+  await screen.findByText(/Choose up to 10 non-empty files/u);
+  expect(screen.queryByText("Allow once and continue")).toBeNull();
+  fireEvent.change(input, {
+    target: { files: [new File(["invoice"], "review.pdf")] },
+  });
+  click(await findButton("Allow once and continue"));
+  await screen.findByText(/Couldn’t confirm submission/u);
+  expect(screen.getByText("review.pdf")).toBeInTheDocument();
+  expect(submitted).toBe(1);
+  click(await findButton("Cancel"));
+  expect(screen.queryByText("review.pdf")).toBeNull();
+});
+
+test("a restored approval receipt does not offer another upload or a permanent preview", async () => {
+  const sourceEventId = "a0000000-0000-4000-a000-000000000712";
+  const events = completedConversation(
+    `Save invoice.pdf in Gmail.\n\n[Choose file](${RUN_PATH}#gmail-attachment)`,
+  );
+  const text = "Continue with these Gmail attachments for this run only.";
+  installCapabilityChat({
+    events: [
+      events[0]!,
+      { ...events[1]!, id: sourceEventId },
+      {
+        ...promptEvent({
+          id: gmailAttachmentInputId(RUN_THREAD_ID, sourceEventId),
+          runId: SECOND_CAPABILITY_RUN_ID,
+          seqId: 3,
+          text,
+        }),
+        userMessage: {
+          version: 1,
+          parts: [
+            {
+              type: "file",
+              fileId: "gmail_run_16a2fec5-67d8-4667-a197-728d12e44ce4",
+              filenameSnapshot: "private.pdf",
+              contentType: "application/pdf",
+            },
+            { type: "text", text },
+          ],
+        },
+      },
+    ],
   });
   await setupPage({
     context,
@@ -149,16 +272,12 @@ test("Gmail attachment handoff opens only the current chat picker", async () => 
     featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
   });
   await readyChat();
-  const input = await screen.findByLabelText("Attach", {
-    selector: 'input[type="file"]',
-  });
-  let count = 0;
-  input.addEventListener("click", () => {
-    count++;
-  });
-  click(await findButton("Choose file"));
-  expect(count).toBe(1);
+  await screen.findByText("Files submitted for one run.");
+  expect(screen.queryByLabelText("Choose file")).toBeNull();
+  const filename = await screen.findByText(/private.pdf/u);
+  expect(filename.closest("a,button")).toBeNull();
 });
+
 test("Gmail picker ignores user, external and other chat links", async () => {
   installCapabilityChat({
     events: [

@@ -6,6 +6,28 @@ import { initContract } from "./trpc-contract";
 const c = initContract();
 
 export const webFilesContract = c.router({
+  continueWithGmailAttachments: {
+    method: "POST",
+    path: "/api/web/chats/:threadId/gmail-attachments/:sourceEventId",
+    pathParams: object({ threadId: uuid(), sourceEventId: uuid() }),
+    headers: authHeadersSchema,
+    contentType: "multipart/form-data",
+    body: c.type<FormData>(),
+    responses: {
+      201: object({ threadId: uuid(), createdAt: string().optional() }),
+      400: apiErrorSchema,
+      401: apiErrorSchema,
+      402: apiErrorSchema,
+      403: apiErrorSchema,
+      404: apiErrorSchema,
+      409: apiErrorSchema,
+      422: apiErrorSchema,
+      429: apiErrorSchema,
+      503: apiErrorSchema,
+    },
+    summary:
+      "Continue an attachment request with the files approved for one run",
+  },
   attachment: {
     method: "GET",
     path: "/api/web/file-download",

@@ -1950,8 +1950,14 @@
       "title": "Forward to"
     },
     "gmailAttachment": {
-      "hint": "Choose a saved file. Review it in chat before sending.",
+      "approve": "Allow once and continue",
+      "closed": "This request is closed.",
+      "failed": "Couldn’t confirm submission. Check this chat before trying again.",
+      "hint": "Select or drop saved attachments to review.",
+      "invalid": "Choose up to 10 non-empty files totaling 25 MB or less.",
       "pick": "Choose file",
+      "review": "Okou will upload a private copy of these files and continue this chat in a new run. Only that run can request the files, for up to 24 hours.",
+      "submitted": "Files submitted for one run.",
       "title": "Add a Gmail attachment"
     },
     "homePage": {

@@ -144,10 +144,7 @@ export type CardDescriptorBlock =
     }
   | {
       type: "gmail-attachment";
-      descriptor: {
-        originalUrl: string;
-        input$: NonNullable<ChatActionContext["gmailFileInput$"]>;
-      };
+      descriptor: import("./gmail-attachment.ts").GmailAttachmentDescriptor;
     }
   | {
       type: "mail-draft";
@@ -584,6 +581,29 @@ function actionCard<Kind extends string, Descriptor>(
     : null;
 }
 
+function gmailAttachmentCard(
+  link: TrustedPlatformLink,
+  context: ChatActionContext | undefined,
+): CardDescriptorBlock | null {
+  if (
+    context?.gmailAttachmentEnabled &&
+    context.eventId &&
+    link.url.pathname === `/chats/${context.threadId}` &&
+    link.url.hash === "#gmail-attachment" &&
+    !link.url.search
+  ) {
+    return {
+      type: "gmail-attachment",
+      descriptor: {
+        originalUrl: link.value,
+        threadId: context.threadId,
+        sourceEventId: context.eventId,
+      },
+    };
+  }
+  return null;
+}
+
 function platformCard(
   link: TrustedPlatformLink,
   context: ChatActionContext | undefined,
@@ -615,16 +635,9 @@ function platformCard(
   if (action) {
     return action;
   }
-  if (
-    context?.gmailFileInput$ &&
-    link.url.pathname === `/chats/${context.threadId}` &&
-    link.url.hash === "#gmail-attachment" &&
-    !link.url.search
-  ) {
-    return {
-      type: "gmail-attachment",
-      descriptor: { originalUrl: link.value, input$: context.gmailFileInput$ },
-    };
+  const gmail = gmailAttachmentCard(link, context);
+  if (gmail) {
+    return gmail;
   }
   const authorization = parseBrowserAuthorizationUrl(link);
   if (authorization) {

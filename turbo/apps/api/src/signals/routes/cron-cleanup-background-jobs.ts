@@ -1,3 +1,4 @@
+import { cleanupGmailRunAttachments$ } from "../services/gmail-run-attachment.service";
 import { cleanDiagnostics$ } from "../services/run-diagnostics.service";
 import { cronCleanupBackgroundJobsContract } from "@okouai/api-contracts/contracts/cron";
 import { command } from "ccstate";
@@ -22,7 +23,9 @@ const cleanup$ = cronBoundedRoute(
     await set(cleanupUnconnectedEmailMessages$, workSignal);
     workSignal.throwIfAborted();
     await set(cleanDiagnostics$, workSignal);
-    return { cleaned: cleanedRecommendations + cleanedAttachments };
+    workSignal.throwIfAborted();
+    const gmail = await set(cleanupGmailRunAttachments$, workSignal);
+    return { cleaned: cleanedRecommendations + cleanedAttachments + gmail };
   }),
 );
 

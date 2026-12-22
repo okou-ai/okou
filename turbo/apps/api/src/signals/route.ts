@@ -235,6 +235,7 @@ import { voiceIoPolishRoutes } from "./routes/voice-io-polish";
 import { voiceIoQuotaRoutes } from "./routes/voice-io-quota";
 import { transcribeRoutes } from "./routes/transcribe";
 import { voiceIoTranscribeRoutes } from "./routes/voice-io-transcribe";
+import { gmailRunAttachmentRoutes } from "./routes/gmail-run-attachments";
 import { webFileUrlRoutes } from "./routes/web-file-url";
 
 import { dataRouterHistoryRoutes } from "./routes/data-router-history";
@@ -424,6 +425,7 @@ export const ROUTES: readonly RouteEntry[] = [
   ...transcribeRoutes,
   ...voiceIoTranscribeRoutes,
   ...webFileUrlRoutes,
+  ...gmailRunAttachmentRoutes,
   ...realtimeTokenRoutes,
   ...runsRoutes,
   ...runsCancelRoutes,

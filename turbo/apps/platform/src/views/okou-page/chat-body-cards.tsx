@@ -366,7 +366,7 @@ function renderMarkdownActionCard(
       return <PlanUpgradeCard signals={card.signals} />;
     }
     case "gmail-attachment": {
-      return <GmailAttachmentCard input$={card.signals} />;
+      return <GmailAttachmentCard signals={card.signals} />;
     }
     case "mail-draft": {
       return <MailDraftCard signals={card.signals} />;

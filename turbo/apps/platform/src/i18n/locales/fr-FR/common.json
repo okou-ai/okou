@@ -1968,8 +1968,14 @@
       "title": "Transférer vers"
     },
     "gmailAttachment": {
-      "hint": "Sélectionnez un fichier et vérifiez-le dans le chat avant l’envoi.",
+      "approve": "Autoriser une fois et continuer",
+      "closed": "Cette demande est close.",
+      "failed": "Envoi non confirmé. Vérifiez cette discussion avant de réessayer.",
+      "hint": "Sélectionnez ou déposez les pièces jointes enregistrées.",
+      "invalid": "Choisissez jusqu’à 10 fichiers non vides de 25 Mo au total maximum.",
       "pick": "Choisir un fichier",
+      "review": "Okou importera une copie privée des fichiers et poursuivra cette discussion. Seule cette nouvelle exécution pourra demander les fichiers, pendant 24 h maximum.",
+      "submitted": "Fichiers envoyés pour une seule exécution.",
       "title": "Ajouter une pièce jointe Gmail"
     },
     "homePage": {

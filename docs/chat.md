@@ -159,6 +159,26 @@ Preserve user-facing action URLs exactly, including every query parameter.
 Rendering or opening a link must not execute an action whose owner requires
 explicit user confirmation.
 
+### Gmail attachment handoff
+
+With Google OAuth remediation enabled, a persisted assistant message can
+request files using a standalone `[Choose file](/chats/<threadId>#gmail-attachment)`
+link for its own thread. Gmail MCP provides metadata only. The Web card keeps
+user-selected files local and separate from the composer until the user reviews
+them and approves one transfer. Cancelling or closing the dialog clears the
+selection. The handoff never downloads mail through another API.
+
+The server checks the signed-in owner, organization, thread and assistant
+event. One deterministic input ID per card makes repeated requests idempotent.
+The queue reserves these inputs for a fresh Run. Only the active Run that
+claimed the input can request download URLs for its committed file IDs.
+Private objects stay outside the durable file library. Signing stops at Run
+completion or 24 hours after staging, whichever comes first. An issued link
+can remain valid for up to 60 seconds after completion, subject to the same
+24-hour limit. The hourly cleanup job removes completed inputs after a short
+grace period and expires abandoned uploads. Filenames and the conversation
+remain in history.
+
 ### Registration and Ownership
 
 Keep the pipeline explicit:
