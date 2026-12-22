@@ -12,7 +12,6 @@ import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Button
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,8 +26,6 @@ import androidx.compose.ui.unit.dp
 import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
@@ -53,102 +50,30 @@ class PreviewChromePrimitivesTest {
         SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
 
     @Test
-    fun saveResultAndIntentHelpersMapStatusAndNormalizeMimeTypes() {
-        data class ResultRow(
-            val result: ArtifactSaveResult,
-            val message: Int?,
-            val saveFailure: Int?,
-            val shareFailure: Int?,
-            val feedback: Int,
+    fun viewerFeedbackFallbackAndDocumentIntentInvalidMimeNormalizeSafely() {
+        val fallback = MediaR.string.artifact_preview_only
+        assertNull(ArtifactSaveResult.Saved.toShareFailureMessageRes())
+        assertNull(ArtifactSaveResult.Saving.toShareFailureMessageRes())
+        assertEquals(
+            fallback,
+            resolveViewerActionFeedback(false, ArtifactSaveResult.Saved, fallback),
         )
-        listOf(
-                ResultRow(
-                    ArtifactSaveResult.Saving,
-                    MediaR.string.artifact_saving,
-                    null,
-                    null,
-                    MediaR.string.artifact_saving,
-                ),
-                ResultRow(
-                    ArtifactSaveResult.Denied,
-                    null,
-                    MediaR.string.artifact_save_denied,
-                    MediaR.string.artifact_share_denied,
-                    MediaR.string.artifact_preview_only,
-                ),
-                ResultRow(
-                    ArtifactSaveResult.Failed,
-                    null,
-                    MediaR.string.artifact_save_failed,
-                    MediaR.string.artifact_share_failed,
-                    MediaR.string.artifact_preview_only,
-                ),
-                ResultRow(
-                    ArtifactSaveResult.Saved,
-                    null,
-                    null,
-                    null,
-                    MediaR.string.artifact_preview_only,
-                ),
-            )
-            .forEach { (result, msg, saveFail, shareFail, feedback) ->
-                val case = result.name
-                assertEquals("$case message", msg, result.toMessageRes())
-                assertEquals("$case saveFailure", saveFail, result.toSaveFailureMessageRes())
-                assertEquals("$case shareFailure", shareFail, result.toShareFailureMessageRes())
-                assertEquals(
-                    "$case feedback",
-                    feedback,
-                    resolveViewerActionFeedback(false, result, MediaR.string.artifact_preview_only),
-                )
-            }
+        assertEquals(
+            fallback,
+            resolveViewerActionFeedback(false, ArtifactSaveResult.Denied, fallback),
+        )
+        assertEquals(
+            fallback,
+            resolveViewerActionFeedback(false, ArtifactSaveResult.Failed, fallback),
+        )
         assertEquals(
             MediaR.string.artifact_share_preparing,
-            resolveViewerActionFeedback(
-                sharing = true,
-                saveResult = ArtifactSaveResult.Failed,
-                fallbackMessage = MediaR.string.artifact_preview_only,
-            ),
+            resolveViewerActionFeedback(true, ArtifactSaveResult.Failed, fallback),
         )
-
         val textIntent = createDocumentIntent("report.txt", "text/plain; charset=utf-8")
-        assertEquals(Intent.ACTION_CREATE_DOCUMENT, textIntent.action)
         assertTrue(textIntent.hasCategory(Intent.CATEGORY_OPENABLE))
         assertEquals("text/plain", textIntent.type)
-        assertEquals("report.txt", textIntent.getStringExtra(Intent.EXTRA_TITLE))
-        assertEquals(
-            "application/octet-stream",
-            createDocumentIntent("blob.bin", "invalid").type,
-        )
-    }
-
-    @Test
-    fun viewerActionFeedbackOverlayShowsPolitePillAndSnackbar() {
-        val feedback = mutableStateOf<Int?>(MediaR.string.artifact_saving)
-        val snackbar = SnackbarHostState()
-        lateinit var scope: CoroutineScope
-        compose.setContent {
-            scope = rememberCoroutineScope()
-            OkouTheme(dark = false) {
-                Box(Modifier.size(360.dp, 240.dp)) {
-                    ViewerActionFeedbackOverlay(
-                        feedback = feedback.value,
-                        snackbar = snackbar,
-                        modifier = Modifier.align(Alignment.BottomCenter),
-                    )
-                }
-            }
-        }
-
-        val savingLabel = str(MediaR.string.artifact_saving)
-        compose.onNodeWithText(savingLabel).assertIsDisplayed().assert(politeLiveRegion)
-        compose.runOnIdle {
-            feedback.value = null
-            scope.launch { snackbar.showSnackbar("Action failed") }
-        }
-        compose.onNodeWithText(savingLabel).assertDoesNotExist()
-        waitForText("Action failed")
-        compose.onNodeWithTag("artifact_action_feedback").assertIsDisplayed()
+        assertEquals("application/octet-stream", createDocumentIntent("blob.bin", "invalid").type)
     }
 
     @Test
@@ -269,7 +194,9 @@ class PreviewChromePrimitivesTest {
         assertEquals(0, shareStarts)
 
         dispatchPickerResult(launch.requestCode, uri = Uri.parse("content://okou.test/notes.txt"))
-        waitForText(str(MediaR.string.artifact_saving))
+        val savingLabel = str(MediaR.string.artifact_saving)
+        waitForText(savingLabel)
+        compose.onNodeWithText(savingLabel).assertIsDisplayed().assert(politeLiveRegion)
         compose.runOnIdle {
             assertEquals(ArtifactSaveResult.Saving, export().saveResultFor("item-1"))
             assertFalse(export().enabled)

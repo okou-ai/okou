@@ -77,125 +77,110 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadows.ShadowDialog
 
+internal class StubDirectoryService(
+    private val devices: List<RemoteDeviceItem> = listOf(ownedDevice()),
+    private val presence: RemoteDeviceHostLiveState = RemoteDeviceHostLiveState.Online,
+    private val listHandler: (suspend () -> List<RemoteDeviceItem>)? = null,
+    private val hostPresenceHandler: (suspend (String) -> RemoteDeviceHostPresence)? = null,
+    private val usage: CloudComputersUsage =
+        CloudComputersUsage(limit = 4, active = 1, available = 3),
+    private val usageHandler: (suspend () -> CloudComputersUsage)? = null,
+    private val releases: RemoteDeviceReleasesInfo = RemoteDeviceReleasesInfo(desktop = "2.0.0"),
+    private val members: List<WorkspaceMemberSummary> =
+        listOf(
+            WorkspaceMemberSummary("user-2", "alice@okou.ai", "Alice", null, "", false),
+        ),
+    private val orgMembersHandler: (suspend () -> List<WorkspaceMemberSummary>)? = null,
+    private val setSharingHandler: (suspend (String, RemoteDeviceSharingAudience) -> Unit)? = null,
+    private val renameHandler: (suspend (String, String) -> String)? = null,
+    private val deleteHandler: (suspend (String) -> Unit)? = null,
+    private val updateHandler: (suspend (String, String) -> Unit)? = null,
+) : RemoteDeviceDirectoryService {
+    var reverifyCalls = 0
+    val sharingCalls = mutableListOf<Pair<String, RemoteDeviceSharingAudience>>()
+
+    override suspend fun listDevices(): List<RemoteDeviceItem> = listHandler?.invoke() ?: devices
+
+    override suspend fun releases(): RemoteDeviceReleasesInfo = releases
+
+    override suspend fun hostPresence(hostId: String): RemoteDeviceHostPresence =
+        hostPresenceHandler?.invoke(hostId)
+            ?: RemoteDeviceHostPresence(presence, "2026-12-18T12:00:00Z")
+
+    override suspend fun orgMembers(): List<WorkspaceMemberSummary> =
+        orgMembersHandler?.invoke() ?: members
+
+    override suspend fun cloudComputersUsage(): CloudComputersUsage =
+        usageHandler?.invoke() ?: usage
+
+    override suspend fun reverify() {
+        reverifyCalls++
+    }
+
+    override suspend fun setServiceAccess(
+        deviceId: String,
+        target: RemoteDeviceAccessTarget,
+        choice: RemoteDevicePolicyChoice,
+    ) = Unit
+
+    override suspend fun setSharing(deviceId: String, audience: RemoteDeviceSharingAudience) {
+        sharingCalls += deviceId to audience
+        setSharingHandler?.invoke(deviceId, audience)
+    }
+
+    override suspend fun renameDevice(deviceId: String, displayName: String): String =
+        renameHandler?.invoke(deviceId, displayName) ?: displayName
+
+    override suspend fun deleteDevice(deviceId: String) {
+        deleteHandler?.invoke(deviceId)
+    }
+
+    override suspend fun updateDevice(deviceId: String, currentVersion: String) {
+        updateHandler?.invoke(deviceId, currentVersion)
+    }
+}
+
+internal fun ownedDevice() =
+    RemoteDeviceItem(
+        id = "dev-owned",
+        displayName = "Mac Studio",
+        accessAllowed = true,
+        connections =
+            listOf(
+                RemoteDeviceConnectionInfo(
+                    "host-1",
+                    "Mac Studio Desktop",
+                    "2026-12-18T11:30:00Z",
+                ),
+            ),
+        accessDurations = listOf("1h", "24h", "always"),
+        sharing = RemoteDeviceSharingAudience.Private,
+        sharedWithMe = false,
+        services =
+            listOf(
+                RemoteDeviceServicePolicy(
+                    RemoteDevicePolicyService.EXEC,
+                    RemoteDevicePolicyAction.ASK,
+                ),
+                RemoteDeviceServicePolicy(
+                    RemoteDevicePolicyService.FORWARD,
+                    RemoteDevicePolicyAction.ALLOW,
+                ),
+            ),
+        resourcePolicy = RemoteDeviceResourcePolicy(RemoteDevicePolicyAction.ASK),
+        software =
+            RemoteDeviceSoftwareInfo(
+                product = RemoteDeviceSoftwareProduct.DESKTOP,
+                version = "1.5.0",
+                supportsRemoteUpdate = true,
+            ),
+    )
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h900dp", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WorkspaceComputersScreenTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
-
-    private class StubDirectoryService(
-        private val devices: List<RemoteDeviceItem> = emptyList(),
-        private val listHandler: (suspend () -> List<RemoteDeviceItem>)? = null,
-        private val hostPresenceHandler: (suspend (String) -> RemoteDeviceHostPresence)? = null,
-        private val usage: CloudComputersUsage =
-            CloudComputersUsage(
-                limit = 2,
-                active = 2,
-                available = 0,
-                memberUsage =
-                    listOf(
-                        CloudComputersMemberUsage("user-1", "You", 2),
-                    ),
-            ),
-        private val usageHandler: (suspend () -> CloudComputersUsage)? = null,
-        private val releases: RemoteDeviceReleasesInfo =
-            RemoteDeviceReleasesInfo(desktop = "2.0.0"),
-        private val members: List<WorkspaceMemberSummary> =
-            listOf(
-                WorkspaceMemberSummary("user-2", "bob@okou.ai", "Bob", "Lee", "", false),
-            ),
-        private val updateHandler: (suspend (String, String) -> Unit)? = null,
-    ) : RemoteDeviceDirectoryService {
-        var reverifyCalls = 0
-        val sharingCalls = mutableListOf<Pair<String, RemoteDeviceSharingAudience>>()
-
-        override suspend fun listDevices(): List<RemoteDeviceItem> =
-            listHandler?.invoke() ?: devices
-
-        override suspend fun releases(): RemoteDeviceReleasesInfo = releases
-
-        override suspend fun hostPresence(hostId: String): RemoteDeviceHostPresence =
-            hostPresenceHandler?.invoke(hostId)
-                ?: RemoteDeviceHostPresence(
-                    RemoteDeviceHostLiveState.Online,
-                    "2026-12-18T12:00:00Z",
-                )
-
-        override suspend fun orgMembers(): List<WorkspaceMemberSummary> = members
-
-        override suspend fun cloudComputersUsage(): CloudComputersUsage =
-            usageHandler?.invoke() ?: usage
-
-        override suspend fun reverify() {
-            reverifyCalls++
-        }
-
-        override suspend fun setServiceAccess(
-            deviceId: String,
-            target: RemoteDeviceAccessTarget,
-            choice: RemoteDevicePolicyChoice,
-        ) = Unit
-
-        override suspend fun setSharing(
-            deviceId: String,
-            audience: RemoteDeviceSharingAudience,
-        ) {
-            sharingCalls += deviceId to audience
-        }
-
-        override suspend fun renameDevice(deviceId: String, displayName: String): String =
-            displayName
-
-        override suspend fun deleteDevice(deviceId: String) = Unit
-
-        override suspend fun updateDevice(deviceId: String, currentVersion: String) {
-            updateHandler?.invoke(deviceId, currentVersion)
-        }
-    }
-
-    private fun ownedDevice() =
-        RemoteDeviceItem(
-            id = "dev-owned",
-            displayName = "Mac Studio",
-            accessAllowed = true,
-            connections =
-                listOf(
-                    RemoteDeviceConnectionInfo(
-                        "host-1",
-                        "Mac Studio Desktop",
-                        "2026-12-18T11:30:00Z",
-                    ),
-                ),
-            accessDurations = listOf("1h", "24h", "always"),
-            sharing = RemoteDeviceSharingAudience.Private,
-            sharedWithMe = false,
-            services =
-                listOf(
-                    RemoteDeviceServicePolicy(
-                        RemoteDevicePolicyService.EXEC,
-                        RemoteDevicePolicyAction.ASK,
-                    ),
-                    RemoteDeviceServicePolicy(
-                        RemoteDevicePolicyService.FORWARD,
-                        RemoteDevicePolicyAction.ALLOW,
-                    ),
-                ),
-            resourcePolicy = RemoteDeviceResourcePolicy(RemoteDevicePolicyAction.ASK),
-            software =
-                RemoteDeviceSoftwareInfo(
-                    product = RemoteDeviceSoftwareProduct.DESKTOP,
-                    version = "1.5.0",
-                    supportsRemoteUpdate = true,
-                ),
-        )
-
-    private fun sharedDevice() =
-        ownedDevice()
-            .copy(
-                id = "dev-shared",
-                displayName = "Shared Build Mac",
-                sharedWithMe = true,
-            )
 
     private fun buildModel(
         service: RemoteDeviceDirectoryService,
@@ -208,9 +193,29 @@ class WorkspaceComputersScreenTest {
             onSessionFailure = {},
         )
 
+    private fun sharedDevice() =
+        ownedDevice()
+            .copy(
+                id = "dev-shared",
+                displayName = "Shared Build Mac",
+                sharedWithMe = true,
+            )
+
     @Test
     fun catalogShowsCloudComputersBusyCalloutActiveChatsQuotaAndDevices() {
-        val model = buildModel(StubDirectoryService(listOf(ownedDevice(), sharedDevice())))
+        val model =
+            buildModel(
+                StubDirectoryService(
+                    devices = listOf(ownedDevice(), sharedDevice()),
+                    usage =
+                        CloudComputersUsage(
+                            limit = 2,
+                            active = 2,
+                            available = 0,
+                            memberUsage = listOf(CloudComputersMemberUsage("user-1", "You", 2)),
+                        ),
+                ),
+            )
         val activeChat =
             ConfirmedChat(
                 id = "chat-active",
@@ -262,8 +267,22 @@ class WorkspaceComputersScreenTest {
         }
         compose.waitForIdle()
 
-        compose.onNodeWithText("Okou Cloud Computers").assertIsDisplayed()
-        compose.onNodeWithTag("cloud-manage-limit").assertIsDisplayed()
+        val titleBounds =
+            compose
+                .onNodeWithText("Okou Cloud Computers")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        val manageBounds =
+            compose
+                .onNodeWithTag("cloud-manage-limit")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+        val titleCenterY = (titleBounds.top.value + titleBounds.bottom.value) / 2f
+        val manageCenterY = (manageBounds.top.value + manageBounds.bottom.value) / 2f
+        assertTrue(
+            "Expected cloud title ($titleCenterY) and Manage limit ($manageCenterY) to align vertically",
+            abs(titleCenterY - manageCenterY) <= 2f,
+        )
         compose.onNodeWithTag("cloud-busy-callout").assertIsDisplayed()
         compose
             .onNodeWithTag("cloud-active-chat-chat-active")
@@ -706,30 +725,6 @@ class WorkspaceComputersScreenTest {
             formatRemainingDuration(Locale.US, 2.hours + 30.minutes),
         )
         assertEquals("1 day, 2 hours", formatRemainingDuration(Locale.US, 26.hours))
-    }
-
-    @Test
-    fun cloudHeaderVerticallyAlignsTitleWithManageLimit() {
-        val okModel = buildModel(StubDirectoryService(listOf(ownedDevice())))
-        compose.setContent {
-            OkouTheme(false) {
-                WorkspaceHubStandalone(
-                    initialType = WorkspaceSearchType.Computers,
-                    computers = okModel,
-                    currentUserId = "user-1",
-                    isWorkspaceAdmin = true,
-                )
-            }
-        }
-        compose.waitForIdle()
-        val titleBounds = compose.onNodeWithText("Okou Cloud Computers").getUnclippedBoundsInRoot()
-        val manageBounds = compose.onNodeWithTag("cloud-manage-limit").getUnclippedBoundsInRoot()
-        val titleCenterY = (titleBounds.top.value + titleBounds.bottom.value) / 2f
-        val manageCenterY = (manageBounds.top.value + manageBounds.bottom.value) / 2f
-        assertTrue(
-            "Expected cloud title ($titleCenterY) and Manage limit ($manageCenterY) to align vertically",
-            abs(titleCenterY - manageCenterY) <= 2f,
-        )
     }
 
     @Test

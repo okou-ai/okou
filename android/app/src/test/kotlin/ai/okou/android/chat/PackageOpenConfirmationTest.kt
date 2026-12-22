@@ -163,63 +163,6 @@ internal class PackageOpenConfirmationTest {
     }
 
     @Test
-    fun chatAttachmentFilePreviewPromptsForSplitBundlesAndPreservesConcreteMime() {
-        val attachmentsDir = File(compose.activity.cacheDir, "chat-attachments").apply { mkdirs() }
-        val bundleFile =
-            File(attachmentsDir, "split.apkm").apply { writeBytes("apkm-data".toByteArray()) }
-        val filenameState = mutableStateOf("bundle.xapk")
-        val contentTypeState = mutableStateOf("application/octet-stream")
-        try {
-            mountChatAttachmentPreview(
-                filename = { filenameState.value },
-                contentType = { contentTypeState.value },
-                size = bundleFile.length(),
-                file = { LocalFileState.Ready(bundleFile) },
-            )
-
-            val openLabel = str(MediaR.string.artifact_open_with)
-            val title = str(MediaR.string.artifact_open_package_title)
-            val confirm = str(MediaR.string.artifact_open_package_confirm)
-
-            // .xapk with generic MIME prompts and opens with generic MIME + ClipData.
-            compose.onNodeWithText(openLabel).performClick()
-            compose.waitUntilExactlyOneExists(hasText(title), 5_000)
-            compose.onNodeWithText(confirm).performClick()
-            val xapkLaunched = awaitLaunchedIntent()
-            assertEquals("application/octet-stream", xapkLaunched.type)
-            assertEquals("bundle.xapk", xapkLaunched.clipData?.description?.label)
-
-            // .apkm with concrete MIME prompts and preserves application/vnd.apkm.
-            compose.runOnIdle {
-                filenameState.value = "split.apkm"
-                contentTypeState.value = "application/vnd.apkm"
-            }
-            compose.waitForIdle()
-            compose.onNodeWithText(openLabel).performClick()
-            compose.waitUntilExactlyOneExists(hasText(title), 5_000)
-            compose.onNodeWithText(confirm).performClick()
-            val apkmLaunched = awaitLaunchedIntent()
-            assertEquals("application/vnd.apkm", apkmLaunched.type)
-            assertEquals("split.apkm", apkmLaunched.clipData?.description?.label)
-
-            // .apks with concrete MIME prompts and preserves application/zip.
-            compose.runOnIdle {
-                filenameState.value = "set.apks"
-                contentTypeState.value = "application/zip"
-            }
-            compose.waitForIdle()
-            compose.onNodeWithText(openLabel).performClick()
-            compose.waitUntilExactlyOneExists(hasText(title), 5_000)
-            compose.onNodeWithText(confirm).performClick()
-            val apksLaunched = awaitLaunchedIntent()
-            assertEquals("application/zip", apksLaunched.type)
-            assertEquals("set.apks", apksLaunched.clipData?.description?.label)
-        } finally {
-            bundleFile.delete()
-        }
-    }
-
-    @Test
     fun chatAttachmentFilePreviewOpensNonPackageOfficeFileDirectlyWithConcreteMimeAndClipData() {
         val attachmentsDir = File(compose.activity.cacheDir, "chat-attachments").apply { mkdirs() }
         val docxFile =

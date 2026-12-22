@@ -18,34 +18,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-class OkouThemeModeTest {
-    @Test
-    fun okouThemeModeResolvesDarkSettingForEachMode() {
-        assertFalse(OkouThemeMode.LIGHT.resolveDark(systemDark = true))
-        assertFalse(OkouThemeMode.LIGHT.resolveDark(systemDark = false))
-        assertTrue(OkouThemeMode.DARK.resolveDark(systemDark = true))
-        assertTrue(OkouThemeMode.DARK.resolveDark(systemDark = false))
-        assertTrue(OkouThemeMode.SYSTEM.resolveDark(systemDark = true))
-        assertFalse(OkouThemeMode.SYSTEM.resolveDark(systemDark = false))
-    }
-
-    @Test
-    fun geistVariableFontUsesResourceAndWeightForEquality() {
-        assertEquals(
-            GeistVariableFont(R.font.geist, FontWeight.Medium),
-            GeistVariableFont(R.font.geist, FontWeight.Medium),
-        )
-        assertEquals(
-            GeistVariableFont(R.font.geist, FontWeight.Medium).hashCode(),
-            GeistVariableFont(R.font.geist, FontWeight.Medium).hashCode(),
-        )
-        assertNotEquals(
-            GeistVariableFont(R.font.geist, FontWeight.Normal),
-            GeistVariableFont(R.font.geist, FontWeight.Medium),
-        )
-    }
-}
-
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35])
@@ -77,6 +49,17 @@ class OkouThemeTest {
             assertEquals(weight >= FontWeight.SemiBold, italic.isBold)
             assertTrue(italic.isItalic)
         }
+        val first = GeistVariableFont(R.font.geist, FontWeight.Medium)
+        val same = GeistVariableFont(R.font.geist, FontWeight.Medium)
+        assertEquals(first, same)
+        assertEquals(first.hashCode(), same.hashCode())
+        assertNotEquals(first, GeistVariableFont(R.font.geist, FontWeight.Bold))
+        assertFalse(OkouThemeMode.LIGHT.resolveDark(systemDark = true))
+        assertFalse(OkouThemeMode.LIGHT.resolveDark(systemDark = false))
+        assertTrue(OkouThemeMode.DARK.resolveDark(systemDark = true))
+        assertTrue(OkouThemeMode.DARK.resolveDark(systemDark = false))
+        assertTrue(OkouThemeMode.SYSTEM.resolveDark(systemDark = true))
+        assertFalse(OkouThemeMode.SYSTEM.resolveDark(systemDark = false))
     }
 
     @Test

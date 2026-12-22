@@ -411,26 +411,6 @@ class ConversationActionCardsTest {
         }
 
     @Test
-    fun directStoresFactoryDispatchesChatChangesWhenOtherSlotsAreNull() = runCardsTest { harness ->
-        val scope =
-            harness.trackScope(
-                CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler)),
-            )
-        var reads = 0
-        val codex = CodexResetModel(codexResetService { reads++ }, { throw it }, scope = scope)
-        val cards = harness.cards(ConversationActionCardStores(codexResets = codex))
-
-        codex.activate(ConversationWorkspaceRequest.Reset("account-1", "op-1"))
-        runCurrent()
-        assertEquals(1, reads)
-
-        cards.onChatChanges(ChatChanges(runModels = true))
-        runCurrent()
-        assertEquals(2, reads)
-        cards.dismissOverlays()
-    }
-
-    @Test
     fun mailReviewBlocksOtherOverlaysAllowsMailDraftStackingAndRestoresOnClose() =
         runCardsTest { harness ->
             val overlays = ConversationCardOverlaySlot()
@@ -951,7 +931,6 @@ class ConversationActionCardsTest {
     private inner class CardsHarness(private val scope: TestScope) {
         val store = ViewModelStore()
         private val jobs = mutableListOf<Job>()
-        private val extraScopes = mutableListOf<CoroutineScope>()
 
         fun <T : ViewModel> own(key: String, model: T, trackJob: Boolean = true): T {
             store.put(key, model)
@@ -1029,18 +1008,12 @@ class ConversationActionCardsTest {
             overlays: ConversationCardOverlaySlot = ConversationCardOverlaySlot(),
         ) = own("cards", ConversationActionCards.forTesting(stores, overlays = overlays))
 
-        fun trackScope(coroutineScope: CoroutineScope): CoroutineScope = coroutineScope.also {
-            extraScopes += it
-        }
-
         suspend fun close() {
-            val allJobs = jobs + extraScopes.mapNotNull { it.coroutineContext[Job] }
             try {
-                extraScopes.forEach { it.cancel() }
                 store.clear()
                 scope.runCurrent()
             } finally {
-                scope.drainScopeJobs(allJobs)
+                scope.drainScopeJobs(jobs)
             }
         }
     }

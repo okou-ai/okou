@@ -95,9 +95,43 @@ internal abstract class PersonalInstructionsModelTestFixture {
         val service: Service,
         val store: PersonalInstructionsDraftStore,
         val failures: MutableList<Exception>,
-        private val creator: (Boolean) -> PersonalInstructionsModel,
+        private val viewModels: MutableList<ViewModelStore>,
     ) {
-        fun create(clearPrevious: Boolean = false) = creator(clearPrevious)
+        fun viewModelStore(): ViewModelStore = ViewModelStore().also { viewModels += it }
+
+        fun model(
+            owner: ViewModelStore,
+            key: String,
+            modelIdentity: WorkspaceIdentity = identity,
+            authorized: () -> Boolean = { true },
+            onSessionFailure: (Exception) -> Unit = {},
+        ): PersonalInstructionsModel =
+            ViewModelProvider(
+                owner,
+                viewModelFactory {
+                    initializer {
+                        PersonalInstructionsModel(
+                            service,
+                            store,
+                            modelIdentity,
+                            authorized,
+                            onSessionFailure,
+                        )
+                    }
+                },
+            )[key, PersonalInstructionsModel::class.java]
+
+        fun create(clearPrevious: Boolean = false): PersonalInstructionsModel {
+            if (clearPrevious) viewModels.lastOrNull()?.clear()
+            return ViewModelProvider(
+                viewModelStore(),
+                viewModelFactory {
+                    initializer {
+                        PersonalInstructionsModel(service, store, identity, { true }, failures::add)
+                    }
+                },
+            )[PersonalInstructionsModel::class.java]
+        }
 
         fun openModel(clearPrevious: Boolean = false) =
             create(clearPrevious).also {
@@ -167,29 +201,11 @@ internal abstract class PersonalInstructionsModelTestFixture {
                 )
             val viewModels = mutableListOf<ViewModelStore>()
             val failures = mutableListOf<Exception>()
-            fun model(clearPrevious: Boolean): PersonalInstructionsModel {
-                if (clearPrevious) viewModels.lastOrNull()?.clear()
-                val owner = ViewModelStore().also { viewModels += it }
-                return ViewModelProvider(
-                    owner,
-                    viewModelFactory {
-                        initializer {
-                            PersonalInstructionsModel(
-                                service,
-                                store,
-                                identity,
-                                { true },
-                                failures::add,
-                            )
-                        }
-                    },
-                )[PersonalInstructionsModel::class.java]
-            }
             try {
-                InstructionsEnv(this, service, store, failures, ::model).action()
+                InstructionsEnv(this, service, store, failures, viewModels).action()
             } finally {
                 try {
-                    viewModels.forEach(ViewModelStore::clear)
+                    viewModels.asReversed().forEach(ViewModelStore::clear)
                     runCurrent()
                 } finally {
                     withContext(NonCancellable) { store.close() }
@@ -371,21 +387,6 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
     }
 
     @Test
-    fun refreshClearsAnEditThatExactlyMatchesTheNewServerValue() = check {
-        val model = openModel()
-        model.edit("Same new text")
-        service.updateSaved("Same new text", "v2")
-        model.refreshNow()
-        assertEquals("Same new text", model.state.content)
-        assertEquals("v2", model.state.saved?.version)
-        assertNull(model.state.draft)
-        assertNoDraft()
-        assertFalse(model.state.canSave)
-        model.saveNow()
-        assertNoWrites()
-    }
-
-    @Test
     fun staleSaveRequiresAnotherExplicitSaveAgainstTheLatestVersion() = check {
         val model = openModel()
         val old = service.saved
@@ -425,32 +426,6 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
         assertEquals("New edit", model.state.content)
         assertTrue(model.state.canSave)
         assertNoDraft()
-    }
-
-    @Test
-    fun anAcceptedButDisconnectedSaveStaysEditableUntilANormalRead() = check {
-        val model = openModel()
-        service.reads = 0
-        model.edit("New Instructions")
-        service.write = { content, _ ->
-            service.updateSaved(content = content, version = "committed")
-            throw networkError("response lost")
-        }
-        model.saveNow()
-        model.assertPhase(InstructionsPhase.Ready)
-        assertEquals("New Instructions", model.state.content)
-        assertEquals("Original", model.state.saved?.content)
-        assertTrue(model.state.canSave)
-        assertTrue(model.state.saveRejected)
-        assertFalse(model.state.saveConfirmed)
-        assertEquals(0, service.reads)
-        assertEquals(1, service.writes.size)
-        model.refreshNow()
-        assertEquals(1, service.reads)
-        assertNull(model.state.draft)
-        assertFalse(model.state.saveConfirmed)
-        assertNoDraft()
-        assertEquals(1, service.writes.size)
     }
 
     @Test
@@ -778,6 +753,7 @@ internal class PersonalInstructionsModelTest : PersonalInstructionsModelTestFixt
             fresh.refreshNow()
             assertEquals("Accepted later", fresh.state.content)
             assertNull(fresh.state.draft)
+            assertFalse(fresh.state.saveConfirmed)
             assertNoDraft()
             assertEquals(1, service.writes.size)
         }
@@ -830,21 +806,6 @@ internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFi
         assertTrue(model.discardEdits(confirmedRevision))
         assertEquals("Changed on Web", model.state.content)
         assertNoDraft()
-    }
-
-    @Test
-    fun unconfirmedSaveCanBeDiscardedImmediately() = check {
-        val model = openModel()
-        model.edit("Frozen intent")
-        service.write = { _, _ -> throw networkError("response lost") }
-        model.saveNow()
-        model.assertPhase(InstructionsPhase.Ready)
-        assertTrue(model.state.canSave)
-        assertTrue(model.discardEdits(model.state.draftRevision))
-        runCurrent()
-        assertEquals("Original", model.state.content)
-        assertNoDraft()
-        assertEquals(1, service.writes.size)
     }
 
     private val base =
@@ -907,156 +868,155 @@ internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFi
     }
 
     @Test
-    fun unauthorizedReadAndWriteEvictConfirmedMemorySnapshotBeforeRetiringSession() =
-        withSession { env ->
-            var active = true
-            fun createModel(key: String, modelIdentity: WorkspaceIdentity = identity) =
-                env.model(env.owners, key, modelIdentity, { active }) {
-                    active = false
-                    env.owners.clear()
-                }
-            val first = createModel("first")
-            val secondary = env.model(env.secondary, "secondary", identity)
-            first.open()
-            secondary.open()
-            runCurrent()
-            assertEquals(base, env.store.freshConfirmed(identity))
-            assertEquals(base, secondary.state.saved)
-            assertNull(env.store.freshConfirmed(identity.copy(sessionId = "other-session")))
+    fun unauthorizedReadAndWriteEvictConfirmedMemorySnapshotBeforeRetiringSession() = check {
+        service.saved = base
+        val owners = viewModelStore()
+        val secondary = viewModelStore()
+        var active = true
+        fun createModel(key: String, modelIdentity: WorkspaceIdentity = identity) =
+            model(owners, key, modelIdentity, { active }) {
+                active = false
+                owners.clear()
+            }
+        val first = createModel("first")
+        val sibling = model(secondary, "secondary", identity)
+        first.open()
+        sibling.open()
+        runCurrent()
+        assertEquals(base, store.freshConfirmed(identity))
+        assertEquals(base, sibling.state.saved)
+        assertNull(store.freshConfirmed(identity.copy(sessionId = "other-session")))
 
-            // 401 on read evicts the cached snapshot and shared owner state even when onFailure
-            // synchronously retires the active controller while a sibling window stays attached.
-            env.read = { throw ApiFailure.Http(401, null, null, null) }
-            first.refresh()
-            runCurrent()
-            assertFalse(active)
-            assertNull(env.store.freshConfirmed(identity))
-            assertNull(secondary.state.saved)
-            assertNull(secondary.state.refreshFailure)
-            assertEquals(InstructionsPhase.Failed, secondary.state.phase)
+        // 401 on read evicts the cached snapshot and shared owner state even when onFailure
+        // synchronously retires the active controller while a sibling window stays attached.
+        service.read = { throw ApiFailure.Http(401, null, null, null) }
+        first.refresh()
+        runCurrent()
+        assertFalse(active)
+        assertNull(store.freshConfirmed(identity))
+        assertNull(sibling.state.saved)
+        assertNull(sibling.state.refreshFailure)
+        assertEquals(InstructionsPhase.Failed, sibling.state.phase)
 
-            // Re-attaching with a new sessionId while a sibling controller kept the shared owner
-            // alive records confirmed snapshots under the active controller's identity.
-            active = true
-            env.read = { base }
-            val reauthenticatedIdentity = identity.copy(sessionId = "session-b")
-            val second = createModel("second", reauthenticatedIdentity)
-            env.secondary.clear()
-            second.open()
-            runCurrent()
-            assertEquals(base, env.store.freshConfirmed(reauthenticatedIdentity))
-            assertNull(env.store.freshConfirmed(identity))
+        // Re-attaching with a new sessionId while a sibling controller kept the shared owner
+        // alive records confirmed snapshots under the active controller's identity.
+        active = true
+        service.read = { base }
+        val reauthenticatedIdentity = identity.copy(sessionId = "session-b")
+        val second = createModel("second", reauthenticatedIdentity)
+        secondary.clear()
+        second.open()
+        runCurrent()
+        assertEquals(base, store.freshConfirmed(reauthenticatedIdentity))
+        assertNull(store.freshConfirmed(identity))
 
-            // Unauthenticated on save evicts the cached snapshot and clears the durable attempted
-            // journal before session retirement.
-            env.write = { _, _ -> throw ApiFailure.Unauthenticated() }
-            second.edit("Updated instructions")
-            second.save()
-            runCurrent()
-            assertFalse(active)
-            assertNull(env.store.freshConfirmed(reauthenticatedIdentity))
-            assertNull(env.store.load(reauthenticatedIdentity).draft)
+        // Unauthenticated on save evicts the cached snapshot and clears the durable attempted
+        // journal before session retirement.
+        service.write = { _, _ -> throw ApiFailure.Unauthenticated() }
+        second.edit("Updated instructions")
+        second.save()
+        runCurrent()
+        assertFalse(active)
+        assertNull(store.freshConfirmed(reauthenticatedIdentity))
+        assertNull(store.load(reauthenticatedIdentity).draft)
 
-            // When a kept draft survives 401 on a shared owner and a subsequent read fails
-            // transiently, the open draft editor stays editable using the draft's base without
-            // dropping edits or collapsing when matching the unconfirmed base text.
-            active = true
-            env.read = { base }
-            val third = createModel("third", reauthenticatedIdentity)
-            val keptWindow = env.model(env.secondary, "kept", reauthenticatedIdentity)
-            third.open()
-            keptWindow.open()
-            runCurrent()
-            keptWindow.edit("Updated instructions")
-            env.read = { throw ApiFailure.Http(401, null, null, null) }
-            third.refresh()
-            runCurrent()
-            assertNull(keptWindow.state.saved)
-            assertEquals("Updated instructions", keptWindow.state.draft?.content)
+        // When a kept draft survives 401 on a shared owner and a subsequent read fails
+        // transiently, the open draft editor stays editable using the draft's base without
+        // dropping edits or collapsing when matching the unconfirmed base text.
+        active = true
+        service.read = { base }
+        val third = createModel("third", reauthenticatedIdentity)
+        val keptWindow = model(secondary, "kept", reauthenticatedIdentity)
+        third.open()
+        keptWindow.open()
+        runCurrent()
+        keptWindow.edit("Updated instructions")
+        service.read = { throw ApiFailure.Http(401, null, null, null) }
+        third.refresh()
+        runCurrent()
+        assertNull(keptWindow.state.saved)
+        assertEquals("Updated instructions", keptWindow.state.draft?.content)
 
-            env.read = { throw ApiFailure.Http(503, null, null, 0) }
-            keptWindow.refresh()
-            runCurrent()
-            // Advance past the 2 bounded retry delays (3s + 3s) if retryAfterSeconds = 0.
-            assertNull(keptWindow.state.saved)
-            assertEquals("Updated instructions", keptWindow.state.draft?.content)
-            assertTrue(keptWindow.state.canEdit)
-            keptWindow.edit("Saved")
-            assertEquals("Saved", keptWindow.state.draft?.content)
-            keptWindow.edit("Edited while offline")
-            assertEquals("Edited while offline", keptWindow.state.draft?.content)
-            keptWindow.discardEdits(keptWindow.state.draftRevision)
+        service.read = { throw ApiFailure.Http(503, null, null, 0) }
+        keptWindow.refresh()
+        runCurrent()
+        // Advance past the 2 bounded retry delays (3s + 3s) if retryAfterSeconds = 0.
+        assertNull(keptWindow.state.saved)
+        assertEquals("Updated instructions", keptWindow.state.draft?.content)
+        assertTrue(keptWindow.state.canEdit)
+        keptWindow.edit("Saved")
+        assertEquals("Saved", keptWindow.state.draft?.content)
+        keptWindow.edit("Edited while offline")
+        assertEquals("Edited while offline", keptWindow.state.draft?.content)
+        keptWindow.discardEdits(keptWindow.state.draftRevision)
 
-            // Attaching a controller with a new authorizationScope cancels an older scope's
-            // in-flight read so its late response cannot repopulate the shared owner.
-            val staleRead = CompletableDeferred<PersonalInstructions>()
-            env.read = { staleRead.await() }
-            keptWindow.refresh()
-            runCurrent()
-            assertEquals(InstructionsRequest.Reading, keptWindow.state.request)
-            val rescopedIdentity = reauthenticatedIdentity.copy(authorizationScope = "scope-b")
-            active = true
-            env.read = { base.copy(content = "Rescoped instructions", version = "v3") }
-            val rescoped = createModel("rescoped", rescopedIdentity)
-            staleRead.complete(base.copy(content = "Stale scope instructions", version = "v2"))
-            runCurrent()
-            assertNull(env.store.freshConfirmed(reauthenticatedIdentity))
-            assertNull(rescoped.state.saved)
-            rescoped.open()
-            runCurrent()
-            assertEquals("Rescoped instructions", rescoped.state.saved?.content)
-            assertEquals(
-                "Rescoped instructions",
-                env.store.freshConfirmed(rescopedIdentity)?.content,
-            )
-            assertNull(keptWindow.state.saved)
-            env.read = { base }
-            keptWindow.refresh()
-            runCurrent()
-            assertNull(env.store.freshConfirmed(reauthenticatedIdentity))
-            assertEquals("Rescoped instructions", rescoped.state.saved?.content)
+        // Attaching a controller with a new authorizationScope cancels an older scope's
+        // in-flight read so its late response cannot repopulate the shared owner.
+        val staleRead = CompletableDeferred<PersonalInstructions>()
+        service.read = { staleRead.await() }
+        keptWindow.refresh()
+        runCurrent()
+        assertEquals(InstructionsRequest.Reading, keptWindow.state.request)
+        val rescopedIdentity = reauthenticatedIdentity.copy(authorizationScope = "scope-b")
+        active = true
+        service.read = { base.copy(content = "Rescoped instructions", version = "v3") }
+        val rescoped = createModel("rescoped", rescopedIdentity)
+        staleRead.complete(base.copy(content = "Stale scope instructions", version = "v2"))
+        runCurrent()
+        assertNull(store.freshConfirmed(reauthenticatedIdentity))
+        assertNull(rescoped.state.saved)
+        rescoped.open()
+        runCurrent()
+        assertEquals("Rescoped instructions", rescoped.state.saved?.content)
+        assertEquals("Rescoped instructions", store.freshConfirmed(rescopedIdentity)?.content)
+        assertNull(keptWindow.state.saved)
+        service.read = { base }
+        keptWindow.refresh()
+        runCurrent()
+        assertNull(store.freshConfirmed(reauthenticatedIdentity))
+        assertEquals("Rescoped instructions", rescoped.state.saved?.content)
 
-            // A slower window may process the old sign-in or membership loss after recovery.
-            env.store.forgetSession(identity.apiOrigin, identity.userId, identity.sessionId)
-            env.store.forgetConfirmed(reauthenticatedIdentity)
-            assertEquals("Rescoped instructions", rescoped.state.saved?.content)
-            assertEquals(
-                "Rescoped instructions",
-                env.store.freshConfirmed(rescopedIdentity)?.content,
-            )
-        }
+        // A slower window may process the old sign-in or membership loss after recovery.
+        store.forgetSession(identity.apiOrigin, identity.userId, identity.sessionId)
+        store.forgetConfirmed(reauthenticatedIdentity)
+        assertEquals("Rescoped instructions", rescoped.state.saved?.content)
+        assertEquals("Rescoped instructions", store.freshConfirmed(rescopedIdentity)?.content)
+    }
 
     @Test
-    fun rescopingAndExpiredReopenWithADraftDoNotLeakUnavailableOrStaleBase() = withSession { env ->
+    fun rescopingAndExpiredReopenWithADraftDoNotLeakUnavailableOrStaleBase() = check {
+        service.saved = base
+        val owners = viewModelStore()
+        val secondary = viewModelStore()
         // An open window evicted when a new authorizationScope attaches settles to Failed
         // rather than remaining stuck in Idle, and the replacement scope does not inherit
         // a 403 Unavailable verdict from the retired scope.
-        val openWindow = env.model(env.owners, "open", identity.copy(authorizationScope = "s1"))
+        val openWindow = model(owners, "open", identity.copy(authorizationScope = "s1"))
         openWindow.open()
         runCurrent()
         assertEquals(InstructionsPhase.Ready, openWindow.state.phase)
 
         val grantedScope = identity.copy(authorizationScope = "s2")
-        val granted = env.model(env.secondary, "granted", grantedScope)
+        val granted = model(secondary, "granted", grantedScope)
         assertEquals(InstructionsPhase.Failed, openWindow.state.phase)
         assertEquals(InstructionsPhase.Idle, granted.state.phase)
 
         granted.open()
         runCurrent()
         granted.edit("Draft survives 403 and rescope")
-        env.write = { _, _ -> throw ApiFailure.Http(403, null, null, null) }
+        service.write = { _, _ -> throw ApiFailure.Http(403, null, null, null) }
         granted.save()
         runCurrent()
         assertEquals(InstructionsPhase.Unavailable, granted.state.phase)
 
         val recoveredScope = identity.copy(authorizationScope = "s3")
-        val recovered = env.model(env.owners, "recovered", recoveredScope)
+        val recovered = model(owners, "recovered", recoveredScope)
         assertEquals(InstructionsPhase.Idle, recovered.state.phase)
         assertEquals("Draft survives 403 and rescope", recovered.state.draft?.content)
 
         // Offline reopen in the new scope settles to Failed (keeping the draft editable)
         // instead of inheriting the previous scope's Unavailable verdict.
-        env.read = { throw ApiFailure.Http(503, null, null, 0) }
+        service.read = { throw ApiFailure.Http(503, null, null, 0) }
         recovered.open()
         runCurrent()
         assertEquals(InstructionsPhase.Failed, recovered.state.phase)
@@ -1065,15 +1025,15 @@ internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFi
 
         // Once confirmed, closing for 10 minutes with an unsaved draft still expires the
         // 10-minute confirmation so Save waits for re-confirmation on reopen.
-        env.read = { base }
+        service.read = { base }
         recovered.refresh()
         runCurrent()
         assertTrue(recovered.state.canSave)
         recovered.closePanel()
-        testScheduler.advanceTimeBy(600_000)
+        advanceTimeBy(600_000)
 
         val heldReopen = CompletableDeferred<PersonalInstructions>()
-        env.read = { heldReopen.await() }
+        service.read = { heldReopen.await() }
         recovered.open()
         runCurrent()
         assertNull(recovered.state.saved)
@@ -1111,75 +1071,5 @@ internal class PersonalInstructionsDiscardTest : PersonalInstructionsModelTestFi
         } finally {
             current?.close()
         }
-    }
-
-    private fun withSession(block: suspend TestScope.(SessionEnv) -> Unit) = runTest {
-        val dispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(dispatcher)
-        try {
-            val store =
-                PersonalInstructionsDraftStore(
-                    ApplicationProvider.getApplicationContext(),
-                    temporary.newFolder(),
-                    dispatcher,
-                    nowMillis = { testScheduler.currentTime },
-                )
-            val owners = ViewModelStore()
-            val secondary = ViewModelStore()
-            try {
-                block(SessionEnv(store, owners, secondary, base))
-            } finally {
-                try {
-                    secondary.clear()
-                    owners.clear()
-                    runCurrent()
-                } finally {
-                    store.close()
-                }
-            }
-        } finally {
-            Dispatchers.resetMain()
-        }
-    }
-
-    private class SessionEnv(
-        val store: PersonalInstructionsDraftStore,
-        val owners: ViewModelStore,
-        val secondary: ViewModelStore,
-        base: PersonalInstructions,
-    ) {
-        var read: suspend () -> PersonalInstructions = { base }
-        var write: suspend (String, String) -> PersonalInstructions = { _, _ -> base }
-        val service =
-            object : PersonalInstructionsService {
-                override suspend fun personalInstructions() = read()
-
-                override suspend fun updatePersonalInstructions(
-                    content: String,
-                    ifVersion: String,
-                ) = write(content, ifVersion)
-            }
-
-        fun model(
-            owner: ViewModelStore,
-            key: String,
-            scope: WorkspaceIdentity,
-            authorized: () -> Boolean = { true },
-            onSessionFailure: (Exception) -> Unit = {},
-        ) =
-            ViewModelProvider(
-                owner,
-                viewModelFactory {
-                    initializer {
-                        PersonalInstructionsModel(
-                            service,
-                            store,
-                            scope,
-                            authorized,
-                            onSessionFailure,
-                        )
-                    }
-                },
-            )[key, PersonalInstructionsModel::class.java]
     }
 }

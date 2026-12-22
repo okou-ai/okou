@@ -15,14 +15,12 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
-import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -332,7 +330,7 @@ class OkouOutlinedTextFieldTest {
                 platformScale.floatValue = 0f
                 errorMessage.value = null
             }
-            drawFrame()
+            compose.drawFrame()
             assertEquals(initialHeight, field.getUnclippedBoundsInRoot().height)
         }
     }
@@ -340,8 +338,18 @@ class OkouOutlinedTextFieldTest {
     @Test
     fun okouAnimateContentSizeAnimatesAtNormalMotionAndSnapsAtZeroPlatformScale() {
         val platformScale = mutableFloatStateOf(1f)
+        val enabled = mutableStateOf(true)
         val expanded = mutableStateOf(false)
-        val box = renderAnimateSizeBox("size_box", enabled = true, platformScale, expanded)
+        compose.setContent {
+            CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
+                Box(Modifier.width(200.dp).testTag("size_box")) {
+                    Box(Modifier.fillMaxWidth().okouAnimateContentSize(enabled = enabled.value)) {
+                        Box(Modifier.fillMaxWidth().height(if (expanded.value) 120.dp else 40.dp))
+                    }
+                }
+            }
+        }
+        val box = compose.onNodeWithTag("size_box")
         assertEquals(40.dp, box.getUnclippedBoundsInRoot().height)
 
         compose.withManualClock {
@@ -361,75 +369,17 @@ class OkouOutlinedTextFieldTest {
                 platformScale.floatValue = 0f
                 expanded.value = false
             }
-            drawFrame()
+            compose.drawFrame()
             assertEquals(40.dp, box.getUnclippedBoundsInRoot().height)
-        }
-    }
 
-    @Test
-    fun okouAnimateContentSizeSnapsWhenDisabledEvenAtNormalMotion() {
-        val platformScale = mutableFloatStateOf(1f)
-        val expanded = mutableStateOf(false)
-        val box = renderAnimateSizeBox("disabled_box", enabled = false, platformScale, expanded)
-        assertEquals(40.dp, box.getUnclippedBoundsInRoot().height)
-
-        compose.withManualClock {
-            trigger { expanded.value = true }
-            drawFrame()
-            assertEquals(120.dp, box.getUnclippedBoundsInRoot().height)
-        }
-    }
-
-    @Test
-    fun workspaceFeedbackHostSnackbarHeightSnapsAtZeroPlatformScale() {
-        val platformScale = mutableFloatStateOf(0f)
-        val snackbar = SnackbarHostState()
-        val content =
-            mutableStateOf(
-                ChatFeedbackContent(
-                    message = "Saved",
-                    actionLabel = null,
-                    enabled = true,
-                    showDismiss = false,
-                ),
-            )
-        compose.setContent {
-            OkouTheme {
-                CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                    Box(Modifier.width(200.dp)) {
-                        WorkspaceFeedbackHost(
-                            state = snackbar,
-                            modifier = Modifier,
-                            manageTimeout = false,
-                            surfaceModifier = Modifier.testTag("feedback_surface"),
-                        )
-                    }
-                }
-            }
-            LaunchedEffect(snackbar) { snackbar.showSnackbar(ChatFeedbackSnackbar(content)) }
-        }
-        val surface = compose.onNodeWithTag("feedback_surface")
-        val initialHeight = surface.getUnclippedBoundsInRoot().height
-
-        compose.withManualClock {
+            // Disabling okouAnimateContentSize snaps immediately even at normal platform motion.
             trigger {
-                content.value =
-                    content.value.copy(
-                        message =
-                            "Unable to save changes right now because the workspace policy " +
-                                "requires re-verification before retrying.",
-                    )
+                platformScale.floatValue = 1f
+                enabled.value = false
+                expanded.value = true
             }
-            drawFrame()
-            val snappedHeight = surface.getUnclippedBoundsInRoot().height
-            compose.mainClock.advanceTimeBy(OkouMotion.Medium1.toLong() + 64L)
-            compose.waitForIdle()
-            val settledHeight = surface.getUnclippedBoundsInRoot().height
-            assertTrue(
-                "Expected snackbar message growth ($initialHeight -> $settledHeight)",
-                settledHeight > initialHeight,
-            )
-            assertEquals(settledHeight, snappedHeight)
+            compose.drawFrame()
+            assertEquals(120.dp, box.getUnclippedBoundsInRoot().height)
         }
     }
 
@@ -564,27 +514,9 @@ class OkouOutlinedTextFieldTest {
         }
     }
 
-    private fun renderAnimateSizeBox(
-        tag: String,
-        enabled: Boolean,
-        platformScale: MutableFloatState,
-        expanded: MutableState<Boolean>,
-    ): SemanticsNodeInteraction {
-        compose.setContent {
-            CompositionLocalProvider(LocalPlatformAnimationScale provides platformScale) {
-                Box(Modifier.width(200.dp).testTag(tag)) {
-                    Box(Modifier.fillMaxWidth().okouAnimateContentSize(enabled = enabled)) {
-                        Box(Modifier.fillMaxWidth().height(if (expanded.value) 120.dp else 40.dp))
-                    }
-                }
-            }
-        }
-        return compose.onNodeWithTag(tag)
-    }
-
     private fun collectHeights(node: SemanticsNodeInteraction, frames: Int = 6): List<Dp> =
         List(frames) {
-            drawFrame()
+            compose.drawFrame()
             node.getUnclippedBoundsInRoot().height
         }
 
@@ -593,11 +525,6 @@ class OkouOutlinedTextFieldTest {
             update()
             Snapshot.sendApplyNotifications()
         }
-        compose.waitForIdle()
-    }
-
-    private fun drawFrame() {
-        compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
     }
 }

@@ -36,7 +36,6 @@ import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.MockResponse
-import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
@@ -316,21 +315,12 @@ class ArtifactCatalogKeyedObservationTest {
         )
     }
 
-    private fun ArtifactsTestApi.fileUrlResponse(path: String): MockResponse {
-        val download = server.url(path).toString()
-        return artifactJsonResponse(
-            """{"url":"$download","expiresAt":"2027-01-01T00:00:00.000Z","downloadUrl":"$download","publicUrl":null,"previewImageUrl":null}""",
-        )
-    }
-
     private fun siteMetaRoute(path: String, sitesBySlug: Map<String, String>): MockResponse? =
         when {
             path.startsWith("/api/host/sites/") && path.endsWith("/preview") -> {
                 val slug = path.removePrefix("/api/host/sites/").removeSuffix("/preview")
                 checkNotNull(sitesBySlug[slug])
-                artifactJsonResponse(
-                    """{"url":"https://$slug.okou.app/","expiresAt":null,"previewImageUrl":null}""",
-                )
+                sitePreviewResponse("https://$slug.okou.app/")
             }
             path.startsWith("/api/host/sites/") && path.endsWith("/url") -> {
                 val slug = path.removePrefix("/api/host/sites/").removeSuffix("/url")
@@ -342,26 +332,10 @@ class ArtifactCatalogKeyedObservationTest {
             path.startsWith("/api/artifacts/") && path.endsWith("/visibility") -> {
                 val id = path.removePrefix("/api/artifacts/").removeSuffix("/visibility")
                 val slug = checkNotNull(sitesBySlug.entries.firstOrNull { it.value == id }?.key)
-                artifactJsonResponse(
-                    """{"artifactId":"$id","kind":"hosted-site","visibility":"public","audienceRole":"viewer","ownerUrl":"https://$slug.okou.app/","shareUrl":"https://$slug.okou.app/","shortUrl":"https://$slug.okou.app/","organization":{"id":"org","name":"Launch team"}}""",
-                )
+                sitePolicy(id, "public", "viewer", "https://$slug.okou.app/")
             }
             else -> null
         }
-
-    private fun websiteDetail(
-        id: String,
-        title: String,
-        sourceChatId: String?,
-        slug: String,
-        thumbnailUrl: String? = null,
-    ): MockResponse {
-        val source = sourceChatId?.let { """"$it"""" } ?: "null"
-        val thumb = thumbnailUrl?.let { """{"url":"$it"}""" } ?: "null"
-        return artifactJsonResponse(
-            """{"id":"$id","title":"$title","kind":"hosted-site","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":$thumb,"sourceChatThreadId":$source,"site":{"id":"$id","slug":"$slug","publicSlug":"$slug","url":"https://$slug.okou.app/","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}""",
-        )
-    }
 
     private fun ArtifactCatalogState.itemIds() = page?.items?.map { it.id }
 
@@ -797,9 +771,9 @@ class ArtifactCatalogKeyedObservationTest {
             routes = { _, path ->
                 when {
                     path == "/api/artifacts/catalog/$cachedId" ->
-                        websiteDetail(cachedId, "Cached Site A", chatA, "cached-a")
+                        websiteDetail(cachedId, "Cached Site A", "cached-a", chatA)
                     path == "/api/artifacts/catalog/$healthyId" ->
-                        websiteDetail(healthyId, "Healthy Site B", chatB, "healthy-b")
+                        websiteDetail(healthyId, "Healthy Site B", "healthy-b", chatB)
                     path == "/api/host/sites/direct-unavail/preview" -> {
                         previewReqs += path
                         MockResponse().setResponseCode(500)
@@ -1058,17 +1032,16 @@ class ArtifactCatalogKeyedObservationTest {
                         if (revokeMounted.get()) {
                             mountedGate.enter()
                             MockResponse().setResponseCode(403)
-                        } else fileUrlResponse("/downloads/upload-mounted.png")
+                        } else
+                            fileUrlResponse(server.url("/downloads/upload-mounted.png").toString())
                     path == "/api/web/file-url" &&
                         url.queryParameter("file_id") == "upload-cached" ->
                         if (revokeCached.get()) {
                             cachedGate.enter()
                             MockResponse().setResponseCode(404)
-                        } else fileUrlResponse("/downloads/upload-cached.png")
-                    path.startsWith("/downloads/") ->
-                        MockResponse()
-                            .setHeader("Content-Type", "image/png")
-                            .setBody(Buffer().write(pngBytes))
+                        } else
+                            fileUrlResponse(server.url("/downloads/upload-cached.png").toString())
+                    path.startsWith("/downloads/") -> pngResponse(pngBytes)
                     else -> null
                 }
             },
@@ -1149,8 +1122,8 @@ class ArtifactCatalogKeyedObservationTest {
                         websiteDetail(
                             siteId,
                             "Hidden Site",
-                            chatA,
                             "secret-site",
+                            chatA,
                             server.url("/site-cover/secret.png").toString(),
                         )
                     path.startsWith("/artifact-bytes/") -> {

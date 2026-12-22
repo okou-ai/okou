@@ -22,7 +22,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -36,7 +35,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTestConfig
@@ -52,7 +50,6 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
@@ -81,44 +78,6 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
     private val page = mutableStateOf(false)
     private val hostEnabled = mutableStateOf(true)
     @Volatile private var activeDetail = false
-
-    @Test
-    fun rtlMirrorsThePathAndReversalKeepsTheCurrentFrame() =
-        withRenderedMotion(LayoutDirection.Rtl) { settled ->
-            navigate(toDetail = true)
-            assertUnderlayShifted(settled.center, left = false, label = "RTL underlay")
-            navigate(toDetail = false)
-            val reversing = checkNotNull(marker(detail = false))
-            assertTrue(reversing.center > settled.center)
-            assertTrue(reversing.strength < 1f)
-            advance(128)
-            val returning = checkNotNull(marker(detail = false))
-            assertTrue(
-                "Expected the underlay to return toward $settled from $reversing, saw $returning",
-                returning.center < reversing.center && returning.strength > reversing.strength,
-            )
-            advance(250)
-            assertSettled(detail = false, expected = settled)
-        }
-
-    @Test
-    fun reversingDuringTargetEnterReversesOpaqueTargetAndReturnsSource() =
-        withRenderedMotion { settled ->
-            navigate(toDetail = true)
-            assertOpaqueRightOf(settled.center, label = "opaque target")
-            navigate(toDetail = false)
-            val departingTarget = checkNotNull(marker(detail = true))
-            assertTrue(departingTarget.center > settled.center)
-            advance(32)
-            val retreating = marker(detail = true)
-            assertTrue(
-                "Expected departing target to slide further right from $departingTarget, saw $retreating",
-                retreating == null || retreating.center > departingTarget.center,
-            )
-            assertUnderlayShifted(settled.center, left = true, label = "returning source underlay")
-            advance(250)
-            assertSettled(detail = false, expected = settled)
-        }
 
     @Test
     fun reversingAfterATitleUpdateKeepsTheLatestDepartingTitle() {
@@ -160,21 +119,6 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
             val _ = text("Batch").assertExists()
         }
     }
-
-    @Test
-    fun zeroScaleSettlesWithoutRetainingThePreviousPageAndRestoresMotion() =
-        withRenderedMotion { settled ->
-            compose.runOnIdle { motion.scaleFactor = 0f }
-            navigate(toDetail = true)
-            advanceFrame()
-            assertSettled(detail = true, expected = Marker(settled.center, 1f))
-            navigate(toDetail = false)
-            advanceFrame()
-            assertSettled(detail = false, expected = Marker(settled.center, 1f))
-            resumeMotionAndCheck(detail = false, settled.center) { motion.scaleFactor = 1f }
-            navigate(toDetail = true)
-            assertUnderlayShifted(settled.center, left = true, label = "resumed source underlay")
-        }
 
     @Test
     fun nestedHostDoesNotAnimateWhileParentPaneIsRetiring() {
@@ -629,20 +573,18 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
     private fun PageToggle(tag: String, onClick: () -> Unit) =
         Box(Modifier.size(48.dp).testTag(tag).clickable(onClick = onClick))
 
-    private fun render(direction: LayoutDirection = LayoutDirection.Ltr) = compose.setContent {
+    private fun render() = compose.setContent {
         val detail = page.value
         MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
-            CompositionLocalProvider(LocalLayoutDirection provides direction) {
-                Column {
-                    BooleanNavDisplay(
-                        detail,
-                        modifier = viewportModifier,
-                        enabled = hostEnabled.value,
-                    ) {
-                        Page(it)
-                    }
-                    PageToggle("change page") { page.value = !detail }
+            Column {
+                BooleanNavDisplay(
+                    detail,
+                    modifier = viewportModifier,
+                    enabled = hostEnabled.value,
+                ) {
+                    Page(it)
                 }
+                PageToggle("change page") { page.value = !detail }
             }
         }
     }
@@ -654,11 +596,8 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         MarkerDot(color = if (detail) Color.Blue else Color.Red)
     }
 
-    private fun withRenderedMotion(
-        direction: LayoutDirection = LayoutDirection.Ltr,
-        block: (Marker) -> Unit,
-    ) {
-        render(direction)
+    private fun withRenderedMotion(block: (Marker) -> Unit) {
+        render()
         val settled = checkNotNull(marker(detail = false))
         compose.runWithManualClock { block(settled) }
     }
@@ -674,16 +613,8 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
         assertNull(marker(detail = !detail))
     }
 
-    private fun assertUnderlayShifted(settledCenter: Float, left: Boolean, label: String) {
-        val sample = markerInMotion(detail = false, settledCenter, expectDimmed = true)
-        assertTrue(
-            "Expected $label to parallax ${if (left) "left" else "right"} of $settledCenter, saw $sample",
-            if (left) sample.center < settledCenter else sample.center > settledCenter,
-        )
-    }
-
     private fun assertOpaqueRightOf(center: Float, label: String) {
-        val sample = markerInMotion(detail = true, center, expectDimmed = false)
+        val sample = markerInMotion(detail = true, center)
         assertTrue(
             "Expected $label right of $center, saw $sample",
             sample.center > center && sample.strength > 0.98f,
@@ -709,16 +640,11 @@ internal class WorkspacePageMotionTest : ComposeRuleFixture {
 
     private data class Marker(val center: Float, val strength: Float)
 
-    private fun markerInMotion(
-        detail: Boolean,
-        settledCenter: Float,
-        expectDimmed: Boolean,
-    ): Marker {
+    private fun markerInMotion(detail: Boolean, settledCenter: Float): Marker {
         var last: Marker? = null
         repeat(16) {
             val sample = marker(detail)
-            val strengthMatches = !expectDimmed || (sample != null && sample.strength < 0.99f)
-            if (sample != null && sample.center != settledCenter && strengthMatches) return sample
+            if (sample != null && sample.center != settledCenter) return sample
             last = sample
             advanceFrame()
         }

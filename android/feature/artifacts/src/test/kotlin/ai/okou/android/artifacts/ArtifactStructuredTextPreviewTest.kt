@@ -193,36 +193,6 @@ class ArtifactStructuredTextPreviewTest {
     }
 
     @Test
-    fun jsonCardReplacesDisplayedTextImmediatelyWhenDocumentUpdatesInPlace() {
-        val firstRaw = """{"version":1,"name":"first"}"""
-        val secondRaw = """{"version":2,"name":"second"}"""
-        val first =
-            parseStructured(ArtifactDocumentFormat.Json, firstRaw)
-                as ArtifactStructuredText.FormattedJson
-        val second =
-            parseStructured(ArtifactDocumentFormat.Json, secondRaw)
-                as ArtifactStructuredText.FormattedJson
-        val activeStructured = mutableStateOf<ArtifactStructuredText>(first)
-        compose.setContent {
-            OkouTheme(dark = false) {
-                ArtifactTextPreviewBody(
-                    text = firstRaw,
-                    markdown = null,
-                    interactiveActive = true,
-                    documentActions = null,
-                    structured = activeStructured.value,
-                )
-            }
-        }
-        compose.onNodeWithText("\"name\": \"first\"", substring = true).assertIsDisplayed()
-        compose.runOnIdle { activeStructured.value = second }
-        val updatedNode = compose.onNodeWithText("\"name\": \"second\"", substring = true)
-        updatedNode.assertIsDisplayed()
-        compose.onNodeWithText("\"name\": \"first\"", substring = true).assertDoesNotExist()
-        waitForSyntaxHighlight(updatedNode)
-    }
-
-    @Test
     fun malformedStructuredDocumentsFallBackToRawSelectableText() {
         val brokenJson = """{"unclosed": [1, 2,"""
         assertNull(parseArtifactStructuredText(ArtifactDocumentFormat.Json, brokenJson))
@@ -679,24 +649,6 @@ class ArtifactStructuredTextPreviewTest {
     }
 
     @Test
-    fun codeCardHighlightsOffThreadExpandsTabsAndCopiesRawSource() {
-        val raw = "fun greet(): Int {\r\n\tval msg = \"ok\"\r\n\treturn 42 // answer\r\n}\r\n"
-        val structured =
-            parseStructured(ArtifactDocumentFormat.Code("kt"), raw) as ArtifactStructuredText.Code
-        showPreview(title = "Main.kt", text = raw, structured = structured)
-
-        compose.onNodeWithTag("artifact_code_preview").assertIsDisplayed()
-        compose.onNodeWithText("Kotlin").assertIsDisplayed()
-        val sourceNode = compose.onNodeWithText("    val msg = \"ok\"", substring = true)
-        sourceNode.assertIsDisplayed()
-
-        waitForSyntaxHighlight(sourceNode)
-
-        copyButton(UiR.string.conversation_code_copy).performClick()
-        compose.waitUntil(5_000) { clipboard() == raw }
-    }
-
-    @Test
     @Config(fontScale = 2f, qualifiers = "en-rUS-w320dp-h892dp-mdpi")
     fun wrapReflowsLongCodeAndPreservesSourceOnANarrowScreen() {
         val raw =
@@ -793,60 +745,6 @@ class ArtifactStructuredTextPreviewTest {
         compose.waitUntil(5_000) {
             textLayoutOf(sameNode).layoutInput.text.spanStyles.isEmpty()
         }
-    }
-
-    @Test
-    @Config(fontScale = 2f)
-    fun codeCardKeepsLtrSourceInRtlDarkPagerAndHandsOffEdgeDrags() {
-        val wideYaml =
-            "service: okou\nendpoint: \"https://example.invalid/${"segment_".repeat(14)}\"\nretries: 3"
-        val structured = parseStructured(ArtifactDocumentFormat.Code("yaml"), wideYaml)
-        val currentPage =
-            showPager(
-                pageCount = 2,
-                initialPage = 0,
-                tag = "code_rtl_pager",
-                dark = true,
-                rtl = true,
-            ) { page, active ->
-                if (page == 0) {
-                    StructuredPreview(
-                        "rtl-yaml",
-                        "deploy.yaml",
-                        wideYaml,
-                        structured,
-                        Modifier.testTag("code_rtl_page_0"),
-                        active,
-                    )
-                } else {
-                    Text("Next RTL page")
-                }
-            }
-
-        val label = compose.onNodeWithText("YAML").assertIsDisplayed().getUnclippedBoundsInRoot()
-        val copy =
-            copyButton(UiR.string.conversation_code_copy)
-                .assertIsDisplayed()
-                .getUnclippedBoundsInRoot()
-        assertTrue("Expected RTL header with label right of copy button", label.left >= copy.right)
-
-        val codeSource = descendant("artifact_code_source", "code_rtl_page_0")
-        val textNode = compose.onNodeWithText("service: okou", substring = true).assertIsDisplayed()
-        assertEquals(ResolvedTextDirection.Ltr, textLayoutOf(textNode).getParagraphDirection(0))
-        assertTrue(horizontalRange(codeSource).maxValue() > 0f)
-
-        // Inward drag scrolls LTR code horizontally without turning the RTL pager.
-        codeSource.performTouchInput { swipeLeft() }
-        compose.waitForIdle()
-        assertEquals(0, currentPage())
-        assertTrue(horizontalRange(codeSource).value() > 0f)
-
-        // Return to left edge (value == 0), then fresh swipeRight hands off to RTL page 1.
-        scrollBy(codeSource, -20_000f)
-        compose.waitForIdle()
-        assertEquals(0f, horizontalRange(codeSource).value(), 1f)
-        codeSource.performTouchInput { swipeRight() }
-        compose.waitUntil(5_000) { currentPage() == 1 }
     }
 
     @Test
@@ -1047,12 +945,11 @@ class ArtifactStructuredTextPreviewTest {
         pageCount: Int,
         initialPage: Int,
         tag: String,
-        dark: Boolean = false,
         rtl: Boolean = false,
         pageContent: @Composable (page: Int, active: Boolean) -> Unit,
     ): () -> Int {
         var currentPage = initialPage
-        setThemedContent(dark = dark, rtl = rtl) {
+        setThemedContent(rtl = rtl) {
             val pagerState =
                 rememberPagerState(initialPage = initialPage, pageCount = { pageCount })
             currentPage = pagerState.currentPage

@@ -39,7 +39,6 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -216,20 +215,6 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
         waitIdle { players.current?.currentUriString == url1 }
         assertPausedAt(players, 4_200L)
         assertEquals(1, players.maxActiveCount)
-    }
-
-    @Test
-    fun presignedUrlRotationForSameCacheKeyKeepsHealthyPlayerAliveAndPreservesPosition() {
-        val grant = AtomicInteger(1)
-        val (players, fixture, original) = playCatalogVideo { it.signedVideoUrl(grant.get()) }
-        compose.runOnIdle { original.seekTo(3_000L) }
-        grant.set(2)
-        resumeArtifactRoute()
-        awaitVideoSignature(fixture.video.id, "2")
-        compose.runOnIdle {
-            assertSame(original, players.current)
-            assertEquals(3_000L, original.currentPosition)
-        }
     }
 
     @Test

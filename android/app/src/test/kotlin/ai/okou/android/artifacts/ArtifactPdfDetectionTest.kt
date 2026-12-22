@@ -3,7 +3,6 @@ package ai.okou.android.artifacts
 import ai.okou.android.ArtifactApiFixture
 import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.ChatListApiFixture
-import ai.okou.android.OkouApplication
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.DraftChatAttachment
@@ -640,49 +639,6 @@ class ArtifactPdfDetectionTest {
                     .attachmentPreviewId()
             val chatInfo = api.service.artifacts.info(chatPdfId)
             assertEquals("application/pdf", chatInfo.resolvedAccess?.save?.contentType)
-        }
-    }
-
-    @Test
-    fun resumeAfterPdfCacheEvictionDropsStaleHandleAndRedownloadsFreshPdf() {
-        val pdfId = "10000000-1000-4000-8000-000000000098"
-        val downloads = AtomicInteger()
-        withPdfCatalog(
-            routes = { path ->
-                when (path) {
-                    "/api/artifacts/catalog/$pdfId" ->
-                        catalogPdf(
-                            pdfId,
-                            "Evicted PDF",
-                            "evicted.pdf",
-                            url = "/artifacts/evictedpdf",
-                            size = 128,
-                        )
-                    "/api/artifact-references/evictedpdf" -> pdfRef(pdfId, "evicted.pdf")
-                    "/artifact-bytes/evicted.pdf" ->
-                        MockResponse().setBody("%PDF-1.7 copy-${downloads.incrementAndGet()}")
-                    else -> null
-                }
-            },
-        ) { _, _, model ->
-            model.select(pdfId, ArtifactItem(pdfId, "Evicted PDF", ArtifactKind.Pdf, null))
-            val firstSource = model.awaitPdfSource(pdfId)
-            assertEquals(1, downloads.get())
-
-            model.pause()
-            runCurrent()
-            val pdfDiskCache =
-                (testImageContext().applicationContext as OkouApplication).pdfDiskCache
-            assertTrue(pdfDiskCache.remove(firstSource.cacheKey))
-            assertNull(firstSource.pin())
-
-            model.resume()
-            // Stale unpinnable handle is dropped before re-download finishes.
-            assertNull(model.observePreview(pdfId).value?.content)
-            val secondSource = model.awaitPdfSource(pdfId)
-            assertEquals(2, downloads.get())
-            assertNotSame(firstSource, secondSource)
-            checkNotNull(secondSource.pin()).close()
         }
     }
 

@@ -576,11 +576,6 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun savingAShortDraftFileKeepsTheTitleAndActionsClear() =
-        checkSaveConfirmation(openAttachmentList = false)
-
-    @Test
     @Config(qualifiers = "en-rUS-w600dp-h210dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun compactDraftPreviewKeepsTheSaveConfirmationReadableAtLargeTextSize() = withLargeText {

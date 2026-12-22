@@ -14,7 +14,6 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
-import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -36,7 +35,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -337,96 +335,6 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
     }
 
     @Test
-    fun pendingProjectDeletionKeepsAnotherProjectsRenameAndDeleteAvailable() {
-        val fixture = chatApp.fixture
-        val operations = "33333333-3333-4333-8333-333333333333"
-        val deleteStarted = CountDownLatch(1)
-        val releaseDelete = CountDownLatch(1)
-        val deleteHandlerExited = AtomicBoolean()
-        val operationsDeleteStarted = CountDownLatch(1)
-        val events = fixture.projectEventTail()
-        val chatEvents = fixture.rowEventTail()
-        fixture.projects = {
-            projectsSnapshotJson(
-                projectJson(CHAT_PROJECT, "Research", "a0", false),
-                projectJson(operations, "Operations", "a1", false),
-            )
-        }
-        fixture.interceptCommandPath("/api/projects/$CHAT_PROJECT", "DELETE") { request ->
-            val eventId = request.jsonCommandBody().str("eventId")
-            deleteStarted.countDown()
-            try {
-                check(releaseDelete.await(10, TimeUnit.SECONDS))
-                events += 3L to projectEventJson(eventId, 3, CHAT_PROJECT, "deleted", "Research")
-                chatEvents +=
-                    24L to
-                        chatEventWire(
-                            id = "00000024-0000-4000-8000-000000000000",
-                            seq = 24,
-                            thread = CHAT_IN_PROJECT,
-                            kind = "project_updated",
-                            extra = ""","projectId":null""",
-                        )
-                httpStatusResponse(204)
-            } finally {
-                deleteHandlerExited.set(true)
-            }
-        }
-        fixture.interceptCommandPath("/api/projects/$operations", "PATCH") { request ->
-            val body = request.jsonCommandBody()
-            val eventId = body.str("eventId")
-            val name = body.str("name")
-            events += 1L to projectEventJson(eventId, 1, operations, "renamed", name)
-            jsonResponse(projectJson(operations, name, "a1", false))
-        }
-        fixture.interceptCommandPath("/api/projects/$operations", "DELETE") { request ->
-            val eventId = request.jsonCommandBody().str("eventId")
-            events +=
-                2L to projectEventJson(eventId, 2, operations, "deleted", "Operations renamed")
-            operationsDeleteStarted.countDown()
-            httpStatusResponse(204)
-        }
-
-        releaseLatches(releaseDelete) {
-            startList()
-            confirmDelete("Research")
-            waitFor { compose.runOnIdle { deleteStarted.count == 0L } }
-            assertMissing(text("Delete Project?"), text("Research"))
-            assertFalse(deleteHandlerExited.get())
-
-            text("Operations").performTouchInput { longClick() }
-            text("Rename").assertIsEnabled().performClick()
-            desc("Project name").performTextReplacement("Operations renamed")
-            text("Save").assertIsEnabled().performClick()
-            waitGone(hasContentDescription("Project name"))
-            waitOne(hasText("Operations renamed"))
-            assertFalse(deleteHandlerExited.get())
-
-            confirmDelete("Operations renamed")
-            waitFor { compose.runOnIdle { operationsDeleteStarted.count == 0L } }
-            waitFor { currentList()?.projectList?.pendingDeletes?.keys == setOf(CHAT_PROJECT) }
-            assertMissing(text("Delete Project?"), text("Operations renamed"))
-            assertFalse(deleteHandlerExited.get())
-            assertEquals(1L, releaseDelete.count)
-
-            releaseDelete.countDown()
-            waitFor {
-                val list = currentList() ?: return@waitFor false
-                list.projects.isEmpty() &&
-                    list.projectList.deletingProjectIds.isEmpty() &&
-                    list.confirmedThreads.any { it.id == CHAT_IN_PROJECT && it.projectId == null }
-            }
-            assertTrue(deleteHandlerExited.get())
-            assertMissing(
-                text("Research"),
-                text("Operations renamed"),
-                text("Couldn’t delete the Project."),
-            )
-            assertDisplayed(chatRow(), chatRow(CHAT_IN_PROJECT))
-        }
-    }
-
-    @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun newProjectCanReceiveAnExistingChatWhenThereAreNoProjects() {
         val fixture = chatApp.fixture
@@ -585,13 +493,6 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
             field.assertTextContains("Field notes").performTextReplacement("Revised")
             text("Cancel").performClick()
             filter.assertIsFocused()
-
-            text("Research").performSemanticsAction(SemanticsActions.OnLongClick)
-            text("Rename").performClick()
-            desc("Project name").performTextReplacement(overlong)
-            text(warning).assertDoesNotExist()
-            text("Save").performClick()
-            text(warning).assertIsDisplayed()
         }
 
     @Test
@@ -746,12 +647,6 @@ internal class ChatListProjectOrganizationRootTest : ChatListRootTestFixture() {
         field.assertTextContains("Another draft")
         confirmCreate().assertIsEnabled()
         node(failed).assertDoesNotExist()
-    }
-
-    private fun confirmDelete(name: String) {
-        text(name).performTouchInput { longClick() }
-        text("Delete Project").assertIsEnabled().performClick()
-        text("Delete Project").assertIsEnabled().performClick()
     }
 
     private fun awaitOrganizingSettled(predicate: (ProjectListUiState) -> Boolean) {

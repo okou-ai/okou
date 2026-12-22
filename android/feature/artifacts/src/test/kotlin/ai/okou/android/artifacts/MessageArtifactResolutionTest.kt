@@ -34,14 +34,6 @@ class MessageArtifactResolutionTest {
         ArtifactsTestApi().use { block(it) }
     }
 
-    private fun pngResponse(bytes: ByteArray) =
-        MockResponse().setHeader("Content-Type", "image/png").setBody(Buffer().write(bytes))
-
-    private fun fileUrlJson(url: String, dl: String = url) =
-        artifactJsonResponse(
-            """{"url":"$url","expiresAt":"2027-01-01T00:00:00.000Z","downloadUrl":"$dl","publicUrl":null,"previewImageUrl":null}""",
-        )
-
     private fun recordPaths(api: ArtifactsTestApi, encoded: Boolean = false): List<String> {
         val seen = CopyOnWriteArrayList<String>()
         api.commandResponse = { req ->
@@ -202,8 +194,8 @@ class MessageArtifactResolutionTest {
             val path = req.path.orEmpty()
             seen += path
             when (path) {
-                "${fileApi}file-42" -> fileUrlJson(fileUrl)
-                "${fileApi}file-bare-img" -> fileUrlJson("$imgUrl?sig=1", imgUrl)
+                "${fileApi}file-42" -> fileUrlResponse(fileUrl)
+                "${fileApi}file-bare-img" -> fileUrlResponse("$imgUrl?sig=1", imgUrl)
                 "/downloads/architecture-diagram.png?sig=1" -> pngResponse(png)
                 "/downloads/report.txt" -> MockResponse().setBody(payload.decodeToString())
                 else -> null
@@ -335,13 +327,12 @@ class MessageArtifactResolutionTest {
             api.commandResponse = { req ->
                 when (req.requestUrl?.encodedPath) {
                     "/api/host/sites/private-deck/preview" ->
-                        artifactJsonResponse(
-                            """{"url":"https://pv-signed-grant.okou.app/","expiresAt":"2099-01-01T00:00:00.000Z","previewImageUrl":null}""",
+                        sitePreviewResponse(
+                            "https://pv-signed-grant.okou.app/",
+                            "2099-01-01T00:00:00.000Z",
                         )
                     "/api/host/sites/public-deck/preview" ->
-                        artifactJsonResponse(
-                            """{"url":"https://public-deck.okou.app/","expiresAt":null,"previewImageUrl":null}""",
-                        )
+                        sitePreviewResponse("https://public-deck.okou.app/")
                     else -> null
                 }
             }
@@ -374,21 +365,21 @@ class MessageArtifactResolutionTest {
             api.commandResponse = { req ->
                 when (req.requestUrl?.encodedPath) {
                     "/api/artifacts/catalog/$privateId" ->
-                        artifactJsonResponse(
-                            """{"id":"$privateId","title":"Private Site","kind":"hosted-site","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":{"url":"$catalogCover"},"sourceChatThreadId":null,"site":{"id":"$privateId","slug":"private-site","publicSlug":"private-site","url":"https://private-site.okou.app/","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}""",
+                        websiteDetail(
+                            privateId,
+                            "Private Site",
+                            "private-site",
+                            thumbnailUrl = catalogCover,
                         )
                     "/api/host/sites/private-site/preview" ->
-                        artifactJsonResponse(
-                            """{"url":"https://pv-private-site.okou.app/","expiresAt":"2099-01-01T00:00:00.000Z","previewImageUrl":null}""",
+                        sitePreviewResponse(
+                            "https://pv-private-site.okou.app/",
+                            "2099-01-01T00:00:00.000Z",
                         )
                     "/api/artifacts/catalog/$publicId" ->
-                        artifactJsonResponse(
-                            """{"id":"$publicId","title":"Public Site","kind":"hosted-site","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null,"sourceChatThreadId":null,"site":{"id":"$publicId","slug":"public-site","publicSlug":"public-site","url":"https://public-site.okou.app/","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}""",
-                        )
+                        websiteDetail(publicId, "Public Site", "public-site")
                     "/api/host/sites/public-site/preview" ->
-                        artifactJsonResponse(
-                            """{"url":"https://public-site.okou.app/","expiresAt":null,"previewImageUrl":null}""",
-                        )
+                        sitePreviewResponse("https://public-site.okou.app/")
                     "/artifact-bytes/catalog-cover.png" -> pngResponse(coverBytes)
                     else -> null
                 }
@@ -424,8 +415,12 @@ class MessageArtifactResolutionTest {
                 val path = req.requestUrl?.encodedPath.orEmpty()
                 when {
                     path == "/api/artifacts/catalog/$legacyId" ->
-                        artifactJsonResponse(
-                            """{"id":"$legacyId","title":"Legacy Site","kind":"hosted-site","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":{"url":"$catalogCover"},"sourceChatThreadId":null,"site":{"id":"$legacyId","slug":"legacy-site","publicSlug":"legacy-site","url":"https://legacy-site.sites.vm0.io/","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}""",
+                        websiteDetail(
+                            legacyId,
+                            "Legacy Site",
+                            "legacy-site",
+                            thumbnailUrl = catalogCover,
+                            siteUrl = "https://legacy-site.sites.vm0.io/",
                         )
                     path.startsWith("/api/host/sites/") && path.endsWith("/preview") -> {
                         previewCalls.incrementAndGet()
@@ -454,23 +449,21 @@ class MessageArtifactResolutionTest {
             api.commandResponse = { req ->
                 when (req.requestUrl?.encodedPath) {
                     "/api/artifacts/catalog/$privateId" ->
-                        artifactJsonResponse(
-                            """{"id":"$privateId","title":"Private Deck","kind":"presentation","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null,"sourceChatThreadId":null,"site":{"id":"$privateId","slug":"private-deck","publicSlug":"private-deck","url":"https://private-deck.okou.app/","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}""",
+                        websiteDetail(
+                            privateId,
+                            "Private Deck",
+                            "private-deck",
+                            kind = "presentation",
                         )
-                    "/api/host/sites/private-deck/preview" -> {
-                        val n = privateGrants.incrementAndGet()
-                        artifactJsonResponse(
-                            """{"url":"https://pv-private-deck-$n.okou.app/","expiresAt":"2099-01-01T00:00:00.000Z","previewImageUrl":null}""",
+                    "/api/host/sites/private-deck/preview" ->
+                        sitePreviewResponse(
+                            "https://pv-private-deck-${privateGrants.incrementAndGet()}.okou.app/",
+                            "2099-01-01T00:00:00.000Z",
                         )
-                    }
                     "/api/artifacts/catalog/$publicId" ->
-                        artifactJsonResponse(
-                            """{"id":"$publicId","title":"Public Deck","kind":"presentation","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":null,"sourceChatThreadId":null,"site":{"id":"$publicId","slug":"public-deck","publicSlug":"public-deck","url":"https://public-deck.okou.app/","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}""",
-                        )
+                        websiteDetail(publicId, "Public Deck", "public-deck", kind = "presentation")
                     "/api/host/sites/public-deck/preview" ->
-                        artifactJsonResponse(
-                            """{"url":"https://pv-public-deck.okou.app/","expiresAt":null,"previewImageUrl":null}""",
-                        )
+                        sitePreviewResponse("https://pv-public-deck.okou.app/")
                     else -> null
                 }
             }
@@ -561,7 +554,7 @@ class MessageArtifactResolutionTest {
                 when (req.path) {
                     "${fileApi}file-labeled" ->
                         if (revoke.get()) MockResponse().setResponseCode(403)
-                        else fileUrlJson(imgEndpoint)
+                        else fileUrlResponse(imgEndpoint)
                     "/downloads/chart.png" -> pngResponse(imgBytes)
                     else -> null
                 }
@@ -658,100 +651,6 @@ class MessageArtifactResolutionTest {
         }
 
     @Test
-    fun remoteArtifactServiceLoadsBomStrippedCsvTsvJsonAndGracefulFallback() =
-        withRemoteArtifacts({ name ->
-            when (name) {
-                "metrics.csv" -> MockResponse().setBody("\uFEFFname,score\nokou,100")
-                "table.tsv" -> MockResponse().setBody("\uFEFFk\tv\nalpha\t1")
-                "config.json" -> MockResponse().setBody("\uFEFF{\"ok\":true}")
-                "broken.json" -> MockResponse().setBody("{broken")
-                else -> null
-            }
-        }) { load ->
-            val csvContent = load("metrics.csv", "text/plain") as ArtifactContent.Text
-            assertEquals("name,score\nokou,100", csvContent.text)
-            assertEquals(
-                ArtifactStructuredText.Table(
-                    "CSV",
-                    listOf(listOf("name", "score"), listOf("okou", "100")),
-                ),
-                csvContent.structured,
-            )
-
-            val tsvContent = load("table.tsv", "text/tab-separated-values") as ArtifactContent.Text
-            assertEquals(
-                ArtifactStructuredText.Table("TSV", listOf(listOf("k", "v"), listOf("alpha", "1"))),
-                tsvContent.structured,
-            )
-
-            val jsonContent = load("config.json", "text/json") as ArtifactContent.Text
-            assertEquals("{\"ok\":true}", jsonContent.text)
-            assertNotNull(jsonContent.structured)
-            assertEquals(
-                ArtifactStructuredText.FormattedJson("{\n  \"ok\": true\n}"),
-                jsonContent.structured,
-            )
-
-            val brokenContent = load("broken.json", "application/json") as ArtifactContent.Text
-            assertEquals("{broken", brokenContent.text)
-            assertNull(brokenContent.structured)
-        }
-
-    @Test
-    fun remoteArtifactServiceLoadsCodeConfigFilesAndRejectsNulBytePayloads() =
-        withRemoteArtifacts({ name ->
-            when (name) {
-                "deploy.yaml" -> MockResponse().setBody("\uFEFFname: okou\nreplicas: 2\n")
-                "network.har" -> MockResponse().setBody("""{"log":{}}""")
-                "options.jsonc" -> MockResponse().setBody("{\n// note\n\"flag\": true,\n}")
-                "Dockerfile" -> MockResponse().setBody("FROM alpine:3.20\nRUN echo ok\n")
-                "AndroidManifest.xml" ->
-                    MockResponse()
-                        .setBody(Buffer().write(byteArrayOf(0x03, 0x00, 0x08, 0x00, 0x3C)))
-                else -> null
-            }
-        }) { load ->
-            val yaml = load("deploy.yaml", "application/x-yaml") as ArtifactContent.Text
-            assertEquals("name: okou\nreplicas: 2\n", yaml.text)
-            assertEquals(
-                ArtifactStructuredText.Code(
-                    language = "yaml",
-                    label = "YAML",
-                    displayText = "name: okou\nreplicas: 2",
-                    copyText = "name: okou\nreplicas: 2\n",
-                ),
-                yaml.structured,
-            )
-
-            val har = load("network.har", "application/octet-stream") as ArtifactContent.Text
-            assertEquals(
-                "{\n  \"log\": {}\n}",
-                (har.structured as ArtifactStructuredText.FormattedJson).formatted,
-            )
-            val options = load("options.jsonc", "application/json") as ArtifactContent.Text
-            val source = options.structured as ArtifactStructuredText.Code
-            assertEquals("JSONC", source.label)
-            assertEquals("{\n// note\n\"flag\": true,\n}", source.copyText)
-
-            val docker = load("Dockerfile", "application/octet-stream") as ArtifactContent.Text
-            assertEquals(
-                ArtifactStructuredText.Code(
-                    language = "dockerfile",
-                    label = "Dockerfile",
-                    displayText = "FROM alpine:3.20\nRUN echo ok",
-                    copyText = "FROM alpine:3.20\nRUN echo ok\n",
-                ),
-                docker.structured,
-            )
-
-            // Binary NUL-byte payload with .xml extension must be rejected as Unsupported.
-            assertEquals(
-                ArtifactContent.Unsupported,
-                load("AndroidManifest.xml", "application/xml"),
-            )
-        }
-
-    @Test
     fun remoteArtifactServiceLoadsTruncatedLogJsonCsvZeroByte416AndRejectsBinaryPrefix() {
         val logPrefix = ("2026-12-18 INFO ok\n".repeat(14_000)).encodeToByteArray()
         val logTotal = 1_500_000L
@@ -782,6 +681,10 @@ class MessageArtifactResolutionTest {
 
         withRemoteArtifacts({ name ->
             when (name) {
+                "config.json" -> MockResponse().setBody("\uFEFF{\"ok\":true}")
+                "AndroidManifest.xml" ->
+                    MockResponse()
+                        .setBody(Buffer().write(byteArrayOf(0x03, 0x00, 0x08, 0x00, 0x3C)))
                 "app.log" -> range206(logRangeBytes, logTotal)
                 "minified.json" -> range206(jsonRangeBytes, 2_000_000L)
                 "metrics.csv" -> range206(csvRangeBytes, 3_000_000L)
@@ -791,6 +694,17 @@ class MessageArtifactResolutionTest {
                 else -> null
             }
         }) { load ->
+            val bomJson = load("config.json", "text/json") as ArtifactContent.Text
+            assertEquals("{\"ok\":true}", bomJson.text)
+            assertEquals(
+                ArtifactStructuredText.FormattedJson("{\n  \"ok\": true\n}"),
+                bomJson.structured,
+            )
+            assertEquals(
+                ArtifactContent.Unsupported,
+                load("AndroidManifest.xml", "application/xml"),
+            )
+
             val log = load("app.log", "text/plain") as ArtifactContent.Text
             assertEquals(ArtifactTextTruncation(MAX_TEXT_BYTES, logTotal), log.truncation)
             assertTrue(log.text.endsWith("2026-12-18 INFO ok"))

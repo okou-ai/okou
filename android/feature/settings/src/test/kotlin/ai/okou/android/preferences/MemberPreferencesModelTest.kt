@@ -249,25 +249,17 @@ private class PreferencesEnv(
 
 class PreferencesMappingTest {
     @Test
-    fun memberLocaleNamesPreserveChineseScriptsAndCanonicalLanguageTags() {
+    fun initialLocaleMapsChineseScriptsAndFallbacks() {
         assertEquals("zh-Hans", MemberLocale.ZH_HANS.languageTag())
         assertEquals("zh-Hant", MemberLocale.ZH_HANT.languageTag())
         assertEquals("pt-BR", MemberLocale.PT_BR.languageTag())
         assertEquals("id-ID", MemberLocale.ID_ID.languageTag())
-    }
-
-    @Test
-    fun preferencesEnumsMapOneToOneToUiEnums() {
         assertEnumBijection(MemberTheme.entries, OkouThemeMode.entries, MemberTheme::toUiThemeMode)
         assertEnumBijection(
             MemberColorTheme.entries,
             OkouColorPalette.entries,
             MemberColorTheme::toUiColorPalette,
         )
-    }
-
-    @Test
-    fun initialLocaleMapsChineseScriptsAndFallbacks() {
         for ((tag, expected) in
             listOf(
                 "zh-Hans-CN" to MemberLocale.ZH_HANS,

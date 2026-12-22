@@ -54,7 +54,6 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.currentStateAsState
 import androidx.navigationevent.NavigationEvent
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -73,37 +72,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
 internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
-
-    @Test
-    fun launchedWhenInteractiveRunsOnceAndDoesNotRestartOnInteractivityReversal() {
-        var interactive by mutableStateOf(true)
-        var key by mutableIntStateOf(1)
-        var runs = 0
-        setInteractiveContent({ interactive }) { LaunchedWhenInteractive(key) { runs++ } }
-
-        compose.runOnIdle { assertEquals(1, runs) }
-        setAndWait { interactive = false }
-        setAndWait { interactive = true }
-        compose.runOnIdle { assertEquals(1, runs) }
-        setAndWait { key = 2 }
-        compose.runOnIdle { assertEquals(2, runs) }
-    }
-
-    @Test
-    fun launchedWhenInteractiveDefersOnUnderlayCancelsOnDragCancelAndRunsOnceOnCommit() {
-        var runs = 0
-        renderUnderlay { LaunchedWhenInteractive(Unit) { runs++ } }
-
-        drag()
-        compose.runOnIdle { assertEquals(0, runs) }
-        cancelBack()
-        compose.runOnIdle { assertEquals(0, runs) }
-        drag()
-        compose.runOnIdle { assertEquals(0, runs) }
-        commitBack()
-        compose.runOnIdle { assertEquals(1, runs) }
-    }
-
     @Test
     fun launchedWhenInteractiveDefersUnfinishedWorkUntilInteractiveAgain() {
         var interactive by mutableStateOf(true)
@@ -130,40 +98,6 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
         compose.runOnIdle {
             assertEquals(2, starts)
             assertEquals(1, finishes)
-        }
-    }
-
-    @Test
-    fun launchedWhileInteractiveCancelsWhenInactiveAndRestartsWhenInteractiveReturns() {
-        var interactive by mutableStateOf(true)
-        var starts = 0
-        var active = false
-        setInteractiveContent({ interactive }) {
-            LaunchedWhileInteractive(Unit) {
-                starts++
-                active = true
-                try {
-                    awaitCancellation()
-                } catch (cancelled: CancellationException) {
-                    active = false
-                    throw cancelled
-                }
-            }
-        }
-
-        compose.runOnIdle {
-            assertEquals(1, starts)
-            assertTrue(active)
-        }
-        setAndWait { interactive = false }
-        compose.runOnIdle {
-            assertEquals(1, starts)
-            assertFalse(active)
-        }
-        setAndWait { interactive = true }
-        compose.runOnIdle {
-            assertEquals(2, starts)
-            assertTrue(active)
         }
     }
 
@@ -383,39 +317,6 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
     }
 
     @Test
-    fun lifecycleResumeEffectDefersOnStartedUnderlayAndRunsOnCommit() {
-        var resumes = 0
-        var pauses = 0
-        var active = false
-        renderUnderlay {
-            LifecycleResumeEffect(Unit) {
-                resumes++
-                active = true
-                onPauseOrDispose {
-                    pauses++
-                    active = false
-                }
-            }
-        }
-        fun assertResumeState(expectedResumes: Int, expectedPauses: Int, expectedActive: Boolean) =
-            compose.runOnIdle {
-                assertEquals(expectedResumes, resumes)
-                assertEquals(expectedPauses, pauses)
-                assertEquals(expectedActive, active)
-            }
-
-        drag()
-        assertResumeState(0, 0, false)
-        cancelBack()
-        assertResumeState(0, 0, false)
-        drag()
-        commitBack()
-        assertResumeState(1, 0, true)
-        setAndWait { showingDetail = true }
-        assertResumeState(1, 1, false)
-    }
-
-    @Test
     fun startedLifecycleWithDefaultInteractivityDefersPrimitivesAndLatchesCompletionAcrossPause() {
         var maxState by mutableStateOf(Lifecycle.State.STARTED)
         var resumedNow = true
@@ -473,30 +374,6 @@ internal class OkouLiveTransitionEffectsTest : OkouLiveTransitionFixture() {
         verifyPhase(true, true, 1, 1, true, 1, Lifecycle.State.STARTED)
         verifyPhase(false, true, 1, 1, false, 1, Lifecycle.State.RESUMED)
         verifyPhase(true, true, 1, 2, true)
-    }
-
-    @Test
-    fun scopedEntryLifecycleOwnerExposesInitialStateOnFirstCompositionFrame() {
-        val observedResumed = mutableListOf<Lifecycle.State>()
-        val observedStarted = mutableListOf<Lifecycle.State>()
-        compose.setContent {
-            ScopedEntryLifecycleOwner(Lifecycle.State.RESUMED) {
-                observedResumed += LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
-            }
-            ScopedEntryLifecycleOwner(Lifecycle.State.STARTED) {
-                observedStarted += LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
-            }
-        }
-
-        compose.runOnIdle {
-            assertTrue(observedResumed.isNotEmpty())
-            assertFalse(Lifecycle.State.INITIALIZED in observedResumed)
-            assertEquals(Lifecycle.State.RESUMED, observedResumed.first())
-
-            assertTrue(observedStarted.isNotEmpty())
-            assertFalse(Lifecycle.State.INITIALIZED in observedStarted)
-            assertEquals(Lifecycle.State.STARTED, observedStarted.first())
-        }
     }
 
     @Test

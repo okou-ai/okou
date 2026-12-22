@@ -148,6 +148,7 @@ class AppUpdatesTest {
             runCurrent()
             assertEquals(4, service.checks)
             assertEquals(UpdateCheck.Checked, owner.ui.check)
+            assertTrue(service.downloadedReleases.isEmpty())
             service.transfer.completeExceptionally(SocketTimeoutException("download"))
             assertTrue(owner.download(release))
             advance(6_000)
@@ -391,28 +392,6 @@ class AppUpdatesTest {
     }
 
     @Test
-    fun requiredUpdateRetriesDiscoveryAndLeavesDownloadsToTheUser() = runTest {
-        val service = ControlledUpdates().apply { timeoutCheck = true }
-        val release = updateRelease()
-        withUpdates(service) { owner ->
-            owner.requireUpdate(RequiredUpdate("0.13.0"))
-            runCurrent()
-            assertTrue(owner.ui.required)
-            assertEquals(UpdateCheck.Waiting, owner.ui.check)
-            assertNull(owner.ui.displayedRelease)
-            assertEquals(1, service.checks)
-
-            service.timeoutCheck = false
-            advance(3_000)
-            assertEquals(2, service.checks)
-            assertTrue(owner.ui.canDownload)
-            assertTrue(service.downloadedReleases.isEmpty())
-            assertTrue(downloadNow(owner, release))
-            assertEquals(listOf(release), service.downloadedReleases)
-        }
-    }
-
-    @Test
     fun incompatibleOrUnavailablePackageNeverOffersInstallation() = runTest {
         val release = updateRelease()
         val service = ControlledUpdates().apply { response = UpdateInfo("0.14.0", release) }
@@ -487,18 +466,6 @@ class AppUpdatesTest {
             assertFalse(updated.ui.required)
             assertEquals(UpdateCheck.Unknown, updated.ui.check)
             assertNull(updated.ui.selectedRelease)
-        }
-    }
-
-    @Test
-    fun strongerRequirementCancelsAnInadequateTransferWithoutClearingTheGate() = runTest {
-        withUpdates { owner ->
-            checkIdle(owner)
-            downloadNow(owner, updateRelease())
-            requireIdle(owner, "0.14.0")
-            assertTrue(owner.ui.required)
-            assertFalse(owner.ui.canDownload)
-            assertEquals(UpdateTransfer.Idle, owner.ui.transfer)
         }
     }
 

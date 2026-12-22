@@ -164,48 +164,6 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
     }
 
     @Test
-    fun unreadMarkReadOnAPinPreservesOrClosesTheSeparator() {
-        assertPinnedReadMotion(remainingPin = pin(title = "Remaining pin"))
-        assertPinnedReadMotion(remainingPin = null)
-    }
-
-    private fun assertPinnedReadMotion(remainingPin: ConfirmedChat?) {
-        val pinned = pin(MENU_CHAT_A, "Outgoing pin")
-        val ordinary = chat(MENU_CHAT_B, "Ordinary chat")
-        val rows = listOfNotNull(remainingPin, pinned, ordinary)
-        showUnreadList(*rows.toTypedArray())
-        val outgoing = chatNode(MENU_CHAT_A)
-        val neighbor = chatNode(MENU_CHAT_B)
-        val outgoingBounds = outgoing.bounds()
-        val originalTop = neighbor.bounds().top
-        assertTrue(originalTop > outgoingBounds.bottom)
-        val expectedTop =
-            if (remainingPin == null) outgoingBounds.top
-            else originalTop - (outgoingBounds.bottom - outgoingBounds.top)
-
-        val positions = swipeAndTrackNextRow(swipeRight = true)
-        assertTrue(
-            "Expected a visible transition: $positions",
-            positions.any { it > expectedTop && it < originalTop },
-        )
-        assertSmoothClose(positions, expectedTop)
-        outgoing.assertDoesNotExist()
-    }
-
-    @Test
-    fun unreadMarkReadOnLastOrdinaryChatClosesSeparatorAboveIt() {
-        showUnreadList(
-            pin(projectId = MENU_PROJECT),
-            chat(MENU_CHAT_A, "Ordinary", projectId = MENU_PROJECT),
-            chat(MENU_CHAT_B, "Next"),
-            includeProject = true,
-        )
-        val target = chatNode(MENU_CHAT_C).bounds().bottom
-        assertSmoothClose(swipeAndTrackNextRow(swipeRight = true), target)
-        chatNode(MENU_CHAT_A).assertDoesNotExist()
-    }
-
-    @Test
     fun unreadMarkReadOnLastProjectChildClosesProjectHeaderWithoutEmptyAction() {
         val destinations = mutableListOf<String?>()
         showUnreadList(
@@ -371,97 +329,85 @@ internal class ChatListReadSwipeTest : ChatListInteractionFixture() {
 
     @Test
     fun inFilterReadSwipesReturnInPlaceWhilePending() {
-        assertInFilterReadSwipeReturn(
-            filter = ChatListFilter.Inbox,
-            initiallyUnread = true,
-            expectedAction = ChatRowAction.MarkRead,
-        )
-        assertInFilterReadSwipeReturn(
-            filter = ChatListFilter.Archived,
-            initiallyUnread = false,
-            expectedAction = ChatRowAction.MarkUnread,
-        )
-    }
-
-    private fun assertInFilterReadSwipeReturn(
-        filter: ChatListFilter,
-        initiallyUnread: Boolean,
-        expectedAction: ChatRowAction,
-    ) {
-        val archived = filter == ChatListFilter.Archived
-        val indicators =
-            if (initiallyUnread) {
-                Indicators(
-                    threads = mapOf(MENU_CHAT_A to IndicatorsThreadsValue.UNREAD),
-                    unreadAt = mapOf(MENU_CHAT_A to MENU_TEST_DATE),
+        for (filter in listOf(ChatListFilter.Inbox, ChatListFilter.Archived)) {
+            val initiallyUnread = filter == ChatListFilter.Inbox
+            val archived = filter == ChatListFilter.Archived
+            val expectedAction =
+                if (initiallyUnread) ChatRowAction.MarkRead else ChatRowAction.MarkUnread
+            val indicators =
+                if (initiallyUnread) {
+                    Indicators(
+                        threads = mapOf(MENU_CHAT_A to IndicatorsThreadsValue.UNREAD),
+                        unreadAt = mapOf(MENU_CHAT_A to MENU_TEST_DATE),
+                    )
+                } else Indicators(emptyMap(), emptyMap())
+            val uiState =
+                mutableStateOf(
+                    networkList(
+                            listOf(
+                                chat(MENU_CHAT_A, "Chat A", archived = archived),
+                                chat(MENU_CHAT_B, "Chat B", archived = archived),
+                            ),
+                            filter = filter,
+                        )
+                        .copy(indicators = indicators),
                 )
-            } else Indicators(emptyMap(), emptyMap())
-        val uiState =
-            mutableStateOf(
-                networkList(
-                        listOf(
-                            chat(MENU_CHAT_A, "Chat A", archived = archived),
-                            chat(MENU_CHAT_B, "Chat B", archived = archived),
-                        ),
-                        filter = filter,
-                    )
-                    .copy(indicators = indicators),
+            val opened = mutableListOf<String>()
+            val requests = mutableListOf<Pair<String, ChatRowAction>>()
+            setChatListContent(
+                uiState,
+                open = { opened += it.id },
+                performRowAction = { id, action ->
+                    requests += id to action
+                    uiState.setUnread(id, action == ChatRowAction.MarkUnread)
+                    uiState.value =
+                        uiState.value.copy(
+                            pendingRowActions = uiState.value.pendingRowActions + (id to action),
+                        )
+                    true
+                },
             )
-        val opened = mutableListOf<String>()
-        val requests = mutableListOf<Pair<String, ChatRowAction>>()
-        setChatListContent(
-            uiState,
-            open = { opened += it.id },
-            performRowAction = { id, action ->
-                requests += id to action
-                uiState.setUnread(id, action == ChatRowAction.MarkUnread)
-                uiState.value =
-                    uiState.value.copy(
-                        pendingRowActions = uiState.value.pendingRowActions + (id to action),
-                    )
-                true
-            },
-        )
-        val row = chatNode(MENU_CHAT_A)
-        val neighbor = chatNode(MENU_CHAT_B)
-        val restingStart = row.bounds().left
-        val neighborTop = neighbor.bounds().top
-        assertEquals(
-            if (initiallyUnread) FontWeight.SemiBold else FontWeight.Normal,
-            titleWeight("Chat A"),
-        )
-        compose.runWithManualClock {
-            row.performTouchInput {
-                down(center)
-                moveTo(center + Offset(96.dp.toPx(), 0f))
-            }
-            advance(48)
-            val releaseStart = row.bounds().left
-            assertTrue(
-                "$filter release=$releaseStart rest=$restingStart",
-                releaseStart > restingStart,
-            )
-            row.performTouchInput { up() }
-            advance(32)
-            assertEquals(listOf(MENU_CHAT_A to expectedAction), requests)
+            val row = chatNode(MENU_CHAT_A)
+            val neighbor = chatNode(MENU_CHAT_B)
+            val restingStart = row.bounds().left
+            val neighborTop = neighbor.bounds().top
             assertEquals(
-                if (initiallyUnread) FontWeight.Normal else FontWeight.SemiBold,
+                if (initiallyUnread) FontWeight.SemiBold else FontWeight.Normal,
                 titleWeight("Chat A"),
             )
-            advance(64)
-            val returningStart = row.bounds().left
-            assertTrue(
-                "$filter return: $releaseStart -> $returningStart -> $restingStart",
-                returningStart > restingStart && returningStart < releaseStart,
-            )
-            assertEquals(neighborTop, neighbor.bounds().top)
-            advance(200)
-            assertEquals(restingStart, row.bounds().left)
-            assertEquals(neighborTop, neighbor.bounds().top)
+            compose.runWithManualClock {
+                row.performTouchInput {
+                    down(center)
+                    moveTo(center + Offset(96.dp.toPx(), 0f))
+                }
+                advance(48)
+                val releaseStart = row.bounds().left
+                assertTrue(
+                    "$filter release=$releaseStart rest=$restingStart",
+                    releaseStart > restingStart,
+                )
+                row.performTouchInput { up() }
+                advance(32)
+                assertEquals(listOf(MENU_CHAT_A to expectedAction), requests)
+                assertEquals(
+                    if (initiallyUnread) FontWeight.Normal else FontWeight.SemiBold,
+                    titleWeight("Chat A"),
+                )
+                advance(64)
+                val returningStart = row.bounds().left
+                assertTrue(
+                    "$filter return: $releaseStart -> $returningStart -> $restingStart",
+                    returningStart > restingStart && returningStart < releaseStart,
+                )
+                assertEquals(neighborTop, neighbor.bounds().top)
+                advance(200)
+                assertEquals(restingStart, row.bounds().left)
+                assertEquals(neighborTop, neighbor.bounds().top)
+            }
+            uiState.update { copy(pendingRowActions = emptyMap()) }
+            row.performTouchInput { click() }
+            compose.runOnIdle { assertEquals(listOf(MENU_CHAT_A), opened) }
         }
-        uiState.update { copy(pendingRowActions = emptyMap()) }
-        row.performTouchInput { click() }
-        compose.runOnIdle { assertEquals(listOf(MENU_CHAT_A), opened) }
     }
 
     @Test

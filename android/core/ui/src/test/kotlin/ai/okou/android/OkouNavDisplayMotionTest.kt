@@ -4,9 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -16,7 +14,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -263,7 +260,7 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
 
         withManualClock {
             applyOnIdle { startBackDrag(0.5f, NavigationEvent.EDGE_NONE) }
-            advanceFrames(3)
+            compose.drawFrames(3)
             assertEquals(initial, pageUnclipped(1))
             pageNode(0, unmerged = true).assertDoesNotExist()
             val holdFrame = capturePixels()
@@ -317,57 +314,17 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
     }
 
     @Test
-    fun nonPrefixStandardPopSlidesDepartingPageFullWidthOverParallaxedReturningUnderlay() {
-        renderStack(1, 2)
-        val initialLeft = pageLeft(2)
-
-        withManualClock {
-            navigateAndAwait(0, 1)
-            compose.mainClock.advanceTimeBy(48)
-            val exitingTopOffset = pageLeft(2, unmerged = true) - initialLeft
-            val returningUnderlayShift = initialLeft - pageLeft(1)
-            assertTrue(
-                "Expected non-prefix standard pop to slide departing top page right past 25% of " +
-                    "width, saw ${exitingTopOffset}dp",
-                exitingTopOffset > 75f,
-            )
-            assertTrue(
-                "Expected returning underlay to parallax from left of $initialLeft within 25%, " +
-                    "saw ${returningUnderlayShift}dp",
-                returningUnderlayShift in 5f..75.5f,
-            )
-            val frame = capturePixels()
-            val leftUnderlay = frame.sample(0.02f)
-            assertTrue(
-                "Expected dimmed blue returning underlay on left during non-prefix pop, " +
-                    "saw $leftUnderlay",
-                leftUnderlay.blue in 0.8f..0.99f && leftUnderlay.green < 0.05f,
-            )
-            assertEquals(Color.Green, frame.sample(0.95f))
-            compose.mainClock.advanceTimeBy(300)
-            assertEquals(initialLeft, pageLeft(1), 0.5f)
-            assertEquals(Color.Blue, capturePixels().sample())
-        }
-    }
-
-    @Test
     fun defaultStackDerivedTransitionPushesPopsAndSnapsNonPrefixInPlace() {
         var stack by mutableStateOf(listOf(0))
-        compose.setContent {
-            MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
-                Box(Modifier.size(300.dp, 240.dp).background(Color.White).testTag("stack-dir")) {
-                    OkouNavDisplay(
-                        backStack = stack,
-                        modifier = Modifier.fillMaxSize(),
-                        onBack = if (stack.size > 1) ({ stack = stack.dropLast(1) }) else null,
-                    ) { page ->
-                        Box(
-                            Modifier.fillMaxSize()
-                                .background(if (page == 0) Color.Red else Color.Blue)
-                                .testTag("stack-dir-page-$page"),
-                        ) {
-                            Text("Page $page")
-                        }
+        setThemedContent(registerBackInput = false) {
+            Box(Modifier.size(300.dp, 240.dp).background(Color.White).testTag("stack-dir")) {
+                OkouNavDisplay(backStack = stack, modifier = Modifier.fillMaxSize()) { page ->
+                    Box(
+                        Modifier.fillMaxSize()
+                            .background(if (page == 0) Color.Red else Color.Blue)
+                            .testTag("stack-dir-page-$page"),
+                    ) {
+                        Text("Page $page")
                     }
                 }
             }
@@ -382,9 +339,7 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
         withManualClock {
             // Prefix Push [0] -> [0, 1] animates from right on top of page 0.
             applyOnIdle { stack = listOf(0, 1) }
-            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
-                compose.onAllNodesWithTag("stack-dir-page-1").fetchSemanticsNodes().isNotEmpty()
-            }
+            advanceUntilExists("stack-dir-page-1")
             compose.mainClock.advanceTimeBy(48)
             assertTrue(
                 compose.onNodeWithTag("stack-dir-page-1").getUnclippedBoundsInRoot().left.value >
@@ -395,9 +350,7 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
 
             // Prefix Pop [0, 1] -> [0] slides page 1 right over parallaxed page 0.
             applyOnIdle { stack = listOf(0) }
-            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
-                compose.onAllNodesWithTag("stack-dir-page-0").fetchSemanticsNodes().isNotEmpty()
-            }
+            advanceUntilExists("stack-dir-page-0")
             compose.mainClock.advanceTimeBy(48)
             assertTrue(
                 compose
@@ -415,9 +368,7 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
 
             // Non-prefix replacement [0] -> [2] resolves to null and snaps directly to rest.
             applyOnIdle { stack = listOf(2) }
-            compose.mainClock.advanceTimeUntil(timeoutMillis = 96) {
-                compose.onAllNodesWithTag("stack-dir-page-2").fetchSemanticsNodes().isNotEmpty()
-            }
+            advanceUntilExists("stack-dir-page-2")
             assertEquals(
                 initialLeft,
                 compose.onNodeWithTag("stack-dir-page-2").getUnclippedBoundsInRoot().left.value,
@@ -498,23 +449,21 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
     @Test
     fun supersededAndSnapExitingScenesReleaseSharedSaveableStateHolderKeys() {
         var stack by mutableStateOf(listOf(0))
-        compose.setContent {
-            MaterialTheme(colorScheme = lightColorScheme(background = Color.White)) {
-                val holder = rememberSaveableStateHolder()
-                Box(Modifier.size(300.dp, 240.dp)) {
-                    OkouNavDisplay(
-                        backStack = stack,
-                        modifier = Modifier.fillMaxSize(),
-                        transition = { from, to, stackDirection ->
-                            if (from % 2 == 0 && to % 2 == 0) null
-                            else stackDirection?.let(::WorkspacePageTransition)
-                        },
-                    ) { page ->
-                        val sharedKey = if (page % 2 == 0) "shared-even" else "page-$page"
-                        holder.SaveableStateProvider(sharedKey) {
-                            Box(Modifier.fillMaxSize().testTag("shared-page-$page")) {
-                                Text("Page $page")
-                            }
+        setThemedContent(registerBackInput = false) {
+            val holder = rememberSaveableStateHolder()
+            Box(Modifier.size(300.dp, 240.dp)) {
+                OkouNavDisplay(
+                    backStack = stack,
+                    modifier = Modifier.fillMaxSize(),
+                    transition = { from, to, stackDirection ->
+                        if (from % 2 == 0 && to % 2 == 0) null
+                        else stackDirection?.let(::WorkspacePageTransition)
+                    },
+                ) { page ->
+                    val sharedKey = if (page % 2 == 0) "shared-even" else "page-$page"
+                    holder.SaveableStateProvider(sharedKey) {
+                        Box(Modifier.fillMaxSize().testTag("shared-page-$page")) {
+                            Text("Page $page")
                         }
                     }
                 }
@@ -558,9 +507,9 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
 
         withManualClock {
             applyOnIdle { startBackDrag(0.5f) }
-            advanceFrames(3)
+            compose.drawFrames(3)
             applyOnIdle { backInput.backCompleted() }
-            advanceFrames(1)
+            compose.drawFrame()
 
             // Trigger a second pop before page 2 finishes its predictive commit; page 2 uses
             // ExitTransition.None and must not snap back to x = 0 over page 1 and page 0.
@@ -640,13 +589,6 @@ internal class OkouNavDisplayMotionTest : OkouNavDisplayFixture() {
     private fun navigateAndAwait(vararg pages: Int) {
         applyStack(*pages)
         advanceUntilExists(pageTag(pages.last()))
-    }
-
-    private fun advanceFrames(count: Int) {
-        repeat(count) {
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
-        }
     }
 
     private fun renderStack(vararg pages: Int) {

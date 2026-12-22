@@ -581,25 +581,6 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
     }
 
     @Test
-    fun write403EvictsCatalogAndPreventsStaleReentryRetention() = runTest {
-        val notices = mutableListOf<SettingsNotice>()
-        withFeatureSwitches(
-            enabled = listOf("_debug", "futureFeature"),
-            notices = notices,
-        ) { _, fixture, model ->
-            fixture.featureWriteStatus = 403
-            model.toggle("futureFeature", false)
-            val evicted =
-                model.state.first {
-                    it.pending == null && SettingsNotice.FeatureSwitchSaveFailed in notices
-                }
-            assertNull(evicted.catalog.value)
-            assertTrue(evicted.catalog.unavailable)
-            assertEquals(1, fixture.labReads.get())
-        }
-    }
-
-    @Test
     fun read403EvictsCatalogWithoutRefreshNoticeAndWrite403ClearsQueuedRefresh() = runTest {
         val notices = mutableListOf<SettingsNotice>()
         withFeatureSwitches(

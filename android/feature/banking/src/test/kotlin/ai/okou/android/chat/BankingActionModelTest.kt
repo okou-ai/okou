@@ -191,34 +191,6 @@ class BankingActionModelTest {
     }
 
     @Test
-    fun failedRevokeAndConnectReportWriteFailedAndRemainRetryable() {
-        bankingTest(granted()) {
-            api.mutationStatus = 502
-            revoke()
-            assertTrue(st().writeFailed)
-            assertEquals(api.status.grant, st().activeGrant)
-            assertEquals(1, count("POST"))
-            api.mutationStatus = 200
-            revoke()
-            assertNull(st().activeGrant)
-            assertFalse(st().writeFailed)
-            assertEquals(2, count("POST"))
-        }
-        bankingTest(bankingStatusFixture(connected = false)) {
-            api.mutationStatus = 503
-            model.startConnect(key)
-            awaitIdle()
-            assertTrue(st().writeFailed)
-            assertFalse(st().pendingConnection)
-            assertEquals(1, count("POST"))
-            api.mutationStatus = 200
-            val _ = consumeConnect()
-            awaitIdle()
-            assertEquals(2, count("POST"))
-        }
-    }
-
-    @Test
     fun featureDisabledIsLocalWhileAuthenticationLossRetiresSensitiveContent() {
         val errors = mutableListOf<ApiFailure>()
         bankingTest(onFail = { errors += it }) {
@@ -310,10 +282,15 @@ class BankingActionModelTest {
         val base = bankingStatusFixture(granted = true, repair = true)
         bankingTest(
             base.copy(
-                grant = base.grant!!.copy(accountIds = listOf(BANK_ACCOUNT, BANK_REPAIR_ACCOUNT)),
+                grant =
+                    base.grant!!.copy(
+                        accountIds = listOf(BANK_ACCOUNT, BANK_REPAIR_ACCOUNT),
+                        expiresAt = "not-an-iso-instant",
+                    ),
             ),
         ) {
             assertFalse(st().disabled)
+            assertFalse(st().grantExpired)
             assertEquals(setOf(BANK_ACCOUNT), st().activeGrantAccountIds)
             assertTrue(st().matches(bankingRequest))
             assertFalse(st().matches(bankingRequest.copy(reason = "Review tax records")))
@@ -477,8 +454,16 @@ class BankingActionModelTest {
             }
             awaitIdle()
             assertFailedWrite(Connect)
+            assertTrue(st().writeFailed)
+            assertFalse(st().pendingConnection)
+            assertEquals(1, count("POST"))
 
             api.beforeWrite = {}
+            api.mutationStatus = 200
+            val _ = consumeConnect()
+            awaitIdle()
+            assertEquals(2, count("POST"))
+
             api.status = bankingStatusFixture(connected = true)
             refresh { it.status?.connection != null }
             api.mutationStatus = 400
@@ -490,6 +475,13 @@ class BankingActionModelTest {
             api.mutationStatus = 502
             revoke()
             assertFailedWrite(Revoke)
+            assertTrue(st().writeFailed)
+            assertEquals(api.status.grant, st().activeGrant)
+
+            api.mutationStatus = 200
+            revoke()
+            assertNull(st().activeGrant)
+            assertFalse(st().writeFailed)
         }
 
     @Test

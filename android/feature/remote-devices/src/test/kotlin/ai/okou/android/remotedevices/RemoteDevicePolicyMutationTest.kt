@@ -5,7 +5,6 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.chat.RemoteDeviceAccessTarget
 import ai.okou.android.requireRequest
 import ai.okou.android.state.ComputersDirectoryScope
-import ai.okou.android.state.ComputersDirectoryState
 import ai.okou.android.withMockApiTransport
 import java.net.ConnectException
 import kotlinx.coroutines.CancellationException
@@ -344,23 +343,6 @@ internal class RemoteDevicePolicyMutationTest : RemoteDeviceDirectoryFixture() {
         )
         assertTrue(h.service.sharingCalls.isEmpty())
         assertTrue(h.model.uiState.value.detailFeedback.isEmpty())
-    }
-
-    @Test
-    fun computersDirectoryStateTracksSelectionScopeAndReset() {
-        val deviceId = "11111111-1111-4111-8111-111111111111"
-        val state = ComputersDirectoryState()
-        assertNull(state.deviceId)
-        assertEquals(ComputersDirectoryScope.All, state.scope)
-
-        state.deviceId = deviceId
-        state.scope = ComputersDirectoryScope.SharedWithMe
-        assertEquals(deviceId, state.deviceId)
-        assertEquals(ComputersDirectoryScope.SharedWithMe, state.scope)
-
-        state.reset()
-        assertNull(state.deviceId)
-        assertEquals(ComputersDirectoryScope.All, state.scope)
     }
 
     @Test

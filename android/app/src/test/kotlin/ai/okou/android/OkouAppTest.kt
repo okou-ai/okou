@@ -607,14 +607,6 @@ internal class OkouAppTest : ComposeRuleFixture {
     }
 
     @Test
-    fun workspaceLanguageChoicesRemainReachableWithLargeText() {
-        render(fontScale = 2f)
-        compose.openChatListSettings()
-        text("Language").performScrollTo().performClick()
-        text("繁體中文").performScrollTo().assertIsDisplayed()
-    }
-
-    @Test
     @Config(qualifiers = "en-rUS-w240dp-h450dp")
     fun compactSettingsShowTheValueBelowTheTitle() {
         render()

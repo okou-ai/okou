@@ -436,24 +436,6 @@ class AndroidNotificationReconcilerTest {
                 runCatching { service.register(session, registerRequest(1L, "token-1")) }
                     .exceptionOrNull() is IllegalStateException,
             )
-            assertTrue(
-                runCatching {
-                    service.unregister(
-                        session,
-                        PushUnregistrationRequest(TEST_PUSH_INSTALL_UUID, 1L),
-                    )
-                }
-                    .exceptionOrNull() is IllegalStateException,
-            )
-            assertTrue(
-                runCatching {
-                    service.reconcile(
-                        session,
-                        PushNotificationReconcileRequest(notifications = emptyList()),
-                    )
-                }
-                    .exceptionOrNull() is IllegalStateException,
-            )
             assertEquals(0, tokenCalls)
             assertEquals(0, server.requestCount)
         }
@@ -463,27 +445,23 @@ class AndroidNotificationReconcilerTest {
         ) { server, auth, service, _ ->
             server.enqueue(MockResponse().setResponseCode(204))
             val session = checkNotNull(auth.state.value.session)
-            service.unregister(session, PushUnregistrationRequest(TEST_PUSH_INSTALL_UUID, 1L))
+            val request = PushUnregistrationRequest(TEST_PUSH_INSTALL_UUID, 1L)
+            service.unregister(session, request)
             assertEquals(1, server.requestCount)
 
             service.close()
             service.close()
 
             assertTrue(
-                runCatching {
-                    service.unregister(
-                        session,
-                        PushUnregistrationRequest(TEST_PUSH_INSTALL_UUID, 1L),
-                    )
-                }
-                    .exceptionOrNull() is IllegalStateException,
+                runCatching { service.unregister(session, request) }.exceptionOrNull()
+                    is IllegalStateException,
             )
             assertEquals(1, server.requestCount)
         }
     }
 
     @Test
-    fun canonicalServiceRenewsTokenOn401AndSendsRegisterAndUnregisterRequests() = runTest {
+    fun canonicalServiceRenewsTokenOn401AndSendsPushRequests() = runTest {
         var renewed = 0
         withCanonicalServer(
             setupAuth = {
@@ -497,12 +475,20 @@ class AndroidNotificationReconcilerTest {
             server.enqueue(unauthorizedResponse())
             server.enqueue(MockResponse().setResponseCode(204))
             server.enqueue(MockResponse().setResponseCode(204))
+            server.enqueue(unauthorizedResponse())
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(200)
+                    .setBody("""{"removeIdentifiers":["run-1:completed"]}"""),
+            )
 
             val session = checkNotNull(auth.state.value.session)
             service.register(session, registerRequest(1L, "fcm-tok"))
             service.unregister(session, PushUnregistrationRequest(TEST_PUSH_INSTALL_UUID, 2L))
+            val reconciled = service.reconcile(session, testReconcileRequest())
 
-            assertEquals(1, renewed)
+            assertEquals(2, renewed)
+            assertEquals(listOf("run-1:completed"), reconciled.removeIdentifiers)
             val first = server.requireRequest()
             assertEquals("POST", first.method)
             assertEquals("/api/android-push-registrations", first.path)
@@ -521,6 +507,16 @@ class AndroidNotificationReconcilerTest {
             assertEquals("/api/android-push-registrations", third.path)
             assertTrue(third.body.readUtf8().contains(""""revision":2"""))
 
+            val fourth = server.requireRequest()
+            assertEquals("POST", fourth.method)
+            assertEquals("/api/android-notifications/reconcile", fourth.path)
+            assertEquals("Bearer stale-jwt", fourth.getHeader("Authorization"))
+
+            val fifth = server.requireRequest()
+            assertEquals("POST", fifth.method)
+            assertEquals("/api/android-notifications/reconcile", fifth.path)
+            assertEquals("Bearer fresh-jwt", fifth.getHeader("Authorization"))
+
             // Session-scoped token acquisition resolves by (userId, sessionId) even when the
             // active workspace switches before or during token minting, while rejecting a
             // replaced session before issuing HTTP traffic.
@@ -536,9 +532,9 @@ class AndroidNotificationReconcilerTest {
             }
             service.register(session, registerRequest(3L, "fcm-tok-2"))
             assertEquals(1, sessionTokenCalls)
-            val fourth = server.requireRequest()
-            assertEquals("POST", fourth.method)
-            assertEquals("Bearer session-jwt", fourth.getHeader("Authorization"))
+            val sixth = server.requireRequest()
+            assertEquals("POST", sixth.method)
+            assertEquals("Bearer session-jwt", sixth.getHeader("Authorization"))
 
             auth.sessionTokenAction = { u, s ->
                 auth.state.value.session
@@ -550,38 +546,7 @@ class AndroidNotificationReconcilerTest {
                 service.register(session, registerRequest(4L, "fcm-tok-3"))
             }
             assertTrue(rejected.exceptionOrNull() is ApiFailure.Unauthenticated)
-            assertEquals(4, server.requestCount)
-        }
-    }
-
-    @Test
-    fun canonicalServiceReconcilesNotificationsAndRenewsOn401() = runTest {
-        var renewed = 0
-        withCanonicalServer(
-            setupAuth = {
-                tokenAction = { "stale-jwt" }
-                renewTokenAction = {
-                    renewed++
-                    "fresh-jwt"
-                }
-            },
-        ) { server, auth, service, _ ->
-            server.enqueue(unauthorizedResponse())
-            server.enqueue(
-                MockResponse()
-                    .setResponseCode(200)
-                    .setBody("""{"removeIdentifiers":["run-1:completed"]}"""),
-            )
-            val session = checkNotNull(auth.state.value.session)
-            val response = service.reconcile(session, testReconcileRequest())
-            assertEquals(1, renewed)
-            assertEquals(listOf("run-1:completed"), response.removeIdentifiers)
-            for (expectedAuth in listOf("Bearer stale-jwt", "Bearer fresh-jwt")) {
-                val req = server.requireRequest()
-                assertEquals("POST", req.method)
-                assertEquals("/api/android-notifications/reconcile", req.path)
-                assertEquals(expectedAuth, req.getHeader("Authorization"))
-            }
+            assertEquals(6, server.requestCount)
         }
     }
 

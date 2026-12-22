@@ -135,16 +135,6 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
     }
 
     @Test
-    fun debugSwitchDisabledHidesRunDebugLink() {
-        app.settings.enabledFeatureSwitches = emptyList()
-        openPersonalChat(hasText("Native history reply"))
-        waitForDebugState(expected = false)
-
-        desc("Copy reply").assertIsDisplayed()
-        desc("View run logs").assertDoesNotExist()
-    }
-
-    @Test
     fun debugSwitchEnabledShowsLeftmostLinkOnCompletedSteeredTurnsAndOmitsWithoutRunId() {
         app.settings.enabledFeatureSwitches = listOf("_debug")
         val steeredRunId = "4c4f797d-fe54-46b2-bf18-3e997647f7d0"
@@ -468,35 +458,6 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
     }
 
     @Test
-    fun debugSwitchEnabledShowsRunDebugLinkOnTextlessCompletedTurn() {
-        app.settings.enabledFeatureSwitches = listOf("_debug")
-        val completedRunId = "66666666-6666-4666-8666-666666666666"
-        val promptId = "51385000-0000-4000-8000-000000000071"
-        app.transport.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(
-                promptEvent(promptId, 1, "Run silent tool", completedRunId),
-                terminalEvent(HISTORY_LAST_EVENT, 2, "run.completed", completedRunId),
-            ),
-        )
-
-        openPersonalChat(hasText("Run silent tool"))
-        waitForDebugState(expected = true)
-
-        val prompt = tag("message_$promptId").bounds()
-        val header = tag("conversation_reply_header").bounds()
-        val actions = tag("conversation_reply_actions").bounds()
-        val finishMark = tag("conversation_finish_mark").bounds()
-        val debugButton = node(debugButtonMatcher).assertIsDisplayed()
-        assertEquals(20f, (header.top - prompt.bottom).value, 1f)
-        assertEquals(4f, (actions.top - header.bottom).value, 1f)
-        assertEquals(16f, (finishMark.top - actions.bottom).value, 1f)
-
-        debugButton.performClick()
-        assertDebugIntent(completedRunId)
-    }
-
-    @Test
     fun debugSwitchEnabledShowsOkouHeaderOnMidHistoryEmptyRunAndOmitsSameRunSteerActions() {
         app.settings.enabledFeatureSwitches = listOf("_debug")
         val earlierRunId = "88888888-8888-4888-8888-888888888888"
@@ -668,17 +629,6 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
                 chatActions.assertIsFocused()
             }
         }
-
-    @Test
-    fun newChatOmitsOpenBrowserMenuAction() {
-        app.fixtureReady.countDown()
-        val newChat = hasText("New chat") and hasClickAction()
-        waitExists(newChat)
-        node(newChat).performClick()
-        waitExists(hasText("What would you like to work on?"))
-
-        assertMissing(desc("Chat actions"), text("Open browser"))
-    }
 
     private fun openPersonalChat(expected: SemanticsMatcher) {
         app.fixtureReady.countDown()

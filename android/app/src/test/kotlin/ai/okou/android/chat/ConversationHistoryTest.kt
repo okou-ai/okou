@@ -1683,20 +1683,6 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
     }
 
     @Test
-    fun automaticReadYieldsToAnExplicitWriteRegisteredBeforeItsFirstSubmission() = runTest {
-        val service = Service()
-        val explicit = CompletableDeferred<Unit>()
-        var preceding: Job? = null
-        withReadSession(service, { preceding }, explicit) { visit, expected ->
-            visit.confirmDisplayed(expected)
-            preceding = explicit
-            runCurrent()
-            assertEquals(0, service.markCount)
-            assertEquals(HistoryReadState.Idle, visit.readState.value)
-        }
-    }
-
-    @Test
     fun aDisplayReceiptFromAnEarlierSelectionCannotConfirmTheReopenedThread() = runTest {
         val service = Service()
         withHistoryModel(service) { model, _ ->

@@ -157,7 +157,6 @@ internal class ArtifactPdfViewerTest {
         launcher: ((PdfExternalLink) -> Boolean)? = null,
         authenticatedWebOpener: AuthenticatedWebOpener? = null,
         dark: (() -> Boolean)? = null,
-        visible: () -> Boolean = { true },
         chrome: @Composable () -> ViewerPageChrome = { ViewerPageChrome() },
     ): FakePdfDocumentHandle {
         val (file, handle) = pdfHandle(name, content, pages)
@@ -168,7 +167,6 @@ internal class ArtifactPdfViewerTest {
             launcher = launcher,
             authenticatedWebOpener = authenticatedWebOpener,
             dark = dark,
-            visible = visible,
             chrome = chrome,
         )
         waitForSurface()
@@ -217,16 +215,6 @@ internal class ArtifactPdfViewerTest {
 
     private fun clickExternalLink(listener: PdfView.LinkClickListener, uri: String) =
         assertTrue(compose.runOnIdle { listener.onLinkClicked(ExternalLink(Uri.parse(uri))) })
-
-    @Test
-    fun rendersReadyPdfAndClosesDocumentOnDispose() {
-        val visible = mutableStateOf(true)
-        val handle = openReadyPdf("sample.pdf", visible = { visible.value })
-        assertFalse(handle.closed.get())
-        compose.runOnIdle { visible.value = false }
-        compose.waitForIdle()
-        assertTrue("Expected PdfDocument.close() on dispose", handle.closed.get())
-    }
 
     @Test
     fun passwordProtectedPdfShowsInlineWrongPasswordErrorThenUnlocks() {
@@ -291,19 +279,6 @@ internal class ArtifactPdfViewerTest {
         )
         waitForText("Password-protected PDFs aren’t supported on this device")
         assertNoText("Password required", "Unlock", "Retry")
-    }
-
-    @Test
-    fun corruptPdfShowsOpenFailedWithoutRetryButton() {
-        val file = temporary.tempPdf("corrupt.pdf", "not-a-pdf")
-        showPdf(
-            { localSource(file) },
-            "Corrupt PDF",
-            opener = { _, _ -> throw IOException("Corrupt PDF") },
-            attachDisplay = false,
-        )
-        waitForText("Couldn’t open PDF")
-        assertNoText("Retry")
     }
 
     @Test
@@ -414,6 +389,7 @@ internal class ArtifactPdfViewerTest {
         val (file, handle) = pdfHandle("predictive.pdf")
         val openCalls = AtomicInteger(0)
         val interactive = mutableStateOf(false)
+        val visible = mutableStateOf(true)
         showPdf(
             { localSource(file) },
             "Predictive Back PDF",
@@ -422,6 +398,7 @@ internal class ArtifactPdfViewerTest {
                 handle.document
             },
             interactive = { interactive.value },
+            visible = { visible.value },
         )
 
         compose.waitForIdle()
@@ -437,6 +414,10 @@ internal class ArtifactPdfViewerTest {
         compose.waitForIdle()
         compose.onNodeWithTag("artifact_pdf_surface").assertIsDisplayed()
         assertFalse(handle.closed.get())
+
+        compose.runOnIdle { visible.value = false }
+        compose.waitForIdle()
+        assertTrue("Expected PdfDocument.close() on dispose", handle.closed.get())
     }
 
     @Test
@@ -528,6 +509,7 @@ internal class ArtifactPdfViewerTest {
             preview.value = pdfPreview(item, cachedFile, "k-1")
         }
         waitForText("Couldn’t open PDF")
+        assertNoText("Retry")
 
         failOpen = false
         compose.runOnIdle { preview.value = pdfPreview(item, cachedFile, "k-1") }

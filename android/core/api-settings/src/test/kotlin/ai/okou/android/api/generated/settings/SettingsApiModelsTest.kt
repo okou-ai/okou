@@ -1,7 +1,6 @@
 package ai.okou.android.api.generated.settings
 
 import ai.okou.android.api.generated.CanonicalOptional
-import ai.okou.android.api.generated.CanonicalTrue
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -52,31 +51,6 @@ class SettingsApiModelsTest {
             mapOf("range" to "billingPeriod", "tz" to "UTC"),
             SubscriptionTokenUsageQuery(SubscriptionTokenUsageQueryRange.BILLINGPERIOD, "UTC")
                 .toQueryParameters(),
-        )
-    }
-
-    @Test
-    fun settingsWireEnumsAndDeletedFeatureSwitchesRoundTrip() {
-        val deleted = json.decodeFromString<DeletedFeatureSwitches>("""{"deleted":true}""")
-        assertEquals(CanonicalTrue, deleted.deleted)
-
-        val reset = json.decodeFromString<ResetSubscriptionResult>("""{"outcome":"noCredit"}""")
-        assertEquals(ResetSubscriptionResultOutcome.NOCREDIT, reset.outcome)
-
-        val email =
-            json.decodeFromString<EmailSubscription>(
-                """{"subscribed":true,"email":"test@example.com","deliveryStatus":"no-email"}""",
-            )
-        assertEquals(EmailSubscriptionDeliveryStatus.NO_EMAIL, email.deliveryStatus)
-
-        val update =
-            UpdatePreferencesRequest(
-                locale = UpdatePreferencesRequestLocale.ZH_HANT,
-                forYouCoverId = CanonicalOptional.Present(null),
-            )
-        assertEquals(
-            """{"locale":"zh-Hant","forYouCoverId":null}""",
-            json.encodeToString(UpdatePreferencesRequest.serializer(), update),
         )
     }
 

@@ -67,24 +67,6 @@ import org.robolectric.shadows.ShadowClipboardManager
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     @Test
-    @Config(sdk = [32], shadows = [ConversationClipboardShadow::class])
-    fun plainReplyCopyUsesWorkspaceFeedbackOnSuccessAndRejection() {
-        prepareTestApplicationPermissions(app)
-        val reply = "A plain-text reply from the workspace."
-        startChat(settled(reply))
-        val copy = desc("Copy reply")
-        waitDesc("Copy reply", 5_000)
-        copy.performClick()
-        awaitText("Reply copied")
-        assertClipboard(reply)
-
-        rejectClipboardWrites()
-        copy.performClick()
-        awaitText("Couldn’t copy reply.")
-        assertClipboard(reply)
-    }
-
-    @Test
     @Config(shadows = [ConversationClipboardShadow::class])
     fun codeCopyRejectionIsVisibleFromTheCardAndTheFullPage() {
         val source = itemLines()

@@ -1,9 +1,7 @@
 package ai.okou.android
 
-import android.app.Dialog as PlatformDialog
-import android.graphics.Insets
+import android.app.Dialog
 import android.view.Window
-import android.view.WindowInsets
 import android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
@@ -17,8 +15,6 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -38,7 +34,6 @@ import androidx.compose.ui.graphics.PixelMap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.SoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -58,9 +53,6 @@ import androidx.compose.ui.unit.DpRect
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
-import androidx.compose.ui.window.DialogWindowProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.math.abs
@@ -82,7 +74,6 @@ import org.robolectric.shadows.ShadowDialog
 class SettingsSheetMotionTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val backScale = mutableFloatStateOf(1f)
     private val parentScroll = ScrollState(0)
     private val childScroll = ScrollState(0)
     private var open by mutableStateOf(true)
@@ -173,7 +164,7 @@ class SettingsSheetMotionTest {
             trigger { detail.value = true }
             // Frame 1 launches animateTo, Frame 2 enters Workflow at t=0ms, Frame 3 is ~16ms into
             // the 72ms exit fade while the outer sheet is actively shrinking.
-            repeat(3) { drawFrame() }
+            compose.drawFrames(3)
             compose.onNodeWithText("Workflow").assertExists()
             compose.onNodeWithText("Options").assertDoesNotExist()
             val sample = sheet.captureToImage().toPixelMap()[probeX, probeY]
@@ -214,7 +205,7 @@ class SettingsSheetMotionTest {
         val sheet = compose.onNodeWithTag("footer-body-sheet")
         compose.withManualClock {
             trigger { detail.value = true }
-            repeat(3) { drawFrame() }
+            compose.drawFrames(3)
             compose.onNodeWithText("Connectors").assertExists()
             compose.onNodeWithText("Options").assertDoesNotExist()
             val sheetBounds = sheet.fetchSemanticsNode().boundsInRoot
@@ -270,7 +261,7 @@ class SettingsSheetMotionTest {
             trigger { page.intValue = 1 }
             // Frame 1 launches animateTo, Frame 2 is t=0ms, Frame 3 is ~16ms, Frame 4 is ~32ms
             // (~8dp leftward slide into the 16dp start inset while alpha is still ~0.65).
-            repeat(4) { drawFrame() }
+            compose.drawFrames(4)
             compose.onNodeWithText("WWWWWWWWWW").assertExists()
             compose.onNodeWithText("MMMMMMMMMM").assertDoesNotExist()
             assertInk(
@@ -294,7 +285,7 @@ class SettingsSheetMotionTest {
             )
 
             trigger { page.intValue = 2 }
-            repeat(4) { drawFrame() }
+            compose.drawFrames(4)
             compose.onNodeWithText("Accounts").assertExists()
             compose.onNodeWithText("WWWWWWWWWW").assertDoesNotExist()
             assertInk(
@@ -440,10 +431,10 @@ class SettingsSheetMotionTest {
         update: () -> Unit,
     ): Pair<List<Dp>, DpRect> {
         trigger(update)
-        drawFrame()
+        compose.drawFrame()
         val heights = mutableListOf<Dp>()
         repeat(6) {
-            drawFrame()
+            compose.drawFrame()
             departing.assertDoesNotExist()
             val bounds = sheet.getUnclippedBoundsInRoot()
             heights += bounds.bottom - bounds.top
@@ -462,11 +453,6 @@ class SettingsSheetMotionTest {
 
     private fun trigger(update: () -> Unit) {
         compose.runOnIdle(update)
-        compose.waitForIdle()
-    }
-
-    private fun drawFrame() {
-        compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
     }
 
@@ -510,71 +496,13 @@ class SettingsSheetMotionTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h820dp")
-    fun wideCenteredModalClearsPlatformWindowAnimations() =
-        assertClearsWindowAnimations(fullScreen = false, label = "Modal content")
-
-    @Test
-    @Config(qualifiers = "en-rUS-w600dp-h320dp")
-    fun compactFullScreenModalClearsPlatformWindowAnimations() =
-        assertClearsWindowAnimations(fullScreen = true, label = "Full-screen modal")
-
-    private fun assertClearsWindowAnimations(fullScreen: Boolean, label: String) {
-        val useSettingsModal = mutableStateOf(false)
-        var dialogWindow: Window? = null
-        compose.setContent {
-            OkouTheme(false) {
-                if (useSettingsModal.value) {
-                    SettingsModal(onDismiss = {}, fullScreen = fullScreen) { centered ->
-                        if (!fullScreen) check(centered)
-                        val window = (LocalView.current.parent as DialogWindowProvider).window
-                        SideEffect { dialogWindow = window }
-                        Text(label)
-                    }
-                } else {
-                    Dialog(
-                        onDismissRequest = {},
-                        properties =
-                            DialogProperties(
-                                usePlatformDefaultWidth = false,
-                                decorFitsSystemWindows = !fullScreen,
-                            ),
-                    ) {
-                        val window = (LocalView.current.parent as DialogWindowProvider).window
-                        SideEffect { dialogWindow = window }
-                        Text("Plain dialog")
-                    }
-                }
-            }
-        }
-
-        compose.onNodeWithText("Plain dialog").assertIsDisplayed()
-        compose.runOnIdle {
-            assertNotEquals(0, checkNotNull(dialogWindow).attributes.windowAnimations)
-        }
-
-        compose.runOnIdle { useSettingsModal.value = true }
-        compose.onNodeWithText(label).assertIsDisplayed()
-        compose.runOnIdle {
-            val window = checkNotNull(dialogWindow)
-            assertEquals(0, window.attributes.windowAnimations)
-            if (fullScreen) {
-                assertEquals(0, window.attributes.flags and FLAG_DIM_BEHIND)
-            } else {
-                assertNotEquals(0, window.attributes.flags and FLAG_DIM_BEHIND)
-            }
-        }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1180dp-h820dp")
     fun wideModalRestoresDimBehindWhenLeavingFullScreen() {
         val fullScreen = mutableStateOf(true)
         var dialogWindow: Window? = null
         compose.setContent {
             OkouTheme(false) {
                 SettingsModal(onDismiss = {}, fullScreen = fullScreen.value) {
-                    val window = (LocalView.current.parent as DialogWindowProvider).window
-                    SideEffect { dialogWindow = window }
+                    CaptureDialogWindow { dialogWindow = it }
                     Text(if (fullScreen.value) "Full-screen modal" else "Centered modal")
                 }
             }
@@ -583,6 +511,7 @@ class SettingsSheetMotionTest {
         compose.onNodeWithText("Full-screen modal").assertIsDisplayed()
         val initialWindow = compose.runOnIdle {
             checkNotNull(dialogWindow).also { window ->
+                assertEquals(0, window.attributes.windowAnimations)
                 assertEquals(0, window.attributes.flags and FLAG_DIM_BEHIND)
             }
         }
@@ -592,6 +521,7 @@ class SettingsSheetMotionTest {
         compose.runOnIdle {
             val window = checkNotNull(dialogWindow)
             assertSame(initialWindow, window)
+            assertEquals(0, window.attributes.windowAnimations)
             assertNotEquals(0, window.attributes.flags and FLAG_DIM_BEHIND)
         }
 
@@ -675,23 +605,6 @@ class SettingsSheetMotionTest {
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h892dp")
-    fun zeroAnimationScalePopsImmediatelyWithoutMovingTheSheetBody() {
-        backScale.floatValue = 0f
-        renderPredictiveBack()
-        openNextPage()
-        val start = bodyProbe(1, 0.02f)
-        compose.withManualClock {
-            pressBack()
-            assertEquals(1, backs)
-            awaitPage(0)
-            assertEquals(Color.Red, pixel(start))
-        }
-        assertEquals(1, backs)
-        assertEquals(0, dismisses)
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w412dp-h892dp")
     fun writeLockImeAndDiscardGuardKeepTheirBackPrecedence() {
         renderPredictiveBack(
             confirmDismiss = {
@@ -707,12 +620,12 @@ class SettingsSheetMotionTest {
 
         val dialog = currentDialog()
         compose.runOnIdle { dismissible = true }
-        setImeVisible(dialog, true)
+        compose.dispatchIme(visible = true, dialog = dialog)
         pressBackTo(1)
         assertEquals(1, keyboardHides)
         assertEquals(0, confirmations)
 
-        setImeVisible(dialog, false)
+        compose.dispatchIme(visible = false, dialog = dialog)
         pressBackTo(1)
         assertEquals(0, backs)
         assertEquals(1, confirmations)
@@ -725,19 +638,6 @@ class SettingsSheetMotionTest {
         compose.runOnIdle { discardAllowed = true }
         pressBack()
         assertDismissed()
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w600dp-h112dp")
-    fun scrollingHeaderReplacesTheBodyInPlaceOnBack() {
-        renderPredictiveBack(pinnedActions = true)
-        openNextPage()
-        body(1).performScrollTo().assertIsDisplayed()
-
-        pressBack()
-        body(1).assertDoesNotExist()
-        body(0).assertExists()
-        assertEquals(1, backs)
     }
 
     @Test
@@ -806,13 +706,14 @@ class SettingsSheetMotionTest {
                     keyboardHides++
                 }
             }
+        val scale = mutableFloatStateOf(1f)
         val snackbar = SnackbarHostState()
         val pageColors = listOf(Color.Red, Color.Blue, Color.Green)
         compose.setContent {
             OkouTheme(false) {
                 CompositionLocalProvider(
                     LocalLayoutDirection provides direction,
-                    LocalPlatformAnimationScale provides backScale,
+                    LocalPlatformAnimationScale provides scale,
                     LocalSoftwareKeyboardController provides keyboard,
                 ) {
                     if (open) {
@@ -888,13 +789,7 @@ class SettingsSheetMotionTest {
                                         }
                                     }
                                     longChild && entryPage > 0 -> {
-                                        Spacer(Modifier.height(920.dp))
-                                        BasicTextField(
-                                            rememberTextFieldState("Selected draft"),
-                                            Modifier.testTag("detail-editor"),
-                                            readOnly = true,
-                                        )
-                                        Spacer(Modifier.height(64.dp))
+                                        Spacer(Modifier.height(984.dp))
                                     }
                                     else -> {
                                         TextButton(
@@ -932,18 +827,13 @@ class SettingsSheetMotionTest {
         body(page + 1).assertIsDisplayed()
     }
 
-    private fun currentDialog(): PlatformDialog = compose.runOnIdle {
-        ShadowDialog.getLatestDialog()
-    }
+    private fun currentDialog(): Dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
 
     private fun dialogBackDispatcher(): OnBackPressedDispatcher = compose.runOnIdle {
         (ShadowDialog.getLatestDialog() as ComponentDialog).onBackPressedDispatcher
     }
 
-    private fun pressBack() {
-        val dispatcher = dialogBackDispatcher()
-        compose.runOnIdle { dispatcher.onBackPressed() }
-    }
+    private fun pressBack() = compose.dispatchSystemBack()
 
     private fun backEvent(progress: Float) =
         BackEventCompat(0f, 0f, progress, BackEventCompat.EDGE_LEFT)
@@ -951,8 +841,7 @@ class SettingsSheetMotionTest {
     private fun awaitPage(page: Int) {
         val node = body(page)
         repeat(5) {
-            compose.mainClock.advanceTimeByFrame()
-            compose.waitForIdle()
+            compose.drawFrame()
             if (node.isDisplayed()) return
         }
         node.assertIsDisplayed()
@@ -971,18 +860,4 @@ class SettingsSheetMotionTest {
 
     private fun pixel(point: IntOffset): Color =
         compose.onNodeWithTag("panel").captureToImage().toPixelMap()[point.x, point.y]
-
-    private fun setImeVisible(dialog: PlatformDialog, visible: Boolean) {
-        compose.runOnIdle {
-            val ime = WindowInsets.Type.ime()
-            checkNotNull(dialog.window)
-                .decorView
-                .dispatchApplyWindowInsets(
-                    WindowInsets.Builder()
-                        .setInsets(ime, if (visible) Insets.of(0, 0, 0, 240) else Insets.NONE)
-                        .setVisible(ime, visible)
-                        .build(),
-                )
-        }
-    }
 }

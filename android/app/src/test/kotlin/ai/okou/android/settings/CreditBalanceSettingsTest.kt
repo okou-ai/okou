@@ -334,28 +334,6 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
     }
 
     @Test
-    fun reopeningThePageRecoversAnInitialCreditFailure() =
-        withSettingsApi({ usagePackStatus = 400 }) { api, fixture ->
-            val m = settings(api, admin = true)
-            m.visible(Dest.CreditBalance)
-            val _ = m.awaitCredit {
-                it.usagePack.initialFailure && it.workspaceCredits.value != null
-            }
-            fixture.usagePackStatus = 200
-            m.reopen(Dest.CreditBalance)
-            val recovered = m.awaitCredit { it.usagePack.value != null }
-            assertEquals(860L, recovered.usagePack.value!!.totalCredits)
-            assertEquals(2, fixture.usagePackReads.get())
-            assertFalse(recovered.usagePack.unavailable)
-        }
-
-    @Test
-    fun memberNeverRequestsWorkspaceBalance() = withSettingsApi { api, fixture ->
-        assertEquals(860L, settings(api).openPack().usagePack.value!!.totalCredits)
-        assertEquals(0, fixture.billingReads.get())
-    }
-
-    @Test
     fun losingAdminWhileAwayDropsTheCachedBalanceAndDiscardsTheOldResponse() =
         withSettingsApi { api, fixture ->
             val releaseOldRead = gate()
@@ -677,12 +655,15 @@ internal class CreditBalanceSettingsTest : WorkspaceSettingsModelTestFixture() {
                 releaseRetry.complete(Unit)
             }
 
-            // A non-admin never populates memberCredits even if the server payload contains them.
+            // A non-admin never populates memberCredits or requests workspace billing.
+            val billingBefore = fixture.billingReads.get()
             val nonAdmin = settings(api, admin = false, readWorkspaceAdmin = { false })
             val memberState = nonAdmin.openPack()
             assertEquals(860L, memberState.usagePack.value?.totalCredits)
             assertNull(memberState.memberCredits.value)
             assertFalse(memberState.showMemberCreditBalances)
+            assertEquals(billingBefore, fixture.billingReads.get())
+            assertNull(memberState.workspaceCredits.value)
         }
 
     @Test

@@ -152,22 +152,6 @@ class BuiltInToolsSettingsTest {
         }
 
     @Test
-    fun billingFailureStillAllowsUnrestrictedImageChoices() =
-        toolsTest(open = false) {
-            fixture.paidModelsOverride = { throw httpError(403) }
-            showAndRun()
-            assertNull(ui.paidImageModelsAvailable)
-            assertTrue(ui.imagePlanUnavailable)
-            chooseAndRun(otherImage)
-            assertTrue(fixture.imageWrites.isEmpty())
-
-            val unrestricted = "bytedance-seed/seedream-5-5"
-            chooseAndRun(unrestricted)
-            assertEquals(listOf(unrestricted), fixture.imageWrites)
-            assertEquals(unrestricted, ui.confirmedImage)
-        }
-
-    @Test
     fun rejectedImageChoiceRollsBackAndCanBeRetried() = toolsTest {
         fixture.failImage = true
         settings.chooseImage(otherImage)
@@ -425,49 +409,44 @@ class BuiltInToolsSettingsTest {
     private fun toolsTest(
         open: Boolean = true,
         catalogClock: TimeSource = TimeSource.Monotonic,
-        block: ToolsEnv.() -> Unit,
+        withCache: Boolean = false,
+        block: suspend ToolsEnv.() -> Unit,
     ) = runTest {
-        val fixture = ToolFixture()
-        val notices = mutableListOf<SettingsNotice>()
-        val sessionFailures = mutableListOf<Exception>()
-        val settings =
-            BuiltInToolsSettings(
-                backgroundScope,
-                fixture,
-                testIdentity,
-                cache = null,
-                authorized = { true },
-                onSessionFailure = { sessionFailures += it },
-                nowMillis = System::currentTimeMillis,
-                catalogClock = catalogClock,
-                notice = { notices += it },
-            )
-        val env = ToolsEnv(this, fixture, settings, notices, sessionFailures)
-        if (open) env.showAndRun()
-        env.block()
-    }
-
-    @Test
-    fun read403EvictsToolAndImagePreferencesFromMemoryAndDiskCache() = runTest {
-        val dir = Files.createTempDirectory("built-in-tools-read-403").toFile()
+        val dir =
+            if (withCache) Files.createTempDirectory("built-in-tools-cache").toFile() else null
         try {
-            val cache =
+            val cache = dir?.let {
                 WorkspaceSettingsCache.create(backgroundScope) {
-                    dir.resolve("settings.preferences_pb")
+                    it.resolve("settings.preferences_pb")
                 }
-            val service = ToolFixture().apply { disabledToolsOverride = { setOf(webSearchTool) } }
+            }
+            val fixture = ToolFixture()
+            val notices = mutableListOf<SettingsNotice>()
+            val sessionFailures = mutableListOf<Exception>()
             val settings =
                 BuiltInToolsSettings(
                     backgroundScope,
-                    service,
+                    fixture,
                     testIdentity,
-                    cache,
+                    cache = cache,
                     authorized = { true },
-                    onSessionFailure = {},
-                    catalogClock = TimeSource.Monotonic,
-                    notice = {},
+                    onSessionFailure = { sessionFailures += it },
+                    nowMillis = System::currentTimeMillis,
+                    catalogClock = catalogClock,
+                    notice = { notices += it },
                 )
+            val env = ToolsEnv(this, fixture, settings, cache, notices, sessionFailures)
+            if (open) env.showAndRun()
+            env.block()
+        } finally {
+            dir?.deleteRecursively()
+        }
+    }
 
+    @Test
+    fun read403EvictsToolAndImagePreferencesFromMemoryAndDiskCache() =
+        toolsTest(open = false, withCache = true) {
+            fixture.disabledToolsOverride = { setOf(webSearchTool) }
             settings.show()
             val _ =
                 settings.state.first {
@@ -476,20 +455,14 @@ class BuiltInToolsSettingsTest {
                         it.paidImageModelsAvailable != null
                 }
             runCurrent()
-            assertEquals(setOf(webSearchTool), settings.state.value.disabled)
-            assertEquals(initialImage, settings.state.value.confirmedImage)
-            assertEquals(true, settings.state.value.paidImageModelsAvailable)
-            assertEquals(
-                setOf(webSearchTool),
-                cache.load(testIdentity, "built-in-tools-disabled", disabledSerializer)?.value,
-            )
-            assertEquals(
-                initialImage,
-                cache.load(testIdentity, "image-generation-model", String.serializer())?.value,
-            )
+            assertEquals(setOf(webSearchTool), ui.disabled)
+            assertEquals(initialImage, ui.confirmedImage)
+            assertEquals(true, ui.paidImageModelsAvailable)
+            assertEquals(setOf(webSearchTool), cachedDisabled()?.value)
+            assertEquals(initialImage, cachedImage()?.value)
 
-            service.disabledToolsOverride = { throw ApiFailure.Http(403, null, null, null) }
-            service.imageModelOverride = { throw ApiFailure.Http(403, null, null, null) }
+            fixture.disabledToolsOverride = { throw httpError(403) }
+            fixture.imageModelOverride = { throw httpError(403) }
             settings.refresh()
             val evicted = settings.state.first { it.preferencesUnavailable && it.imageUnavailable }
             runCurrent()
@@ -498,12 +471,9 @@ class BuiltInToolsSettingsTest {
             assertTrue(evicted.preferencesUnavailable)
             assertNull(evicted.confirmedImage)
             assertTrue(evicted.imageUnavailable)
-            assertNull(cache.load(testIdentity, "built-in-tools-disabled", disabledSerializer))
-            assertNull(cache.load(testIdentity, "image-generation-model", String.serializer()))
-        } finally {
-            dir.deleteRecursively()
+            assertNull(cachedDisabled())
+            assertNull(cachedImage())
         }
-    }
 
     @Test
     fun readImagePlan403ClearsPaidFlagWhileKeepingUnrestrictedPreferencesUsable() =
@@ -513,7 +483,7 @@ class BuiltInToolsSettingsTest {
             assertEquals(true, ui.paidImageModelsAvailable)
             assertFalse(ui.imagePlanUnavailable)
 
-            fixture.paidModelsOverride = { throw ApiFailure.Http(403, null, null, null) }
+            fixture.paidModelsOverride = { throw httpError(403) }
             refreshAndRun()
 
             assertNull(ui.paidImageModelsAvailable)
@@ -521,30 +491,19 @@ class BuiltInToolsSettingsTest {
             assertEquals(setOf(webSearchTool), ui.disabled)
             assertEquals(initialImage, ui.confirmedImage)
             assertFalse(ui.imageUnavailable)
+
+            chooseAndRun(otherImage)
+            assertTrue(fixture.imageWrites.isEmpty())
+            val unrestricted = "bytedance-seed/seedream-5-5"
+            chooseAndRun(unrestricted)
+            assertEquals(listOf(unrestricted), fixture.imageWrites)
+            assertEquals(unrestricted, ui.confirmedImage)
         }
 
     @Test
-    fun write403EvictsToolAndImagePreferencesFromMemoryAndDiskCache() = runTest {
-        val dir = Files.createTempDirectory("built-in-tools-write-403").toFile()
-        try {
-            val cache =
-                WorkspaceSettingsCache.create(backgroundScope) {
-                    dir.resolve("settings.preferences_pb")
-                }
-            val notices = mutableListOf<SettingsNotice>()
-            val service = ToolFixture().apply { disabledToolsOverride = { setOf(webSearchTool) } }
-            val settings =
-                BuiltInToolsSettings(
-                    backgroundScope,
-                    service,
-                    testIdentity,
-                    cache,
-                    authorized = { true },
-                    onSessionFailure = {},
-                    catalogClock = TimeSource.Monotonic,
-                    notice = { notices += it },
-                )
-
+    fun write403EvictsToolAndImagePreferencesFromMemoryAndDiskCache() =
+        toolsTest(open = false, withCache = true) {
+            fixture.disabledToolsOverride = { setOf(webSearchTool) }
             settings.show()
             val _ =
                 settings.state.first {
@@ -553,43 +512,47 @@ class BuiltInToolsSettingsTest {
                         it.paidImageModelsAvailable != null
                 }
             runCurrent()
-            assertEquals(true, settings.state.value.enabled(imageGenerationTool))
+            assertEquals(true, ui.enabled(imageGenerationTool))
 
-            service.setEnabledOverride = { _, _ -> throw ApiFailure.Http(403, null, null, null) }
-            service.selectImageOverride = { _ -> throw ApiFailure.Http(403, null, null, null) }
+            fixture.setEnabledOverride = { _, _ -> throw httpError(403) }
+            fixture.selectImageOverride = { _ -> throw httpError(403) }
 
             settings.chooseImage(otherImage)
             val _ = settings.state.first { it.imageUnavailable && it.pendingImage == null }
             runCurrent()
-            assertNull(settings.state.value.confirmedImage)
-            assertNull(settings.state.value.pendingImage)
-            assertTrue(settings.state.value.imageUnavailable)
-            assertNull(cache.load(testIdentity, "image-generation-model", String.serializer()))
+            assertNull(ui.confirmedImage)
+            assertNull(ui.pendingImage)
+            assertTrue(ui.imageUnavailable)
+            assertNull(cachedImage())
             assertEquals(listOf(SettingsNotice.ImageModelSaveFailed), notices)
 
             settings.toggle(webSearchTool, true)
             val _ = settings.state.first { it.preferencesUnavailable && it.savingTools.isEmpty() }
             runCurrent()
-            assertNull(settings.state.value.disabled)
-            assertTrue(settings.state.value.savingTools.isEmpty())
-            assertTrue(settings.state.value.preferencesUnavailable)
-            assertNull(cache.load(testIdentity, "built-in-tools-disabled", disabledSerializer))
+            assertNull(ui.disabled)
+            assertTrue(ui.savingTools.isEmpty())
+            assertTrue(ui.preferencesUnavailable)
+            assertNull(cachedDisabled())
             assertEquals(
                 listOf(SettingsNotice.ImageModelSaveFailed, SettingsNotice.ToolSaveFailed),
                 notices,
             )
-        } finally {
-            dir.deleteRecursively()
         }
-    }
 
     private inner class ToolsEnv(
         val scope: TestScope,
         val fixture: ToolFixture,
         val settings: BuiltInToolsSettings,
+        private val cache: WorkspaceSettingsCache?,
         val notices: List<SettingsNotice>,
         val sessionFailures: List<Exception>,
     ) {
+        suspend fun cachedDisabled() =
+            checkNotNull(cache).load(testIdentity, "built-in-tools-disabled", disabledSerializer)
+
+        suspend fun cachedImage() =
+            checkNotNull(cache).load(testIdentity, "image-generation-model", String.serializer())
+
         val ui
             get() = settings.state.value
 

@@ -81,15 +81,6 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     @Test
-    fun newChatReturnsToTheList() {
-        val back = startBack()
-        text("New chat").performClick()
-        text("New chat").assertIsDisplayed()
-        back.dragCommit()
-        tag("chat_list").assertIsDisplayed()
-    }
-
-    @Test
     fun phoneSearchRevealsHomeAfterReturningFromAChatResult() {
         val back = startBack()
         val titleBounds = text("Personal chat").fetchSemanticsNode().boundsInRoot

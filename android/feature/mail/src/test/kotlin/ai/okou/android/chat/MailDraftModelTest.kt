@@ -4,19 +4,10 @@ package ai.okou.android.chat
 
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
-import ai.okou.android.auth.WorkspaceFeatureSwitches
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelStore
-import androidx.lifecycle.viewModelScope
-import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -382,64 +373,22 @@ class MailDraftModelTest {
         assertEquals(listOf(firstMailId, secondMailId, secondMailId), fixture.reads)
     }
 
-    internal class Fixture : MailDraftService, AutoCloseable {
-        private val store = ViewModelStore()
-        private var next = 0
-        val changes = MutableSharedFlow<ChatChanges>()
+    internal class Fixture : MailDraftServiceFixture() {
         val drafts = mutableMapOf(firstMailId to mailDraft(), secondMailId to mailDraft("Second"))
-        val reads = mutableListOf<String>()
-        val batchReads = mutableListOf<String>()
-        val batchReviewStreams = mutableListOf<String>()
-        val sends = mutableListOf<String>()
-        val batchSends = mutableListOf<List<String>>()
-        val deletes = mutableListOf<String>()
-        val sessionFailures = mutableListOf<ApiFailure>()
-        var onSwitches: suspend () -> Set<String> = { emptySet() }
-        var onSessionFailure: (ApiFailure) -> Unit = { throw AssertionError(it) }
-        var readFailure: ApiFailure? = null
+        val deletes: MutableList<String>
+            get() = deletedIds
+
         var onGet: (suspend (String) -> MailDraft)? = null
         var beforeRead: suspend () -> Unit = {}
         var beforeBatch: suspend () -> Unit = {}
-        var reviewStreamHandler: ((String) -> Flow<MailReviewItem>)? = null
-        var onSend: suspend (MailDraft) -> MailDraft = { it.copy(status = MailDraftStatus.SENT) }
-        var onSendBatch: suspend (List<String>) -> MailDraftBatchSendResponse = { ids ->
-            MailDraftBatchSendResponse(
-                ids.map { id ->
-                    val updated = drafts.getValue(id).copy(status = MailDraftStatus.SENT)
-                    drafts[id] = updated
-                    sendResult(id, MailDraftBatchSendOutcome.SENT, updated)
-                },
-            )
-        }
-        var beforeDelete: suspend () -> Unit = {}
-        var deleteFailure: (String) -> ApiFailure? = { null }
-        var onDelete: (MailDraft) -> MailDraft = {
-            it.copy(status = MailDraftStatus.DELETED, detailAvailable = false)
-        }
-        var onPart: (suspend (String, String, Long) -> ByteArray)? = null
-        var onDownloadPart: (suspend (String, String, File, Long) -> Unit)? = null
-        private val owner =
-            object : ViewModel() {
-                    val mailDrafts =
-                        MailDraftModel(
-                            this@Fixture,
-                            WorkspaceFeatureSwitches({ onSwitches() }).also {
-                                store.put("switches-$next", it)
-                            },
-                            {
-                                sessionFailures += it
-                                onSessionFailure(it)
-                            },
-                            scope = viewModelScope,
-                        )
 
-                    init {
-                        viewModelScope.launch { changes.collect(mailDrafts::onChatChanges) }
-                    }
-                }
-                .also { store.put("mail-${next++}", it) }
-        val model: MailDraftModel
-            get() = owner.mailDrafts
+        override fun draftFor(id: String): MailDraft? = drafts[id]
+
+        override fun storeDraft(id: String, draft: MailDraft) {
+            drafts[id] = draft
+        }
+
+        override fun batchMembers(): Map<String, MailDraft?> = drafts.toMap()
 
         override suspend fun get(id: String): MailDraft {
             reads += id
@@ -458,59 +407,6 @@ class MailDraftModelTest {
             beforeBatch()
             return snapshot
         }
-
-        override fun reviewBatch(id: String): Flow<MailReviewItem> {
-            batchReviewStreams += id
-            val handler = reviewStreamHandler
-            if (handler != null) return handler(id)
-            val snapshot = drafts.toMap()
-            return flow {
-                for ((memberId, draft) in snapshot) {
-                    emit(MailReviewItem(mailDraftId = memberId, draft = draft.toReviewDraft()))
-                }
-            }
-        }
-
-        val reviewActions = mutableListOf<GmailAction>()
-        var onReviewed: suspend (String, String, GmailAnswer?) -> GmailSendResult = { _, _, _ ->
-            error("Unexpected Gmail review")
-        }
-
-        override suspend fun reviewGmail(
-            id: String,
-            messageId: String,
-            answer: GmailAnswer?,
-            action: GmailAction,
-        ): GmailSendResult {
-            reviewActions += action
-            return onReviewed(id, messageId, answer)
-        }
-
-        override suspend fun send(id: String): MailDraft {
-            sends += id
-            return onSend(drafts.getValue(id)).also { drafts[id] = it }
-        }
-
-        override suspend fun sendBatch(ids: List<String>): MailDraftBatchSendResponse {
-            batchSends += ids
-            return onSendBatch(ids)
-        }
-
-        override suspend fun delete(id: String) {
-            deletes += id
-            beforeDelete()
-            deleteFailure(id)?.let { throw it }
-            drafts[id] = onDelete(drafts.getValue(id))
-        }
-
-        override suspend fun part(id: String, partId: String, maxBytes: Long) =
-            onPart?.invoke(id, partId, maxBytes) ?: error("Unexpected part read")
-
-        override suspend fun downloadPart(id: String, partId: String, file: File, maxBytes: Long) {
-            onDownloadPart?.invoke(id, partId, file, maxBytes) ?: error("Unexpected part download")
-        }
-
-        override fun close() = store.clear()
     }
 }
 

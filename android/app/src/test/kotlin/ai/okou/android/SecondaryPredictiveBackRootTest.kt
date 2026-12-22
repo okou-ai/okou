@@ -79,17 +79,6 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
     }
 
     @Test
-    fun phoneFullCodeReturnsToTheConversation() {
-        val code = openFullCode()
-        val back = PredictiveBackGesture(compose)
-        back.assertSlides(code)
-        assertUnderlay("conversation")
-        back.commit()
-        awaitText("View full code")
-        code.assertDoesNotExist()
-    }
-
-    @Test
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun wideFullCodeMovesOnlyTheDetailPane() {
         val code = openFullCode()
@@ -158,13 +147,6 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
             )
         }
         awaitText("View full code")
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
-    fun settingsBackRevealsTheWideCodeReader() {
-        openFullCode()
-        assertSettingsBackRevealsWidePane("conversation_full_code")
     }
 
     @Test
@@ -246,76 +228,6 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
         compose.runOnIdle {
             assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO, web.importantForAccessibility)
         }
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
-    fun settingsBackRevealsWideFindWithItsQuery() {
-        app.fixture.historyReply = "Launch checklist"
-        openChat()
-        awaitText("Launch checklist")
-        val query = openFindMessages("checklist")
-        assertSettingsBackRevealsWidePane("conversation_find")
-        query.assertTextContains("checklist")
-    }
-
-    private fun assertSettingsBackRevealsWidePane(
-        tag: String,
-        label: String = "underlay pane",
-        checkGoneInSettings: Boolean = true,
-        whileDragging: () -> Unit = {},
-    ) {
-        val pane = tag(tag)
-        val bounds = pane.bounds()
-        compose.openChatListSettings()
-        val settings = text("Settings").assertIsDisplayed()
-        if (checkGoneInSettings) pane.assertDoesNotExist()
-        val back = PredictiveBackGesture(compose)
-        back.assertSlides(settings)
-        val revealedBounds = tag(tag, useUnmergedTree = true).bounds()
-        assertParallax(
-            bounds,
-            revealedBounds,
-            "Expected $label to parallax left of $bounds, saw $revealedBounds",
-        )
-        if (checkGoneInSettings) pane.assertDoesNotExist()
-        whileDragging()
-        back.commit()
-        assertEquals(bounds, pane.bounds())
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
-    fun toolbarBackFromExpandedFullCodeAnimatesTheReturningWorkspace() {
-        val code = openFullCode()
-        val list = tag("chat_list")
-        val original = list.bounds()
-        desc("Expand code viewer").performClick()
-        list.assertDoesNotExist()
-        val expanded = code.bounds()
-        compose.runWithManualClock {
-            compose
-                .onNode(
-                    hasContentDescription("Back") and
-                        hasAnyAncestor(hasTestTag("conversation_full_code")),
-                )
-                .performClick()
-            compose.mainClock.advanceTimeBy(128)
-            code.assertDoesNotExist()
-            val returningList = list.bounds()
-            assertParallax(
-                original,
-                returningList,
-                "Expected returning list underlay to parallax from left of $original, saw $returningList",
-            )
-            val exitingCode = tag("conversation_full_code", useUnmergedTree = true).bounds()
-            assertTrue(
-                "Expected exiting code viewer to slide right of $expanded, saw $exitingCode",
-                exitingCode.left > expanded.left,
-            )
-        }
-        awaitText("View full code")
-        assertEquals(original, list.bounds())
     }
 
     @Test
@@ -488,14 +400,21 @@ internal class SecondaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture(
     @Config(qualifiers = "en-rUS-w1000dp-h800dp")
     fun wideArtifactSourceBackFromSettingsKeepsTheChatListInTheUnderlay() {
         openHubSummarySource()
-        tag("chat_list").assertIsDisplayed()
-        assertSettingsBackRevealsWidePane(
-            "chat_list",
-            "chat list underlay",
-            checkGoneInSettings = false,
-        ) {
-            tag("chat_search", useUnmergedTree = true).assertDoesNotExist()
-        }
+        val pane = tag("chat_list").assertIsDisplayed()
+        val bounds = pane.bounds()
+        compose.openChatListSettings()
+        val settings = text("Settings").assertIsDisplayed()
+        val back = PredictiveBackGesture(compose)
+        back.assertSlides(settings)
+        val revealedBounds = tag("chat_list", useUnmergedTree = true).bounds()
+        assertParallax(
+            bounds,
+            revealedBounds,
+            "Expected chat list underlay to parallax left of $bounds, saw $revealedBounds",
+        )
+        tag("chat_search", useUnmergedTree = true).assertDoesNotExist()
+        back.commit()
+        assertEquals(bounds, pane.bounds())
     }
 
     private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()

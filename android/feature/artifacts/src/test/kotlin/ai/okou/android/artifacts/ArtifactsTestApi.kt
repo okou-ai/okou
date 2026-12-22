@@ -46,6 +46,7 @@ import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
+import okio.Buffer
 import okio.ByteString
 import okio.ByteString.Companion.encodeUtf8
 import org.junit.rules.TemporaryFolder
@@ -141,6 +142,40 @@ internal fun siteUrlResponse(
     artifactJsonResponse(
         """{"siteId":"$siteId","publicSlug":"$publicSlug","url":"https://$publicSlug.okou.app/","isActive":true,"effectiveUrl":"$effectiveUrl"}""",
     )
+
+internal fun pngResponse(bytes: ByteArray): MockResponse =
+    MockResponse().setHeader("Content-Type", "image/png").setBody(Buffer().write(bytes))
+
+internal fun fileUrlResponse(url: String, downloadUrl: String = url): MockResponse =
+    artifactJsonResponse(
+        """{"url":"$url","expiresAt":"2027-01-01T00:00:00.000Z","downloadUrl":"$downloadUrl","publicUrl":null,"previewImageUrl":null}""",
+    )
+
+internal fun sitePreviewResponse(
+    url: String,
+    expiresAt: String? = null,
+    previewImageUrl: String? = null,
+): MockResponse {
+    val exp = expiresAt?.let { """"$it"""" } ?: "null"
+    val preview = previewImageUrl?.let { """"$it"""" } ?: "null"
+    return artifactJsonResponse("""{"url":"$url","expiresAt":$exp,"previewImageUrl":$preview}""")
+}
+
+internal fun websiteDetail(
+    id: String,
+    title: String,
+    slug: String,
+    sourceChatId: String? = null,
+    thumbnailUrl: String? = null,
+    kind: String = "hosted-site",
+    siteUrl: String = "https://$slug.okou.app/",
+): MockResponse {
+    val source = sourceChatId?.let { """"$it"""" } ?: "null"
+    val thumb = thumbnailUrl?.let { """{"url":"$it"}""" } ?: "null"
+    return artifactJsonResponse(
+        """{"id":"$id","title":"$title","kind":"$kind","createdAt":"2026-04-01T12:00:00.000Z","updatedAt":"2026-04-01T12:00:00.000Z","thumbnail":$thumb,"sourceChatThreadId":$source,"site":{"id":"$id","slug":"$slug","publicSlug":"$slug","url":"$siteUrl","deploymentVersion":1,"entrypoint":"index.html","spaFallback":false}}""",
+    )
+}
 
 internal fun filePolicy(
     id: String,

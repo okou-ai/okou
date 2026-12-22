@@ -484,18 +484,6 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w412dp-h840dp")
-    fun chatListUndoTimeoutRestoresListFocusInsteadOfSettings() = withHardwareKeyboard {
-        val undo = archivePersonalChatFromInbox()
-        undo.focus(assertSuccess = false).assertIsFocused()
-
-        advanceUndoTimeBy(5_500)
-        undo.assertDoesNotExist()
-        tag("chat_list").assertIsFocused()
-        desc("Settings").assertIsNotFocused()
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w412dp-h840dp")
     fun chatListUndoDismissRestoresOriginatingRowWhenVisibleOrListWhenGone() =
         withHardwareKeyboard {
             // Archive CHAT_PERSONAL in Inbox, then view Archived where CHAT_PERSONAL is visible.

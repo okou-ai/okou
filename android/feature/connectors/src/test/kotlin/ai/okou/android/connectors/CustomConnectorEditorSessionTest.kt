@@ -240,6 +240,7 @@ internal class CustomConnectorEditorSessionTest {
         val connector = oauthConnector()
         val session = CustomConnectorEditorSession.forEdit(connector)
         assertTrue(session.canKeepStoredClientSecret)
+        assertFalse(session.requiresClientSecretReentry)
         assertFalse(session.isDirty)
         assertFalse(session.canSubmit)
 
@@ -270,7 +271,12 @@ internal class CustomConnectorEditorSessionTest {
         // Changing clientId invalidates stored secret retention until a new secret is entered.
         session.oauthClientId.setTextAndPlaceCursorAtEnd("client-456")
         assertFalse(session.canKeepStoredClientSecret)
+        assertTrue(session.requiresClientSecretReentry)
         assertFalse(session.canSubmit)
+        session.oauthClientSecret.setTextAndPlaceCursorAtEnd("new-secret")
+        assertFalse(session.requiresClientSecretReentry)
+        session.clearSensitiveInput()
+        assertTrue(session.requiresClientSecretReentry)
         session.oauthClientSecret.setTextAndPlaceCursorAtEnd("new-secret")
         assertTrue(session.canSubmit)
         val breaking = session.buildWriteInput()
@@ -280,6 +286,7 @@ internal class CustomConnectorEditorSessionTest {
         // Switching to public client locks PKCE to S256 and clears client secret.
         session.selectOAuthClientAuth(CustomConnectorOAuthTokenEndpointAuthMethod.None)
         assertEquals("", session.oauthClientSecret.text.toString())
+        assertFalse(session.requiresClientSecretReentry)
         assertEquals(CustomConnectorOAuthPkceMethod.S256, session.oauthPkce)
         session.selectOAuthPkce(CustomConnectorOAuthPkceMethod.None)
         assertEquals(CustomConnectorOAuthPkceMethod.S256, session.oauthPkce)
@@ -288,6 +295,11 @@ internal class CustomConnectorEditorSessionTest {
         assertNull(publicWrite.oauthConfig?.clientSecret)
         assertEquals(CustomConnectorOAuthPkceMethod.S256, publicWrite.oauthConfig?.pkceMethod)
         assertTrue(session.disconnectsOAuthConnections(publicWrite))
+
+        session.selectOAuthClientAuth(CustomConnectorOAuthTokenEndpointAuthMethod.ClientSecretPost)
+        session.oauthClientId.setTextAndPlaceCursorAtEnd("client-123")
+        assertTrue(session.canKeepStoredClientSecret)
+        assertFalse(session.requiresClientSecretReentry)
     }
 
     @Test
@@ -370,31 +382,6 @@ internal class CustomConnectorEditorSessionTest {
         session.oauthClientSecret.setTextAndPlaceCursorAtEnd("secret-2")
         session.clearSensitiveInput()
         assertEquals("", session.oauthClientSecret.text.toString())
-    }
-
-    @Test
-    fun requiresClientSecretReentryTracksOAuthCredentialAndEndpointChanges() {
-        val session = CustomConnectorEditorSession.forEdit(oauthConnector())
-        assertTrue(session.canKeepStoredClientSecret)
-        assertFalse(session.requiresClientSecretReentry)
-
-        session.oauthClientId.setTextAndPlaceCursorAtEnd("client-456")
-        assertFalse(session.canKeepStoredClientSecret)
-        assertTrue(session.requiresClientSecretReentry)
-
-        session.oauthClientSecret.setTextAndPlaceCursorAtEnd("replacement-secret")
-        assertFalse(session.requiresClientSecretReentry)
-
-        session.clearSensitiveInput()
-        assertTrue(session.requiresClientSecretReentry)
-
-        session.selectOAuthClientAuth(CustomConnectorOAuthTokenEndpointAuthMethod.None)
-        assertFalse(session.requiresClientSecretReentry)
-
-        session.selectOAuthClientAuth(CustomConnectorOAuthTokenEndpointAuthMethod.ClientSecretPost)
-        session.oauthClientId.setTextAndPlaceCursorAtEnd("client-123")
-        assertTrue(session.canKeepStoredClientSecret)
-        assertFalse(session.requiresClientSecretReentry)
     }
 
     @Test
