@@ -124,10 +124,13 @@ struct ComputerSurface: UIViewRepresentable {
 /// Move the whole row with the keyboard so a button's press feedback cannot
 /// change its position. The terminal ends at the same row, including during dismissal.
 private final class ComputerTerminalContainer: UIView {
+  private let terminal: ComputerTerminal
+  private let unobscured = UILayoutGuide()
   private let tools = UIStackView()
   private let keyboard = UIButton(type: .system)
 
   init(terminal: ComputerTerminal, input: ComputerInput) {
+    self.terminal = terminal
     super.init(frame: .zero)
     backgroundColor = UIColor(OkouColor.background)
     let create = UIButton(type: .system)
@@ -137,19 +140,15 @@ private final class ComputerTerminalContainer: UIView {
     tools.addArrangedSubview(UIView())
     tools.addArrangedSubview(keyboard)
     tools.spacing = OkouSpace.sm
-    terminal.translatesAutoresizingMaskIntoConstraints = false
-    tools.translatesAutoresizingMaskIntoConstraints = false
     addSubview(terminal)
     addSubview(tools)
+    addLayoutGuide(unobscured)
+    keyboardLayoutGuide.usesBottomSafeArea = false
     NSLayoutConstraint.activate([
-      terminal.topAnchor.constraint(equalTo: topAnchor),
-      terminal.leadingAnchor.constraint(equalTo: leadingAnchor),
-      terminal.trailingAnchor.constraint(equalTo: trailingAnchor),
-      terminal.bottomAnchor.constraint(equalTo: tools.topAnchor, constant: -OkouSpace.sm),
-      tools.leadingAnchor.constraint(equalTo: leadingAnchor, constant: OkouSpace.lg),
-      tools.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -OkouSpace.lg),
-      tools.heightAnchor.constraint(greaterThanOrEqualToConstant: OkouControl.minimumTarget),
-      tools.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor)
+      unobscured.topAnchor.constraint(equalTo: topAnchor),
+      unobscured.leadingAnchor.constraint(equalTo: leadingAnchor),
+      unobscured.trailingAnchor.constraint(equalTo: trailingAnchor),
+      unobscured.bottomAnchor.constraint(equalTo: keyboardLayoutGuide.topAnchor)
     ])
   }
 
@@ -159,6 +158,27 @@ private final class ComputerTerminalContainer: UIView {
   func update(_ frame: ComputerFrame) {
     tools.isHidden = frame.phase != "ready"
     keyboard.isHidden = !frame.canType
+    setNeedsLayout()
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    // The guide can still reserve the accessory after resignation. Use the full
+    // safe-area container for the dismissal animation and its resting position.
+    let area = terminal.hasKeyboardFocus ? unobscured.layoutFrame : bounds
+    guard !tools.isHidden else {
+      terminal.frame = area
+      return
+    }
+    let width = area.width - 2 * OkouSpace.lg
+    guard width > 0, area.height > 0 else { return }
+    let size = tools.systemLayoutSizeFitting(
+      CGSize(width: width, height: 0), withHorizontalFittingPriority: .required,
+      verticalFittingPriority: .fittingSizeLevel)
+    let height = max(OkouControl.minimumTarget, size.height)
+    let (row, screen) = area.divided(atDistance: height, from: .maxYEdge)
+    tools.frame = row.insetBy(dx: OkouSpace.lg, dy: 0)
+    terminal.frame = screen.divided(atDistance: OkouSpace.sm, from: .maxYEdge).remainder
   }
 
   private func configure(_ button: UIButton, title: String, action: @escaping () -> Void) {

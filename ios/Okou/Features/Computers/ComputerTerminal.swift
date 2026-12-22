@@ -97,6 +97,8 @@ final class ComputerTerminal: UIView, TerminalSurfaceGridResizeDelegate {
     }
   }
 
+  var hasKeyboardFocus: Bool { terminal?.isFirstResponder == true }
+
   func send(_ action: String, _ value: String) {
     if action == "keyboard" {
       guard let terminal, terminal.canType else { return }
