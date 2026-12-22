@@ -35,23 +35,25 @@ class ConversationSharingTest {
         val example =
             "Example\n\n````markdown\n${card.replace("Hidden detail", "Literal example")}\n````\n\n```okou-options\n{}\n```"
         val other = card.replace("okou-options", "okou-options&#32;")
-        val text = "Choose\n\n<br />\n$card\t\nThen\n$other\n$example"
+        val text = "Choose\n\n<br />\n$card\t\nThen\n$other\n$example".replace("\n", "\r\n")
         val reply =
             message(2, HistoryRole.Assistant)
                 .copy(blocks = listOf(HistoryBlock(HistoryBlockKind.Text, text)))
-        val first = checkNotNull(parseOptionsFence(json, CHAT_PERSONAL, "${reply.id}/0", 0))
-        val second = checkNotNull(parseOptionsFence(json, CHAT_PERSONAL, "${reply.id}/0", 1))
-        val preview = OptionsText(CHAT_PERSONAL, mapOf(second.requestId to "two"))
-        assertEquals(
-            "Plan\nBrief\nFirst preview wraps\nhere\n\nReview draft",
-            preview.content(first).text.text,
-        )
-        assertEquals("Plan\nLong\nHidden detail", preview.content(second).text.text)
-
+        val key = "${reply.id}/0"
+        val second = checkNotNull(parseOptionsFence(json, CHAT_PERSONAL, key, 1))
         val service = ShareService().apply { failBeforeCreate = true }
         val visit = createVisit(service) { transcript(message(1, HistoryRole.User), reply) }
         visit.prepare()
-        val _ = visit.settled()
+        val cards = visit.settled().cards
+        val preview =
+            ShareOptions(cards, OptionsText(CHAT_PERSONAL, mapOf(second.requestId to "two")))
+        assertEquals(
+            "Plan\nBrief\nFirst preview wraps\nhere\n\nReview draft",
+            preview.content(key, 0)?.text?.text,
+        )
+        assertEquals("Plan\nLong\nHidden detail", preview.content(key, 1)?.text?.text)
+        assertNull(preview.content(key, 2))
+
         visit.toggle(reply.id)
         visit.review()
         visit.create(preview)
@@ -60,9 +62,12 @@ class ConversationSharingTest {
         assertNull(request.eventIds)
         val event = checkNotNull(request.events).single()
         assertEquals(reply.id, event.id)
-        assertEquals(listOf("one", "two"), event.optionIds)
+        assertEquals(
+            listOf(3L to "one", 7L to "two"),
+            event.cards.map { it.startLine to it.optionId },
+        )
         service.failBeforeCreate = false
-        visit.create(OptionsText(CHAT_PERSONAL))
+        visit.create(ShareOptions(cards, OptionsText(CHAT_PERSONAL)))
         assertEquals(ConversationSharePanel.Link, visit.settled().panel)
         assertEquals(request, service.attempts.last())
 
@@ -71,12 +76,33 @@ class ConversationSharingTest {
                 transcript(message(1, HistoryRole.User), reply)
             }
         hidden.prepare()
-        val _ = hidden.settled()
-        val unavailable = null.shareTextFor(CHAT_PERSONAL, enabled = false)
-        assertEquals("", unavailable.content(first).text.text)
+        val unavailable =
+            null.shareTextFor(CHAT_PERSONAL, enabled = false, cards = hidden.settled().cards)
+        assertEquals("", unavailable.content(key, 0)?.text?.text)
         hidden.create(unavailable)
         assertEquals(ConversationSharePanel.Link, hidden.settled().panel)
-        assertEquals(listOf(null, null), service.attempts.last().events?.last()?.optionIds)
+        val omitted = checkNotNull(service.attempts.last().events).last().cards
+        assertEquals(listOf(3L to null, 7L to null), omitted.map { it.startLine to it.optionId })
+    }
+
+    @Test
+    fun identicalCardsInDifferentMarkdownContextsKeepTheOriginalSourceLine() = runTest {
+        val text = "<project_name>\n$PlanOptionsFence\n\n<preview>\n$PlanOptionsFence"
+        val reply =
+            message(2, HistoryRole.Assistant)
+                .copy(blocks = listOf(HistoryBlock(HistoryBlockKind.Text, text)))
+        val service = ShareService()
+        val visit = createVisit(service) { transcript(message(1, HistoryRole.User), reply) }
+        visit.prepare()
+        val preview = ShareOptions(visit.settled().cards, OptionsText(CHAT_PERSONAL))
+        assertEquals("Plan\nBrief\nFirst preview", preview.content("${reply.id}/0", 0)?.text?.text)
+        visit.toggle(reply.id)
+        visit.review()
+        visit.create(preview)
+        assertEquals(ConversationSharePanel.Link, visit.settled().panel)
+        val event = checkNotNull(service.attempts.single().events).single()
+        assertEquals(1L, event.cards.single().startLine)
+        assertEquals("one", event.cards.single().optionId)
     }
 
     @Test
@@ -401,7 +427,7 @@ class ConversationSharingTest {
         history: () -> HistoryTranscript?,
     ) =
         ConversationShareVisit(
-            "chat",
+            CHAT_PERSONAL,
             service,
             this,
             history,

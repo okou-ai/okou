@@ -627,12 +627,10 @@ private fun Node.matchedReadingBlock(path: String, range: IntRange): Pair<String
 fun FencedCodeBlock.isOptionsFence() = parent is Document && info?.trim() == "okou-options"
 
 /** Preserve the renderer's occurrence index even when a closed fence has invalid JSON. */
-fun closedOptionsFences(source: String): Sequence<String> =
-    parseHistoryMarkdownDocument(source)
-        .children()
-        .filterIsInstance<FencedCodeBlock>()
-        .filter { it.isOptionsFence() && it.closingFenceLength != null }
-        .map { it.literal }
+fun closedOptionsFences(source: String): Sequence<FencedCodeBlock> =
+    parseCodeMarkdownDocument(source).children().filterIsInstance<FencedCodeBlock>().filter {
+        it.isOptionsFence() && it.closingFenceLength != null
+    }
 
 fun markdownBlocks(
     source: String,

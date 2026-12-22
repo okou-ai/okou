@@ -95,7 +95,7 @@ internal fun ConversationShareChoice(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    optionsText: OptionsText? = null,
+    optionsText: ShareOptions? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.medium
@@ -140,7 +140,7 @@ internal fun ConversationShareMessage(
     modifier: Modifier = Modifier,
     selected: Boolean = false,
     sharedNames: Map<String, String> = emptyMap(),
-    optionsText: OptionsText? = null,
+    optionsText: ShareOptions? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val foreground = if (selected) colors.onSecondaryContainer else colors.onSurface
@@ -356,8 +356,8 @@ internal fun ConversationShareSheet(
     val panel = state.panel ?: return
     val options = LocalConversationActionCards.current?.optionsActions
     val optionsText =
-        remember(visit, options, chatFormsEnabled) {
-            options.shareTextFor(visit.threadId, chatFormsEnabled)
+        remember(visit, state.cards, options, chatFormsEnabled) {
+            options.shareTextFor(visit.threadId, chatFormsEnabled, state.cards)
         }
     val selected =
         remember(state.rows, state.selected) {

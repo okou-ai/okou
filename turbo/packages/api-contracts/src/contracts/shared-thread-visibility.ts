@@ -1,4 +1,4 @@
-import { array, enum as zEnum, object, string, uuid } from "zod";
+import { array, enum as zEnum, number, object, string, uuid } from "zod";
 import type { infer as zInfer } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
@@ -18,6 +18,13 @@ const statusSchema = object({
   organization: object({ id: string(), name: string() }),
 });
 export type SharedThreadVisibility = zInfer<typeof statusSchema>;
+
+const sharedThreadCardSchema = object({
+  // Zero-based opening line in the original event. CRLF counts as one break.
+  startLine: number().int().nonnegative(),
+  optionId: string().min(1).max(CHAT_OPTIONS_MAX_OPTION_ID_LENGTH).nullable(),
+});
+export type SharedThreadCard = zInfer<typeof sharedThreadCardSchema>;
 
 const errors = {
   400: apiErrorSchema,
@@ -43,10 +50,8 @@ export const sharedThreadVisibilityContract = c.router({
       events: array(
         object({
           id: uuid(),
-          // One entry per valid top-level card, null for an unavailable card.
-          optionIds: array(
-            string().min(1).max(CHAT_OPTIONS_MAX_OPTION_ID_LENGTH).nullable(),
-          ),
+          // Include every top-level card in source order, even when unavailable.
+          cards: array(sharedThreadCardSchema),
         }),
       )
         .min(1)

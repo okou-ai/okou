@@ -27,9 +27,15 @@ data class ConversationShareCreated(
 )
 
 @Serializable
+data class CreateConversationShareRequestEventsItemCardsItem(
+    val `startLine`: Long,
+    val `optionId`: String?,
+)
+
+@Serializable
 data class CreateConversationShareRequestEventsItem(
     val `id`: String,
-    val `optionIds`: List<String?>,
+    val `cards`: List<CreateConversationShareRequestEventsItemCardsItem>,
 )
 
 @Serializable

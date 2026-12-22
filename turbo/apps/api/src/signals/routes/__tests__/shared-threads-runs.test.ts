@@ -13,7 +13,10 @@ import {
 } from "@okouai/api-contracts/contracts/chat-threads";
 import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/runner-dispatch";
 import { runnersHeartbeatContract } from "@okouai/api-contracts/contracts/runners";
-import { sharedThreadVisibilityContract } from "@okouai/api-contracts/contracts/shared-thread-visibility";
+import {
+  sharedThreadVisibilityContract,
+  type SharedThreadCard,
+} from "@okouai/api-contracts/contracts/shared-thread-visibility";
 import { sharedThreadsContract } from "@okouai/api-contracts/contracts/shared-threads";
 import { uploadsContract } from "@okouai/api-contracts/contracts/uploads";
 import {
@@ -712,28 +715,107 @@ async function turnWithDelayedConfirmation(
   };
 }
 
-test("publishes only the choices in the Android Options share preview", async () => {
-  const card = [
-    "```okou-options",
-    JSON.stringify({
-      title: "Plan",
-      options: [
-        {
-          id: "one",
-          label: "Brief",
-          preview: "First **preview**\nwraps  \nhere\n\n- Review\n  - draft",
-        },
-        {
-          id: "two",
-          label: "Long",
-          preview:
-            "[Hidden detail](/chats/private) for {{name}} ![Chart](https://example.org/private.png) [Report](relative.pdf) `{{code}}`",
-        },
-      ],
-      actions: [{ type: "confirm", label: "Use it" }],
+const card = [
+  "```okou-options",
+  JSON.stringify({
+    title: "Plan",
+    options: [
+      {
+        id: "one",
+        label: "Brief",
+        preview: "First **preview**\nwraps  \nhere\n\n- Review\n  - draft",
+      },
+      {
+        id: "two",
+        label: "Long",
+        preview:
+          "[Hidden detail](/chats/private) for {{name}} ![Chart](https://example.org/private.png) [Report](relative.pdf) `{{code}}`",
+      },
+    ],
+    actions: [{ type: "confirm", label: "Use it" }],
+  }),
+  "```",
+].join("\n");
+
+test("refuses ambiguous Options cards before publication even with matching counts", async () => {
+  // CommonMark sees only the first card and marked sees only the second.
+  const turn = await turnWithDelayedConfirmation(
+    ["<project_name>", card, "", "<preview>", card].join("\n"),
+  );
+  await turn.finish();
+  installSharedThreadStorage(context);
+  const { actor, threadId, replyId } = turn;
+  if (!replyId) {
+    throw new Error("Missing assistant reply");
+  }
+  const requests = titleModel("Plan");
+  const params = { threadId };
+  const headers = signIn(actor);
+  await accept(
+    shares.create({ headers, params, body: { eventIds: [replyId] } }),
+    [400],
+  );
+  await accept(
+    visibility.create({
+      headers,
+      params,
+      body: { audience: "public", eventIds: [replyId] },
     }),
-    "```",
-  ].join("\n");
+    [400],
+  );
+  for (const choice of [
+    { startLine: 1, optionId: "two" },
+    { startLine: 6, optionId: null },
+  ]) {
+    await accept(
+      visibility.create({
+        headers,
+        params,
+        body: {
+          audience: "public",
+          events: [{ id: replyId, cards: [choice] }],
+        },
+      }),
+      [400],
+    );
+  }
+  expect(requests).toHaveLength(0);
+});
+
+test("distinguishes a real Options card after HTML from literal code examples", async () => {
+  // The first outer marker belongs to HTML. The blank line ends that block.
+  const before = "<preview>\r\n````markdown\r\n\r\n";
+  const examples = [
+    "List",
+    "- Example",
+    ...card.split("\n").map((line) => {
+      return "  " + line;
+    }),
+    "",
+    ...card.split("\n").map((line) => {
+      return "> " + line;
+    }),
+  ].join("\r\n");
+  const source = before + card.replaceAll("\n", "\r\n") + "\r\n" + examples;
+  const turn = await turnWithDelayedConfirmation(source);
+  await turn.finish();
+  installSharedThreadStorage(context);
+  titleModel("Examples");
+  if (!turn.replyId) {
+    throw new Error("Missing assistant reply");
+  }
+  const messages = await turn.share([turn.replyId]);
+  expect(messages).toStrictEqual([
+    {
+      role: "assistant",
+      messageIndex: 0,
+      runIndex: 0,
+      content: before + examples,
+    },
+  ]);
+});
+
+test("publishes only the choices in the Android Options share preview", async () => {
   const example =
     "Example\n\n````markdown\n" +
     card.replaceAll("Hidden detail", "Literal example") +
@@ -757,11 +839,11 @@ test("publishes only the choices in the Android Options share preview", async ()
   }
   const requests = titleModel("Plan");
   const params = { threadId };
-  const create = (optionIds: (string | null)[]) => {
+  const create = (...cards: SharedThreadCard[]) => {
     return visibility.create({
       headers: signIn(actor),
       params,
-      body: { audience: "public", events: [{ id: replyId, optionIds }] },
+      body: { audience: "public", events: [{ id: replyId, cards }] },
     });
   };
   async function checkSnapshot(id: string, lines: string[]) {
@@ -779,12 +861,20 @@ test("publishes only the choices in the Android Options share preview", async ()
   }
   const first = "Plan\nBrief\nFirst preview wraps\nhere\n\nReview draft";
   const second = "Plan\nLong\nHidden detail for name Chart Report {{code}}";
-  const both = await accept(create(["one", "two"]), [201]);
+  const a = { startLine: 3, optionId: "one" };
+  const b = { startLine: 7, optionId: "two" };
+  const both = await accept(create(a, b), [201]);
   await checkSnapshot(both.body.id, [intro, first, "Then", second]);
-  const one = await accept(create(["two", null]), [201]);
+  const one = await accept(
+    create({ ...a, optionId: "two" }, { ...b, optionId: null }),
+    [201],
+  );
   await checkSnapshot(one.body.id, [intro, second, "Then"]);
-  await accept(create(["missing", "one"]), [400]);
-  await accept(create(["two"]), [400]);
+  await accept(create({ ...a, optionId: "missing" }, b), [400]);
+  await accept(create(a), [400]);
+  await accept(create(a, a), [400]);
+  await accept(create(a, { ...b, startLine: 8 }), [400]);
+  await accept(create(a, b, { startLine: 13, optionId: null }), [400]);
   const legacy = await accept(
     shares.create({
       headers: signIn(actor),

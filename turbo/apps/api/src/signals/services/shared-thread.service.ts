@@ -4,7 +4,10 @@ import {
   formatWorkflowRecap,
   readWorkflowRecap,
 } from "@okouai/api-contracts/validators/workflow-recap";
-import type { SharedThreadAudience } from "@okouai/api-contracts/contracts/shared-thread-visibility";
+import type {
+  SharedThreadAudience,
+  SharedThreadCard,
+} from "@okouai/api-contracts/contracts/shared-thread-visibility";
 import { randomUUID } from "node:crypto";
 import type { SharedMessage } from "@okouai/api-contracts/contracts/shared-threads";
 import { joinAll, onRejection, settle } from "../utils";
@@ -63,7 +66,7 @@ export interface CreateSharedThreadArgs {
   readonly eventIds?: readonly string[];
   readonly events?: readonly {
     readonly id: string;
-    readonly optionIds: readonly (string | null)[];
+    readonly cards: readonly SharedThreadCard[];
   }[];
   readonly audience?: SharedThreadAudience;
   /** Client-generated ID, so the caller can copy the link before creation. */
@@ -166,16 +169,10 @@ const prepareSharedThreadMessages$ = command(
   async (
     { set },
     args: CreateSharedThreadArgs,
-    {
-      rows,
-      choices,
-    }: {
-      readonly rows: readonly SharedThreadSourceRow[];
-      readonly choices: ReadonlyMap<string, readonly (string | null)[]>;
-    },
+    rows: readonly SharedThreadSourceRow[],
     shareId: string,
     signal: AbortSignal,
-  ): Promise<SharedThreadArtifactInput | null> => {
+  ): Promise<SharedThreadArtifactInput> => {
     const runIndices = new Map<string, number>();
     const attachmentCopies = new Map<string, SharedThreadAttachmentCopy>();
     const segmentsByMessage = new Map<number, readonly PublicShareSegment[]>();
@@ -196,13 +193,7 @@ const prepareSharedThreadMessages$ = command(
       const projection = document
         ? projectUserMessageForPublicShare(document)
         : null;
-      let content = projection?.content ?? row.content;
-      if (row.eventType === "output.message" && content !== null) {
-        content = projectSharedOptions(content, choices.get(row.id));
-        if (content === null) {
-          return null;
-        }
-      }
+      const content = projection?.content ?? row.content;
       const attachments = await set(
         prepareSharedThreadMessageAttachments$,
         {
@@ -546,8 +537,8 @@ export const createSharedThread$ = command(
     }
 
     const choices = new Map(
-      args.events?.map(({ id, optionIds }) => {
-        return [id.toLowerCase(), optionIds];
+      args.events?.map(({ id, cards }) => {
+        return [id.toLowerCase(), cards];
       }),
     );
     const selectedEventIds = args.eventIds
@@ -563,17 +554,38 @@ export const createSharedThread$ = command(
     );
     signal.throwIfAborted();
 
+    // Check every selected event before resolving any attachments or generating a title.
+    if (
+      args.events &&
+      (choices.size !== args.events.length || choices.size !== rows.length)
+    ) {
+      return { kind: "invalid-options" };
+    }
+    const projected: SharedThreadSourceRow[] = [];
+    for (const row of rows) {
+      const cards = choices.get(row.id);
+      if (row.eventType !== "output.message" || row.content === null) {
+        if (cards?.length) {
+          return { kind: "invalid-options" };
+        }
+        projected.push(row);
+        continue;
+      }
+      const content = projectSharedOptions(row.content, cards);
+      if (content === null) {
+        return { kind: "invalid-options" };
+      }
+      projected.push({ ...row, content });
+    }
+
     const shareId = args.id?.toLowerCase() ?? randomUUID();
     const prepared = await set(
       prepareSharedThreadMessages$,
       args,
-      { rows, choices },
+      projected,
       shareId,
       signal,
     );
-    if (prepared === null) {
-      return { kind: "invalid-options" };
-    }
     const { messages } = prepared;
 
     if (messages.length === 0) {

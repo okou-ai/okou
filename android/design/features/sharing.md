@@ -76,8 +76,11 @@ selected messages in conversation order.
   optional note shown in Preview. Keep link labels and image descriptions
   without their destinations. Show template names without braces and preserve
   braces in code.
-  Omit unavailable cards, including when ChatForms is off. Freeze each choice
-  for link creation and retries, including repeated cards in one reply.
+  Omit unavailable cards, including when ChatForms is off. Preview and link
+  creation use the same cards, identified by their opening lines in the
+  original reply. Freeze the selection and positions across retries, even
+  for identical cards. If a card cannot be matched to the original message
+  or distinguished from a code example, creation fails without publishing.
   Never publish the card JSON, other choices or action fields. Keep ordinary
   code examples intact.
 - **Creation & transitions:** `Create link` reconciles uncertain outcomes using

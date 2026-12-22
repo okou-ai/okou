@@ -256,7 +256,11 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
                 textBlock("```okou-options\n$json\n```"),
             )
         val card = checkNotNull(parseOptionsFence(json, CHAT_PERSONAL, "reply/1", 0))
-        val optionsText = OptionsText(CHAT_PERSONAL, mapOf(card.requestId to "two"))
+        val optionsText =
+            ShareOptions(
+                listOf(ConversationMessage(reply)).shareCards(CHAT_PERSONAL),
+                OptionsText(CHAT_PERSONAL, mapOf(card.requestId to "two")),
+            )
         compose.setContent {
             OkouTheme(dark = false) { ConversationShareMessage(reply, optionsText = optionsText) }
         }

@@ -234,10 +234,12 @@ internal fun ConversationRoute(
             }
             val sharing = shareVisit?.state?.collectAsStateWithLifecycle()?.value
             val shareOptionsText =
-                remember(shareVisit, actionCards, chatFormsEnabled) {
-                    shareVisit?.let {
-                        actionCards?.optionsActions.shareTextFor(it.threadId, chatFormsEnabled)
-                    }
+                remember(shareVisit, sharing?.cards, actionCards, chatFormsEnabled) {
+                    if (shareVisit == null || sharing == null) null
+                    else
+                        actionCards
+                            ?.optionsActions
+                            .shareTextFor(shareVisit.threadId, chatFormsEnabled, sharing.cards)
                 }
             val output = controls?.output ?: model.output.state.collectAsStateWithLifecycle().value
             val input =

@@ -8,6 +8,7 @@ import ai.okou.android.api.generated.ConversationShareVisibilityAudience
 import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.CreateConversationShareRequestAudience
 import ai.okou.android.api.generated.CreateConversationShareRequestEventsItem
+import ai.okou.android.api.generated.CreateConversationShareRequestEventsItemCardsItem
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequestAudience
 import ai.okou.android.api.isWorkspaceSessionFailure
@@ -73,6 +74,7 @@ internal data class ConversationShareLink(
 
 internal data class ConversationShareState(
     val rows: List<ConversationMessage> = emptyList(),
+    val cards: Map<String, List<ShareCard?>> = emptyMap(),
     val selected: Set<String> = emptySet(),
     val panel: ConversationSharePanel? = null,
     val audience: ConversationShareVisibilityAudience = ConversationShareVisibilityAudience.PRIVATE,
@@ -211,22 +213,51 @@ internal fun conversationShareRows(
     return eligible
 }
 
-private fun HistoryMessage.sharedOptionIds(options: OptionsText?): List<String?> {
-    if (role != HistoryRole.Assistant || options == null) return emptyList()
-    return buildList {
-        for ((index, block) in blocks.withIndex()) {
-            if (
-                block.kind != HistoryBlockKind.Text ||
-                    ("options" !in block.text && "&#" !in block.text)
-            )
-                continue
-            for ((occurrence, json) in closedOptionsFences(block.text).withIndex()) {
-                val card =
-                    parseOptionsFence(json, options.threadId, "$id/$index", occurrence) ?: continue
-                add(options.selectedOption(card)?.id)
+internal data class ShareCard(val startLine: Int, val request: OptionsActionRequest)
+
+// Preserve the renderer's occurrence indices even for malformed fences.
+internal fun List<ConversationMessage>.shareCards(threadId: String): Map<String, List<ShareCard?>> =
+    buildMap {
+        for (row in this@shareCards) {
+            val message = row.message
+            if (message.role != HistoryRole.Assistant) continue
+            for ((index, block) in message.blocks.withIndex()) {
+                if (
+                    block.kind != HistoryBlockKind.Text ||
+                        ("options" !in block.text && "&#" !in block.text)
+                )
+                    continue
+                val key = "${message.id}/$index"
+                val cards =
+                    closedOptionsFences(block.text)
+                        .mapIndexed { occurrence, fence ->
+                            parseOptionsFence(fence.literal, threadId, key, occurrence)?.let {
+                                ShareCard(fence.sourceSpans.first().lineIndex, it)
+                            }
+                        }
+                        .toList()
+                if (cards.isNotEmpty()) put(key, cards)
             }
         }
     }
+
+/** The sheet renders and submits the same prepared cards and immutable selection. */
+internal class ShareOptions(
+    private val cards: Map<String, List<ShareCard?>>,
+    private val selection: OptionsText,
+) {
+    fun content(key: String, index: Int): MarkdownContent? =
+        cards[key]?.get(index)?.let { selection.content(it.request, SharedOptionsPreviewHooks) }
+
+    fun choices(message: HistoryMessage) =
+        message.blocks.indices.flatMap { index ->
+            cards["${message.id}/$index"].orEmpty().filterNotNull().map { card ->
+                CreateConversationShareRequestEventsItemCardsItem(
+                    startLine = card.startLine.toLong(),
+                    optionId = selection.selectedOption(card.request)?.id,
+                )
+            }
+        }
 }
 
 /** Selection and write identity belong to one authorized conversation visit. */
@@ -249,15 +280,17 @@ internal class ConversationShareVisit(
     fun prepare() {
         val current = history()
         launch(ConversationShareProgress.Preparing) {
-            val rows =
+            val (rows, cards) =
                 withContext(Dispatchers.Default) {
-                    current?.let { conversationShareRows(it, replyId) }.orEmpty()
+                    val rows = current?.let { conversationShareRows(it, replyId) }.orEmpty()
+                    rows to rows.shareCards(threadId)
                 }
             mutable.value =
-                if (replyId == null) mutable.value.copy(rows = rows)
+                if (replyId == null) mutable.value.copy(rows = rows, cards = cards)
                 else
                     mutable.value.copy(
                         rows = rows,
+                        cards = cards,
                         selected = rows.mapTo(linkedSetOf()) { it.message.id },
                         panel = ConversationSharePanel.Review,
                         problem =
@@ -310,7 +343,7 @@ internal class ConversationShareVisit(
             )
     }
 
-    fun create(optionsText: OptionsText? = null) {
+    fun create(optionsText: ShareOptions? = null) {
         val current = mutable.value
         if (!current.canCreate) return
         launch(ConversationShareProgress.Creating) {
@@ -371,11 +404,11 @@ internal class ConversationShareVisit(
                                 .map {
                                     CreateConversationShareRequestEventsItem(
                                         it.id,
-                                        it.sharedOptionIds(optionsText),
+                                        optionsText?.choices(it).orEmpty(),
                                     )
                                 }
                                 .toList()
-                        val hasOptions = events.any { it.optionIds.isNotEmpty() }
+                        val hasOptions = events.any { it.cards.isNotEmpty() }
                         CreateConversationShareRequest(
                             eventIds = if (hasOptions) null else events.map { it.id },
                             events = events.takeIf { hasOptions },
