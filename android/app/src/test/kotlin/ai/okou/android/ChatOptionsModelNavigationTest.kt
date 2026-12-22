@@ -5,6 +5,9 @@ import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.auth.scopeHash
 import ai.okou.android.settings.DefaultModelPreference
 import ai.okou.android.settings.DefaultModelRecord
+import android.os.SystemClock
+import android.view.MotionEvent
+import androidx.activity.ComponentDialog
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
@@ -294,6 +297,49 @@ internal class ChatOptionsModelNavigationTest : ChatComposerRootTestFixture() {
                 .assertIsDisplayed()
             assertDraftPreserved(editor, "Model draft", TextRange(5))
         }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h820dp")
+    fun wideCenteredModelDialogSeparatesOutsideDismissFromSystemBack() {
+        val _ = startDraftApp(releaseSend = true)
+        val input = hasTestTag("message_input") and isEnabled()
+        waitExists(input)
+        val editor = compose.onNode(input)
+        editor.performClick().assertIsFocused().performTextInput("Wide model")
+        editor.performTextInputSelection(TextRange(4))
+
+        val modelRow = hasTestTag("chat-options-model") and isEnabled()
+        tag("chat-options-button").performClick()
+        waitExists(modelRow)
+        val dialog = compose.runOnIdle { ShadowDialog.getLatestDialog() }
+        compose.onNode(modelRow).performClick()
+        waitExists(hasTestTag("model-picker"))
+        compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
+
+        // System Back returns to Chat options inside the same centered Dialog.
+        compose.runOnIdle { (dialog as ComponentDialog).onBackPressedDispatcher.onBackPressed() }
+        waitExists(modelRow)
+        compose.runOnIdle { assertSame(dialog, ShadowDialog.getLatestDialog()) }
+
+        // Outside click closes Model directly to the composer.
+        compose.onNode(modelRow).performClick()
+        waitExists(hasTestTag("model-picker"))
+        compose.runOnIdle {
+            val decor = checkNotNull(dialog.window).decorView
+            val downTime = SystemClock.uptimeMillis()
+            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                val event = MotionEvent.obtain(downTime, downTime, action, 1f, decor.height / 2f, 0)
+                try {
+                    decor.dispatchTouchEvent(event)
+                } finally {
+                    event.recycle()
+                }
+            }
+        }
+        waitGone(hasTestTag("model-picker"))
+        tag("chat-options-model").assertDoesNotExist()
+        assertDraftPreserved(editor, "Wide model", TextRange(4))
     }
 
     @Test

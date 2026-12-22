@@ -99,6 +99,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -931,9 +932,11 @@ internal class StartedLifecycleSideEffectsTest {
     }
 
     @Test
-    fun paneFeedbackDefersWhileStartedAndPausesTimeoutWhenPaused() {
+    fun paneFeedbackAndCommittedSearchInputDeferWhileStarted() {
         val announcements = PaneReadAnnouncements().apply { dismiss(42L) }
         val snackbar = SnackbarHostState()
+        val input = TextFieldState("alpha")
+        val committed = mutableListOf<String>()
         var resultReceipt by mutableStateOf<FeedbackReceipt<String>?>(FeedbackReceipt("Copied"))
         val lifecycle =
             mountScoped(ScopedTheme.Okou) {
@@ -953,15 +956,20 @@ internal class StartedLifecycleSideEffectsTest {
                     },
                 )
                 WorkspaceFeedbackHost(snackbar, Modifier)
+                ObserveCommittedSearchInput(input) { committed += it }
             }
         val copied = compose.onNodeWithText("Copied")
         lifecycle.onIdle {
             assertTrue(announcements.contains(42L))
+            assertTrue(committed.isEmpty())
             assertNotNull(resultReceipt)
         }
         copied.assertDoesNotExist()
         lifecycle.resumeAndWait()
-        compose.runOnIdle { assertFalse(announcements.contains(42L)) }
+        compose.runOnIdle {
+            assertFalse(announcements.contains(42L))
+            assertEquals(listOf("alpha"), committed)
+        }
         copied.assertIsDisplayed()
         lifecycle.pauseAndWait()
         compose.mainClock.advanceTimeBy(6_000)

@@ -515,6 +515,29 @@ internal class ConversationRunDebugRootTest : MainActivityComposeFixture {
     }
 
     @Test
+    fun debugSwitchEnabledShowsRunDebugLinkOnPromptlessCompletedTurn() {
+        app.settings.enabledFeatureSwitches = listOf("_debug")
+        val promptlessRunId = "77777777-7777-4777-8777-777777777777"
+        app.transport.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(terminalEvent(HISTORY_LAST_EVENT, 1, "run.completed", promptlessRunId)),
+        )
+
+        openPersonalChat(hasTestTag("conversation_finish_mark"))
+        waitForDebugState(expected = true)
+
+        val header = tag("conversation_reply_header").bounds()
+        val actions = tag("conversation_reply_actions").bounds()
+        val finishMark = tag("conversation_finish_mark").bounds()
+        val debugButton = node(debugButtonMatcher).assertIsDisplayed()
+        assertEquals(4f, (actions.top - header.bottom).value, 1f)
+        assertEquals(16f, (finishMark.top - actions.bottom).value, 1f)
+
+        debugButton.performClick()
+        assertDebugIntent(promptlessRunId)
+    }
+
+    @Test
     fun confirmedChatOverflowMenuOpensAuthenticatedWebViewLazilyOnClick() {
         app.inAppAuthWebSupported = true
         openPersonalChat(hasText("Native history reply"))

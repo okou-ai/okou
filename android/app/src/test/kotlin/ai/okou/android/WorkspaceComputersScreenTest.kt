@@ -57,9 +57,11 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.Density
 import java.io.IOException
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
@@ -712,6 +714,17 @@ class WorkspaceComputersScreenTest {
             listOf("dev-owned" to RemoteDeviceSharingAudience.Members(listOf("user-3"))),
             service.sharingCalls,
         )
+    }
+
+    @Test
+    fun formatRemoteDeviceDurationFormatsDaysHoursAndMinutes() {
+        assertEquals("1 minute", formatRemainingDuration(Locale.US, 10.seconds))
+        assertEquals("45 minutes", formatRemainingDuration(Locale.US, 45.minutes))
+        assertEquals(
+            "2 hours, 30 minutes",
+            formatRemainingDuration(Locale.US, 2.hours + 30.minutes),
+        )
+        assertEquals("1 day, 2 hours", formatRemainingDuration(Locale.US, 26.hours))
     }
 
     @Test

@@ -1758,7 +1758,7 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
     }
 
     @Test
-    fun conversationHistoryRefreshDetailStopsOn403() = runTest {
+    fun conversationHistoryRefreshDetailRetriesTransientAndStopsOn403() = runTest {
         var detailAttempts = 0
         var denyDetail = false
         val service =
@@ -1766,19 +1766,36 @@ internal class ConversationHistoryReadStateTest : ConversationHistoryTestFixture
                 onThreadDetail = {
                     detailAttempts++
                     if (denyDetail) throw httpError(403)
-                    ThreadDetail(CHAT_DATE)
+                    when (detailAttempts) {
+                        1 -> throw httpError(429, retryAfter = 2)
+                        2 -> throw httpError(503)
+                        else -> ThreadDetail(CHAT_DATE)
+                    }
                 },
             )
         withHistoryModel(service) { model, _ ->
             model.open(thread())
-            model.awaitPhase(HistoryPhase.Ready)
+            runCurrent()
             assertEquals(1, detailAttempts)
+            assertEquals(ChatReadPhase.Loading, model.state.detailPhase)
+
+            advance(1_999)
+            assertEquals(1, detailAttempts)
+            advance(1)
+            assertEquals(2, detailAttempts)
+
+            advance(2_999)
+            assertEquals(2, detailAttempts)
+            advance(1)
+            assertEquals(3, detailAttempts)
+            assertEquals(ChatReadPhase.Ready, model.state.detailPhase)
+            assertEquals(CHAT_DATE, model.state.detail?.lastReadAt)
 
             denyDetail = true
             model.refresh()
             model.awaitPhase(HistoryPhase.Missing)
             advance(5_000)
-            assertEquals(2, detailAttempts)
+            assertEquals(4, detailAttempts)
             assertEquals(HistoryPhase.Missing, model.state.phase)
         }
     }

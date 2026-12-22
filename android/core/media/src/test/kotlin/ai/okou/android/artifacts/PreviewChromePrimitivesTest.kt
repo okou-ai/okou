@@ -52,9 +52,19 @@ class PreviewChromePrimitivesTest {
     @Test
     fun viewerFeedbackFallbackAndDocumentIntentInvalidMimeNormalizeSafely() {
         val fallback = MediaR.string.artifact_preview_only
+        assertNull(ArtifactSaveResult.Saved.toShareFailureMessageRes())
+        assertNull(ArtifactSaveResult.Saving.toShareFailureMessageRes())
         assertEquals(
             fallback,
             resolveViewerActionFeedback(false, ArtifactSaveResult.Saved, fallback),
+        )
+        assertEquals(
+            fallback,
+            resolveViewerActionFeedback(false, ArtifactSaveResult.Denied, fallback),
+        )
+        assertEquals(
+            fallback,
+            resolveViewerActionFeedback(false, ArtifactSaveResult.Failed, fallback),
         )
         assertEquals(
             MediaR.string.artifact_share_preparing,

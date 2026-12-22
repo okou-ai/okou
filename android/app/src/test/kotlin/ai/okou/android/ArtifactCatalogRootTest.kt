@@ -1716,6 +1716,35 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     @Test
+    fun staleChatResourcesRestoreWhileSyncingAndRefreshFailureKeepsRows() {
+        val fixture = installAndOpen()
+        val item = ArtifactItem(fixture.summary.id, fixture.summary.title, ArtifactKind.File, 1_000)
+        val cache = ready.chats.cache
+        val refreshing = desc("Syncing chat resources")
+        val resource = text(item.title)
+        val (resourceBounds, _) =
+            openSeededWithFailedRefresh(fixture, listOf(item), ageMinutes = 11) {
+                awaitText(item.title)
+                refreshing.assertIsDisplayed()
+                val progress = refreshing.bounds()
+                val bounds = resource.bounds()
+                assertTrue(progress.bottom <= bounds.top)
+                bounds
+            }
+        awaitText(REFRESH_FAILURE)
+        resource.assertIsDisplayed()
+        assertEquals(resourceBounds, resource.bounds())
+        val pane = tag("chat_resources_list").bounds()
+        val snackbar = tag("artifact_refresh_feedback").bounds()
+        assertEquals(8.dp, pane.bottom - snackbar.bottom)
+        refreshing.assertDoesNotExist()
+        assertEquals(
+            item,
+            runBlocking { cache.loadArtifactCatalog(CHAT_PERSONAL)?.page?.items?.single() },
+        )
+    }
+
+    @Test
     fun previewContinuesFromTheCachedChatCatalogCursorWhileTheFreshReadIsPending() {
         val fixture = ArtifactApiFixture(app.fixture)
         val fresh = CountDownLatch(1)
@@ -1745,6 +1774,44 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
             awaitText("Positioning:", partial = true)
             tag("artifact_preview_scope_title").assertTextEquals("Chat resources")
         }
+    }
+
+    @Test
+    fun recentlyConfirmedEmptyChatCatalogRemainsVisibleThroughRefreshFailure() {
+        val fixture = installAndOpen()
+        val empty = "No chat resources yet"
+        val art = tag("content-empty-illustration")
+        val (_, respond) =
+            openSeededWithFailedRefresh(fixture, emptyList(), ageMinutes = 9) {
+                awaitText(empty)
+                art.assertIsDisplayed()
+                desc("Syncing chat resources").assertDoesNotExist()
+                assertFalse(hasSkeletons())
+            }
+        awaitText(REFRESH_FAILURE)
+        text(empty).assertIsDisplayed()
+        art.assertIsDisplayed()
+        tag("artifact_refresh_feedback").assertIsDisplayed()
+        app.fixture.commandResponse = respond
+        resumeArtifactRoute()
+        awaitText(fixture.summary.title)
+        assertMissing(empty, REFRESH_FAILURE)
+        art.assertDoesNotExist()
+    }
+
+    private fun <T> openSeededWithFailedRefresh(
+        fixture: ArtifactApiFixture,
+        items: List<ArtifactItem>,
+        ageMinutes: Int,
+        whilePending: () -> T,
+    ): Pair<T, (RecordedRequest) -> MockResponse?> {
+        seedChatCatalog(items, ageMinutes = ageMinutes)
+        val release = CountDownLatch(1)
+        val respond = failPath("/api/artifacts/catalog", 400, latch = release)
+        return releaseLatchesResult(release) {
+            openChatResources(fixture.sourceTitle)
+            whilePending()
+        } to respond
     }
 
     private fun seedChatCatalog(
@@ -1819,6 +1886,45 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
             list.performScrollToNode(hasText("Slack"))
             text("Slack").assertIsDisplayed()
             text("Previously triggered workflows").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    @Config(application = ArtifactWorkflowResourcesApplication::class)
+    fun workflowResourcesRecheckAfterResyncDuringAnOlderRead() {
+        val workflowVisible = AtomicBoolean(true)
+        val workflowReads = AtomicInteger()
+        val releaseFirstRead = CountDownLatch(1)
+        val forbidden = """{"error":{"code":"FORBIDDEN","message":"Workflows unavailable"}}"""
+        val (artifacts, workflows) =
+            setupWorkflowResources("Weekly release workflow", "Weekly release workflow") { req, resp
+                ->
+                if (req.requestUrl?.encodedPath == "/api/workflows") {
+                    val res =
+                        if (workflowVisible.get()) resp(req)
+                        else jsonResponse(forbidden).setResponseCode(403)
+                    if (workflowReads.incrementAndGet() == 1) releaseFirstRead.await()
+                    res
+                } else resp(req)
+            }
+        releaseLatches(releaseFirstRead) {
+            openChatResources(artifacts.sourceTitle)
+            awaitSyncing { workflowReads.get() == 1 }
+            awaitText(artifacts.summary.title)
+            tag("chat_resources_list").performScrollToNode(hasText(workflows.releaseTitle))
+            text(workflows.releaseTitle).assertIsDisplayed()
+            val artifactReads = artifacts.catalogScopes.size
+            workflowVisible.set(false)
+            realtime.invalidate()
+            compose.waitUntil(10_000) {
+                hasAny(hasTestTag("chat_resources_list")) &&
+                    artifacts.catalogScopes.size > artifactReads
+            }
+            assertEquals(1, workflowReads.get())
+            releaseFirstRead.countDown()
+            waitTextGone(workflows.releaseTitle)
+            assertEquals(2, workflowReads.get())
+            text("Slack").assertIsDisplayed()
         }
     }
 

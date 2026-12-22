@@ -54,6 +54,12 @@ class OkouThemeTest {
         assertEquals(first, same)
         assertEquals(first.hashCode(), same.hashCode())
         assertNotEquals(first, GeistVariableFont(R.font.geist, FontWeight.Bold))
+        assertFalse(OkouThemeMode.LIGHT.resolveDark(systemDark = true))
+        assertFalse(OkouThemeMode.LIGHT.resolveDark(systemDark = false))
+        assertTrue(OkouThemeMode.DARK.resolveDark(systemDark = true))
+        assertTrue(OkouThemeMode.DARK.resolveDark(systemDark = false))
+        assertTrue(OkouThemeMode.SYSTEM.resolveDark(systemDark = true))
+        assertFalse(OkouThemeMode.SYSTEM.resolveDark(systemDark = false))
     }
 
     @Test

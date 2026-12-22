@@ -8,6 +8,7 @@ import ai.okou.android.chat.ChatListSource
 import ai.okou.android.chat.ChatReadPhase
 import ai.okou.android.chat.ChatRowAction
 import ai.okou.android.chat.HistoryPhase
+import ai.okou.android.chat.displayUnreadAt
 import ai.okou.android.chat.isUnread
 import ai.okou.android.core.ui.R as UiR
 import ai.okou.android.push.NotificationDestination
@@ -743,6 +744,80 @@ internal class ChatRenameFormRootTest : ChatListRootTestFixture() {
                 compose.waitForIdle()
                 assertEquals(1, fixture.readRequests.get())
             }
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w900dp-h800dp")
+    fun staleCachedTranscriptPreservesUnreadUntilNewerReplyArrives() {
+        val newer = "2026-11-13T00:00:01.000Z"
+        val newerRun = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        val syncGate = CountDownLatch(1)
+        val unreadAt = AtomicBoolean(false)
+        val readSettled = AtomicBoolean(false)
+        withCachedFixture(
+            setup = { fixture ->
+                fixture.indicators = {
+                    val at =
+                        when {
+                            readSettled.get() -> null
+                            unreadAt.get() -> newer
+                            else -> CHAT_DATE
+                        }
+                    unreadIndicatorsResponse(CHAT_IN_PROJECT.takeIf { at != null }, at ?: CHAT_DATE)
+                }
+                fixture.historyMarkRead = {
+                    readSettled.set(true)
+                    jsonResponse("""{"lastReadAt":"$newer"}""")
+                }
+            },
+        ) { fixture, gateHistory ->
+            unreadAt.set(true)
+            fixture.setHistoryEvents(
+                CHAT_IN_PROJECT,
+                listOf(
+                    promptEventWire("input", 17, "Hello history", CHAT_IN_PROJECT),
+                    historyEventWire("output", 23, CHAT_IN_PROJECT),
+                    completedEventWire(thread = CHAT_IN_PROJECT),
+                    historyEventWire(
+                        "output-newer",
+                        38,
+                        CHAT_IN_PROJECT,
+                        payload = """{"content":"**Fresh reply** after warming"}""",
+                        run = newerRun,
+                        createdAt = newer,
+                    ),
+                    completedEventWire(
+                        "88888888-8888-4888-8888-888888888889",
+                        39,
+                        CHAT_IN_PROJECT,
+                        newerRun,
+                        newer,
+                    ),
+                ),
+            )
+            gateHistory(syncGate, null)
+
+            compose.runOnIdle { chatsModel().refreshIndicators() }
+            waitIdle(5_000) {
+                chatsModel().uiState.value.displayUnreadAt?.get(CHAT_IN_PROJECT) == newer
+            }
+
+            setResearchExpanded(true)
+            val projectChat = chatRow(CHAT_IN_PROJECT)
+            projectChat.assert(unreadRow).performClick()
+
+            waitText("Native history", substring = true, timeoutMillis = 5_000)
+            compose.waitForIdle()
+            assertEquals(0, fixture.readRequests.get())
+            assertTrue(chatsModel().uiState.value.isUnread(CHAT_IN_PROJECT))
+            projectChat.assert(unreadRow)
+
+            syncGate.countDown()
+            waitText("Fresh reply", substring = true)
+            awaitReadRequests(fixture, 1, timeoutMs = 10_000)
+            assertFalse(chatsModel().uiState.value.isUnread(CHAT_IN_PROJECT))
+            projectChat.assert(!unreadRow)
         }
     }
 
@@ -3309,6 +3384,39 @@ internal class ChatSearchRootTest : ChatListRootTestFixture() {
         assertTrue(bounds.right - bounds.left in 64.dp..240.dp)
         assertTrue(bounds.left >= conversation.left + 24.dp)
         assertTrue(bounds.right <= conversation.right - 24.dp)
+    }
+
+    @Test
+    fun workspaceMessageSearchReportsMissingChatListAndShowsTheHitAfterRefresh() {
+        val app = chatApp
+        val fixture = app.fixture
+        val chatEvents = fixture.events
+        fixture.events = { httpStatusResponse(400) }
+        fixture.searchMessages = { searchMessageResponse("Native history reply", listOf(7 to 14)) }
+        app.responseGate.countDown()
+        openWorkspaceSearch("Messages", "history")
+
+        val results = inSearchResults()
+        waitOne(hasText(str(UiR.string.chat_list_first_load_failed)) and results, 5_000)
+        text("No matching messages").assertDoesNotExist()
+
+        val retry = node(hasText(str(UiR.string.okou_retry)) and results)
+        retry.assertDoesNotExist()
+        val readStarted = CountDownLatch(1)
+        val finishRead = CountDownLatch(1)
+        fixture.events = { request ->
+            readStarted.countDown()
+            finishRead.await()
+            chatEvents(request)
+        }
+        releaseLatches(finishRead) {
+            refreshWorkspaceChats()
+            waitLatch(readStarted, 5_000)
+            retry.assertDoesNotExist()
+        }
+        val hit = hasText("Native history reply") and results
+        waitOne(hit, 5_000)
+        node(hit).assertIsDisplayed()
     }
 
     @Test
