@@ -21,6 +21,21 @@ export function gmailActionName(
         return $.chat.elicitation.gmail.searchEmails;
       });
     }
+    case "get_draft": {
+      return t(($) => {
+        return $.chat.elicitation.gmail.readDraft;
+      });
+    }
+    case "trash_message": {
+      return t(($) => {
+        return $.chat.elicitation.gmail.trashEmail;
+      });
+    }
+    case "trash_thread": {
+      return t(($) => {
+        return $.chat.elicitation.gmail.trashConversation;
+      });
+    }
     case "create_label": {
       return t(($) => {
         return $.chat.elicitation.gmail.createLabel;
@@ -41,17 +56,28 @@ export function isGmail(slug: string) {
   return slug === "google-gmail-mcp" || slug === "gmail";
 }
 
+export interface WorkspaceAction {
+  readonly toolName: string;
+  readonly source: string;
+}
+
 // Only the signed-in member form supplies this context. Forwarding uses
 // source "gmail" even when its underlying connector is google-gmail-mcp.
-export function workspaceAction(source: string, context: string) {
+export function workspaceAction(
+  source: string,
+  context: string,
+): WorkspaceAction | undefined {
   const parts = context.split(" · ");
-  const [slug, name] = parts;
-  if (parts.length !== 4 || !slug || !name || !parts[2] || !parts[3]) {
+  const [slug, toolName] = parts;
+  if (parts.length !== 4 || !slug || !toolName || !parts[2] || !parts[3]) {
     return;
   }
   const gmail = isGmail(source) && isGmail(slug);
-  if (source === slug || (gmail && name === "forward" && source === "gmail")) {
-    return { gmail, name };
+  if (
+    source === slug ||
+    (gmail && toolName === "forward" && source === "gmail")
+  ) {
+    return { source, toolName };
   }
   return;
 }
@@ -60,7 +86,7 @@ export function workspaceAction(source: string, context: string) {
 // scope or a policy-specific label even for a recognized operation.
 export function workspaceLabel(
   { value, label }: McpElicitationOption,
-  action: ReturnType<typeof workspaceAction>,
+  action: WorkspaceAction | undefined,
   t: TFunction<"common">,
 ) {
   if (!action) {
@@ -76,11 +102,110 @@ export function workspaceLabel(
       return $.chat.elicitation.gmail.denySend;
     });
   }
-  if (value !== "ALLOW_TOOL_ALWAYS" || label !== "Always allow this tool") {
+  if (value === "ALLOW_AUDIENCE_ALWAYS") {
+    return audienceLabel(label, action, t);
+  }
+  if (value === "ALLOW_TOOL_ALWAYS" && label === "Always allow this tool") {
+    return persistentLabel(action, t);
+  }
+  if (readsContent(action.toolName)) {
+    return readLabel(value, label, t);
+  }
+  return label;
+}
+
+// A file or owner on a write request must not be described as read access.
+function readsContent(toolName: string) {
+  return [
+    "get_thread",
+    "get_message",
+    "get_draft",
+    "search_threads",
+    "get_file",
+    "read_file",
+    "list_files",
+    "search_files",
+    "get_document",
+    "get_spreadsheet",
+    "get_presentation",
+  ].includes(toolName);
+}
+
+function readLabel(value: string, label: string, t: TFunction<"common">) {
+  if (value === "ALLOW_RESOURCE_ALWAYS") {
+    if (label === "Always allow for this file") {
+      return t(($) => {
+        return $.chat.elicitation.allowFile;
+      });
+    }
+    if (label === "Always allow for these files") {
+      return t(($) => {
+        return $.chat.elicitation.allowFiles;
+      });
+    }
+  }
+  if (value === "ALLOW_OWNER_ALWAYS") {
+    if (label === "Always allow for this owner") {
+      return t(($) => {
+        return $.chat.elicitation.allowOwner;
+      });
+    }
+    if (label === "Always allow for these owners") {
+      return t(($) => {
+        return $.chat.elicitation.allowOwners;
+      });
+    }
+  }
+  return label;
+}
+
+function audienceLabel(
+  label: string,
+  { toolName, source }: WorkspaceAction,
+  t: TFunction<"common">,
+) {
+  const single = label === "Always allow for this recipient";
+  if (!single && label !== "Always allow for these recipients") {
     return label;
   }
-  if (action.gmail) {
-    switch (action.name) {
+  if (isGmail(source) && toolName === "send_message") {
+    return single
+      ? t(($) => {
+          return $.chat.elicitation.gmail.allowRecipient;
+        })
+      : t(($) => {
+          return $.chat.elicitation.gmail.allowRecipients;
+        });
+  }
+  if (isGmail(source) && toolName === "forward") {
+    return single
+      ? t(($) => {
+          return $.chat.elicitation.allowForwardRecipient;
+        })
+      : t(($) => {
+          return $.chat.elicitation.allowForwardRecipients;
+        });
+  }
+  if (source === "google-calendar" && toolName === "create_event") {
+    return single
+      ? t(($) => {
+          return $.chat.elicitation.allowInviteRecipient;
+        })
+      : t(($) => {
+          return $.chat.elicitation.allowInviteRecipients;
+        });
+  }
+  return label;
+}
+
+function persistentLabel(action: WorkspaceAction, t: TFunction<"common">) {
+  if (isGmail(action.source)) {
+    switch (action.toolName) {
+      case "get_draft": {
+        return t(($) => {
+          return $.chat.elicitation.gmail.allowDraft;
+        });
+      }
       case "get_thread": {
         return t(($) => {
           return $.chat.elicitation.gmail.allowConversation;
@@ -113,7 +238,9 @@ export function workspaceLabel(
       return $.chat.elicitation.allowAction;
     },
     {
-      action: (action.gmail && gmailActionName(action.name, t)) || action.name,
+      action:
+        (isGmail(action.source) && gmailActionName(action.toolName, t)) ||
+        action.toolName,
     },
   );
 }

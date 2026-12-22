@@ -493,7 +493,21 @@ extension ElicitationCardTests {
     XCTAssertEqual(
       approval.persistent.compactMap { approval.answer($0)?.choice },
       ["ALLOW_AUDIENCE_ALWAYS", "ALLOW_TOOL_ALWAYS"])
-    XCTAssertNil(WorkspaceApprovalAction(sendQuestion: "Allow Okou to use get_draft?"))
+    let read = try XCTUnwrap(WorkspaceApprovalAction(sendQuestion: "Allow Okou to use get_draft?"))
+    XCTAssertEqual(read.reviewTitle, "Read an email draft")
+    XCTAssertEqual(
+      read.label(try XCTUnwrap(approval.persistent.last)), "Always allow Okou to read email drafts")
+    XCTAssertEqual(
+      read.label(try XCTUnwrap(approval.persistent.first)), "Always allow for these recipients")
+    let forward = try XCTUnwrap(
+      WorkspaceApprovalAction(
+        source: "gmail", context: "google-gmail-mcp · forward · primary · test@example.org"))
+    XCTAssertEqual(
+      approval.persistent.map(forward.label),
+      [
+        "Always allow forwarding to these recipients only",
+        "Always allow forwarding to any recipient"
+      ])
     XCTAssertNil(WorkspaceApprovalAction(sendQuestion: "Approve this custom policy?"))
   }
 

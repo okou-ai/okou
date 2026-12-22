@@ -68,6 +68,14 @@
     <string name="elicitation_allow_action">„%1$s“ immer erlauben</string>
     <string name="elicitation_decision_approved">Ich habe diese Anfrage genehmigt.</string>
     <string name="elicitation_decision_declined">Ich habe diese Anfrage abgelehnt.</string>
+    <string name="elicitation_gmail_trash_email">E-Mail in den Papierkorb verschieben</string>
+    <string name="elicitation_gmail_trash_conversation">E-Mail-Unterhaltung in den Papierkorb verschieben</string>
+    <string name="elicitation_allow_file">Zugriff auf diese Datei immer erlauben</string>
+    <string name="elicitation_allow_files">Zugriff auf diese Dateien immer erlauben</string>
+    <string name="elicitation_allow_forward_recipient">Weiterleitung nur an diesen Empfänger immer erlauben</string>
+    <string name="elicitation_allow_forward_recipients">Weiterleitung nur an diese Empfänger immer erlauben</string>
+    <string name="elicitation_allow_invite_recipient">Einladungen nur an diese Person immer erlauben</string>
+    <string name="elicitation_allow_invite_recipients">Einladungen nur an diese Personen immer erlauben</string>
     <string name="elicitation_grant_title">„%1$s“ in %2$s erlauben?</string>
     <string name="elicitation_grant_scope">Dies gilt für alle gleichnamigen Aktionen in all deinen Konten und Chats in diesem Arbeitsbereich.</string>
     <string name="elicitation_allow">Erlauben und fortfahren</string>

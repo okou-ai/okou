@@ -4,28 +4,51 @@ import Foundation
 /// Presentation only. Keep the provider option intact for equality, submission and retries.
 struct WorkspaceApprovalAction {
   private let name: String
-  private let gmail: Bool
+  private let source: String
+  private var gmail: Bool { Self.isGmail(source) }
 
   init?(source: String?, context: String?) {
     guard let source, let parts = context?.components(separatedBy: " · "),
       parts.count == 4, parts.allSatisfy({ !$0.isEmpty })
     else { return nil }
-    gmail = Self.isGmail(source) && Self.isGmail(parts[0])
+    self.source = source
     name = parts[1]
-    guard source == parts[0] || (gmail && source == "gmail" && name == "forward") else {
+    guard source == parts[0] || (Self.isGmail(parts[0]) && source == "gmail" && name == "forward")
+    else {
       return nil
     }
   }
 
   // A send review can also challenge reading the draft. Keep other questions unchanged.
   init?(sendQuestion: String?) {
+    source = "gmail"
     switch sendQuestion {
+    case "Allow Okou to use get_draft?":
+      name = "get_draft"
     case "Allow Okou to use send_message?", "Allow Okou to use send_message for this recipient?",
       "Allow Okou to use send_message for these recipients?":
       name = "send_message"
-      gmail = true
     default:
       return nil
+    }
+  }
+
+  var reviewTitle: String? {
+    switch name {
+    case "get_draft": Self.gmailName(name)
+    case "send_message":
+      String(localized: "Allow Okou to send this email via Gmail?", table: "ElicitationFeedback")
+    default: nil
+    }
+  }
+
+  private var readsContent: Bool {
+    switch name {
+    case "get_thread", "get_message", "get_draft", "search_threads",
+      "get_file", "read_file", "list_files", "search_files",
+      "get_document", "get_spreadsheet", "get_presentation":
+      true
+    default: false
     }
   }
 
@@ -35,6 +58,10 @@ struct WorkspaceApprovalAction {
 
   static func gmailName(_ tool: String?) -> String? {
     switch tool {
+    case "get_draft": String(localized: "Read an email draft", table: "ElicitationFeedback")
+    case "trash_message": String(localized: "Move an email to Trash", table: "ElicitationFeedback")
+    case "trash_thread":
+      String(localized: "Move an email conversation to Trash", table: "ElicitationFeedback")
     case "get_thread": String(localized: "Read an email conversation", table: "ElicitationFeedback")
     case "get_message": String(localized: "Read an email", table: "ElicitationFeedback")
     case "search_threads": String(localized: "Search your emails", table: "ElicitationFeedback")
@@ -52,21 +79,54 @@ struct WorkspaceApprovalAction {
       return String(localized: "Don't allow", table: "ElicitationFeedback")
     case ("ALLOW_TOOL_ALWAYS", "Always allow this tool"):
       return persistentLabel
-    case ("ALLOW_AUDIENCE_ALWAYS", "Always allow for this recipient")
-    where gmail && name == "send_message":
-      return String(localized: "Always allow for this recipient only", table: "ElicitationFeedback")
-    case ("ALLOW_AUDIENCE_ALWAYS", "Always allow for these recipients")
-    where gmail && name == "send_message":
+    case ("ALLOW_AUDIENCE_ALWAYS", "Always allow for this recipient"):
+      return audienceLabel(single: true) ?? choice.label
+    case ("ALLOW_AUDIENCE_ALWAYS", "Always allow for these recipients"):
+      return audienceLabel(single: false) ?? choice.label
+    case ("ALLOW_RESOURCE_ALWAYS", "Always allow for this file") where readsContent:
+      return String(localized: "Always allow access to this file", table: "ElicitationFeedback")
+    case ("ALLOW_RESOURCE_ALWAYS", "Always allow for these files") where readsContent:
+      return String(localized: "Always allow access to these files", table: "ElicitationFeedback")
+    case ("ALLOW_OWNER_ALWAYS", "Always allow for this owner") where readsContent:
       return String(
-        localized: "Always allow for these recipients only", table: "ElicitationFeedback")
+        localized: "Always allow access to items owned by this person", table: "ElicitationFeedback"
+      )
+    case ("ALLOW_OWNER_ALWAYS", "Always allow for these owners") where readsContent:
+      return String(
+        localized: "Always allow access to items owned by these people",
+        table: "ElicitationFeedback")
     default:
       return choice.label
+    }
+  }
+
+  private func audienceLabel(single: Bool) -> String? {
+    switch name {
+    case "send_message" where gmail:
+      return single
+        ? String(localized: "Always allow for this recipient only", table: "ElicitationFeedback")
+        : String(localized: "Always allow for these recipients only", table: "ElicitationFeedback")
+    case "forward" where gmail:
+      return single
+        ? String(
+          localized: "Always allow forwarding to this recipient only", table: "ElicitationFeedback")
+        : String(
+          localized: "Always allow forwarding to these recipients only",
+          table: "ElicitationFeedback")
+    case "create_event" where source == "google-calendar":
+      return single
+        ? String(localized: "Always allow inviting this person only", table: "ElicitationFeedback")
+        : String(localized: "Always allow inviting these people only", table: "ElicitationFeedback")
+    default: return nil
     }
   }
 
   private var persistentLabel: String {
     if gmail {
       switch name {
+      case "get_draft":
+        return String(
+          localized: "Always allow Okou to read email drafts", table: "ElicitationFeedback")
       case "get_thread":
         return String(
           localized: "Always allow Okou to read email conversations", table: "ElicitationFeedback")

@@ -7,6 +7,10 @@
     <string name="mail_review_allow_recipients">これらの宛先への送信のみ常に許可</string>
     <string name="mail_review_deny_send">許可しない</string>
     <string name="mail_review_send_email">Okou が Gmail でこのメールを送信することを許可しますか？</string>
+    <string name="mail_review_read_draft">メールの下書きを読み取る</string>
+    <string name="mail_review_allow_draft">Okou にメールの下書きの読み取りを常に許可</string>
+    <string name="mail_review_allow_owner">このユーザーが所有するアイテムへのアクセスを常に許可</string>
+    <string name="mail_review_allow_owners">これらのユーザーが所有するアイテムへのアクセスを常に許可</string>
     <string name="mail_review_batch">一括メール</string>
     <string name="mail_review_no_subject">（件名なし）</string>
     <string name="mail_review_loading">下書きを読み込み中…</string>

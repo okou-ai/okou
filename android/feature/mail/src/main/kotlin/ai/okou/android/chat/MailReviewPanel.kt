@@ -1404,18 +1404,39 @@ fun MailReviewPanel(
 }
 
 // Send reviews can include a separate read challenge or custom policy text.
+private enum class GmailReviewAction {
+    ReadDraft,
+    Send,
+}
+
 @Composable
-private fun GmailChoice.reviewLabel(standardSend: Boolean): String {
-    if (!standardSend) return label
+private fun GmailChoice.reviewLabel(action: GmailReviewAction?): String {
+    if (action == null) return label
     return when (value to label) {
         "ALLOW_ONCE" to "Allow once" -> stringResource(MailR.string.mail_review_allow_once)
         "DENY_ONCE" to "Don't allow" -> stringResource(MailR.string.mail_review_deny_send)
         "ALLOW_AUDIENCE_ALWAYS" to "Always allow for this recipient" ->
-            stringResource(MailR.string.mail_review_allow_recipient)
+            if (action == GmailReviewAction.Send)
+                stringResource(MailR.string.mail_review_allow_recipient)
+            else label
         "ALLOW_AUDIENCE_ALWAYS" to "Always allow for these recipients" ->
-            stringResource(MailR.string.mail_review_allow_recipients)
+            if (action == GmailReviewAction.Send)
+                stringResource(MailR.string.mail_review_allow_recipients)
+            else label
+        "ALLOW_OWNER_ALWAYS" to "Always allow for this owner" ->
+            if (action == GmailReviewAction.ReadDraft)
+                stringResource(MailR.string.mail_review_allow_owner)
+            else label
+        "ALLOW_OWNER_ALWAYS" to "Always allow for these owners" ->
+            if (action == GmailReviewAction.ReadDraft)
+                stringResource(MailR.string.mail_review_allow_owners)
+            else label
         "ALLOW_TOOL_ALWAYS" to "Always allow this tool" ->
-            stringResource(MailR.string.mail_review_allow_any_recipient)
+            when (action) {
+                GmailReviewAction.ReadDraft -> stringResource(MailR.string.mail_review_allow_draft)
+                GmailReviewAction.Send ->
+                    stringResource(MailR.string.mail_review_allow_any_recipient)
+            }
         else -> label
     }
 }
@@ -1423,12 +1444,13 @@ private fun GmailChoice.reviewLabel(standardSend: Boolean): String {
 @Composable
 private fun GmailApprovalFooter(review: GmailReview, choose: (GmailChoice) -> Unit) {
     val approval = review.approval
-    val standardSend =
+    val action =
         when (approval.title) {
+            "Allow Okou to use get_draft?" -> GmailReviewAction.ReadDraft
             "Allow Okou to use send_message?",
             "Allow Okou to use send_message for this recipient?",
-            "Allow Okou to use send_message for these recipients?" -> true
-            else -> false
+            "Allow Okou to use send_message for these recipients?" -> GmailReviewAction.Send
+            else -> null
         }
     val draft = review.draft
     val busy = review.submitting != null
@@ -1449,8 +1471,13 @@ private fun GmailApprovalFooter(review: GmailReview, choose: (GmailChoice) -> Un
                 }
                 approval.title?.let {
                     Text(
-                        if (standardSend) stringResource(MailR.string.mail_review_send_email)
-                        else it,
+                        when (action) {
+                            GmailReviewAction.ReadDraft ->
+                                stringResource(MailR.string.mail_review_read_draft)
+                            GmailReviewAction.Send ->
+                                stringResource(MailR.string.mail_review_send_email)
+                            null -> it
+                        },
                         style = MaterialTheme.typography.titleSmall,
                     )
                 }
@@ -1471,14 +1498,14 @@ private fun GmailApprovalFooter(review: GmailReview, choose: (GmailChoice) -> Un
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             OkouActionButton(
-                label = approval.deny.reviewLabel(standardSend),
+                label = approval.deny.reviewLabel(action),
                 onClick = { choose(approval.deny) },
                 enabled = !busy,
                 treatment = OkouActionTreatment.Text,
                 pending = review.submitting == approval.deny,
             )
             OkouActionButton(
-                label = approval.allow.reviewLabel(standardSend),
+                label = approval.allow.reviewLabel(action),
                 onClick = { choose(approval.allow) },
                 enabled = !busy,
                 pending = review.submitting == approval.allow,
@@ -1500,7 +1527,7 @@ private fun GmailApprovalFooter(review: GmailReview, choose: (GmailChoice) -> Un
                         items =
                             approval.persistent.map { option ->
                                 WorkspaceMenuItem(
-                                    label = option.reviewLabel(standardSend),
+                                    label = option.reviewLabel(action),
                                     key = option.value,
                                 ) {
                                     expanded = false

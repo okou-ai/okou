@@ -46,7 +46,25 @@ internal data class WorkspaceApproval(
 
 internal fun String.isGmailConnector(): Boolean = this == GmailMcp || this == "gmail"
 
-internal data class WorkspaceAction(val name: String, val gmail: Boolean)
+internal data class WorkspaceAction(val name: String, val source: String) {
+    val gmail: Boolean
+        get() = source.isGmailConnector()
+}
+
+private val readOperations =
+    setOf(
+        "get_thread",
+        "get_message",
+        "get_draft",
+        "search_threads",
+        "get_file",
+        "read_file",
+        "list_files",
+        "search_files",
+        "get_document",
+        "get_spreadsheet",
+        "get_presentation",
+    )
 
 private fun workspaceAction(source: String, context: String): WorkspaceAction? {
     val parts = context.split(" · ")
@@ -54,7 +72,7 @@ private fun workspaceAction(source: String, context: String): WorkspaceAction? {
     val (slug, name) = parts
     val gmail = source.isGmailConnector() && slug.isGmailConnector()
     if (source != slug && !(gmail && source == "gmail" && name == "forward")) return null
-    return WorkspaceAction(name, gmail)
+    return WorkspaceAction(name, source)
 }
 
 /** Only a signed-in member form can provide tool context. Never promote a chat-supplied prompt. */
@@ -183,6 +201,9 @@ internal fun WorkspaceApprovalButtons(
 @Composable
 internal fun gmailActionName(tool: String?): String? =
     when (tool) {
+        "get_draft" -> stringResource(MailR.string.mail_review_read_draft)
+        "trash_message" -> stringResource(R.string.elicitation_gmail_trash_email)
+        "trash_thread" -> stringResource(R.string.elicitation_gmail_trash_conversation)
         "get_thread" -> stringResource(R.string.elicitation_gmail_read_conversation)
         "get_message" -> stringResource(R.string.elicitation_gmail_read_email)
         "search_threads" -> stringResource(R.string.elicitation_gmail_search_emails)
@@ -199,14 +220,54 @@ private fun WorkspaceApproval.optionLabel(option: McpElicitationOption): String 
         "ALLOW_ONCE" to "Allow once" -> stringResource(MailR.string.mail_review_allow_once)
         "DENY_ONCE" to "Don't allow" -> stringResource(MailR.string.mail_review_deny_send)
         "ALLOW_TOOL_ALWAYS" to "Always allow this tool" -> operation.persistentLabel()
-        else -> option.label
+        "ALLOW_AUDIENCE_ALWAYS" to "Always allow for this recipient" ->
+            operation.audienceLabel(single = true) ?: option.label
+        "ALLOW_AUDIENCE_ALWAYS" to "Always allow for these recipients" ->
+            operation.audienceLabel(single = false) ?: option.label
+        else -> if (operation.name in readOperations) option.readLabel() else option.label
     }
 }
+
+@Composable
+private fun McpElicitationOption.readLabel(): String =
+    when (value to label) {
+        "ALLOW_RESOURCE_ALWAYS" to "Always allow for this file" ->
+            stringResource(R.string.elicitation_allow_file)
+        "ALLOW_RESOURCE_ALWAYS" to "Always allow for these files" ->
+            stringResource(R.string.elicitation_allow_files)
+        "ALLOW_OWNER_ALWAYS" to "Always allow for this owner" ->
+            stringResource(MailR.string.mail_review_allow_owner)
+        "ALLOW_OWNER_ALWAYS" to "Always allow for these owners" ->
+            stringResource(MailR.string.mail_review_allow_owners)
+        else -> label
+    }
+
+@Composable
+private fun WorkspaceAction.audienceLabel(single: Boolean): String? =
+    when {
+        gmail && name == "send_message" ->
+            stringResource(
+                if (single) MailR.string.mail_review_allow_recipient
+                else MailR.string.mail_review_allow_recipients,
+            )
+        gmail && name == "forward" ->
+            stringResource(
+                if (single) R.string.elicitation_allow_forward_recipient
+                else R.string.elicitation_allow_forward_recipients,
+            )
+        source == "google-calendar" && name == "create_event" ->
+            stringResource(
+                if (single) R.string.elicitation_allow_invite_recipient
+                else R.string.elicitation_allow_invite_recipients,
+            )
+        else -> null
+    }
 
 @Composable
 private fun WorkspaceAction.persistentLabel(): String {
     if (gmail) {
         when (name) {
+            "get_draft" -> return stringResource(MailR.string.mail_review_allow_draft)
             "get_thread" -> return stringResource(R.string.elicitation_gmail_allow_conversation)
             "get_message" -> return stringResource(R.string.elicitation_gmail_allow_email)
             "search_threads" -> return stringResource(R.string.elicitation_gmail_allow_search)

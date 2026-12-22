@@ -69,6 +69,14 @@
     <string name="elicitation_allow_action">Sempre permitir “%1$s”</string>
     <string name="elicitation_decision_approved">Aprovei esta solicitação.</string>
     <string name="elicitation_decision_declined">Recusei esta solicitação.</string>
+    <string name="elicitation_gmail_trash_email">Mover um e-mail para a lixeira</string>
+    <string name="elicitation_gmail_trash_conversation">Mover uma conversa de e-mail para a lixeira</string>
+    <string name="elicitation_allow_file">Sempre permitir o acesso a este arquivo</string>
+    <string name="elicitation_allow_files">Sempre permitir o acesso a estes arquivos</string>
+    <string name="elicitation_allow_forward_recipient">Sempre permitir o encaminhamento apenas para este destinatário</string>
+    <string name="elicitation_allow_forward_recipients">Sempre permitir o encaminhamento apenas para estes destinatários</string>
+    <string name="elicitation_allow_invite_recipient">Sempre permitir convites apenas para esta pessoa</string>
+    <string name="elicitation_allow_invite_recipients">Sempre permitir convites apenas para estas pessoas</string>
     <string name="elicitation_grant_title">Permitir “%1$s” em %2$s?</string>
     <string name="elicitation_grant_scope">Isso se aplica a todas as ações com este nome em todas as suas contas e conversas neste espaço de trabalho.</string>
     <string name="elicitation_allow">Permitir e continuar</string>

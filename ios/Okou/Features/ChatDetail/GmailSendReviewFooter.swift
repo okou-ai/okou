@@ -27,15 +27,9 @@ struct GmailSendReviewFooter: View {
             .font(.okou(.footnote))
             .foregroundStyle(OkouColor.mutedForeground)
           }
-          if let title = approval.title {
-            Text(
-              verbatim: action == nil
-                ? title
-                : String(
-                  localized: "Allow Okou to send this email via Gmail?",
-                  table: "ElicitationFeedback")
-            )
-            .font(.okou(.subheadline).weight(.medium))
+          if let title = action?.reviewTitle ?? approval.title {
+            Text(verbatim: title)
+              .font(.okou(.subheadline).weight(.medium))
           }
           Text(verbatim: approval.message)
           if let description = approval.description {

@@ -68,6 +68,14 @@
     <string name="elicitation_allow_action">Always allow “%1$s”</string>
     <string name="elicitation_decision_approved">I approved this request.</string>
     <string name="elicitation_decision_declined">I declined this request.</string>
+    <string name="elicitation_gmail_trash_email">Move an email to Trash</string>
+    <string name="elicitation_gmail_trash_conversation">Move an email conversation to Trash</string>
+    <string name="elicitation_allow_file">Always allow access to this file</string>
+    <string name="elicitation_allow_files">Always allow access to these files</string>
+    <string name="elicitation_allow_forward_recipient">Always allow forwarding to this recipient only</string>
+    <string name="elicitation_allow_forward_recipients">Always allow forwarding to these recipients only</string>
+    <string name="elicitation_allow_invite_recipient">Always allow inviting this person only</string>
+    <string name="elicitation_allow_invite_recipients">Always allow inviting these people only</string>
     <string name="elicitation_grant_title">Allow “%1$s” in %2$s?</string>
     <string name="elicitation_grant_scope">This covers every action with this name across all your accounts and chats in this workspace.</string>
     <string name="elicitation_allow">Allow and continue</string>

@@ -7,7 +7,7 @@ import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { useTranslation } from "react-i18next";
 import {
   workspaceLabel,
-  type workspaceAction,
+  type WorkspaceAction,
 } from "./google-approval-copy.ts";
 import { Button } from "@okouai/ui";
 import { useLastResolved } from "ccstate-react";
@@ -70,7 +70,7 @@ export interface GoogleChoiceProps {
   readonly choose: (value: string) => void;
   readonly submitting?: string;
   readonly showTitle?: boolean;
-  readonly action?: ReturnType<typeof workspaceAction>;
+  readonly action?: WorkspaceAction;
 }
 
 export function GoogleApprovalButtons({
@@ -114,7 +114,7 @@ export function GoogleApprovalButtons({
                 choose(option.value);
               }}
             >
-              <span className="min-w-0">
+              <span className="min-w-0 text-balance">
                 {workspaceLabel(option, action, t)}
               </span>
               <ArrowRight aria-hidden className="shrink-0" />

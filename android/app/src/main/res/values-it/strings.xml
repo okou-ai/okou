@@ -69,6 +69,14 @@
     <string name="elicitation_allow_action">Consenti sempre «%1$s»</string>
     <string name="elicitation_decision_approved">Ho approvato questa richiesta.</string>
     <string name="elicitation_decision_declined">Ho rifiutato questa richiesta.</string>
+    <string name="elicitation_gmail_trash_email">Sposta un’email nel cestino</string>
+    <string name="elicitation_gmail_trash_conversation">Sposta una conversazione email nel cestino</string>
+    <string name="elicitation_allow_file">Consenti sempre l’accesso a questo file</string>
+    <string name="elicitation_allow_files">Consenti sempre l’accesso a questi file</string>
+    <string name="elicitation_allow_forward_recipient">Consenti sempre l’inoltro solo a questo destinatario</string>
+    <string name="elicitation_allow_forward_recipients">Consenti sempre l’inoltro solo a questi destinatari</string>
+    <string name="elicitation_allow_invite_recipient">Consenti sempre di invitare solo questa persona</string>
+    <string name="elicitation_allow_invite_recipients">Consenti sempre di invitare solo queste persone</string>
     <string name="elicitation_grant_title">Consentire «%1$s» in %2$s?</string>
     <string name="elicitation_grant_scope">Si applica a tutte le azioni con questo nome in tutti i tuoi account e le tue chat di questo spazio di lavoro.</string>
     <string name="elicitation_allow">Consenti e continua</string>

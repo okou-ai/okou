@@ -1181,7 +1181,10 @@ test.each([
     );
     const card = await screen.findByTestId("elicitation-action-card");
     await findEnabledButton(label, card);
-    await findEnabledButton("Always allow for this owner", card);
+    await findEnabledButton(
+      "Always allow access to items owned by this person",
+      card,
+    );
     const view = within(card);
     expect(
       view.getByText("Allow access to the project update?"),
@@ -1192,6 +1195,50 @@ test.each([
     expect(queryButton("Always allow this tool", card)).toBeNull();
   },
 );
+
+test.each([
+  ["trash_message", "Move an email to Trash"],
+  ["trash_thread", "Move an email conversation to Trash"],
+] as const)("Gmail %s keeps the one-time choices", async (tool, title) => {
+  const requestId = crypto.randomUUID();
+  mockElicitationReceipt(requestId);
+  const payload = workspaceApprovalPayload(false, "google-gmail-mcp");
+  context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+    return respond(200, {
+      token: crypto.randomUUID(),
+      source: "provider",
+      payload: {
+        ...payload,
+        toolContext: [
+          "google-gmail-mcp",
+          tool,
+          "primary",
+          "user@example.com",
+        ].join(" · "),
+        message: "Review the move to Trash.",
+        requestedSchema: {
+          ...payload.requestedSchema,
+          properties: {
+            approval_choice: {
+              type: "string",
+              title: `Allow Okou to use ${tool}?`,
+              enum: ["ALLOW_ONCE", "DENY_ONCE"],
+              enumNames: ["Allow once", "Don't allow"],
+            },
+          },
+        },
+      },
+    });
+  });
+  await openChatWithAssistantText(
+    memberConfirmationUrl(requestId, RUN_THREAD_ID),
+  );
+  const card = await screen.findByTestId("elicitation-action-card");
+  await findEnabledButton("Allow once", card);
+  await findEnabledButton("Don't allow", card);
+  expect(within(card).getByText(title)).toBeInTheDocument();
+  expect(within(card).queryByText(/Always allow/u)).toBeNull();
+});
 
 test("a Gmail confirmation retries a failed form read and submits a visible choice directly", async () => {
   const requestId = crypto.randomUUID();
@@ -2400,6 +2447,79 @@ test.each([
   },
 );
 
+test.each([
+  [
+    "google-drive",
+    "get_file",
+    "ALLOW_RESOURCE_ALWAYS",
+    "Always allow for these files",
+    "Always allow access to these files",
+  ],
+  [
+    "google-drive",
+    "share",
+    "ALLOW_RESOURCE_ALWAYS",
+    "Always allow for these files",
+    "Always allow for these files",
+  ],
+  [
+    "google-calendar",
+    "create_event",
+    "ALLOW_AUDIENCE_ALWAYS",
+    "Always allow for these recipients",
+    "Always allow inviting these people only",
+  ],
+  [
+    "google-calendar",
+    "create_event",
+    "ALLOW_AUDIENCE_ALWAYS",
+    "Always allow for this team",
+    "Always allow for this team",
+  ],
+] as const)(
+  "Workspace approval for %s %s keeps the scope of %s %s",
+  async (source, tool, value, original, label) => {
+    const requestId = crypto.randomUUID();
+    mockAuthorizationCallbackThread(context, RUN_THREAD_ID);
+    mockElicitationReceipt(requestId);
+    context.mocks.api(mcpConnectorsContract.toolForm, ({ respond }) => {
+      return respond(200, {
+        token: crypto.randomUUID(),
+        source: "provider",
+        payload: {
+          v: 1,
+          source,
+          toolContext: [source, tool, "primary", "user@example.com"].join(
+            " · ",
+          ),
+          message: "Review the requested permission.",
+          requestedSchema: {
+            type: "object",
+            properties: {
+              approval_choice: {
+                type: "string",
+                title: "Allow access?",
+                enum: ["ALLOW_ONCE", value, "DENY_ONCE"],
+                enumNames: ["Allow once", original, "Don't allow"],
+              },
+            },
+            required: ["approval_choice"],
+          },
+        },
+      });
+    });
+    await setupPage({
+      context,
+      host: "app.okou.ai",
+      path: memberConfirmationPath(requestId, RUN_THREAD_ID),
+      featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+    });
+    const card = await screen.findByTestId("elicitation-action-card");
+    const button = await findEnabledButton(label, card);
+    expect(button).toBeEnabled();
+  },
+);
+
 test("submits Google's recipient-specific choice for a native Gmail forward", async () => {
   const requestId = crypto.randomUUID();
   const token = crypto.randomUUID();
@@ -2459,7 +2579,9 @@ test("submits Google's recipient-specific choice for a native Gmail forward", as
   if (menu) {
     click(menu);
   }
-  click(await screen.findByText("Always allow for this recipient"));
+  click(
+    await screen.findByText("Always allow forwarding to this recipient only"),
+  );
   expect((await sent.promise).prompt).toBe("Resume forward");
   expect(received).toStrictEqual([
     {

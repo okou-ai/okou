@@ -67,6 +67,14 @@
     <string name="elicitation_allow_action">‘%1$s’ 항상 허용</string>
     <string name="elicitation_decision_approved">이 요청을 승인했습니다.</string>
     <string name="elicitation_decision_declined">이 요청을 거절했습니다.</string>
+    <string name="elicitation_gmail_trash_email">이메일을 휴지통으로 이동</string>
+    <string name="elicitation_gmail_trash_conversation">이메일 대화를 휴지통으로 이동</string>
+    <string name="elicitation_allow_file">이 파일에 대한 액세스 항상 허용</string>
+    <string name="elicitation_allow_files">이 파일들에 대한 액세스 항상 허용</string>
+    <string name="elicitation_allow_forward_recipient">이 수신자에게만 전달하도록 항상 허용</string>
+    <string name="elicitation_allow_forward_recipients">이 수신자들에게만 전달하도록 항상 허용</string>
+    <string name="elicitation_allow_invite_recipient">이 사용자만 초대하도록 항상 허용</string>
+    <string name="elicitation_allow_invite_recipients">이 사용자들만 초대하도록 항상 허용</string>
     <string name="elicitation_grant_title">%2$s에서 ‘%1$s’ 작업을 허용할까요?</string>
     <string name="elicitation_grant_scope">이 워크스페이스의 모든 계정과 채팅에서 이름이 같은 모든 작업에 적용됩니다.</string>
     <string name="elicitation_allow">허용하고 계속</string>

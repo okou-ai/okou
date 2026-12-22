@@ -88,6 +88,33 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
         }
 
     @Test
+    fun draftReadBeforeSendNeverGrantsRecipientAccess() =
+        withBatch(
+            draft = mailDraft().copy(gmailMessageId = "revision"),
+            waitFor = hasText("Quarterly follow-up"),
+            configure = { fixture ->
+                fixture.reviewedGmail = true
+                fixture.onReviewed = { _, _, answer ->
+                    if (answer == null) gmailPrompt().copy(title = "Allow Okou to use get_draft?")
+                    else {
+                        assertEquals(GmailAnswer("first", "ALLOW_TOOL_ALWAYS"), answer)
+                        GmailSendResult.Declined
+                    }
+                }
+            },
+        ) { fixture ->
+            checkbox(firstMailId).performClick()
+            panelText("Send 1").performClick()
+            dialogAction("Send 1").performClick()
+            waitText("Read an email draft")
+            panelText("More actions").performClick()
+            assertTextNotShown("Always allow for any recipient")
+            text("Always allow Okou to read email drafts").performClick()
+            waitNode(hasText("1 skipped"))
+            onIdle { assertTrue(fixture.batchSends.isEmpty()) }
+        }
+
+    @Test
     fun reviewedBatchShowsRecipientsAndOffersOnlyThisChallengeScope() =
         withBatch(
             draft = mailDraft().copy(gmailMessageId = "revision"),

@@ -67,6 +67,14 @@
     <string name="elicitation_allow_action">Selalu izinkan “%1$s”</string>
     <string name="elicitation_decision_approved">Saya menyetujui permintaan ini.</string>
     <string name="elicitation_decision_declined">Saya menolak permintaan ini.</string>
+    <string name="elicitation_gmail_trash_email">Pindahkan email ke sampah</string>
+    <string name="elicitation_gmail_trash_conversation">Pindahkan rangkaian email ke sampah</string>
+    <string name="elicitation_allow_file">Selalu izinkan akses ke file ini</string>
+    <string name="elicitation_allow_files">Selalu izinkan akses ke file-file ini</string>
+    <string name="elicitation_allow_forward_recipient">Selalu izinkan penerusan hanya kepada penerima ini</string>
+    <string name="elicitation_allow_forward_recipients">Selalu izinkan penerusan hanya kepada para penerima ini</string>
+    <string name="elicitation_allow_invite_recipient">Selalu izinkan undangan hanya untuk orang ini</string>
+    <string name="elicitation_allow_invite_recipients">Selalu izinkan undangan hanya untuk orang-orang ini</string>
     <string name="elicitation_grant_title">Izinkan “%1$s” di %2$s?</string>
     <string name="elicitation_grant_scope">Izin ini berlaku untuk semua tindakan dengan nama ini di semua akun dan chat Anda di ruang kerja ini.</string>
     <string name="elicitation_allow">Izinkan dan lanjutkan</string>

@@ -69,6 +69,14 @@
     <string name="elicitation_allow_action">Permitir siempre «%1$s»</string>
     <string name="elicitation_decision_approved">He aprobado esta solicitud.</string>
     <string name="elicitation_decision_declined">He rechazado esta solicitud.</string>
+    <string name="elicitation_gmail_trash_email">Mover un correo a la papelera</string>
+    <string name="elicitation_gmail_trash_conversation">Mover una conversación de correo a la papelera</string>
+    <string name="elicitation_allow_file">Permitir siempre el acceso a este archivo</string>
+    <string name="elicitation_allow_files">Permitir siempre el acceso a estos archivos</string>
+    <string name="elicitation_allow_forward_recipient">Permitir siempre el reenvío solo a este destinatario</string>
+    <string name="elicitation_allow_forward_recipients">Permitir siempre el reenvío solo a estos destinatarios</string>
+    <string name="elicitation_allow_invite_recipient">Permitir siempre invitar solo a esta persona</string>
+    <string name="elicitation_allow_invite_recipients">Permitir siempre invitar solo a estas personas</string>
     <string name="elicitation_grant_title">¿Permitir «%1$s» en %2$s?</string>
     <string name="elicitation_grant_scope">Se aplica a todas las acciones con este nombre en todas tus cuentas y chats de este espacio de trabajo.</string>
     <string name="elicitation_allow">Permitir y continuar</string>

@@ -7,6 +7,10 @@
     <string name="mail_review_allow_recipients">सिर्फ़ इन प्राप्तकर्ताओं को भेजने की हमेशा अनुमति दें</string>
     <string name="mail_review_deny_send">अनुमति न दें</string>
     <string name="mail_review_send_email">क्या Okou को Gmail से यह ईमेल भेजने की अनुमति दें?</string>
+    <string name="mail_review_read_draft">ईमेल का ड्राफ़्ट पढ़ें</string>
+    <string name="mail_review_allow_draft">Okou को ईमेल के ड्राफ़्ट पढ़ने की हमेशा अनुमति दें</string>
+    <string name="mail_review_allow_owner">इस व्यक्ति के स्वामित्व वाली सामग्री को ऐक्सेस करने की हमेशा अनुमति दें</string>
+    <string name="mail_review_allow_owners">इन लोगों के स्वामित्व वाली सामग्री को ऐक्सेस करने की हमेशा अनुमति दें</string>
     <string name="mail_review_batch">ईमेल का बैच</string>
     <string name="mail_review_no_subject">(कोई विषय नहीं)</string>
     <string name="mail_review_loading">ईमेल का ड्राफ़्ट लोड हो रहा है…</string>

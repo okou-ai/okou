@@ -7,6 +7,10 @@
     <string name="mail_review_allow_recipients">Nur für diese Empfänger immer erlauben</string>
     <string name="mail_review_deny_send">Nicht erlauben</string>
     <string name="mail_review_send_email">Darf Okou diese E-Mail über Gmail senden?</string>
+    <string name="mail_review_read_draft">E-Mail-Entwurf lesen</string>
+    <string name="mail_review_allow_draft">Okou immer erlauben, E-Mail-Entwürfe zu lesen</string>
+    <string name="mail_review_allow_owner">Zugriff auf Inhalte dieser Person immer erlauben</string>
+    <string name="mail_review_allow_owners">Zugriff auf Inhalte dieser Personen immer erlauben</string>
     <string name="mail_review_batch">E-Mail-Stapel</string>
     <string name="mail_review_no_subject">(Kein Betreff)</string>
     <string name="mail_review_loading">E-Mail-Entwurf wird geladen…</string>

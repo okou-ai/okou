@@ -67,6 +67,14 @@
     <string name="elicitation_allow_action">「%1$s」を常に許可</string>
     <string name="elicitation_decision_approved">このリクエストを承認しました。</string>
     <string name="elicitation_decision_declined">このリクエストを拒否しました。</string>
+    <string name="elicitation_gmail_trash_email">メールをゴミ箱に移動</string>
+    <string name="elicitation_gmail_trash_conversation">メールのスレッドをゴミ箱に移動</string>
+    <string name="elicitation_allow_file">このファイルへのアクセスを常に許可</string>
+    <string name="elicitation_allow_files">これらのファイルへのアクセスを常に許可</string>
+    <string name="elicitation_allow_forward_recipient">この宛先への転送のみを常に許可</string>
+    <string name="elicitation_allow_forward_recipients">これらの宛先への転送のみを常に許可</string>
+    <string name="elicitation_allow_invite_recipient">このユーザーへの招待のみを常に許可</string>
+    <string name="elicitation_allow_invite_recipients">これらのユーザーへの招待のみを常に許可</string>
     <string name="elicitation_grant_title">%2$s で「%1$s」を許可しますか？</string>
     <string name="elicitation_grant_scope">このワークスペース内のすべてのアカウントとチャットで、同じ名前のすべての操作に適用されます。</string>
     <string name="elicitation_allow">許可して続行</string>

@@ -7,6 +7,10 @@
     <string name="mail_review_allow_recipients">Toujours autoriser pour ces destinataires uniquement</string>
     <string name="mail_review_deny_send">Ne pas autoriser</string>
     <string name="mail_review_send_email">Autoriser Okou à envoyer cet e-mail via Gmail ?</string>
+    <string name="mail_review_read_draft">Lire un brouillon d’e-mail</string>
+    <string name="mail_review_allow_draft">Toujours autoriser Okou à lire les brouillons d’e-mails</string>
+    <string name="mail_review_allow_owner">Toujours autoriser l’accès aux éléments appartenant à cette personne</string>
+    <string name="mail_review_allow_owners">Toujours autoriser l’accès aux éléments appartenant à ces personnes</string>
     <string name="mail_review_batch">Lot d’e-mails</string>
     <string name="mail_review_no_subject">(Sans objet)</string>
     <string name="mail_review_loading">Chargement du brouillon…</string>
