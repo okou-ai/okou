@@ -176,7 +176,7 @@ export function installActivity(key) {
   // per resize. Only paint four narrow bands, even on a large Retina display.
   const ink = canvas.getContext("2d");
   const steps = 640;
-  const depth = 128;
+  const depth = 64;
   const texture = new Uint32Array(steps * depth);
   const falloff = Float32Array.from({ length: 401 }, (_, i) =>
     Math.exp(-i / 40),
@@ -204,16 +204,18 @@ export function installActivity(key) {
     const w = innerWidth,
       h = innerHeight;
     if (!ink || !w || !h || document.hidden) return;
-    const scale = Math.min(devicePixelRatio, 1.5, 2200 / Math.max(w, h));
+    // The diffuse edge needs one sample per CSS pixel. Keep the DOM pointer
+    // and text at native resolution without scaling the glow by device DPI.
+    const scale = Math.min(1, 1600 / Math.max(w, h));
     const width = (canvas.width = Math.round(w * scale));
     const height = (canvas.height = Math.round(h * scale));
-    const size = Math.min(Math.ceil(64 * scale), width >> 1, height >> 1);
+    const size = Math.min(Math.ceil(depth * scale), width >> 1, height >> 1);
     const radius = w < 600 ? 16 : 20;
     const perimeter = 2 * (w + h);
     function band(left, top, cols, rows) {
       if (!cols || !rows) return;
       const img = ink.createImageData(cols, rows);
-      const map = new Uint32Array(rows * cols);
+      const map = new Uint16Array(rows * cols);
       for (let i = 0; i < map.length; i++) {
         const x = (left + (i % cols) + 0.5) / scale;
         const y = (top + Math.floor(i / cols) + 0.5) / scale;
@@ -238,8 +240,7 @@ export function installActivity(key) {
               : perimeter - along;
         const index = Math.round((pos * steps) / perimeter) % steps;
         map[i] =
-          index * depth +
-          Math.min(depth - 1, Math.max(0, Math.round(inset * 2)));
+          index * depth + Math.min(depth - 1, Math.max(0, Math.floor(inset)));
       }
       bands.push({
         left,
@@ -292,12 +293,12 @@ export function installActivity(key) {
       const rim = 0.92 + 0.068 * flare;
       const white = 0.09 + 0.58 * flare + 0.23 * crest;
       for (let j = 0; j < depth; j++) {
-        const d = j / 2 - width;
+        const d = j + 0.5 - width;
         const light = Math.max(0, 1 - Math.abs(d + 0.35) / 1.68) * white;
         const fade =
           glow *
           falloff[Math.max(0, Math.min(400, Math.round(d * softness)))] *
-          Math.min(1, (depth - 1 - j) / 36);
+          Math.min(1, (depth - 1 - j) / 18);
         const alpha =
           d < -1 ? rim : d > 1 ? fade : rim + (fade - rim) * (0.5 + d * 0.5);
         texture[i * depth + j] =
