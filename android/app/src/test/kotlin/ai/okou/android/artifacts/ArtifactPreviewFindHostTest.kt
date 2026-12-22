@@ -644,6 +644,19 @@ class ArtifactPreviewFindHostTest {
     }
 
     @Test
+    fun omitsOpenWithInToolbarAndStatusForRemoteUnsafeTarGz() =
+        withRemoteTarPreview(
+            id = "20000000-2000-4000-8000-000000000002",
+            fileId = "file-bomb-ui",
+            filename = "bomb.tar.gz",
+            refName = "bombui0001.gz",
+            bytesPath = "/bytes/bomb-ui.tar.gz",
+            bytes = buildDeclaredBombTarGzBytes(),
+        ) {
+            assertUnsafeArchiveChrome()
+        }
+
+    @Test
     fun omitsOpenWithInToolbarAndStatusForLocalUnsafeTarGz() {
         val bombFile = writeFile("bomb-local.tar.gz", buildDeclaredBombTarGzBytes())
         showLocalArchive("local-bomb-targz", "bomb-local.tar.gz", "application/gzip", bombFile)

@@ -427,25 +427,43 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
 
     @Test
     @Config(qualifiers = "en-rUS-w1180dp-h1000dp")
-    fun widePaneExpandAndCollapsePreservesStandaloneAudioPlaybackPosition() {
-        val positionMs = 4_500L
+    fun widePaneExpandAndCollapsePreservesVideoPlaybackPosition() =
+        verifyExpandCollapse(3_750L, audio = false)
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h1000dp")
+    fun widePaneExpandAndCollapsePreservesStandaloneAudioPlaybackPosition() =
+        verifyExpandCollapse(4_500L, audio = true)
+
+    private fun awaitVideoSignature(id: String, signature: String) = waitIdle {
+        artifactModel.observePreview(id).value?.access?.url?.queryParameter("X-Amz-Signature") ==
+            signature
+    }
+
+    private fun verifyExpandCollapse(positionMs: Long, audio: Boolean) {
         val players = registerPlayers()
         val fixture = ArtifactApiFixture(app.fixture, includeVideo = true).apply { install() }
-        val audioUrl = serverUrl("/artifact-bytes/standalone.mp3")
-        interceptCommands { request, respond ->
-            if (request.requestUrl?.encodedPath == "/api/artifacts/catalog/${fixture.video.id}") {
-                val body = JSONObject(checkNotNull(respond(request)?.getBody()).readUtf8())
-                body
-                    .getJSONObject("file")
-                    .put("url", audioUrl)
-                    .put("filename", "walkthrough.mp3")
-                    .put("contentType", "audio/mpeg")
-                jsonResponse(body.toString())
-            } else respond(request)
+        if (audio) {
+            val audioUrl = serverUrl("/artifact-bytes/standalone.mp3")
+            interceptCommands { request, respond ->
+                if (
+                    request.requestUrl?.encodedPath == "/api/artifacts/catalog/${fixture.video.id}"
+                ) {
+                    val body = JSONObject(checkNotNull(respond(request)?.getBody()).readUtf8())
+                    body
+                        .getJSONObject("file")
+                        .put("url", audioUrl)
+                        .put("filename", "walkthrough.mp3")
+                        .put("contentType", "audio/mpeg")
+                    jsonResponse(body.toString())
+                } else respond(request)
+            }
         }
-        openCatalogVideo(fixture, awaitPlay = false)
-        compose.runOnIdle { artifactModel.showArtifactVisit(null) }
-        waitExists(hasTestTag("artifact_audio_player"))
+        openCatalogVideo(fixture, awaitPlay = !audio)
+        if (audio) {
+            compose.runOnIdle { artifactModel.showArtifactVisit(null) }
+            waitExists(hasTestTag("artifact_audio_player"))
+        }
         val initial = clickPlay(players)
         compose.runOnIdle {
             initial.pause()
@@ -463,11 +481,6 @@ internal class ArtifactVideoViewerRootTest : ArtifactCatalogRootTestFixture() {
                 )
                 assertEquals("maxActiveCount after $action", 1, players.maxActiveCount)
             }
-    }
-
-    private fun awaitVideoSignature(id: String, signature: String) = waitIdle {
-        artifactModel.observePreview(id).value?.access?.url?.queryParameter("X-Amz-Signature") ==
-            signature
     }
 
     @Test

@@ -92,6 +92,7 @@ internal class StubDirectoryService(
     private val setSharingHandler: (suspend (String, RemoteDeviceSharingAudience) -> Unit)? = null,
     private val renameHandler: (suspend (String, String) -> String)? = null,
     private val deleteHandler: (suspend (String) -> Unit)? = null,
+    private val updateHandler: (suspend (String, String) -> Unit)? = null,
 ) : RemoteDeviceDirectoryService {
     var reverifyCalls = 0
     val sharingCalls = mutableListOf<Pair<String, RemoteDeviceSharingAudience>>()
@@ -132,7 +133,9 @@ internal class StubDirectoryService(
         deleteHandler?.invoke(deviceId)
     }
 
-    override suspend fun updateDevice(deviceId: String, currentVersion: String) = Unit
+    override suspend fun updateDevice(deviceId: String, currentVersion: String) {
+        updateHandler?.invoke(deviceId, currentVersion)
+    }
 }
 
 internal fun ownedDevice() =
@@ -955,20 +958,36 @@ class WorkspaceComputersScreenTest {
     }
 
     @Test
-    fun phoneDetailPausesCatalogCloudRefreshUntilReturn() {
+    fun phoneDetailPausesCatalogCloudRefreshAndDoesNotLeakFailureToAnotherComputer() {
         var cloudCalls = 0
+        val updateGate = CompletableDeferred<Unit>()
         val invalidations =
             MutableSharedFlow<RemoteDeviceRealtimeInvalidation>(extraBufferCapacity = 4)
         val devA = ownedDevice().copy(id = "dev-a", displayName = "Mac Alpha")
+        val devB =
+            ownedDevice()
+                .copy(
+                    id = "dev-b",
+                    displayName = "Mac Beta",
+                    connections =
+                        listOf(
+                            RemoteDeviceConnectionInfo(
+                                "host-2",
+                                "Mac Beta Desktop",
+                                "2026-12-18T11:30:00Z",
+                            ),
+                        ),
+                )
         val model =
             buildModel(
                 service =
                     StubDirectoryService(
-                        devices = listOf(devA),
+                        devices = listOf(devA, devB),
                         usageHandler = {
                             cloudCalls += 1
                             CloudComputersUsage(limit = 4, active = 1, available = 3)
                         },
+                        updateHandler = { _, _ -> updateGate.await() },
                     ),
                 realtimeInvalidations = invalidations,
             )
@@ -996,9 +1015,29 @@ class WorkspaceComputersScreenTest {
         compose.waitForIdle()
         assertEquals(1, cloudCalls)
 
-        // Returning to catalog resumes cloud status refresh.
+        // Start a remote update on Mac Alpha, navigate back to catalog, fail it, then open Mac
+        // Beta. Returning to catalog refreshes cloud status, and Mac Beta must not show Mac Alpha's
+        // failure snackbar.
+        compose.onNodeWithTag("computer-update-button").performClick()
+        compose.waitForIdle()
+        compose.onNode(hasText("Update") and hasAnyAncestor(isDialog())).performClick()
+        compose.waitForIdle()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitForIdle()
         assertEquals(2, cloudCalls)
+
+        updateGate.completeExceptionally(ApiFailure.Http(409, null, "Offline", null))
+        compose.waitForIdle()
+
+        compose
+            .onNodeWithTag("computers-directory")
+            .performScrollToNode(hasTestTag(computerRowKey(devB.id)))
+        compose.onNodeWithTag(computerRowKey(devB.id)).performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("computer-detail").assertIsDisplayed()
+        compose
+            .onNode(hasText("Mac Beta") and hasAnyAncestor(hasTestTag("computer-detail")))
+            .assertIsDisplayed()
+        compose.onNodeWithText("Computer is offline or already updated.").assertDoesNotExist()
     }
 }

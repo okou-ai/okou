@@ -605,6 +605,31 @@ internal class ChatSendReceiptRootTest : ChatComposerRootTestFixture() {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun previewableDraftTextOpensFullScreenAndSavesFile() {
+        val fileName = "notes.txt"
+        val contents = (1..24).joinToString("\n") { "Meeting note $it" }
+        withStagedDraftFile(fileName, contents) { _, destination, written ->
+            waitDesc(fileName)
+            desc(fileName).performClick()
+            waitTag("artifact_preview_title")
+            waitExists(hasText(contents))
+            text(str(MediaR.string.artifact_open_with)).assertDoesNotExist()
+            val moreControl =
+                hasContentDescription(str(UiR.string.chat_more_actions)) and
+                    hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
+            waitExists(moreControl)
+            node(moreControl).performClick()
+            val saveLabel = str(MediaR.string.artifact_save)
+            waitExists(hasText(saveLabel) and isEnabled())
+            text(saveLabel).performClick()
+            dispatchDocumentSave(fileName, destination)
+            waitExists(hasText("File saved"))
+            assertEquals(contents, written.toString(Charsets.UTF_8.name()))
+        }
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w960dp-h600dp")
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun widePreviewableDraftAttachmentOpensInDetailPaneWithoutDialogAndKeepsChatListInteractive() {
