@@ -2668,8 +2668,16 @@ const publishPreparedNormalSend$ = command(
         ? null
         : publication.input.sourceAutonomyBudget,
     );
-    const { providers, rows } = await get(context.memberModels$);
+    // The send owns the selected package revisions. A later edit must
+    // affect only later sends, even when dispatch runs on another Worker.
+    const [{ providers, rows }, { result: packages }] = await Promise.all([
+      get(context.memberModels$),
+      get(context.executionPackageSources$),
+    ]);
     signal.throwIfAborted();
+    if (!packages.ok) {
+      throw packages.error;
+    }
     const committed = await set(
       appendNormalSendInput$,
       args,
@@ -2690,7 +2698,7 @@ const publishPreparedNormalSend$ = command(
     // notice follow this pick's outcome.
     requestIO().enqueue({
       kind: "normal-send",
-      sources: { providers, rows },
+      sources: { providers, rows, packages: packages.value },
       orgId: args.orgId,
       userId: args.userId,
       chatThreadId: thread.threadId,

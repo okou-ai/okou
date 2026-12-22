@@ -12,11 +12,14 @@ import {
   type output,
 } from "zod";
 
+import { executionPackageSourcesSchema } from "./execution-package-sources";
+
 const id = string().min(1);
 const thread = Object.freeze({ orgId: id, userId: id, chatThreadId: id });
 // Preserve source identities selected at admission. Credential values and
 // authorization checks remain with the provider and the execution boundary.
 const acceptedSources = object({
+  packages: executionPackageSourcesSchema,
   providers: array(object({ id, type: string() })),
   rows: array(
     object({

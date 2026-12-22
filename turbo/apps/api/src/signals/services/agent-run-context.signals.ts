@@ -236,6 +236,11 @@ export function createAcceptedSendContext(
   });
   return {
     ...matchAgentRunContextSignals(undefined, identity),
+    executionPackageSources$: computed(() => {
+      return Promise.resolve({
+        result: { ok: true as const, value: sources.packages },
+      });
+    }),
     memberModels$: computed(() => {
       return Promise.resolve(snapshot);
     }),
