@@ -1,6 +1,5 @@
-/** A legacy Run snapshot; mode is captured by the token, not a live member flag. */
 export function capturedRunToken(
-  capabilities: readonly string[],
+  capabilities: readonly string[] = [],
   runId = "test-run",
 ): string {
   const header = Buffer.from(JSON.stringify({ alg: "HS256" })).toString(

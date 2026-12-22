@@ -121,7 +121,7 @@ const probe$ = command(async ({ get, set }, signal: AbortSignal) => {
   };
 });
 const ownerAuth = {
-  requiredCapability: "host:write",
+  agentAccess: true,
   requireOrganization: true,
   missingOrganizationStatus: 401,
 } as const;

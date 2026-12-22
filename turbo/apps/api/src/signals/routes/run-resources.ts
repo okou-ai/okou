@@ -16,7 +16,7 @@ import { signPresignedGetUrl$ } from "../external/s3";
 import type { RouteEntry } from "../route-entry";
 import { artifactReferenceById } from "../services/artifact-mention.service";
 import {
-  templateReadAuth,
+  templateAuth,
   visibleUserTemplatesWhere,
   visiblePresentationTemplatesWhere,
 } from "../services/template-package.service";
@@ -80,12 +80,12 @@ export const runResourceRoutes: readonly RouteEntry[] = [
   {
     route: runResourcesContract.artifact,
     handler: authRoute(
-      { requireOrganization: true, requiredCapability: "artifact:read" },
+      { requireOrganization: true, agentAccess: true },
       artifact$,
     ),
   },
   {
     route: runResourcesContract.template,
-    handler: authRoute(templateReadAuth, pullTemplate$),
+    handler: authRoute(templateAuth, pullTemplate$),
   },
 ];

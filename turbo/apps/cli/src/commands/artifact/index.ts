@@ -104,14 +104,13 @@ Notes:
   - only-me revokes sharing; org requires current membership in the artifact's original organization
   - public allows anyone with the returned stable App artifact URL to access the shared artifact
   - Every visibility returns the stable App artifact URL; delivery aliases are not printed
-  - Uses OKOU_TOKEN; reading visibility requires artifact:read and setting it also requires artifact:write
-  - Downloads use artifact:read for owned, organization-shared, or public references under their current access policy; raw file IDs use file:read
+  - Uses OKOU_TOKEN
+  - Downloads follow the current access policy for each artifact or file
   - Hosted sites download all pages and assets into --out as a directory, preserving the authorized publication
   - Download parameters match okou web download-file; see okou artifact download -h
   - Email invitations grant access only to the recipient; they do not add workspace members
   - Unregistered recipients claim invitations by signing in with the verified invited email
   - A processed invitation does not confirm email delivery
-  - Visibility capabilities are issued to new runs
   - Only the owner in the original organization can manage an artifact's visibility
   - Change visibility only when the user requests it; uploads, generation, and hosting retain their existing privacy
   - There is one active audience. Switching to org or only-me revokes the old public link

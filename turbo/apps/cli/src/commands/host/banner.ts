@@ -34,7 +34,7 @@ Examples:
   Show the banner:   okou host banner https://my-product-demo.okou.app on --json
 
 Notes:
-  - Requires OKOU_TOKEN with host:write and hosted-site settings enabled
+  - Requires OKOU_TOKEN and hosted-site settings enabled
   - Only the site's owner can change this setting
   - New Sites show the banner by default; redeployments keep the saved setting
   - Changes apply on the next page load without publishing a new version

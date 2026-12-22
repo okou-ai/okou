@@ -1,8 +1,8 @@
 # Native export baseline fixtures
 
 These are manual browser/renderer regression inputs, not mocked visual tests.
-The command unit tests separately cover permission enforcement, parsing,
-artifact transfer, fixed-frame geometry, table metadata, script fonts,
+The command tests separately cover parsing, artifact transfer,
+fixed-frame geometry, table metadata, script fonts,
 selector waiting, file URLs, and page/occurrence-scoped native-text checks.
 
 ## Text flow slots and visual lines
@@ -58,7 +58,7 @@ Plain SVG labels participate in the source-text verification denominator, so
 labels inside a retained SVG picture cannot pass as editable text. Unpainted
 definition text is excluded from that denominator.
 
-With `presentation-convert:write`, run the CLI against this fixture:
+Run the CLI against this fixture.
 
 ```bash
 okou presentation convert --input svg-native.html --selector .slide \
@@ -171,7 +171,7 @@ its content or running that variant through the converter.
 
 ## Reproduce one side
 
-Run from `turbo/apps/cli`, with an ordinarily authorized CLI environment:
+Run these commands from `turbo/apps/cli`.
 
 ```bash
 pnpm build
@@ -187,8 +187,7 @@ okou presentation screenshot \
 
 Keep original artifacts, including a PPTX retained after verification exits 1.
 Compare each page manually; pixel deltas are evidence locators, not quality
-scores. Never disable the capability guard or substitute credentials to run
-these cases.
+scores. Never substitute credentials to run these cases.
 
 ## Measured geometry follow-up
 
@@ -214,8 +213,7 @@ Text verification is restricted to selected pages and native text. It tracks
 repeated occurrences and single-character labels and rejects transparent
 native glyph fills. Image fallback text is not native text. The JSON report
 explicitly states that no rendered-page comparison was performed by `--verify`.
-A source-built CLI retains the normal capability guard and cleans up its DOM
-preparation even on failure.
+The CLI cleans up its DOM preparation even on failure.
 
 The follow-up executed 27 authorized conversions, yielding 27 original CLI
 PPTX files and 97 LibreOffice-rendered pages. This comprises the existing
@@ -293,7 +291,7 @@ renderer-rounded dimensions, and disable viewer wrapping only when the browser
 measures a single line. Do not globally widen shapes or disable legitimate
 multi-line wrapping.
 
-Run the ordinary authorized source-built CLI and compare every page with the
+Run the source-built CLI and compare every page with the
 browser reference. The new fixture is not a screenshot-only deck, and its
 native text must not be duplicated invisibly to make verification pass.
 Native PowerPoint/Keynote remain separate acceptance targets.
@@ -316,7 +314,7 @@ Native PowerPoint/Keynote remain separate acceptance targets.
   logical alignment, scale, rotation, asymmetric padding and `content-box`.
   Text insets include CSS padding and border widths, scaled with the text.
 
-Run the authorized conversion and screenshot commands above with this fixture
+Run the conversion and screenshot commands above with this fixture
 and `--selector .slide`. Compare source and exported text frame widths, usable
 width after insets, line count, font size, glyph anchors and independent paint.
 Rounded backgrounds remain rounded; their editable text frames are rectangular.

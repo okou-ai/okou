@@ -452,14 +452,13 @@ const sendDraftsInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 const mailDraftLinkAuth = Object.freeze({
   requireOrganization: true,
   missingOrganizationStatus: 401 as const,
-  requiredCapability: "connector:read" as const,
+  agentAccess: true as const,
   accept: Object.freeze(["session", "agent"] as const),
 });
 
 const mailDraftHumanAuth = Object.freeze({
   requireOrganization: true,
   missingOrganizationStatus: 401 as const,
-  requiredCapability: "connector:read" as const,
   accept: Object.freeze(["session"] as const),
 });
 

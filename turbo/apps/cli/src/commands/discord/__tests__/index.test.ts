@@ -1,6 +1,7 @@
 import { Command } from "commander";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
+import { capturedRunToken } from "../../../test/fixtures/captured-run-token";
 import { server } from "../../../mocks/server";
 import { registerCommands, registerRequestedCommand } from "../../../okou";
 import { listCommand } from "../channel/list";
@@ -474,33 +475,20 @@ describe("okou discord", () => {
     },
   );
 
-  it.each([
-    { capabilities: ["discord:read"], visible: true },
-    { capabilities: ["discord:write"], visible: true },
-    { capabilities: ["slack:read"], visible: false },
-  ])(
-    "gates Discord discovery in help for $capabilities",
-    async ({ capabilities, visible }) => {
-      const header = Buffer.from(JSON.stringify({ alg: "HS256" })).toString(
-        "base64url",
-      );
-      const body = Buffer.from(
-        JSON.stringify({ scope: "okou", capabilities }),
-      ).toString("base64url");
-      vi.stubEnv("OKOU_TOKEN", `vm0_sandbox_${header}.${body}.test-signature`);
-      let help = "";
-      const program = new Command().exitOverride().configureOutput({
-        writeOut: (text) => {
-          help += text;
-        },
-      });
-      registerCommands(program);
+  it("shows Discord in Run help without extra grants", async () => {
+    vi.stubEnv("OKOU_TOKEN", capturedRunToken());
+    let help = "";
+    const program = new Command().exitOverride().configureOutput({
+      writeOut: (text) => {
+        help += text;
+      },
+    });
+    registerCommands(program);
 
-      await expect(
-        program.parseAsync(["node", "okou", "--help"]),
-      ).rejects.toThrow("(outputHelp)");
+    await expect(
+      program.parseAsync(["node", "okou", "--help"]),
+    ).rejects.toThrow("(outputHelp)");
 
-      expect(help.includes("discord")).toBe(visible);
-    },
-  );
+    expect(help).toContain("discord");
+  });
 });

@@ -263,7 +263,7 @@ const history$ = command(async ({ get, set }, signal: AbortSignal) => {
 const readAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "lark:read",
+  agentAccess: "lark:read",
 } as const;
 export const larkOfficialReadRoutes: readonly RouteEntry[] = [
   {

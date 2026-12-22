@@ -26,7 +26,7 @@ describe("okou chat create command", () => {
   beforeEach(() => {
     chalk.level = 0;
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-    vi.stubEnv("OKOU_TOKEN", capturedRunToken(["chat-thread:write"]));
+    vi.stubEnv("OKOU_TOKEN", capturedRunToken());
     vi.stubEnv("OKOU_CHAT_THREAD_ID", CURRENT_THREAD_ID);
   });
 
@@ -50,7 +50,7 @@ describe("okou chat create command", () => {
       }),
       http.post(CREATE_URL, async ({ request }) => {
         expect(request.headers.get("authorization")).toBe(
-          "Bearer " + capturedRunToken(["chat-thread:write"]),
+          "Bearer " + capturedRunToken(),
         );
         const body = (await request.json()) as Record<string, unknown>;
         expect(body).toStrictEqual({

@@ -868,8 +868,7 @@ internal class CustomConnectorDirectoryModelTest : ConnectorModelTestFixture() {
             val session = checkNotNull(model.uiState.value.customEditor?.session)
             session.displayName.setTextAndPlaceCursorAtEnd("Billing Edited")
 
-            // 403 while access remains editor (e.g. missing connector:write) retains Forbidden
-            // across the follow-up readback.
+            // Keep the 403 visible when the follow-up read still shows editor access.
             val readsBefore = fixture.customConnectorRequests.get()
             val detailConfirmedBefore = model.uiState.value.detail.confirmedAt
             fixture.customUpdateStatus = 403

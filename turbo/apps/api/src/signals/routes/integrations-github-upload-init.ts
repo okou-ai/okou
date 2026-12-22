@@ -8,7 +8,7 @@ import { presignedUploadInitHandler } from "./integrations-telegram-upload-init"
 const githubWriteAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "github:write",
+  agentAccess: true,
 } as const;
 
 export const integrationsGithubUploadInitRoutes: readonly RouteEntry[] = [

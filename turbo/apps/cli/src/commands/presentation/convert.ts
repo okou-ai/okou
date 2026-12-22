@@ -23,7 +23,6 @@ import chalk from "chalk";
 import { Command, InvalidArgumentError } from "commander";
 import { array, number, object, string, type infer as zInfer } from "zod";
 
-import { decodeSandboxTokenPayload } from "../../lib/api/sandbox-token";
 import { withErrorHandler } from "../../lib/command/with-error-handler";
 import { applyGeometry, inspectNativeStructure, pptxEntries } from "./geometry";
 import {
@@ -514,13 +513,6 @@ function verifyDeck(rendered: Rendered): VerifyReport {
   };
 }
 
-function requirePresentationConvertCapability(): void {
-  const payload = decodeSandboxTokenPayload();
-  if (payload && !payload.capabilities.includes("presentation-convert:write")) {
-    throw new Error("Presentation conversion is not enabled for this Run");
-  }
-}
-
 function coverageFailure(report: VerifyReport): string {
   if (report.unexpected.length > 0 && report.coverage >= TEXT_COVERAGE_FLOOR)
     return "Unexpected native text was exported; inspect duplicate generated content and clipped source ranges";
@@ -530,7 +522,6 @@ function coverageFailure(report: VerifyReport): string {
 }
 
 async function convert(options: Options): Promise<void> {
-  requirePresentationConvertCapability();
   const rendered = render(options);
   const target =
     options.out ?? `${basename(options.input, extname(options.input))}.pptx`;

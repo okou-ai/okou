@@ -124,7 +124,7 @@ const logout$ = command(async ({ set }, signal: AbortSignal) => {
 const auth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "email:write",
+  agentAccess: true,
 } as const;
 
 export const integrationsEmailSessionRoutes: readonly RouteEntry[] = [

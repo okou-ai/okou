@@ -141,7 +141,7 @@ Examples:
   printf 'A useful update' | okou notify mail --subject "Update" --idempotency-key update:123 --json
   okou notify mail --kind morning-brief --subject "Morning Brief" --file brief.md --json
 
-Requires an active Okou run with notify:write.
+Requires an active Okou run.
 Uses Okou's sender and your account email; no Gmail or Outlook connector is needed.
 notification is the default and requires --idempotency-key. The key is scoped to your user and
 workspace and survives run/outbox deletion. Use a new key only for an intentional new notification.
