@@ -618,11 +618,17 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
         val writeNotices = mutableListOf<SettingsNotice>()
         withRelease { release ->
             val writeEntered = gate()
+            var labReads = 0
             withFeatureSwitches(
                 enabled = listOf("_debug", "futureFeature"),
                 notices = writeNotices,
                 serviceFactory = { api ->
                     object : WorkspaceSession by api.service {
+                        override suspend fun labFeatureSwitches(): LabFeatureSwitchCatalog {
+                            labReads++
+                            return api.service.labFeatureSwitches()
+                        }
+
                         override suspend fun updateFeatureSwitches(
                             switches: Map<String, Boolean>,
                         ): EffectiveFeatureSwitches {
@@ -639,14 +645,16 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
                 model.setForeground(false)
                 model.setForeground(true)
                 release.complete(Unit)
-                val denied =
-                    model.state.first {
-                        it.pending == null && SettingsNotice.FeatureSwitchSaveFailed in writeNotices
-                    }
+                model.state.first {
+                    it.pending == null && SettingsNotice.FeatureSwitchSaveFailed in writeNotices
+                }
                 runCurrent()
-                assertNull(denied.catalog.value)
-                assertTrue(denied.catalog.initialFailure)
-                assertNull(denied.catalog.refreshFailure)
+                val settled = model.state.value
+                assertNull(settled.catalog.value)
+                assertTrue(settled.catalog.initialFailure)
+                assertNull(settled.catalog.initialReadStartedAt)
+                assertNull(settled.catalog.refreshFailure)
+                assertEquals(1, labReads)
                 assertEquals(1, fixture.labReads.get())
             }
         }
