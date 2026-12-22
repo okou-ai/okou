@@ -1687,7 +1687,10 @@ class ArtifactPreviewStore(private val catalog: ArtifactCatalogModel) {
                         browserUrl = resolveSiteBrowserUrl(resource.url, authorized),
                     )
                 }
-            is ArtifactResource.ResolvedHtml -> websiteCover(info, before)
+            is ArtifactResource.ResolvedHtml ->
+                if (info.item.kind == ArtifactKind.Presentation)
+                    ArtifactContent.HostedPresentation(resource.url, remainingRetries)
+                else websiteCover(info, before)
             ArtifactResource.Unsupported -> ArtifactContent.Unsupported
         }
 

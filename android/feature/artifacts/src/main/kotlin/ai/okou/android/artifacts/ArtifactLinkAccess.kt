@@ -30,6 +30,12 @@ sealed interface ArtifactLinkSource {
 
     data class LegacyDeployment(val id: String) : ArtifactLinkSource
 
+    data class SiteAlias(
+        val publicSlug: String,
+        val siteId: String,
+        val artifactId: String,
+    ) : ArtifactLinkSource
+
     data class Website(
         val address: HttpUrl,
         val siteId: String? = null,
@@ -103,6 +109,7 @@ internal constructor(
                     transport.read(service) { artifactVisibility(it, source.id) }.fileLink()
                 }
             is ArtifactLinkSource.LegacyDeployment -> legacyDeploymentLink(source.id)
+            is ArtifactLinkSource.SiteAlias -> currentSiteLink(source)
             is ArtifactLinkSource.Website -> websiteLink(source)
         }
 
@@ -116,6 +123,7 @@ internal constructor(
                 withPolicy("file:${source.id}") {
                     writeAudience(confirmed, draft).fileLink()
                 }
+            is ArtifactLinkSource.SiteAlias,
             is ArtifactLinkSource.Website -> {
                 val siteId = checkNotNull(confirmed.siteId)
                 withPolicy("site:$siteId") {
@@ -179,6 +187,22 @@ internal constructor(
         }
     }
 
+    private suspend fun currentSiteLink(
+        alias: ArtifactLinkSource.SiteAlias,
+        hostname: String? = null,
+    ): ArtifactLink = coroutineScope {
+        val visibility = async {
+            withPolicy("site:${alias.siteId}") {
+                transport.read(service) { artifactVisibility(it, alias.artifactId) }
+            }
+        }
+        val site = transport.read(service) { artifactSiteUrl(it, alias.publicSlug, hostname) }
+        if (site.siteId != alias.siteId) throw ApiFailure.IncompatibleResponse()
+        val address =
+            parseHttpsUrl(site.effectiveUrl ?: site.url) ?: throw ApiFailure.IncompatibleResponse()
+        visibility.await().siteLink(site.siteId, address, ArtifactLinkVersion.CurrentSite)
+    }
+
     private suspend fun websiteLink(source: ArtifactLinkSource.Website): ArtifactLink {
         val host = source.address.host
         val label = host.substringBefore('.')
@@ -194,31 +218,10 @@ internal constructor(
         val knownSiteId = source.siteId
         val knownArtifactId = source.artifactId
         if (knownSiteId != null && knownArtifactId != null && deployment == null && !legacyHost) {
-            return coroutineScope {
-                val statusDeferred = async {
-                    withPolicy("site:$knownSiteId") {
-                        transport.read(service) { artifactVisibility(it, knownArtifactId) }
-                    }
-                }
-                val site =
-                    try {
-                        transport.read(service) { artifactSiteUrl(it, label, host) }
-                    } catch (error: Exception) {
-                        statusDeferred.cancel()
-                        throw error
-                    }
-                if (site.siteId != knownSiteId) {
-                    statusDeferred.cancel()
-                    throw ApiFailure.IncompatibleResponse()
-                }
-                val address =
-                    parseHttpsUrl(site.effectiveUrl ?: site.url)
-                        ?: run {
-                            statusDeferred.cancel()
-                            throw ApiFailure.IncompatibleResponse()
-                        }
-                statusDeferred.await().siteLink(site.siteId, address, version)
-            }
+            return currentSiteLink(
+                ArtifactLinkSource.SiteAlias(label, knownSiteId, knownArtifactId),
+                host,
+            )
         }
         val site =
             try {

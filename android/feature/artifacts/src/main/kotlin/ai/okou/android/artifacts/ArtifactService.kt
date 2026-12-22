@@ -1506,13 +1506,16 @@ private fun FavoriteArtifactDetail.toInfo(webOrigin: String): ArtifactInfo {
                     FavoriteArtifactDetailVariant2Kind.HOSTED_SITE -> ArtifactKind.Website
                     FavoriteArtifactDetailVariant2Kind.PRESENTATION -> ArtifactKind.Presentation
                 }
-            siteInfo(
+            // The authorized preview URL is temporary. Sharing uses the publication alias.
+            val preview = parseHttpsUrl(site.url) ?: throw ApiFailure.IncompatibleResponse()
+            ArtifactInfo(
                 item(kind, thumbnail?.url),
                 sourceChatThreadId,
-                site.url,
-                site.id,
-                site.deploymentVersion,
-                webOrigin,
+                ArtifactResource.ResolvedHtml(preview),
+                browserUrl = preview,
+                linkSource =
+                    if (isOwner) ArtifactLinkSource.SiteAlias(site.publicSlug, site.id, id)
+                    else null,
             )
         }
         is FavoriteArtifactDetailVariant3 ->

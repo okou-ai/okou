@@ -39,6 +39,10 @@ in the trailing `filter_list`
   and paging as the other filters. Skip unavailable items when browsing
   previews. An `Unavailable` favorite hides its previous name and image and
   offers only `Remove from favorites`.
+- **Hosted favorites:** Open a saved website or presentation with the temporary
+  preview address authorized by its detail response. Keep that address out of
+  [link sharing](sharing.md#artifact-sharing-export-and-access). Resolve the
+  owner's current site address separately, including any custom domain.
 - **Actions:** In Artifacts and [Chat resources](conversation.md#conversation-resources),
   tapping a readable row opens its preview. A trailing `more_vert` button opens
   the [shared action menu](../shared/components.md#menus-panels-and-confirmation-dialogs).
@@ -235,7 +239,9 @@ conversation's [composer draft](composer.md#quoted-passages).
 ## Verification
 
 - Check favorite status and failure recovery across lists and previews, search
-  and page through favorites, and remove unavailable entries. Check owner and
+  and page through favorites, and remove unavailable entries. Open a shared
+  presentation from Favorites in the viewer and browser. For an owned site,
+  verify that Copy link uses the confirmed custom domain. Check owner and
   editor menus, cancellation and failure. Refresh a cached chat row during
   deletion and verify that the pending dialog and retry survive. In two panes,
   delete an earlier row and verify that the open preview keeps its reading

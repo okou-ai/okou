@@ -22,6 +22,56 @@ class ArtifactActionsTest {
     private val summary =
         """{"id":"$id","kind":"file","title":"Notes","createdAt":"$generated","updatedAt":"$generated","thumbnail":null}"""
     private val relation = """{"artifactId":"$id","createdAt":"$saved","artifact":$summary}"""
+    private val siteId = "43215678-1234-4234-8234-123456789012"
+    private val previewUrl = "https://pv-temporary.okou.app/"
+
+    private fun hostedFavorite(kind: String, owner: Boolean) =
+        artifactJsonResponse(
+            """{"id":"$id","title":"Launch","kind":"$kind","createdAt":"$generated","updatedAt":"$generated","thumbnail":null,"isOwner":$owner,"site":{"id":"$siteId","slug":"launch","publicSlug":"fixture","url":"$previewUrl","deploymentVersion":2,"entrypoint":"index.html","spaFallback":false}}""",
+        )
+
+    @Test
+    fun viewerOpensSavedPresentationWithTheAuthorizedPreviewAddress() =
+        withArtifactCatalogModel { api, model, _ ->
+            api.onPath("/api/artifact-favorites/$id") {
+                hostedFavorite("presentation", owner = false)
+            }
+            val deck = ArtifactItem(id, "Launch", ArtifactKind.Presentation, 0L)
+            model.setActive(true, showCatalog = false)
+            model.showArtifactVisit(
+                listOf(deck).artifactVisit(id, ArtifactQuery(ArtifactFilter.Favorites)),
+            )
+            model.select(id, deck)
+            val state = checkNotNull(model.observePreview(id).first { it?.hasReadResult == true })
+            assertNull(state.problem)
+            assertEquals(
+                previewUrl,
+                (state.content as ArtifactContent.HostedPresentation).url.toString(),
+            )
+            assertEquals(previewUrl, state.info?.browserUrl?.toString())
+            assertNull(state.linkSource)
+        }
+
+    @Test
+    fun restoredOwnerWebsiteUsesTheConfirmedCustomDomainForSharing() =
+        withArtifactCatalogModel { api, model, _ ->
+            api.onPath("/api/artifact-favorites/$id") {
+                hostedFavorite("hosted-site", owner = true)
+            }
+            api.onPath("/api/host/sites/fixture/url") { siteUrlResponse(siteId) }
+            api.onVisibility(id) {
+                sitePolicy(id, "organization", "viewer", "https://fixture.okou.app/")
+            }
+            model.setActive(true, showCatalog = false)
+            model.previewStore.select(id, fromFavorites = true)
+            val state = checkNotNull(model.observePreview(id).first { it?.hasReadResult == true })
+            assertTrue(state.content is ArtifactContent.WebsiteCover)
+            assertEquals(previewUrl, state.info?.browserUrl?.toString())
+            val link = api.artifacts.links.read(checkNotNull(state.linkSource))
+            assertEquals("https://launch.example.com/", link.address.toString())
+            assertEquals(ArtifactLinkVersion.CurrentSite, link.version)
+            assertTrue(link.canManage)
+        }
 
     @Test
     fun keywordSkipsEmptyScansAndKeepsGenerationTimeSeparateFromFavoriteOrder() =
