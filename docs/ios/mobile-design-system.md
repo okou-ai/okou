@@ -645,14 +645,15 @@ values with their owning service; this presentation policy does not rewrite
 another client's avatar configuration. Unavailable custom images use the same
 initial tile.
 
-Composer chat and workflow suggestions use text-first `OkouSuggestionRow` content
-inside `OkouSuggestionPanel`. Chat titles have no avatar or reserved artwork
-column and may wrap to two lines. Workflow names retain a trailing slash command
-and an optional description. Both pickers share the same editor-anchored overlay,
-native table, dismissal, and semantic focus layer; the editor retains first
-responder while the list scrolls or inserts a candidate. Empty queries have no
-implicit selection. The table measures self-sizing content within the available
-height rather than forcing the editor to move with the candidate count.
+Composer suggestions use `OkouSuggestionRow` inside `OkouSuggestionPanel`.
+The `@` menu opens directly on the matches. When computers appear, leading
+icons distinguish chats from computers. Chat titles may wrap to two lines.
+The `/` menu keeps its title and close button in `OkouSuggestionHeader`.
+Workflow names retain a trailing slash command and an optional description.
+Both pickers share an editor-anchored overlay and a native table. The editor
+retains first responder while the list scrolls or inserts a candidate. Empty
+queries have no implicit selection. The table measures self-sizing content
+within the available height so the editor stays in place as matches change.
 
 #### Workspace artwork
 
@@ -715,7 +716,7 @@ Every shared view, in the same groups. Feature folders keep only views bound to 
 | `OkouAddIndicator`                          | A catalog card's trailing "+" (add now) or chevron (added; the card opens it), 32 pt in a 44 pt target                                                                                                                 |
 | `OkouNameDialog`                            | Native name alert (new or renamed project, renamed chat): one field, Cancel and a preferred Save, off while the name is empty or too long                                                                              |
 | `OkouComposerSurface`                       | The composer's glass surface: 44 pt compact with 44 pt actions either side; expanded keeps the editor and puts the actions on a bottom row                                                                             |
-| `OkouSuggestionPanel` / `OkouSuggestionRow` | Composer chat and workflow suggestions above the editor: a floating panel with a footnote title and ✕, text-first rows (a chat title wraps to two lines; a workflow adds its trailing slash command and a description) |
+| `OkouSuggestionPanel` / `OkouSuggestionRow` | The `@` panel starts with chat and computer matches. Chat titles wrap to two lines. The `/` panel keeps its title and close button above the results. Each workflow shows a slash command and an optional description. |
 
 #### Lists and rows
 

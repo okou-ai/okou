@@ -31,14 +31,7 @@ struct ComposerMentionMenu: View {
     let query = editor.mentionQuery ?? ""
     let suggestions = source.suggestions(for: query, devices: directory.data ?? [])
     let mixed = suggestions.contains(where: \.isComputer)
-    let title: LocalizedStringKey =
-      mixed
-      ? "\(computerText("Chats and computers"))" : (query.isEmpty ? "Search chats…" : "Chats")
-    return OkouSuggestionPanel(
-      title: title, availableHeight: availableHeight,
-      dismissLabel: "\(computerText("Dismiss suggestions"))", dismissIdentifier: "dismiss-mentions",
-      dismiss: editor.dismissMentions
-    ) { height in
+    return OkouSuggestionPanel(availableHeight: availableHeight) { height in
       VStack(alignment: .leading, spacing: 0) {
         if case .hasError = directory, let retry {
           Button(action: retry) {
@@ -52,7 +45,7 @@ struct ComposerMentionMenu: View {
           ComposerSuggestionTable(
             items: rows(suggestions, mixed: mixed),
             selectedIndex: editor.selectedMentionIndex,
-            maximumHeight: min(OkouControl.suggestionListHeight, height),
+            maximumHeight: min(OkouControl.suggestionListHeight, max(0, height - OkouSpace.sm)),
             accessibilityIdentifier: "mention-suggestions",
             activate: { id in
               guard let suggestion = suggestions.first(where: { "mention-" + $0.id == id }) else {
@@ -66,6 +59,7 @@ struct ComposerMentionMenu: View {
             didDismantle: editor.unregisterMentions
           )
           .id(query)
+          .padding(.top, OkouSpace.sm)
         } else if case .loading = directory {
           ProgressView().frame(maxWidth: .infinity, minHeight: OkouControl.minimumTarget)
         } else if case .hasData = directory {
@@ -80,6 +74,7 @@ struct ComposerMentionMenu: View {
       }
     }
     .accessibilityIdentifier("mention-menu")
+    .accessibilityAction(.escape, editor.dismissMentions)
   }
 
   private func rows(_ suggestions: [ComposerMentionSuggestion], mixed: Bool)

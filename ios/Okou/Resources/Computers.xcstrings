@@ -364,23 +364,6 @@
         }
       }
     },
-    "Chats and computers": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "聊天和电脑"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "聊天和電腦"
-          }
-        }
-      }
-    },
     "Check connection": {
       "extractionState": "manual",
       "localizations": {
@@ -1015,23 +998,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "已斷開"
-          }
-        }
-      }
-    },
-    "Dismiss suggestions": {
-      "extractionState": "manual",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "收起建议"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "收合建議"
           }
         }
       }
