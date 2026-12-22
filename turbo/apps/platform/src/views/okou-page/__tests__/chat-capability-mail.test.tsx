@@ -957,6 +957,54 @@ test.each([
   },
 );
 
+test("Gmail can ask for draft read access before any send approval", async () => {
+  const id = crypto.randomUUID();
+  mockMailDrafts(new Map([[id, gmailDraft({ subject: "Release notes" })]]));
+  context.mocks.api(mailContract.sendReviewedDraft, ({ respond }) => {
+    return respond(202, {
+      requestId: crypto.randomUUID(),
+      payload: {
+        v: 1,
+        source: "gmail",
+        message: "Check this draft first.",
+        requestedSchema: {
+          type: "object",
+          properties: {
+            approval_choice: {
+              type: "string",
+              title: "Allow Okou to use get_draft?",
+              enum: ["ALLOW_ONCE", "ALLOW_TOOL_ALWAYS", "DENY_ONCE"],
+              enumNames: [
+                "Allow once",
+                "Always allow this tool",
+                "Don't allow",
+              ],
+            },
+          },
+          required: ["approval_choice"],
+        },
+      },
+    });
+  });
+  installCapabilityChat({ events: completedConversation(mailUrl(id)) });
+  await setupPage({
+    context,
+    path: RUN_PATH,
+    host: "app.okou.ai",
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: true },
+  });
+  await readyChat();
+  const panel = await openMail("Open draft email: Release notes");
+  click(action("Send", panel));
+  await within(panel).findByText("Read an email draft");
+  click(within(panel).getByLabelText("Permission scope"));
+  const list = within(await screen.findByRole("listbox"));
+  expect(
+    list.getByText("Always allow Okou to read email drafts"),
+  ).toBeInTheDocument();
+  expect(list.queryByText("Always allow for any recipient")).toBeNull();
+});
+
 test("A Gmail connection timeout lets the user retry the read in place", async () => {
   const id = "a0000000-0000-4000-a000-000000000720";
   let reads = 0;

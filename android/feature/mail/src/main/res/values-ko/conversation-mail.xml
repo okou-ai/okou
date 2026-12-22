@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="mail_review_draft">이메일 초안</string>
+    <string name="mail_review_allow_any_recipient">모든 수신자에게 항상 전송 허용</string>
+    <string name="mail_review_allow_once">이번만 허용</string>
+    <string name="mail_review_always_allow">항상 허용</string>
+    <string name="mail_review_allow_recipient">이 수신자에게만 항상 전송 허용</string>
+    <string name="mail_review_allow_recipients">이 수신자들에게만 항상 전송 허용</string>
+    <string name="mail_review_deny_send">허용 안 함</string>
+    <string name="mail_review_send_email">Okou가 Gmail로 이 이메일을 보내도록 허용할까요?</string>
+    <string name="mail_review_read_draft">이메일 초안 읽기</string>
+    <string name="mail_review_allow_draft">Okou가 이메일 초안을 읽도록 항상 허용</string>
+    <string name="mail_review_allow_owner">이 사용자가 소유한 항목에 대한 액세스 항상 허용</string>
+    <string name="mail_review_allow_owners">이 사용자들이 소유한 항목에 대한 액세스 항상 허용</string>
     <string name="mail_review_batch">이메일 묶음</string>
     <string name="mail_review_no_subject">(제목 없음)</string>
     <string name="mail_review_loading">이메일 초안을 불러오는 중…</string>

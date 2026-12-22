@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.42.0](https://github.com/okou-ai/okou/compare/desktop-v1.41.1...desktop-v1.42.0) (2026-12-22)
+
+
+### Features
+
+* **desktop:** name new chrome tab groups after the task ([#58544](https://github.com/okou-ai/okou/issues/58544)) ([8bf6592](https://github.com/okou-ai/okou/commit/8bf6592b68ddb792d1b0c1b59321a9708e02c79a))
+
+### Release Dependencies
+
+* Release of `crates/okou-node`
+
 ## [1.41.1](https://github.com/okou-ai/okou/compare/desktop-v1.41.0...desktop-v1.41.1) (2026-12-22)
 
 

@@ -84,8 +84,12 @@ import {
   approvalPrompt,
   type ProviderSummary,
   useProviderSummary,
-  gmailToolTitle,
 } from "./provider-approval-summary.tsx";
+import {
+  gmailActionName,
+  isGmail,
+  workspaceAction,
+} from "./google-approval-copy.ts";
 
 export type ElicitationActionCardVariant = "inline" | "standalone" | "question";
 
@@ -475,14 +479,14 @@ function useGrantSummary(
 ) {
   const { t } = useTranslation();
   const { slug, toolName } = grant.target;
-  const gmail = slug === "google-gmail-mcp" || slug === "gmail";
+  const gmail = isGmail(slug);
   const name = gmail
     ? t(($) => {
         return $.chat.elicitation.gmail.name;
       })
     : (metadata?.label ?? slug);
   const description =
-    (gmail && gmailToolTitle(toolName)) ||
+    (gmail && gmailActionName(toolName, t)) ||
     metadata?.permissions.find((item) => {
       return item.name === toolName;
     })?.description ||
@@ -813,6 +817,11 @@ function GrantActions({
     return (
       <GoogleApprovalActions
         choices={choices}
+        action={
+          form.payload.source && form.toolContext
+            ? workspaceAction(form.payload.source, form.toolContext)
+            : undefined
+        }
         busy={busy}
         submitting={
           pending === "accept" && typeof selected === "string"

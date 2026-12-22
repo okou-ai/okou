@@ -1,3 +1,5 @@
+import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
+import { skipUnfundedCron$ } from "./workflow-schedule-queue.service";
 import { visibleWorkflowCondition } from "./workflow-visibility";
 import { publishChatThreadMessageCreated$ } from "./chat-event-publication.service";
 import { refreshGetStartedTask$ } from "./get-started-task-facts.service";
@@ -539,6 +541,15 @@ const prepareWorkflowAdmission$ = command(
       },
       signal,
     );
+    if (
+      args.recurringScheduleClaim &&
+      automation.scheduleType === "cron" &&
+      isAutoSelectedModel(model.modelSelection.selectedModel) &&
+      (await set(skipUnfundedCron$, args, args.recurringScheduleClaim, signal))
+    ) {
+      return null;
+    }
+    signal.throwIfAborted();
     const displayName = await set(
       workflowQueueDisplayName$,
       automation,
@@ -569,13 +580,12 @@ export const runWorkflowAutomationNow$ = command(
     const timing = workflowAutomationAdmissionTiming(args);
 
     const claimsRecurringSchedule = args.recurringScheduleClaim !== undefined;
-    const { model, source, plan, replacePendingTicks } = await set(
-      prepareWorkflowAdmission$,
-      args,
-      timing,
-      signal,
-    );
+    const prepared = await set(prepareWorkflowAdmission$, args, timing, signal);
 
+    if (!prepared) {
+      return { kind: "skipped" };
+    }
+    const { model, source, plan, replacePendingTicks } = prepared;
     const schedulePath =
       automation.kind === "schedule" ? "unjournaled_schedule" : "non_schedule";
     let admissionOutcome: WorkflowAdmissionOutcome = "failed";

@@ -307,14 +307,28 @@ or mismatched requests.
 - **Tool grants** show the connector and tool name, workspace scope and
   duration selector immediately. Keep the menu open and preserve the selection
   when the matching form loads. Never display arguments or account IDs.
-  Enable `Allow and continue` and `Decline` only after the saved target matches.
+  Enable `Allow and continue` and `Don't allow` only after the saved target matches.
   Only an explicit grant runs native reverification.
 - **Service confirmations** take their question, context and choices from
   the authenticated response. They never grant tool access.
+- **Google approvals** offer direct actions for verified Gmail requests with
+  standard approval choices. Other Google Workspace requests use the same
+  layout when native approvals are enabled for them. Keep regular form
+  controls for other questions.
+  - For Gmail, show the requested operation as the single heading beside a
+    mail icon. Align the wrapping `Gmail · account` line and the approval
+    reason with the heading. Leave an `8dp` gap between account and reason.
+  - Show `Allow once`, the available persistent choices, then `Don't allow`.
+    Use `Always allow` when the heading names the operation and the only
+    persistent choice covers that operation. Distinguish reading a draft
+    from sending it and selected recipients from any recipient. Preserve
+    custom prompts, policy text and unfamiliar labels.
+  - Tapping any choice, including denial, submits it immediately.
 
-Save member decisions before sending the server callback to Chat. Recover
-an interrupted notification with `Send saved approval to chat` or
-`Send saved refusal to chat` without re-submitting the answer.
+Save the member's decision before reporting it in Chat. Show the decision
+in the chat bubble and keep internal commands hidden. If delivery stops,
+offer `Tell Okou I approved` or `Tell Okou I declined` to send the saved
+decision without answering the form again.
 
 Ordinary and provider forms use these controls.
 
@@ -331,10 +345,11 @@ Ordinary and provider forms use these controls.
   settlement. Preserve drafts for retry when a write fails.
 - **Non-member questions and structured receipts.** Apply the
   [input status rules](#conversation-action-cards) to ordinary questions.
-  Member approvals use their own verified form. Accepting or declining an
-  eligible non-member chat question (excluding provider approval choices) sends
-  a structured question-and-answer user message with a plain-text fallback, and
-  history renders verified question-and-answer bubbles as muted question labels
+  Member approvals use their own verified form. Check delivery only when
+  recovering a saved decision with no receipt in the conversation.
+  Accepting or declining an eligible non-member chat question (excluding
+  provider approval choices) sends a structured question-and-answer message
+  with a plain-text fallback. History shows verified replies as muted questions
   over medium-weight answers inside the user bubble (preserving selection,
   copy, Find, and Share fidelity).
 
@@ -470,6 +485,9 @@ and a primary filled `Choose file` button:
   saved-decision callback recovery), Options preview/switcher/prefill/receipt
   reconciliation, Gmail attachment picker, Codex idempotent reset, Workspace
   plan / presentation paywall cards, and Link Wallet consent continuation.
+- Check that a long Gmail address wraps without obscuring the reason or
+  actions. Verify that distinct scopes remain clear and each choice sends
+  the displayed decision once.
 - Verify error vs. supporting color roles, passive chat-history settlement, and
   wrapping/reachability across light/dark, compact height, and `320dp` at
   `200%` font scale.

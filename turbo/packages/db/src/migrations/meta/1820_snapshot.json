@@ -1,5 +1,5 @@
 {
-  "id": "b20d05a5-e3db-4479-801e-4bde84cc64ac",
+  "id": "30149cd4-5966-49cd-9b70-69b6211d9ae3",
   "prevId": "b40d9df3-e235-47e2-ac86-b06b24df121e",
   "version": "7",
   "dialect": "postgresql",
@@ -11548,57 +11548,6 @@
       },
       "isRLSEnabled": false
     },
-    "public.data_router_billing_runs": {
-      "name": "data_router_billing_runs",
-      "schema": "",
-      "columns": {
-        "run_id": {
-          "name": "run_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "billing_ref": {
-          "name": "billing_ref",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "org_id": {
-          "name": "org_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "thread_id": {
-          "name": "thread_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "data_router_billing_runs_billing_ref_unique": {
-          "name": "data_router_billing_runs_billing_ref_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "billing_ref"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.data_router_requests": {
       "name": "data_router_requests",
       "schema": "",
@@ -11624,18 +11573,6 @@
         "user_id": {
           "name": "user_id",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "billing_ref": {
-          "name": "billing_ref",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "credits": {
-          "name": "credits",
-          "type": "bigint",
           "primaryKey": false,
           "notNull": false
         },
@@ -35113,6 +35050,18 @@
         "last_run_id": {
           "name": "last_run_id",
           "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_cron_input_id": {
+          "name": "last_cron_input_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_credit_skip_at": {
+          "name": "last_credit_skip_at",
+          "type": "timestamp",
           "primaryKey": false,
           "notNull": false
         },

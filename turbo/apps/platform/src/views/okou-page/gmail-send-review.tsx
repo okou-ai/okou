@@ -1,5 +1,5 @@
 import type { WorkspaceApproval } from "../../signals/chat-page/workspace-approval.ts";
-import type { McpElicitationOption } from "@okouai/api-contracts/validators/mcp-elicitation";
+import type { WorkspaceAction } from "./google-approval-copy.ts";
 import type { Computed } from "ccstate";
 import { useGet } from "ccstate-react";
 import type { TFunction } from "i18next";
@@ -18,78 +18,40 @@ import {
 import { detach, Reason } from "../../signals/utils.ts";
 import { GoogleApprovalActions } from "./google-approval.tsx";
 
-// A send review can also ask to read the draft. Translate only the standard
-// send question and known value/label pairs, leaving custom policy text intact.
-function sendReviewChoices(choices: WorkspaceApproval, t: TFunction<"common">) {
+// Gmail may ask to read the draft before asking to send it. A custom
+// question must keep its original labels and policy wording.
+function reviewPrompt(
+  choices: WorkspaceApproval,
+  t: TFunction<"common">,
+): { choices: WorkspaceApproval; action?: WorkspaceAction } {
+  if (choices.title === "Allow Okou to use get_draft?") {
+    return {
+      action: { source: "gmail", toolName: "get_draft" },
+      choices: {
+        ...choices,
+        title: t(($) => {
+          return $.chat.elicitation.gmail.readDraft;
+        }),
+      },
+    };
+  }
   if (
-    !choices.title ||
-    !/^Allow Okou to use send_message(?: for (?:this recipient|these recipients))?\?$/u.test(
+    choices.title &&
+    /^Allow Okou to use send_message(?: for (?:this recipient|these recipients))?\?$/u.test(
       choices.title,
     )
   ) {
-    return choices;
+    return {
+      action: { source: "gmail", toolName: "send_message" },
+      choices: {
+        ...choices,
+        title: t(($) => {
+          return $.chat.elicitation.gmail.sendEmail;
+        }),
+      },
+    };
   }
-
-  function localize(option: McpElicitationOption) {
-    const { value, label } = option;
-    if (value === "ALLOW_ONCE" && label === "Allow once") {
-      return {
-        value,
-        label: t(($) => {
-          return $.chat.elicitation.gmail.allowOnce;
-        }),
-      };
-    }
-    if (
-      value === "ALLOW_AUDIENCE_ALWAYS" &&
-      label === "Always allow for this recipient"
-    ) {
-      return {
-        value,
-        label: t(($) => {
-          return $.chat.elicitation.gmail.allowRecipient;
-        }),
-      };
-    }
-    if (
-      value === "ALLOW_AUDIENCE_ALWAYS" &&
-      label === "Always allow for these recipients"
-    ) {
-      return {
-        value,
-        label: t(($) => {
-          return $.chat.elicitation.gmail.allowRecipients;
-        }),
-      };
-    }
-    if (value === "ALLOW_TOOL_ALWAYS" && label === "Always allow this tool") {
-      return {
-        value,
-        label: t(($) => {
-          return $.chat.elicitation.gmail.allowAnyRecipient;
-        }),
-      };
-    }
-    if (value === "DENY_ONCE" && label === "Don't allow") {
-      return {
-        value,
-        label: t(($) => {
-          return $.chat.elicitation.gmail.denySend;
-        }),
-      };
-    }
-    return option;
-  }
-
-  return {
-    ...choices,
-    title: t(($) => {
-      return $.chat.elicitation.gmail.sendEmail;
-    }),
-    allow: localize(choices.allow),
-    persistent: choices.persistent.map(localize),
-    deny: localize(choices.deny),
-  };
+  return { choices };
 }
 
 interface VisibleDraft {
@@ -185,11 +147,12 @@ export function GmailSendReview({
       ? null
       : approval.payload.message;
 
-  const choices = sendReviewChoices(options, t);
+  const { choices, action } = reviewPrompt(options, t);
   const title = choices.title && approvalPrompt(choices.title);
   const actions = (
     <GoogleApprovalActions
       choices={choices}
+      action={action}
       choose={(choice) => {
         detach(choose(choice), Reason.DomCallback);
       }}

@@ -126,17 +126,23 @@ async fn distinct_ports_route_replies_by_binding_and_drop_late_input_at_expiry()
     let mut first = client(&ctx, rx);
     let (_second_tx, rx) = watch::channel(300);
     let mut second = client(&ctx, rx);
-    for (stream, profile) in [(&mut first, a), (&mut second, b)] {
-        write_json(
-            stream,
-            &json!({"kind":"bind","profileId":profile,"newTab":true}),
-        )
-        .await
-        .unwrap();
-    }
+    write_json(
+        &mut first,
+        &json!({"kind":"bind","profileId":a,"newTab":true,"title":"  机票\n比价  "}),
+    )
+    .await
+    .unwrap();
+    write_json(
+        &mut second,
+        &json!({"kind":"bind","profileId":b,"newTab":true}),
+    )
+    .await
+    .unwrap();
     let left = next(&mut work).await;
     let right = next(&mut personal).await;
     assert_ne!(left["binding"], right["binding"]);
+    assert_eq!(left["title"], "机票比价");
+    assert!(right["title"].is_null());
     post(
         &mut personal,
         json!({"id":left["id"],"body":{"origin":"wrong"}}),
@@ -204,6 +210,7 @@ async fn rejects_oversized_frame_and_ambiguous_or_spoofed_tab_selection() {
         json!({"kind":"bind","profileId":id,"tab":Uuid::new_v4(),"newTab":true}),
         json!({"kind":"bind","profileId":id,"newTab":false}),
         json!({"kind":"bind","profileId":id,"newTab":true,"binding":Uuid::new_v4()}),
+        json!({"kind":"bind","profileId":id,"newTab":false,"tab":Uuid::new_v4(),"title":"Rename"}),
     ] {
         let (_tx, rx) = watch::channel(200);
         let mut session = client(&ctx, rx);

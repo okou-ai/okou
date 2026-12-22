@@ -187,6 +187,26 @@ test("workflows-page-022 settings and instructions tabs navigate within the same
   expect(location.pathname).toBe(base + "/instructions");
 });
 
+test("a skipped schedule shows its trigger separately from the last run and next slot", async () => {
+  const { base, sales } = directory();
+  const triggeredAt = "2026-09-08T09:00:00.000Z";
+  sales.automations = [
+    {
+      ...weekday(),
+      nextRunAt: "2026-09-09T09:00:00.000Z",
+      lastOccurrence: { triggeredAt, status: "insufficient_credits" },
+    },
+  ];
+  await setupPage({ context, path: base + "/automations" });
+  await expect(
+    screen.findByText("Skipped due to insufficient credits"),
+  ).resolves.toBeVisible();
+  expect(screen.getByText("Last trigger")).toBeVisible();
+  expect(screen.getByText("Last run")).toBeVisible();
+  expect(screen.getByText("No runs yet")).toBeVisible();
+  expect(screen.getByText("Next")).toBeVisible();
+});
+
 test("workflows-page-024 an automatic-only rejection leaves the schedule runnable on its detail page", async () => {
   const { base, sales } = directory();
   const schedule = weekday();

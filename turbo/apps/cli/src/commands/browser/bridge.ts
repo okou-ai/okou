@@ -37,6 +37,7 @@ export async function launchBrowserBridge(chrome?: {
   profileId: string;
   tab: string;
   key: string;
+  title?: string;
 }) {
   const entry = process.argv[1];
   if (chrome && !entry) throw new Error("CLI entry point missing");
@@ -51,6 +52,7 @@ export async function launchBrowserBridge(chrome?: {
           chrome.profileId,
           chrome.tab,
           chrome.key,
+          ...(chrome.title ? ["--title=" + chrome.title] : []),
         ]
       : ["browser-bridge", "--ready-fd", "4"],
     {
