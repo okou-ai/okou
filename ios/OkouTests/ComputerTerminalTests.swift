@@ -44,11 +44,13 @@ final class ComputerTerminalTests: XCTestCase {
     keys.tap(.shift)
     XCTAssertTrue(keys.handle("z"))
 
-    XCTAssertEqual(sent, [
-      TerminalKeyPress(.c, modifiers: .ctrl),
-      TerminalKeyPress(.a, modifiers: .shift),
-      TerminalKeyPress(.z, modifiers: [.super_, .shift])
-    ])
+    XCTAssertEqual(
+      sent,
+      [
+        TerminalKeyPress(.c, modifiers: .ctrl),
+        TerminalKeyPress(.a, modifiers: .shift),
+        TerminalKeyPress(.z, modifiers: [.super_, .shift])
+      ])
   }
 
   func testLockedTerminalKeysSpanNavigationAndCannotSurviveDismissal() {
@@ -71,13 +73,15 @@ final class ComputerTerminalTests: XCTestCase {
     keys.shortcut("Tab")
     XCTAssertFalse(keys.handle("c"))
 
-    XCTAssertEqual(sent, [
-      TerminalKeyPress(.escape),
-      TerminalKeyPress(.arrowLeft, modifiers: .alt),
-      TerminalKeyPress(.tab, modifiers: [.alt, .shift]),
-      TerminalKeyPress(.backspace, modifiers: .alt),
-      TerminalKeyPress(.pageDown)
-    ])
+    XCTAssertEqual(
+      sent,
+      [
+        TerminalKeyPress(.escape),
+        TerminalKeyPress(.arrowLeft, modifiers: .alt),
+        TerminalKeyPress(.tab, modifiers: [.alt, .shift]),
+        TerminalKeyPress(.backspace, modifiers: .alt),
+        TerminalKeyPress(.pageDown)
+      ])
   }
 
   private func makeTerminalSession(resume: String = "") -> ComputerTerminalSession {

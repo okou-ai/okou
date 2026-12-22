@@ -17,7 +17,7 @@ protocol ComputerKeyActions: AnyObject {
 /// Keep the native responder, input method and keyboard until the user
 /// explicitly requests navigation. Both viewers host the same accessory.
 final class ComputerKeyBar: UIInputView {
-  init(keys: any ComputerKeyActions, responder: UIResponder, setPanel: @escaping (UIView?) -> Void) {
+  init(keys: any ComputerKeyActions, responder: UIResponder, onPanel: @escaping (UIView?) -> Void) {
     let height = OkouControl.largeHeight + OkouSpace.sm
     super.init(frame: CGRect(x: 0, y: 0, width: 0, height: height), inputViewStyle: .keyboard)
     autoresizingMask = .flexibleWidth
@@ -30,7 +30,7 @@ final class ComputerKeyBar: UIInputView {
         showPanel: { show in
           guard let self, let responder, responder.isFirstResponder, let window = self.window
           else { return }
-          setPanel(show ? self.navigation(keys, in: window) : nil)
+          onPanel(show ? self.navigation(keys, in: window) : nil)
           responder.reloadInputViews()
         })
     }
@@ -102,7 +102,8 @@ private struct ComputerKeys: View {
                   .keycap(width, selected: keys.arrows)
               }
               .accessibilityLabel(
-                keys.arrows ? computerText("Letter keys") : computerText("Arrow keys"))
+                keys.arrows ? computerText("Letter keys") : computerText("Arrow keys")
+              )
               .accessibilityAddTraits(keys.arrows ? .isSelected : [])
             } else {
               key("arrow.left", "←", "ArrowLeft", width)
@@ -138,11 +139,11 @@ private struct ComputerKeys: View {
       .accessibilityHidden(true)
   }
 
-  private func key(_ image: String, _ label: String, _ code: String, _ width: CGFloat) -> some View {
+  private func key(_ icon: String, _ label: String, _ code: String, _ width: CGFloat) -> some View {
     Button {
       keys.shortcut(code)
     } label: {
-      symbol(image).keycap(width)
+      symbol(icon).keycap(width)
     }
     .accessibilityLabel(Text(verbatim: label))
   }
@@ -184,13 +185,11 @@ extension View {
   fileprivate func keycap(
     _ width: CGFloat, selected: Bool = false, armed: Bool = false
   ) -> some View {
-    let size = OkouControl.inlineActionHeight
-    return self
+    offset(y: armed ? -OkouSpace.two : 0)
       .foregroundStyle(
         selected ? OkouColor.primaryForeground : armed ? OkouColor.primary : OkouColor.foreground
       )
-      .offset(y: armed ? -OkouSpace.two : 0)
-      .frame(width: size, height: size)
+      .frame(width: OkouControl.inlineActionHeight, height: OkouControl.inlineActionHeight)
       .background(selected ? OkouColor.primary : OkouColor.card, in: Circle())
       .overlay(alignment: .bottom) {
         if armed {
@@ -262,7 +261,9 @@ private struct ComputerKeyPanel: View {
   }
 
   private func key(_ title: String, _ code: String? = nil) -> some View {
-    Button { keys.shortcut(code ?? title) } label: {
+    Button {
+      keys.shortcut(code ?? title)
+    } label: {
       Text(verbatim: title).panelKey()
     }
   }
