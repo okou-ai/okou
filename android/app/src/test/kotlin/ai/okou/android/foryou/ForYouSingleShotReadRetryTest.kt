@@ -30,9 +30,12 @@ import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -69,6 +72,7 @@ class ForYouSingleShotReadRetryTest {
         var feedbackWrite: suspend (ForYouFeedbackRequest) -> Unit = {}
         var unreadAttempts = 0
         var cardAttempts = 0
+        var markAttempts = 0
         val sourceAttempts = mutableMapOf<String, Int>()
         val consumedOptions = mutableListOf<Pair<String, String?>>()
 
@@ -82,7 +86,10 @@ class ForYouSingleShotReadRetryTest {
             return cardsRead()
         }
 
-        override suspend fun markRead(id: String) = mark(id)
+        override suspend fun markRead(id: String) {
+            markAttempts++
+            mark(id)
+        }
 
         override suspend fun source(id: String): ChatThreadMetadata? {
             sourceAttempts[id] = (sourceAttempts[id] ?: 0) + 1
@@ -209,10 +216,13 @@ class ForYouSingleShotReadRetryTest {
     private fun check(
         authorized: () -> Boolean = { true },
         sessionFailure: (Exception) -> Unit = {},
+        immediate: Boolean = false,
         block: suspend TestScope.(Service, ForYouModel) -> Unit,
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
-        Dispatchers.setMain(dispatcher)
+        Dispatchers.setMain(
+            if (immediate) UnconfinedTestDispatcher(testScheduler) else dispatcher,
+        )
         val context = ApplicationProvider.getApplicationContext<TestOkouApplication>()
         val identity =
             WorkspaceIdentity("https://api.okou.ai/", "user-a", "session-a", "org-a", "member")
@@ -623,91 +633,225 @@ class ForYouSingleShotReadRetryTest {
 
     @Test
     fun summaryAuthorizationLossCancelsActiveActionAndClearsBusyWithoutEmptyDeckOverwrite() {
-        var authorized = true
-        var stateAtSessionFailure: ForYouState? = null
-        var modelRef: ForYouModel? = null
-        check(
-            authorized = { authorized },
-            sessionFailure = {
-                stateAtSessionFailure = modelRef?.state?.value
-                authorized = false
-            },
-        ) { service, model ->
-            modelRef = model
+        for (immediate in listOf(false, true)) {
+            var authorized = true
+            var stateAtSessionFailure: ForYouState? = null
+            var modelRef: ForYouModel? = null
+            check(
+                authorized = { authorized },
+                sessionFailure = {
+                    stateAtSessionFailure = modelRef?.state?.value
+                    authorized = false
+                },
+                immediate = immediate,
+            ) { service, model ->
+                modelRef = model
+                service.unreadRead = { 2L }
+                service.cardsRead = { cards(suggestion("live"), suggestion("other")) }
+                model.foreground(true)
+                model.visible(true)
+                runCurrent()
+
+                // Trace A: refreshSummary 401 while act(OpenDirection) interrupted an active deck
+                // read and is suspended inside cancellable source() must cancel the action,
+                // suppress any deckDirty follow-up, and emit a single atomic evicted state before
+                // invoking sessionFailure (under both queued and Main.immediate dispatch).
+                val heldDeckA = CompletableDeferred<ForYouCards>()
+                val heldSummary401 = CompletableDeferred<Long>()
+                val heldSource = CompletableDeferred<ChatThreadMetadata?>()
+                service.cardsRead = { heldDeckA.await() }
+                service.unreadRead = { heldSummary401.await() }
+                service.sourceRead = { heldSource.await() }
+                val traceAStates = mutableListOf<ForYouState>()
+                var traceACollector: Job? = null
+                try {
+                    model.load()
+                    runCurrent()
+                    model.shown("live")
+                    runCurrent()
+                    model.act("live", ForYouAction.OpenDirection)
+                    runCurrent()
+                    assertTrue(model.state.value.busy)
+
+                    traceACollector =
+                        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                            model.state.collect(traceAStates::add)
+                        }
+                    runCurrent()
+                    service.cardAttempts = 0
+                    val _ =
+                        heldSummary401.completeExceptionally(ApiFailure.Http(401, null, null, null))
+                    runCurrent()
+                    val observedAtCallback = checkNotNull(stateAtSessionFailure)
+                    assertFalse(observedAtCallback.busy)
+                    assertNull(observedAtCallback.cards)
+                    assertTrue(observedAtCallback.readFailed)
+                    assertEquals(0L, observedAtCallback.unreadCount)
+                    assertFalse(model.state.value.busy)
+                    assertNull(model.state.value.cards)
+                    assertEquals(0, service.cardAttempts)
+                    val traceATransitions = traceAStates.drop(1)
+                    assertEquals(1, traceATransitions.size)
+                    assertFalse(traceATransitions.single().busy)
+                    assertNull(traceATransitions.single().cards)
+                    assertTrue(traceATransitions.single().readFailed)
+                } finally {
+                    traceACollector?.cancel()
+                    heldDeckA.cancel()
+                    heldSummary401.cancel()
+                    heldSource.cancel()
+                }
+
+                // Trace B: refreshSummary 403 while act(Respond) interrupted an active deck read
+                // and is suspended in NonCancellable feedback() must clear busy, suppress
+                // deckDirty follow-up, and block late write completion from overwriting cards =
+                // null with emptyList.
+                authorized = true
+                service.unreadRead = { 3L }
+                service.cardsRead = { cards(suggestion("live"), suggestion("other")) }
+                model.foreground(false)
+                model.foreground(true)
+                runCurrent()
+
+                val heldDeckB = CompletableDeferred<ForYouCards>()
+                val heldSummary403 = CompletableDeferred<Long>()
+                val heldFeedback = CompletableDeferred<Unit>()
+                service.cardsRead = { heldDeckB.await() }
+                service.unreadRead = { heldSummary403.await() }
+                service.feedbackWrite = { withContext(NonCancellable) { heldFeedback.await() } }
+                val traceBStates = mutableListOf<ForYouState>()
+                var traceBCollector: Job? = null
+                try {
+                    model.selectPage("live", "other")
+                    model.load()
+                    runCurrent()
+                    model.shown("other")
+                    runCurrent()
+                    model.act(
+                        "other",
+                        ForYouAction.Respond(ForYouFeedbackRequestKind.LATER, inPanel = false),
+                    )
+                    runCurrent()
+                    assertTrue(model.state.value.busy)
+
+                    traceBCollector =
+                        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                            model.state.collect(traceBStates::add)
+                        }
+                    runCurrent()
+                    service.cardAttempts = 0
+                    val _ =
+                        heldSummary403.completeExceptionally(ApiFailure.Http(403, null, null, null))
+                    runCurrent()
+                    assertFalse(model.state.value.busy)
+                    assertNull(model.state.value.cards)
+                    assertTrue(model.state.value.readFailed)
+                    assertNull(model.state.value.notice)
+                    assertEquals(0, service.cardAttempts)
+
+                    val _ = heldFeedback.complete(Unit)
+                    runCurrent()
+                    assertNull(model.state.value.cards)
+                    assertTrue(model.state.value.readFailed)
+                    assertFalse(model.state.value.busy)
+                    assertEquals(0, service.cardAttempts)
+                    val traceBTransitions = traceBStates.drop(1)
+                    assertEquals(1, traceBTransitions.size)
+                    assertFalse(traceBTransitions.single().busy)
+                    assertNull(traceBTransitions.single().cards)
+                    assertTrue(traceBTransitions.single().readFailed)
+                } finally {
+                    traceBCollector?.cancel()
+                    heldDeckB.cancel()
+                    heldSummary403.cancel()
+                    heldFeedback.cancel()
+                }
+            }
+        }
+    }
+
+    @Test
+    fun authorizationLossCancelsInFlightMarkReadRetriesAndBlocksLateReloads() =
+        check { service, model ->
             service.unreadRead = { 2L }
-            service.cardsRead = { cards(suggestion("live"), suggestion("other")) }
+            service.cardsRead = { cards(suggestion("live")) }
             model.foreground(true)
             model.visible(true)
             runCurrent()
 
-            // Trace A: refreshSummary 401 while act(OpenDirection) is suspended inside source()
-            // must cancel the action and clear busy before invoking sessionFailure.
-            val heldSummary401 = CompletableDeferred<Long>()
-            val heldSource = CompletableDeferred<ChatThreadMetadata?>()
-            service.unreadRead = { heldSummary401.await() }
-            service.sourceRead = { heldSource.await() }
-            try {
-                model.shown("live")
-                runCurrent()
-                model.act("live", ForYouAction.OpenDirection)
-                runCurrent()
-                assertTrue(model.state.value.busy)
+            // Case 1: 403 eviction cancels an in-flight markRead 503 retry backoff.
+            service.markAttempts = 0
+            service.mark = { throw ApiFailure.Http(503, null, null, null) }
+            model.shown("live")
+            runCurrent()
+            assertEquals(1, service.markAttempts)
+            service.cardsRead = { throw ApiFailure.Http(403, null, null, null) }
+            model.load()
+            runCurrent()
+            assertNull(model.state.value.cards)
+            assertTrue(model.state.value.readFailed)
+            assertEquals(0L, model.state.value.unreadCount)
+            step(10_000)
+            assertEquals(1, service.markAttempts)
 
-                val _ = heldSummary401.completeExceptionally(ApiFailure.Http(401, null, null, null))
-                runCurrent()
-                val observedAtCallback = checkNotNull(stateAtSessionFailure)
-                assertFalse(observedAtCallback.busy)
-                assertNull(observedAtCallback.cards)
-                assertTrue(observedAtCallback.readFailed)
-                assertEquals(0L, observedAtCallback.unreadCount)
-                assertFalse(model.state.value.busy)
-                assertNull(model.state.value.cards)
-            } finally {
-                heldSummary401.cancel()
-                heldSource.cancel()
-            }
-
-            // Trace B: refreshSummary 403 while act(Respond) is suspended in feedback() must
-            // cancel the action so late write completion cannot overwrite cards = null with
-            // emptyList.
-            authorized = true
-            service.unreadRead = { 3L }
-            service.cardsRead = { cards(suggestion("live"), suggestion("other")) }
+            // Case 2: late NonCancellable markRead 404 after 403 eviction cannot trigger load().
+            service.unreadRead = { 2L }
+            service.cardsRead = { cards(suggestion("live")) }
             model.foreground(false)
             model.foreground(true)
             runCurrent()
-
-            val heldSummary403 = CompletableDeferred<Long>()
-            val heldFeedback = CompletableDeferred<Unit>()
-            service.unreadRead = { heldSummary403.await() }
-            service.feedbackWrite = { withContext(NonCancellable) { heldFeedback.await() } }
+            val heldMark404 = CompletableDeferred<Unit>()
+            service.mark = { withContext(NonCancellable) { heldMark404.await() } }
             try {
-                model.selectPage("live", "other")
-                model.shown("other")
+                model.shown("live")
                 runCurrent()
-                model.act(
-                    "other",
-                    ForYouAction.Respond(ForYouFeedbackRequestKind.LATER, inPanel = false),
-                )
+                service.cardsRead = { throw ApiFailure.Http(403, null, null, null) }
+                model.load()
                 runCurrent()
-                assertTrue(model.state.value.busy)
-
-                val _ = heldSummary403.completeExceptionally(ApiFailure.Http(403, null, null, null))
+                service.cardAttempts = 0
+                service.cardsRead = { cards(suggestion("resurrected")) }
+                val _ = heldMark404.completeExceptionally(ApiFailure.Http(404, null, null, null))
                 runCurrent()
-                assertFalse(model.state.value.busy)
+                assertEquals(0, service.cardAttempts)
                 assertNull(model.state.value.cards)
                 assertTrue(model.state.value.readFailed)
-                assertNull(model.state.value.notice)
-
-                val _ = heldFeedback.complete(Unit)
-                runCurrent()
-                assertNull(model.state.value.cards)
-                assertTrue(model.state.value.readFailed)
-                assertFalse(model.state.value.busy)
             } finally {
-                heldSummary403.cancel()
-                heldFeedback.cancel()
+                heldMark404.cancel()
+            }
+
+            // Case 3: late NonCancellable markRead 200 cannot resurrect unreadCount, and a queued
+            // checkSource registered before 403 eviction is cancelled before issuing source().
+            service.unreadRead = { 2L }
+            service.cardsRead = { cards(suggestion("live")) }
+            model.foreground(false)
+            model.foreground(true)
+            runCurrent()
+            val heldMark200 = CompletableDeferred<Unit>()
+            val heldDeck = CompletableDeferred<ForYouCards>()
+            service.mark = { withContext(NonCancellable) { heldMark200.await() } }
+            service.cardsRead = { heldDeck.await() }
+            try {
+                model.shown("live")
+                model.load()
+                runCurrent()
+                val _ = heldDeck.completeExceptionally(ApiFailure.Http(403, null, null, null))
+                model.checkSource("option-a")
+                runCurrent()
+                assertNull(service.sourceAttempts["option-a"])
+                assertNull(model.state.value.cards)
+                assertTrue(model.state.value.readFailed)
+
+                service.unreadAttempts = 0
+                service.unreadRead = { 7L }
+                val _ = heldMark200.complete(Unit)
+                runCurrent()
+                assertEquals(0, service.unreadAttempts)
+                assertEquals(0L, model.state.value.unreadCount)
+                assertNull(model.state.value.cards)
+                assertTrue(model.state.value.readFailed)
+            } finally {
+                heldMark200.cancel()
+                heldDeck.cancel()
             }
         }
-    }
 }

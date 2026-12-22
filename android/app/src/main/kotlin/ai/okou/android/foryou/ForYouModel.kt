@@ -113,7 +113,7 @@ internal constructor(
     private var deckDirty = false
     private var actionJob: Job? = null
     private val read = mutableSetOf<String>()
-    private val reading = mutableSetOf<String>()
+    private val reading = mutableMapOf<String, Job>()
     private val checkedSources = mutableSetOf<String>()
     private val sourceReads = mutableMapOf<String, Job>()
     private val feedbackIds = mutableMapOf<Pair<String, ForYouFeedbackRequestKind>, String>()
@@ -340,45 +340,58 @@ internal constructor(
                 !authorized() ||
                 mutable.value.selectedId != id ||
                 id in read ||
-                !reading.add(id)
+                id in reading
         )
             return
-        viewModelScope.launch {
-            try {
-                val error =
-                    retryBoundedRead({ foreground && visible && authorized() }) {
-                        try {
-                            service.markRead(id)
-                            requireCurrent()
-                            if (mutable.value.cards.orEmpty().any { it.id == id }) read += id
-                            refreshSummary()
-                            null
-                        } catch (cancelled: CancellationException) {
-                            throw cancelled
-                        } catch (error: Exception) {
-                            error
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                val owner = currentCoroutineContext()[Job]
+                try {
+                    val error =
+                        retryBoundedRead({ foreground && visible && authorized() }) {
+                            try {
+                                service.markRead(id)
+                                requireCurrent()
+                                if (mutable.value.cards.orEmpty().any { it.id == id }) read += id
+                                refreshSummary()
+                                null
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (error: Exception) {
+                                currentCoroutineContext().ensureActive()
+                                error
+                            }
                         }
-                    }
-                if (error is ApiFailure.Http && error.status == 404) load()
-                else if (error != null) report(error)
-            } finally {
-                reading -= id
+                    currentCoroutineContext().ensureActive()
+                    if (error is ApiFailure.Http && error.status == 404) load()
+                    else if (error != null) report(error)
+                } finally {
+                    if (reading[id] === owner) reading.remove(id)
+                }
             }
-        }
+        reading[id] = job
+        job.start()
     }
 
     internal fun checkSource(id: String) {
-        if (!visible || !foreground || !authorized()) return
-        viewModelScope.launch {
-            if (id in checkedSources || id in sourceReads) return@launch
-            try {
-                source(id, ::canReadDeck)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                report(error)
+        if (!visible || !foreground || !authorized() || id in checkedSources || id in sourceReads)
+            return
+        val job =
+            viewModelScope.launch(start = CoroutineStart.LAZY) {
+                val owner = currentCoroutineContext()[Job]
+                try {
+                    source(id, ::canReadDeck)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    currentCoroutineContext().ensureActive()
+                    report(error)
+                } finally {
+                    if (sourceReads[id] === owner) sourceReads.remove(id)
+                }
             }
-        }
+        sourceReads[id] = job
+        job.start()
     }
 
     internal fun showFeedback(cardId: String, show: Boolean) {
@@ -658,7 +671,7 @@ internal constructor(
     ): ChatThreadMetadata? {
         val job = currentCoroutineContext().job
         // An action replaces the background lookup before publishing fresh metadata.
-        sourceReads.put(id, job)?.cancel()
+        sourceReads.put(id, job)?.takeIf { it !== job }?.cancel()
         try {
             val result = readWithBoundedRetry(canRead) { service.source(id) }
             requireCurrent()
@@ -757,6 +770,8 @@ internal constructor(
         if (retiringDeck != null) deck = null
         val retiringAction = actionJob
         actionJob = null
+        val retiringReads = reading.values.toList()
+        reading.clear()
         val retiringSources = sourceReads.values.toList()
         sourceReads.clear()
         mutable.value =
@@ -774,6 +789,7 @@ internal constructor(
         retiringSummary?.cancel()
         retiringDeck?.cancel()
         retiringAction?.cancel()
+        retiringReads.forEach(Job::cancel)
         retiringSources.forEach(Job::cancel)
         report(error)
     }
