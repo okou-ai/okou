@@ -172,6 +172,8 @@ class WorkflowRepository(
         if (recentRead?.isActive == true) return
         recentRead = scope.launch {
             pendingCatalog.join()
+            // A management read can supply the commands before the first disk restore.
+            hydrate()
             val generation = recentUpdates.withLock {
                 if (!canReadRecent()) return@launch
                 recentGeneration.get()
@@ -266,24 +268,28 @@ class WorkflowRepository(
     }
 
     // Keep a local promotion after an accepted send, and cache only the server's ordering.
-    private suspend fun updateRecent(recent: List<String>, confirmed: Boolean) =
-        cacheUpdates.withLock {
-            val state = mutable.value
-            val snapshot = state.snapshot ?: return@withLock
-            if (!authorized()) return@withLock
-            mutable.value = state.copy(snapshot = snapshot.copy(recent = recent))
-            if (confirmed && confirmedRecent != recent) {
-                confirmedRecent = recent
-                save(snapshot.copy(recent = recent))
-            }
+    private fun updateRecent(recent: List<String>, confirmed: Boolean) {
+        val state = mutable.value
+        val snapshot = state.snapshot ?: return
+        if (!authorized()) return
+        mutable.value = state.copy(snapshot = snapshot.copy(recent = recent))
+        if (confirmed && confirmedRecent != recent) {
+            confirmedRecent = recent
+            persist()
         }
+    }
 
     private fun reportSessionFailure(error: Exception) {
         if (error.isWorkspaceSessionFailure()) report(error)
     }
 
-    internal suspend fun hydrate() = cacheUpdates.withLock {
-        if (hydrated || !authorized() || file == null) return@withLock
+    internal suspend fun hydrate() {
+        // Once restored, callers must not queue behind a pending cache write.
+        if (!hydrated && file != null) restore(file)
+    }
+
+    private suspend fun restore(file: File) = cacheUpdates.withLock {
+        if (hydrated || !authorized()) return@withLock
         val saved =
             withContext(cacheIo) {
                 try {
