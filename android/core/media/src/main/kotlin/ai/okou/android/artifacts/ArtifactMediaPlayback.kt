@@ -87,6 +87,7 @@ import androidx.media3.datasource.HttpDataSource
 import androidx.media3.ui.compose.material3.buttons.PlayPauseButton
 import androidx.media3.ui.compose.material3.indicator.PositionAndDurationText
 import androidx.media3.ui.compose.material3.indicator.ProgressSlider
+import androidx.media3.ui.compose.state.ProgressStateWithTickInterval
 import coil3.request.ImageRequest
 import coil3.video.VideoFrameDecoder
 import java.io.File
@@ -112,7 +113,8 @@ private val SingleRowMinSliderWidth = 160.dp
 private val ControlBarGap = 4.dp
 
 internal class PlaybackFrame(
-    val positionMs: Long,
+    val progress: Float,
+    val timeText: String,
     val durationMs: Long,
     val showPlay: Boolean,
     val canPlay: Boolean,
@@ -173,12 +175,12 @@ fun rememberArtifactMediaPlayer(
         }
     val playerActivated = rememberDestinationActivated(mediaKey, active, enabled = active)
 
-    var player by remember { mutableStateOf<Player?>(null) }
+    var player by remember(mediaKey) { mutableStateOf<Player?>(null) }
     var startRequested by remember { mutableStateOf(false) }
     var autoPlayPending by remember(autoPlay) { mutableStateOf(autoPlay) }
     var playbackState by remember { mutableIntStateOf(Player.STATE_IDLE) }
-    var durationMs by remember { mutableLongStateOf(C.TIME_UNSET) }
-    var hasAudioTrack by remember { mutableStateOf<Boolean?>(null) }
+    var durationMs by remember(mediaKey) { mutableLongStateOf(C.TIME_UNSET) }
+    var hasAudioTrack by remember(mediaKey) { mutableStateOf<Boolean?>(null) }
     var renewing by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
@@ -242,13 +244,23 @@ fun rememberArtifactMediaPlayer(
         if (!playbackActive || paging) {
             remember(mediaKey) {
                 player?.let {
+                    // Match PositionAndDurationText's ticks without starting an observer.
+                    val clock =
+                        ProgressStateWithTickInterval(it, tickIntervalMs = 1_000, scope = scope)
+                    // During rebuffering the bar reserves space using the last known duration.
+                    val reportedDuration = clock.durationMs
                     PlaybackFrame(
-                        positionMs = it.currentPosition,
+                        progress =
+                            if (reportedDuration > 0)
+                                it.currentPosition.toFloat() / reportedDuration
+                            else 0f,
+                        timeText =
+                            "${Util.getStringForTime(clock.currentPositionMs)} / ${Util.getStringForTime(reportedDuration)}",
                         durationMs = durationMs,
                         showPlay = Util.shouldShowPlayButton(it),
                         canPlay = Util.shouldEnablePlayPauseButton(it),
                         canSeek =
-                            durationMs > 0 &&
+                            reportedDuration > 0 &&
                                 it.isCommandAvailable(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM),
                         hasAudioTrack = hasAudioTrack,
                     )
@@ -479,7 +491,7 @@ fun MediaPlaybackControlBar(
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val player = controller.player.takeIf { interactive }
     val frame = controller.passiveFrame
-    val buffering = retainLivePageContent(interactive, showBuffering)
+    val buffering = retainLivePageContent(interactive || frame == null, showBuffering)
     val timeStyle = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
     val speedStyle = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum")
     val measurer = rememberTextMeasurer()
@@ -594,11 +606,7 @@ fun MediaPlaybackControlBar(
         if (player == null) {
             val idleSlider =
                 remember(frame) {
-                    val progress =
-                        if (frame != null && frame.durationMs > 0)
-                            frame.positionMs.toFloat() / frame.durationMs
-                        else 0f
-                    SliderState(value = progress, trackRange = 0f..1f)
+                    SliderState(value = frame?.progress ?: 0f, trackRange = 0f..1f)
                 }
             val colors = SliderDefaults.colors()
             Slider(
@@ -632,7 +640,7 @@ fun MediaPlaybackControlBar(
             val color = MaterialTheme.colorScheme.onSurfaceVariant
             if (frame != null) {
                 Text(
-                    "${Util.getStringForTime(frame.positionMs)} / ${Util.getStringForTime(frame.durationMs)}",
+                    frame.timeText,
                     color = color,
                     maxLines = 1,
                     softWrap = false,

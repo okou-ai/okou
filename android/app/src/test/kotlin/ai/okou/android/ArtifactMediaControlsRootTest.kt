@@ -205,7 +205,8 @@ internal class ArtifactMediaControlsRootTest : ComposeRuleFixture {
             }
         }
         val player = playAndAwaitPlayer(players)
-        compose.runOnIdle { player.seekTo(3_000L) }
+        // The clock shows elapsed seconds while the slider keeps the fractional position.
+        compose.runOnIdle { player.seekTo(3_750L) }
         val clock = text("00:03 / 00:12")
         val timeBounds = clock.assertIsDisplayed().bounds()
         val slider = desc(string(MediaR.string.artifact_play_media))
@@ -224,12 +225,54 @@ internal class ArtifactMediaControlsRootTest : ComposeRuleFixture {
                 .assertIsNotEnabled()
                 .fetchSemanticsNode()
                 .config[SemanticsProperties.ProgressBarRangeInfo]
-        assertEquals(0.25f, info.current, 0.001f)
+        assertEquals(0.3125f, info.current, 0.001f)
         compose.runOnIdle {
             source.value = audioSource("https://cdn.example.test/second.mp3", "second")
         }
         clock.assertDoesNotExist()
         compose.runOnIdle { assertEquals(0, players.activeCount) }
+    }
+
+    @Test
+    fun replacingAudioDuringPagingDropsTheOldTimeAndBufferingIndicator() {
+        val players = FakeMediaPlayerRegistry()
+        app.mediaPlayerFactory = players.factory()
+        val media = ArtifactPreviewMediaState()
+        val paging = mutableStateOf(false)
+        val active = mutableStateOf(true)
+        val source = mutableStateOf(audioSource("https://cdn.example.test/first.mp3", "first"))
+        setMediaContent {
+            AudioArtifactPreview(
+                source = source.value,
+                active = active.value,
+                paging = paging.value,
+                playerOpened = media.opened,
+                playbackPosition = media.position,
+                onPlaybackFailure = {},
+            )
+        }
+        val player = playAndAwaitPlayer(players)
+        compose.runOnIdle { player.seekTo(3_750L) }
+        text("00:03 / 00:12").assertIsDisplayed()
+        compose.runOnIdle { player.emitBuffering() }
+        compose.mainClock.advanceTimeBy(300)
+        val spinner = tag("artifact_audio_buffering")
+        val clock = text("00:03 / ", substring = true)
+        spinner.assertIsDisplayed()
+        val displayedTime =
+            clock.fetchSemanticsNode().config[SemanticsProperties.Text].single().text
+        compose.runOnIdle { paging.value = true }
+        spinner.assertIsDisplayed()
+        text(displayedTime).assertIsDisplayed()
+        // The old player is still mounted when the source changes during the swipe.
+        compose.runOnIdle {
+            source.value = audioSource("https://cdn.example.test/second.mp3", "second")
+            active.value = false
+        }
+        spinner.assertDoesNotExist()
+        clock.assertDoesNotExist()
+        desc(string(MediaR.string.artifact_play)).assertIsNotEnabled()
+        compose.runOnIdle { assertTrue(player.released) }
     }
 
     @Test
