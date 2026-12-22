@@ -31,7 +31,6 @@ import ai.okou.android.api.generated.ProjectSnapshot
 import ai.okou.android.api.generated.ProjectSnapshotVariant1
 import ai.okou.android.api.generated.ProjectSnapshotVariant1ProjectsItem
 import ai.okou.android.api.generated.ReadState
-import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.ThreadDetail
 import ai.okou.android.auth.WorkspaceIdentity
 import ai.okou.android.chat.ChatListFilter as Filter
@@ -91,6 +90,7 @@ private val ChatListUiState.failedRowAction
     get() = rowActionFailures.lastOrNull()
 
 private const val AltEventId = "77777777-7777-4777-8777-777777777777"
+private const val SortEventId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 private val bothChats = listOf(CHAT_PERSONAL, CHAT_IN_PROJECT)
 private val TestJson = Json { ignoreUnknownKeys = true }
 private val EmptyIndicators = Indicators(emptyMap(), emptyMap())
@@ -198,17 +198,6 @@ private fun singleProjectSnapshot(
     eventId: String? = null,
     seqId: Long = 0,
 ) = ProjectSnapshotVariant1(listOf(projectItem(name, id)), eventId, seqId)
-
-private fun pendingOutgoing(sortEventId: String = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb") =
-    PendingText(
-        "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
-        CHAT_PERSONAL,
-        null,
-        TestJson.decodeFromString<SendRequestVariant1>(
-            """{"prompt":"Hello","threadId":"$CHAT_PERSONAL","userMessage":{"version":1,"parts":[{"type":"text","text":"Hello"}]},"hasTextContent":true,"chatThreadSortEventId":"$sortEventId"}""",
-        ),
-        TextStage.Sending,
-    )
 
 private fun laterChatEvent(id: String = AltEventId) =
     chatEventWire(id = id, seq = 18, thread = CHAT_IN_PROJECT)
@@ -1336,7 +1325,6 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
 
     @Test
     fun sendReceiptKeepsActivityUntilTheSortEventOrAnExplicitReconciliation() {
-        val pending = pendingOutgoing()
         refreshedModelTest(
             settle = true,
             setup = { listRead = { page(chatEventWire(), laterChatEvent()) } },
@@ -1350,11 +1338,11 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
                 if (++reads == 1) older.await() else afterSend.await()
                 EmptyChatEvents
             }
-            model.showOutgoingActivity(pending)
+            model.showOutgoingActivity(CHAT_PERSONAL, SortEventId)
             assertEquals(CHAT_PERSONAL, model.state.threads.first().id)
             refreshList(model)
-            model.acknowledgeOutgoingActivity(pending)
-            model.refreshAfterSend(pending.threadId)
+            model.acknowledgeOutgoingActivity(SortEventId)
+            model.refreshAfterSend(CHAT_PERSONAL)
             release(older)
             assertEquals(2, reads)
             assertEquals(CHAT_PERSONAL, model.state.threads.first().id)
@@ -1363,29 +1351,23 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
             refreshAll(model, settle = true)
             assertEquals(baseline, model.state.threadIds())
 
-            model.showOutgoingActivity(pending)
+            model.showOutgoingActivity(CHAT_PERSONAL, SortEventId)
             assertEquals(CHAT_PERSONAL, model.state.threads.first().id)
-            model.refreshAfterSendFailure(pending, rejected = true)
+            model.refreshAfterSendFailure(SortEventId, rejected = true)
             assertEquals(baseline, model.state.threadIds())
             advanceUntilIdle()
 
-            model.showOutgoingActivity(pending)
-            model.refreshAfterSendFailure(pending, rejected = false)
+            model.showOutgoingActivity(CHAT_PERSONAL, SortEventId)
+            model.refreshAfterSendFailure(SortEventId, rejected = false)
             advanceUntilIdle()
             assertEquals(CHAT_PERSONAL, model.state.threads.first().id)
             service.listRead = {
-                page(
-                    chatEventWire(
-                        id = checkNotNull(pending.send.chatThreadSortEventId),
-                        seq = 19,
-                        kind = "sort_touched",
-                    ),
-                )
+                page(chatEventWire(id = SortEventId, seq = 19, kind = "sort_touched"))
             }
             refreshList(model, settle = true)
             // The matching event is authoritative even when its server position differs.
             assertEquals(baseline, model.state.threadIds())
-            model.showOutgoingActivity(pending)
+            model.showOutgoingActivity(CHAT_PERSONAL, SortEventId)
             assertEquals(baseline, model.state.threadIds())
         }
     }
@@ -1393,14 +1375,13 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
     @Test
     fun sendOrderReconciliationSurvivesBackoffAndFailedReads() = runTest {
         val other = laterChatEvent()
-        val pending = pendingOutgoing()
         for (requestDuringBackoff in listOf(false, true)) {
             val service = Service().apply { listRead = { page(chatEventWire(), other) } }
             withRefreshedModel(service) { model ->
                 val baseline = model.state.threadIds()
                 assertEquals(listOf(CHAT_IN_PROJECT, CHAT_PERSONAL), baseline)
-                model.showOutgoingActivity(pending)
-                model.acknowledgeOutgoingActivity(pending)
+                model.showOutgoingActivity(CHAT_PERSONAL, SortEventId)
+                model.acknowledgeOutgoingActivity(SortEventId)
                 var reads = 0
                 service.listRead = {
                     if (++reads == 1) throw httpError(503)
@@ -1417,8 +1398,8 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
                 assertEquals(2, reads)
                 assertEquals(baseline, model.state.threadIds())
 
-                model.showOutgoingActivity(pending)
-                model.acknowledgeOutgoingActivity(pending)
+                model.showOutgoingActivity(CHAT_PERSONAL, SortEventId)
+                model.acknowledgeOutgoingActivity(SortEventId)
                 refreshList(model)
                 assertEquals(CHAT_PERSONAL, model.state.threads.first().id)
 
@@ -1428,7 +1409,7 @@ internal class ChatListModelTest : ChatListModelTestFixture() {
                     EmptyChatEvents
                 }
                 refreshAll(model)
-                model.showOutgoingActivity(pending)
+                model.showOutgoingActivity(CHAT_PERSONAL, SortEventId)
                 release(held)
                 assertEquals(CHAT_PERSONAL, model.state.threads.first().id)
             }
@@ -3135,7 +3116,6 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
         val olderRead = gate()
         val trailingRead = gate()
         val preview = ProvisionalChat("cccccccc-cccc-4ccc-8ccc-cccccccccccc", CHAT_PROJECT)
-        val outgoing = pendingOutgoing()
         refreshedModelTest(
             settle = true,
             setup = {
@@ -3162,7 +3142,7 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
 
             refreshList(model)
             model.renameThread(CHAT_PERSONAL, "Local edit")
-            model.showOutgoingActivity(outgoing)
+            model.showOutgoingActivity(CHAT_PERSONAL, SortEventId)
             model.retainAcceptedNewChats(listOf(preview))
             refreshList(model)
             assertEquals(initialReads + 1, reads)
@@ -3186,7 +3166,7 @@ internal class ChatListRowActionsModelTest : ChatListModelTestFixture() {
             events.add(renamedEvent(21, "Remote edit", "dddddddd-dddd-4ddd-8ddd-dddddddddddd"))
             refreshList(model, settle = true)
             assertEquals("Remote edit", model.state.thread(CHAT_PERSONAL).title)
-            model.refreshAfterSendFailure(outgoing, rejected = true)
+            model.refreshAfterSendFailure(SortEventId, rejected = true)
             assertEquals(CHAT_IN_PROJECT, model.state.threadsByRecency.first().id)
         }
     }
