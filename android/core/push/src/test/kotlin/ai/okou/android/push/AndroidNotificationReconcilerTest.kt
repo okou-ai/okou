@@ -475,6 +475,7 @@ class AndroidNotificationReconcilerTest {
             server.enqueue(unauthorizedResponse())
             server.enqueue(MockResponse().setResponseCode(204))
             server.enqueue(MockResponse().setResponseCode(204))
+            server.enqueue(unauthorizedResponse())
             server.enqueue(
                 MockResponse()
                     .setResponseCode(200)
@@ -486,7 +487,7 @@ class AndroidNotificationReconcilerTest {
             service.unregister(session, PushUnregistrationRequest(TEST_PUSH_INSTALL_UUID, 2L))
             val reconciled = service.reconcile(session, testReconcileRequest())
 
-            assertEquals(1, renewed)
+            assertEquals(2, renewed)
             assertEquals(listOf("run-1:completed"), reconciled.removeIdentifiers)
             val first = server.requireRequest()
             assertEquals("POST", first.method)
@@ -511,6 +512,11 @@ class AndroidNotificationReconcilerTest {
             assertEquals("/api/android-notifications/reconcile", fourth.path)
             assertEquals("Bearer stale-jwt", fourth.getHeader("Authorization"))
 
+            val fifth = server.requireRequest()
+            assertEquals("POST", fifth.method)
+            assertEquals("/api/android-notifications/reconcile", fifth.path)
+            assertEquals("Bearer fresh-jwt", fifth.getHeader("Authorization"))
+
             // Session-scoped token acquisition resolves by (userId, sessionId) even when the
             // active workspace switches before or during token minting, while rejecting a
             // replaced session before issuing HTTP traffic.
@@ -526,9 +532,9 @@ class AndroidNotificationReconcilerTest {
             }
             service.register(session, registerRequest(3L, "fcm-tok-2"))
             assertEquals(1, sessionTokenCalls)
-            val fifth = server.requireRequest()
-            assertEquals("POST", fifth.method)
-            assertEquals("Bearer session-jwt", fifth.getHeader("Authorization"))
+            val sixth = server.requireRequest()
+            assertEquals("POST", sixth.method)
+            assertEquals("Bearer session-jwt", sixth.getHeader("Authorization"))
 
             auth.sessionTokenAction = { u, s ->
                 auth.state.value.session
@@ -540,7 +546,7 @@ class AndroidNotificationReconcilerTest {
                 service.register(session, registerRequest(4L, "fcm-tok-3"))
             }
             assertTrue(rejected.exceptionOrNull() is ApiFailure.Unauthenticated)
-            assertEquals(5, server.requestCount)
+            assertEquals(6, server.requestCount)
         }
     }
 
