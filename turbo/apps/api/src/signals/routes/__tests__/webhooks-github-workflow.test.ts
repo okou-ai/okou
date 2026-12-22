@@ -35,7 +35,7 @@ import {
 import { createApp } from "../../../app-factory";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { githubOauthRoutes } from "../github-oauth";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
@@ -412,7 +412,7 @@ describe("POST /api/webhooks/github for workflow automations", () => {
         },
         body: payload,
       });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       return response;
     }
 
@@ -518,11 +518,11 @@ describe("POST /api/webhooks/github for workflow automations", () => {
         },
       );
       const cleaned = await settleIncludingAbort(async () => {
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
         for (const hook of beforeRunCleanup) {
           await hook();
         }
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
         for (let pass = 0; pass < 4; pass += 1) {
           const pending = acceptedOrder.filter((runId) => {
             return !completedRunIds.has(runId);
@@ -552,7 +552,7 @@ describe("POST /api/webhooks/github for workflow automations", () => {
               completedRunIds.add(runId);
             }),
           );
-          await flushWaitUntilForTest();
+          await flushApiTasksForTest();
         }
       });
       mockOptionalEnv("RUNNER_DEFAULT_GROUP", previousGroup);
@@ -768,7 +768,7 @@ describe("POST /api/webhooks/github for workflow automations", () => {
       });
       expect(delivery.response.status).toBe(200);
       expect(delivery.response.body).toBe("OK");
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const { activeRuns, events } =
         await fixture.readActiveRunsAndThreadEvents(
@@ -852,7 +852,7 @@ describe("POST /api/webhooks/github for workflow automations", () => {
           sender: { id: 801, login: "trusted-user", type: "User" },
         },
       });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       expect(response.status).toBe(200);
       expect(response.body).toBe("OK");
@@ -943,7 +943,7 @@ describe("POST /api/webhooks/github for workflow automations", () => {
           sender: { id: 901, login: "lancy", type: "User" },
         },
       });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       expect(response.status).toBe(200);
       expect(response.body).toBe("OK");
@@ -1025,7 +1025,7 @@ describe("POST /api/webhooks/github for workflow automations", () => {
           sender: { id: 801, login: "trusted-user", type: "User" },
         },
       });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       expect(response.status).toBe(200);
       expect(response.body).toBe("OK");
@@ -1152,7 +1152,7 @@ describe("POST /api/webhooks/github for workflow automations", () => {
         deliveryId: delivery42,
         payload: closedPrPayload(42, true),
       });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const dup42 = await setup.deliverGithubEvent({
         event: "pull_request",
@@ -1181,7 +1181,7 @@ describe("POST /api/webhooks/github for workflow automations", () => {
           payload: closedPrPayload(44, false),
         }),
       ]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       for (const delivery of [
         first42,
@@ -1266,7 +1266,7 @@ describe("POST /api/webhooks/github for workflow automations", () => {
         },
       });
       expect(delivery.response.status).toBe(200);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     };
     await deliver(null);
     expect(setup.runner.acceptedOrder).toHaveLength(0);
@@ -1355,13 +1355,13 @@ describe("POST /api/webhooks/github for workflow automations", () => {
           payload: workflowRunPayload("failure"),
         }),
       ]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const sequentialDup = await setup.deliverGithubEvent({
         event: "workflow_run",
         deliveryId: failureDeliveryId,
         payload: workflowRunPayload("failure"),
       });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       for (const delivery of [
         successDelivery,

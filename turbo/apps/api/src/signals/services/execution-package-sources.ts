@@ -4,7 +4,8 @@ import { instructions } from "@okouai/db/schema/instructions";
 import { workflows } from "@okouai/db/schema/workflow";
 import { computed } from "ccstate";
 import { and, eq, isNull, notInArray, or, sql } from "drizzle-orm";
-import { array, object, string, unknown, uuid, type infer as Infer } from "zod";
+import { object, type infer as Infer } from "zod";
+import { executionPackageSourcesSchema } from "../../lib/execution-package-sources";
 import { parseRawRows } from "../../lib/db-raw-rows";
 
 import { rawSqlReadDb$ } from "../external/db";
@@ -23,12 +24,7 @@ function memberInstructionsSelectionSql(scope: ExecutionPackageScope) {
   )`;
 }
 
-export const executionPackageSourcesSchema = object({
-  memberInstructions: unknown(),
-  workflows: array(
-    object({ id: uuid(), name: string(), contentBundle: unknown() }),
-  ),
-});
+export { executionPackageSourcesSchema };
 export type ExecutionPackageSources = Infer<
   typeof executionPackageSourcesSchema
 >;

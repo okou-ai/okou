@@ -12,7 +12,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { integrationsTeamsMessageRoutes } from "../integrations-teams-message";
 import { teamsConnectRoutes } from "../teams-connect";
 import { teamsOauthRoutes } from "../teams-oauth";
@@ -212,7 +212,7 @@ async function completeOauth(
     }),
     [307],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   return locationOf(completed);
 }
 
@@ -283,7 +283,7 @@ async function botInstalled(
     },
   });
   expect(response.status).toBe(200);
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 }
 
 function linkedAccountOf(profile: MicrosoftProfile) {
@@ -468,7 +468,7 @@ describe("Teams workspace identity", () => {
     ]);
   });
 
-  it("teams-workspace-identity-018 settles Clerk rate-limit errors during detached Teams OAuth account-connect welcome without rejecting waitUntil", async () => {
+  it("teams-workspace-identity-018 settles Clerk rate-limit errors during Teams OAuth account-connect welcome without rejecting the request", async () => {
     setupEnv();
     const startedAt = now();
     mockNow(startedAt);
@@ -519,7 +519,7 @@ describe("Teams workspace identity", () => {
       }),
       [307],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     expect(locationOf(firstAttempt).searchParams.get("status")).toBe(
       "connected",
@@ -707,7 +707,7 @@ describe("Teams workspace identity", () => {
       }),
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const next = await completeOauth(nextAdminId, nextOrgId, "connect");
     const status = await readStatus(nextAdminId, nextOrgId);
 
@@ -745,7 +745,7 @@ describe("Teams workspace identity", () => {
       }),
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const next = await completeOauth(nextAdminId, nextOrgId, "connect");
     const status = await readStatus(nextAdminId, nextOrgId);
 

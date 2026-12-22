@@ -1,3 +1,4 @@
+import { requestIO } from "../context/request-io";
 import { sendTeamsRunStartIndicator } from "./teams-thinking-indicator.service";
 import type {
   TeamsInboundActivity,
@@ -1171,7 +1172,10 @@ const persistTeamsChatMessage$ = command(
 const replyTeamsChatQueueWait$ = command(
   async (
     _,
-    activity: TeamsMessageActivity,
+    activity: Pick<
+      TeamsMessageActivity,
+      "serviceUrl" | "conversationId" | "activityId" | "tenantId"
+    >,
     notice: string | null,
     signal: AbortSignal,
   ): Promise<void> => {
@@ -1237,23 +1241,25 @@ const runAgentForTeams$ = command(
       return { kind: "ignored" };
     }
 
-    set(
-      scheduleTeamsChannelChat$,
-      {
-        orgId: args.installation.executionOrgId,
-        userId: args.connection.userId,
-        chatThreadId: persisted.chatThreadId,
-        createdAt: new Date(args.apiStartTime),
-        eventId: persisted.chatEventId,
-        waitPayload: args.activity,
+    requestIO().enqueue({
+      kind: "teams-queue",
+      orgId: args.installation.executionOrgId,
+      userId: args.connection.userId,
+      chatThreadId: persisted.chatThreadId,
+      createdAt: new Date(args.apiStartTime),
+      eventId: persisted.chatEventId,
+      waitPayload: {
+        serviceUrl: args.activity.serviceUrl,
+        conversationId: args.activity.conversationId,
+        activityId: args.activity.activityId,
+        tenantId: args.activity.tenantId,
       },
-      signal,
-    );
+    });
     return { kind: "accepted" };
   },
 );
 
-const scheduleTeamsChannelChat$ = createEnqueuedChannelChatScheduler(
+export const scheduleTeamsChannelChat$ = createEnqueuedChannelChatScheduler(
   replyTeamsChatQueueWait$,
 );
 

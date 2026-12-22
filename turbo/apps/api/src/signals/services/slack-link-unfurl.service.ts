@@ -1,14 +1,7 @@
 import { command, computed } from "ccstate";
 import { and, eq, isNull } from "drizzle-orm";
-import {
-  array,
-  boolean,
-  literal,
-  object,
-  string,
-  uuid,
-  type infer as zInfer,
-} from "zod";
+import type { SlackLinkSharedEvent } from "../../lib/api-continuation";
+import { array, string, uuid } from "zod";
 
 import type { ArtifactDeliveryRecord } from "@okouai/api-contracts/contracts/artifact-delivery";
 import type { ArtifactOgTarget } from "@okouai/api-contracts/contracts/artifact-og";
@@ -32,20 +25,6 @@ import { artifactOgMetadata$ } from "./artifact-og.service";
 import { resolvePublicArtifactSource$ } from "./artifact-shares.service";
 import { decryptPersistentSecretValue } from "./crypto.utils";
 import { slackPreviewImageUrl } from "./slack-preview-image.service";
-
-export const slackLinkSharedEventSchema = object({
-  type: literal("link_shared"),
-  channel: string().min(1),
-  message_ts: string().min(1),
-  thread_ts: string().min(1).optional(),
-  links: array(object({ url: string().min(1) })),
-  user: string().min(1).optional(),
-  is_bot_user_member: boolean().optional(),
-  source: string().optional(),
-  is_unfurl_refresh: boolean().optional(),
-});
-
-export type SlackLinkSharedEvent = zInfer<typeof slackLinkSharedEventSchema>;
 
 function parseSlackLinkUrl(value: string): URL | null {
   if (!URL.canParse(value)) {

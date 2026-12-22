@@ -715,6 +715,21 @@ const prepareTerminalFailure$ = command(
   },
 );
 
+function taskSnapshot(
+  input: CompleteAgentRunInput,
+  initialRun: InitialCompletionRun,
+) {
+  return {
+    triggerSource: initialRun.triggerSource,
+    selectedModel: initialRun.selectedModel,
+    modelProvider: initialRun.modelProvider,
+    modelRuntimeProvider: initialRun.modelRuntimeProvider,
+    autonomyBudget: initialRun.autonomyBudget,
+    failureReason:
+      prepareCompletion(input, input.body.completion).failureReason ?? null,
+  };
+}
+
 /** One validated completion request owns this graph. */
 export function createAgentRunCompletion(runId: string, userId: string) {
   const initialRun$ = createInitialCompletionRun(runId, userId);
@@ -753,6 +768,7 @@ export function createAgentRunCompletion(runId: string, userId: string) {
           orgId: input.auth.orgId,
           expectedChatThreadId,
           contextType: initialRun.contextType,
+          snapshot: taskSnapshot(input, initialRun),
           failure,
           at: nowDate(),
           environment: env("ENV"),

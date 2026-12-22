@@ -16,7 +16,7 @@ import { now } from "../../../../lib/time";
 import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { server } from "../../../../mocks/server";
-import { flushWaitUntilForTest } from "../../../context/wait-until";
+import { flushApiTasksForTest } from "../../../../__tests__/api-task-host";
 import type { ApiTestUser } from "./api-bdd";
 import {
   agentPhoneBddWebhookSecret,
@@ -241,7 +241,7 @@ export function createAgentPhoneBddApi(context: TestContext) {
       statuses,
     );
     if (response.status === 200) {
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     }
     return response;
   }

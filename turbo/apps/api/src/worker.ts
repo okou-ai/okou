@@ -24,7 +24,7 @@ import {
 import { nowDate } from "./lib/time";
 import { createProductionApp } from "./production-bootstrap";
 import { rpcSignalHandler } from "./signals/context/route";
-import { observeWaitUntilTask } from "./signals/context/wait-until";
+import { consumeWorkflowContinuation } from "./signals/services/api-continuation.service";
 import { getDatasetName } from "./signals/external/axiom";
 import {
   admitQueueMonitor$,
@@ -35,6 +35,9 @@ import { settleIncludingAbort } from "./signals/utils";
 
 interface WorkerBindings extends StorageBindings {
   readonly HYPERDRIVE: Hyperdrive;
+  readonly API_TASKS?: {
+    create(options: { params: { apiTask: string } }): Promise<unknown>;
+  };
   readonly APNS?: RequestRuntime["apns"];
   readonly GCP_MTLS?: RequestRuntime["gcpMtls"];
 }
@@ -68,7 +71,7 @@ function traceWorkerQuery(
 }
 
 // Share the compiled router across the isolate. Resolve the root signal only
-// when dispatching a request, including work that outlives the HTTP response.
+// for each invocation, including private Workflow service requests.
 const app = createProductionApp(() => {
   const runtime = currentRequestRuntime();
   if (!runtime) {
@@ -81,7 +84,6 @@ function workerRuntime(
   bindings: WorkerBindings,
   requestSpan: Span,
   signal: AbortSignal,
-  waitUntil: RequestRuntime["waitUntil"],
 ): RequestRuntime {
   let database: ApiDb | undefined;
   return {
@@ -113,7 +115,13 @@ function workerRuntime(
       }
       return database;
     },
-    waitUntil,
+    ...(bindings.API_TASKS
+      ? {
+          wakeApiTask: async (apiTask: string) => {
+            await bindings.API_TASKS?.create({ params: { apiTask } });
+          },
+        }
+      : {}),
     traceQuery: traceWorkerQuery,
     observeHttp(method, route, status) {
       requestSpan.setAttributes({
@@ -142,20 +150,22 @@ const consumeProgress = rpcSignalHandler(runWorkflowProgress$);
 export class ApiTaskRunner extends WorkerEntrypoint<WorkerBindings> {
   #invoke<T extends string>(
     kind: string,
-    operation: (signal: AbortSignal) => Promise<T>,
+    operation: (
+      signal: AbortSignal,
+      wake?: RequestRuntime["wakeApiTask"],
+    ) => Promise<T>,
+    timeoutMs = 40_000,
   ) {
     return tracing.enterSpan("api.task", (span) => {
       span.setAttribute("okou.api.commit_sha", env("GIT_COMMIT_SHA"));
       span.setAttribute("okou.task.kind", kind);
-      const signal = AbortSignal.timeout(40_000);
-      const runtime = workerRuntime(this.env, span, signal, () => {
-        throw new Error("Background work cannot escape an API task");
-      });
+      const signal = AbortSignal.timeout(timeoutMs);
+      const runtime = workerRuntime(this.env, span, signal);
       return withRequestRuntime(runtime, async () => {
         // A failed RPC can become a persisted Workflow error. Keep SQL and
         // driver diagnostics out of Workflow history.
         const result = await settleIncludingAbort(() => {
-          return operation(signal);
+          return operation(signal, runtime.wakeApiTask);
         });
         if (!result.ok) {
           span.setAttribute("okou.task.outcome", "error");
@@ -173,7 +183,19 @@ export class ApiTaskRunner extends WorkerEntrypoint<WorkerBindings> {
     });
     // Older Workflows only know the admission outcome. An older API ignores
     // the extra argument and makes the new Workflow skip the extra RPC.
-    return capabilities ? { outcome, workflowProgress: true } : outcome;
+    return capabilities
+      ? { outcome, workflowProgress: true, continuations: true }
+      : outcome;
+  }
+
+  consumeContinuation(key?: string) {
+    return this.#invoke(
+      "continuation",
+      (signal, wake) => {
+        return consumeWorkflowContinuation(signal, key, wake);
+      },
+      90_000,
+    );
   }
 
   consumeWorkflowProgress() {
@@ -201,9 +223,6 @@ function workerFetch(
       bindings,
       requestSpan,
       new AbortController().signal,
-      (work) => {
-        context.waitUntil(work);
-      },
     );
     return withRequestRuntime(runtime, async () => {
       return await app.fetch(request, bindings, context);
@@ -211,7 +230,7 @@ function workerFetch(
   });
 }
 
-interface CronContext extends Pick<ExecutionContext, "waitUntil"> {
+interface CronContext {
   readonly exports: { readonly default: Pick<typeof globalThis, "fetch"> };
 }
 
@@ -229,11 +248,11 @@ async function dispatchCron(context: CronContext, path: string): Promise<void> {
   }
 }
 
-function scheduled(
+async function scheduled(
   controller: ScheduledController,
   _bindings: WorkerBindings,
   context: CronContext,
-): void {
+): Promise<void> {
   // A failed request must not replay successful siblings in the same tick.
   controller.noRetry();
   const jobs = Object.entries(cronSchedules).filter(([, schedule]) => {
@@ -242,20 +261,27 @@ function scheduled(
   if (jobs.length === 0) {
     throw new Error(`Unknown cron schedule: ${controller.cron}`);
   }
-  for (const [index, [path]] of jobs.entries()) {
-    const work = dispatchCron(context, path);
-    observeWaitUntilTask("dispatch_cron", index + 1, work, (task) => {
+  const results = await Promise.allSettled(
+    jobs.map(async ([path]) => {
+      const started = performance.now();
+      const result = await settleIncludingAbort(dispatchCron(context, path));
       writeWorkerTelemetry(getDatasetName("web-logs"), {
         _time: nowDate().toISOString(),
-        type:
-          task.task_status === "pending"
-            ? "wait_until_slow"
-            : "wait_until_task",
+        type: "cron_dispatch",
         path_template: path,
-        ...task,
+        duration_ms: performance.now() - started,
+        outcome: result.ok ? "completed" : "failed",
       });
-    });
-    context.waitUntil(work);
+      if (!result.ok) {
+        throw result.error;
+      }
+    }),
+  );
+  const failures = results.flatMap((result) => {
+    return result.status === "rejected" ? [result.reason] : [];
+  });
+  if (failures.length) {
+    throw new AggregateError(failures, "Scheduled API jobs failed");
   }
 }
 

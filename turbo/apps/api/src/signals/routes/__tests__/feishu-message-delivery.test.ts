@@ -24,7 +24,7 @@ import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { customConnectorsRoutes } from "../custom-connectors";
 import { featureSwitchesRoutes } from "../feature-switches";
 import { feishuBrowserConnectRoutes } from "../feishu-browser-connect";
@@ -320,7 +320,7 @@ async function configuredBot(platform: Platform) {
       },
       body,
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     return response;
   }
 

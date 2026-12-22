@@ -21,7 +21,8 @@ import {
   nullableDriverValueDecoder,
   zodDriverValueDecoder,
 } from "../../lib/db-structured-result";
-import { requestIO } from "../context/wait-until";
+import type { AcceptedSources } from "../../lib/api-continuation";
+import { requestIO } from "../context/request-io";
 import {
   connectorSourceSnapshotsFromRows,
   type ConnectorSourceIdentity,
@@ -32,6 +33,7 @@ import type { MemberModelRouteContext } from "./effective-model-route.service";
 import type { ModelCatalog } from "./model-catalog.service";
 import {
   modelFactsFromSnapshot,
+  memberModelBootstrapFromSources,
   type MemberModelBootstrap,
   type OrgModelBootstrap,
   type RunOrgMetadata,
@@ -215,6 +217,37 @@ export function createAgentRunContextSignals(
     chatThreadId: identity.chatThreadId.toLowerCase(),
   };
   return createIdentityContext(scope, undefined, requestInputs);
+}
+
+/** A new graph owns this pick. Only the accepted member source identities
+ * survive a disconnect or replacement during attachment validation. */
+export function createAcceptedSendContext(
+  identity: ChatRunContextIdentity,
+  sources: AcceptedSources,
+): AgentRunContextSignals {
+  const { orgId, userId } = identity;
+  const snapshot = memberModelBootstrapFromSources({
+    orgId,
+    userId,
+    providers: sources.providers,
+    rows: sources.rows.map(({ account, secret }) => {
+      return { account: { ...account, orgId, userId }, secret };
+    }),
+  });
+  return {
+    ...matchAgentRunContextSignals(undefined, identity),
+    executionPackageSources$: computed(() => {
+      return Promise.resolve({
+        result: { ok: true as const, value: sources.packages },
+      });
+    }),
+    memberModels$: computed(() => {
+      return Promise.resolve(snapshot);
+    }),
+    memberRoutes$: computed(() => {
+      return Promise.resolve(snapshot.member);
+    }),
+  };
 }
 
 /** Reuse by each group's authority key before wiring dependent computeds. */

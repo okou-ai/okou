@@ -35,7 +35,7 @@ import {
 import { env, mockEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { chatConnectorAccessRoutes } from "../chat-connector-access";
 import { chatThreadRoutes } from "../chat-threads";
@@ -448,7 +448,7 @@ function createEmailHarness() {
       [200],
     );
     if (spec.flush !== false) {
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     }
     return { emailId, messageId };
   }
@@ -2062,7 +2062,7 @@ describe("Email integration runs", () => {
             emailInboundContract,
           ).post({ headers: {}, extraHeaders: signed.headers, body });
       if (options.flush !== false) {
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
       }
       return response;
     }
@@ -2133,7 +2133,7 @@ describe("Email integration runs", () => {
               { authorization: `Bearer ${entry.execution.sandboxToken}` },
               [200],
             );
-            await flushWaitUntilForTest();
+            await flushApiTasksForTest();
           });
         }
         activeRuns.clear();
@@ -2222,7 +2222,7 @@ describe("Email integration runs", () => {
         headers,
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       activeRuns.delete(execution.runId);
     }
 
@@ -2590,7 +2590,7 @@ describe("Email integration runs", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(loggedOut.body).toStrictEqual({ emailAddress: admin.email });
       expect(harness.sentEmails.at(-1)?.text).toContain(
         "disconnected from Okou Email",
@@ -2717,7 +2717,7 @@ describe("Email integration runs", () => {
         }),
         [400],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(harness.sentEmails).toHaveLength(0);
     },
   );
@@ -2762,7 +2762,7 @@ describe("Email integration runs", () => {
         }),
         [403],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(harness.sentEmails).toHaveLength(0);
     },
   );
@@ -2919,7 +2919,7 @@ describe("Email integration runs", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(
         (await harness.getLinkStatus(admin.userId, admin.orgId)).emails,
       ).toStrictEqual([admin.email]);
@@ -2990,7 +2990,7 @@ describe("Email integration runs", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       expect(completed.body.emailAddress).toBe(externalAddress);
       const deliveredEmail = harness.sentEmails.find((item) => {
@@ -3121,7 +3121,7 @@ describe("Email integration runs", () => {
         );
       };
       const receipts = await Promise.all([complete(), complete()]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const delivered = await complete();
       expect(delivered.body).toMatchObject({
         uploadId,
@@ -3416,7 +3416,7 @@ describe("Email integration runs", () => {
         emailAddress: admin.email,
         workspace: { id: targetId, name: "Target workspace" },
       });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(harness.sentEmails.at(-1)?.text).toContain(
         'connected to workspace "Target workspace"',
       );
@@ -3670,7 +3670,7 @@ describe("Email integration runs", () => {
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       harness.activeRuns.delete(execution.runId);
       expect(result.body).toMatchObject({ success: true, status: "failed" });
       harness.signIn(admin.userId, admin.orgId);
@@ -3855,7 +3855,7 @@ describe("Email integration runs", () => {
       );
       for (const _attempt of [1, 2]) {
         await accept(client.connect({ headers: AUTH_HEADERS, body }), [200]);
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
       }
       const execution = await harness.nextExecution(runnerGroup, admin.actor);
       expect(execution.prompt).toContain("Please handle this after signup");

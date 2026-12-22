@@ -17,7 +17,7 @@ import {
 import { mockOptionalEnv } from "../../../lib/env";
 import { computeHmacSignature } from "../../../lib/webhook-signature/hmac";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatInputStatusRoutes } from "../chat-input-status";
 import { meModelProvidersDeleteRoutes } from "../me-model-providers-delete";
 import { webhooksAgentCompleteRoutes } from "../webhooks-agent-complete";
@@ -101,7 +101,7 @@ async function cleanupDispatchedRuns(
   actor: ApiTestUser,
   runnerGroup: string,
 ): Promise<void> {
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   const cleanedRunIds = new Set<string>();
   for (let round = 0; round < 6; round++) {
     const dispatches = runsApi.receivedDispatches(runnerGroup);
@@ -122,7 +122,7 @@ async function cleanupDispatchedRuns(
           { authorization: `Bearer ${sandboxToken}` },
           [200],
         );
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
         cleanedAny = true;
       }
       cleanedRunIds.add(runId);
@@ -249,14 +249,14 @@ async function setupWebhookAutomation(
       sandboxHeaders,
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   }
 
   const firstWebhook = await postSignedWebhook(
     JSON.stringify({ event: "initial", id: 1 }),
   );
   expect(firstWebhook).toStrictEqual({ success: true, duplicate: false });
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 
   const initialEvents = await workflowsBdd.readThreadEvents(threadId);
   const firstRunId = launchedPromptEvents(initialEvents)[0]?.runId;
@@ -288,7 +288,7 @@ describe("workflow queue", () => {
       });
 
       await setup.postSignedWebhook(JSON.stringify({ event: "admitted" }));
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const paused = await accept(
         automationsApi.disable({
@@ -323,7 +323,7 @@ describe("workflow queue", () => {
 
       const firstExec = await runsApi.executionInput(setup.firstRunId);
       await setup.postSignedWebhook(JSON.stringify({ event: "after-cancel" }));
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const cancelled = await runsApi.requestCancelRun(
         setup.actor,
@@ -331,7 +331,7 @@ describe("workflow queue", () => {
         [200],
       );
       expect(cancelled.status).toBe(200);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const beforeAck = await workflowsBdd.readThreadEvents(setup.threadId);
       expect(launchedPromptEvents(beforeAck)).toHaveLength(1);
@@ -343,7 +343,7 @@ describe("workflow queue", () => {
         [200],
       );
       expect(acked.status).toBe(200);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const afterAck = await workflowsBdd.readThreadEvents(setup.threadId);
       expect(launchedPromptEvents(afterAck)).toHaveLength(2);
@@ -364,7 +364,7 @@ describe("workflow queue", () => {
         clearMockNow();
       });
       await setup.postSignedWebhook(JSON.stringify({ event: "to-revoke" }));
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const scheduleAuto = await accept(
         automationsApi.create({
@@ -386,7 +386,7 @@ describe("workflow queue", () => {
         }),
         [201],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(manualRunNow.body).toStrictEqual({
         runId: null,
         chatThreadId: setup.threadId,
@@ -411,7 +411,7 @@ describe("workflow queue", () => {
         }),
         [204],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const afterDelete = await workflowsBdd.readThreadEvents(setup.threadId);
       expect(afterDelete).toContainEqual(
@@ -487,7 +487,7 @@ describe("workflow queue", () => {
       await setup.postSignedWebhook(
         JSON.stringify({ event: "rejected-trigger" }),
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const beforeRemoval = await workflowsBdd.readThreadEvents(setup.threadId);
       const queuedEvent = pendingAutomationEvents(beforeRemoval)[0];
@@ -510,7 +510,7 @@ describe("workflow queue", () => {
         { authorization: `Bearer ${firstExec.sandboxToken}` },
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const afterReject = await workflowsBdd.readThreadEvents(setup.threadId);
       expect(pendingAutomationEvents(afterReject)).toStrictEqual([]);
@@ -541,7 +541,7 @@ describe("workflow queue", () => {
         success: true,
         duplicate: false,
       });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const afterRecovery = await workflowsBdd.readThreadEvents(setup.threadId);
       const launched = launchedPromptEvents(afterRecovery);
@@ -569,7 +569,7 @@ describe("workflow queue", () => {
       });
 
       await setup.postSignedWebhook(JSON.stringify({ event: "second-hook" }));
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const interjectionEventId = randomUUID();
       await chatApi.requestSendEvent(
@@ -581,7 +581,7 @@ describe("workflow queue", () => {
         },
         [201],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       await setup.completeRun(setup.firstRunId, {
         assistantText: "done",
@@ -651,7 +651,7 @@ describe("workflow queue", () => {
 
       await setup.postSignedWebhook(JSON.stringify({ event: "pending-1" }));
       await setup.postSignedWebhook(JSON.stringify({ event: "pending-2" }));
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const beforeRevoke = await workflowsBdd.readThreadEvents(setup.threadId);
       const pending = pendingAutomationEvents(beforeRevoke);
@@ -672,7 +672,7 @@ describe("workflow queue", () => {
         },
         [201],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const afterRevoke = await workflowsBdd.readThreadEvents(setup.threadId);
       expect(
@@ -715,7 +715,7 @@ describe("workflow queue", () => {
       });
 
       await setup.postSignedWebhook(JSON.stringify({ event: "backlog-hook" }));
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const scheduleAuto = await accept(
         automationsApi.create({
@@ -737,7 +737,7 @@ describe("workflow queue", () => {
         }),
         [201],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(manualRunNow.body).toStrictEqual({
         runId: null,
         chatThreadId: setup.threadId,

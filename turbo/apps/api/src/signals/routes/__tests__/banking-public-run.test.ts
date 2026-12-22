@@ -16,7 +16,7 @@ import { mockEnv } from "../../../lib/env";
 import { computeHmacSignature } from "../../../lib/webhook-signature/hmac";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { bankingRoutes } from "../banking";
 import { webhooksWorkflowAutomationsRoutes } from "../webhooks-workflow-automations";
 import { workflowAutomationsRoutes } from "../workflow-automations";
@@ -363,7 +363,7 @@ test(
       }),
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const execution = await createRunsApi(context).nextReceivedExecution(
       owner.runnerGroup,
     );

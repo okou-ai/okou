@@ -13,7 +13,7 @@ import {
   TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockNow, now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { billingStatusRoutes } from "../billing-status";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { webhooksStripeRoutes } from "../webhooks-stripe";
@@ -169,7 +169,7 @@ async function publishInvoice(invoice: object, deliveries = 1) {
       );
     }),
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 }
 
 async function spend(
@@ -219,7 +219,7 @@ async function spend(
     [200],
   );
   await fixture.completeChatRunOk(runId, headers);
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 }
 
 function renewal(first: PackedInvoice, periodStart: number): PackedInvoice {
@@ -414,7 +414,7 @@ test(
         },
       },
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     await expect(balances(actor)).resolves.toMatchObject({
       tier: "limited-free-1",
       credits: 10_000,

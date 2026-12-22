@@ -38,7 +38,7 @@ import { createAppWithRoutes } from "../../../app-factory-core";
 import { mockOptionalEnv } from "../../../lib/env";
 import { now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
@@ -631,7 +631,7 @@ describe("private attachments through normal chat send", () => {
       }),
       [201],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const rowsResponse = await accept(
       chatThreadEventsClient.rows({
         headers: sessionHeaders(actor),

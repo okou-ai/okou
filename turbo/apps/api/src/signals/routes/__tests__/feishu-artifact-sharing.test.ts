@@ -12,7 +12,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupAppWithRoutes } from "../../../__tests__/test-app";
 import { env } from "../../../lib/env";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { artifactAccessRoutes } from "../artifact-access";
 import { hostRoutes } from "../host";
 import { uploadsPrepareRoutes } from "../uploads-prepare";
@@ -375,7 +375,7 @@ async function preview(
     },
     eventId,
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   return response.body;
 }
 
@@ -427,7 +427,7 @@ async function click(
     token: "card_update_token",
     action: { value: shareValue(f, options.audience) },
   });
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   return response.body;
 }
 

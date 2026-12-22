@@ -7,7 +7,7 @@ import { accept, type TestContext } from "../../../../__tests__/test-context";
 import { setupApp } from "../../../../__tests__/test-helpers";
 import { env, mockEnv } from "../../../../lib/env";
 import { now } from "../../../../lib/time";
-import { flushWaitUntilForTest } from "../../../context/wait-until";
+import { flushApiTasksForTest } from "../../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../../utils";
 import { billingStatusRoutes } from "../../billing-status";
 import { createBddApi, type ApiTestUser } from "./api-bdd";
@@ -65,7 +65,7 @@ export function createPublicUnfundedProFixture(
       IsTruncated: false,
     });
     context.mocks.ably.publish.mockResolvedValue(undefined);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const webhooks = createWebhookCallbackApi(context);
     webhooks.configureStripeBillingEnv();
@@ -97,7 +97,7 @@ export function createPublicUnfundedProFixture(
       data: { id: orgId },
     });
     await webhooks.requestClerkWebhook("{}", {}, [200]);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     // The deleted organization is not authenticated again for private readback.
     if (!beforeCleanup.ok) {
@@ -138,7 +138,7 @@ export function createPublicUnfundedProFixture(
           },
           [200],
         );
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
         expect((await readBillingStatus()).body).toMatchObject({
           tier: "pro",
           status: "active",
@@ -163,7 +163,7 @@ export function createPublicUnfundedProFixture(
           },
           [200],
         );
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
         expect((await readBillingStatus()).body).toMatchObject({
           tier: "pro",
           status: "suspended",

@@ -818,7 +818,7 @@ export const processCanonicalSlackIngress$ = command(
         );
         return;
       }
-      set(
+      await set(
         scheduleSlackChannelChat$,
         {
           orgId: ingress.orgId,

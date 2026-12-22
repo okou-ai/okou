@@ -6,7 +6,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { integrationsDiscordRoutes } from "../integrations-discord";
 import { createAuthDeviceSupportApi } from "./helpers/api-bdd-auth-device-support";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -89,7 +89,7 @@ async function queuedDiscordScene(
   }
   const receipt = await postDiscordMessage(context, queued);
   expect(receipt.body.outcome).toBe("accepted");
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 
   function readInput() {
     return runs.nextSteerableInput(running.sandboxToken, running.runId);
@@ -104,7 +104,7 @@ async function queuedDiscordScene(
       { authorization: `Bearer ${running.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   }
 
   return { linked, provider, thread, running, readInput, finish };
@@ -575,7 +575,7 @@ test(
     });
     const queuedReceipt = await postDiscordMessage(context, secondMention);
     expect(queuedReceipt.body.outcome).toBe("accepted");
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     expect(provider.channels.has(secondMention.id)).toBeFalsy();
     expect(provider.sentMessages).toContainEqual(

@@ -9,7 +9,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { env, mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { discordInteractionsRoutes } from "../discord-interactions";
 import { integrationsDiscordRoutes } from "../integrations-discord";
 import { createAuthOrgBddApi } from "./helpers/api-bdd-auth-org";
@@ -102,7 +102,7 @@ function configureDiscordInteractions() {
       }),
       [202],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     return replies.at(-1);
   }
 

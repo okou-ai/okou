@@ -12,7 +12,7 @@ import {
 import { mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createDeferredPromise } from "../../utils";
 import { androidPushRegistrationsRoutes } from "../android-push-registrations";
 import {
@@ -273,7 +273,7 @@ function setupActor(
     await owner.run(async () => {
       const response = await requestCompletion(run, outcome);
       await response.text();
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     });
   }
 
@@ -323,9 +323,9 @@ describe("Android FCM background push delivery", () => {
       authenticateAndroidSession(actor.userId, actor.orgId);
       const response = await requestCompletion(first, { exitCode: 0 });
 
-      // The caller may leave the response unread while waitUntil work finishes.
-      while (fcm.host.background.length > 0) {
-        const results = await Promise.allSettled(fcm.host.background.splice(0));
+      // The caller may leave the response unread while the test host processes the task.
+      while (fcm.host.workflows.length > 0) {
+        const results = await Promise.allSettled(fcm.host.workflows.splice(0));
         expect(
           results.filter((result) => {
             return result.status === "rejected";
@@ -490,7 +490,7 @@ describe("Android FCM background push delivery", () => {
         [204],
       );
       releaseSigningOutLookup.resolve();
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(fcm.fcmRequests).toHaveLength(1);
       expect(fcm.fcmRequests[0]?.body.message.token).toBe(device.fcmToken);
     },
@@ -600,7 +600,7 @@ describe("Android FCM background push delivery", () => {
         fcmToken: tokenARev2,
       });
       fcm.releasePaused();
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       // Run 2:
       // - Device A rev 2 is still enabled and now gets 404 UNREGISTERED -> disabled.

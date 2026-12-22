@@ -34,7 +34,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   // Fixture teardown can reopen S3 after the environment resets in afterEach.
-  // Register first so these clients close after testContext drains waitUntil.
+  // Register first so these clients close after testContext drains accepted Workflow tasks.
   onTestFinished(closeS3Clients);
   installClerkAuthorityHttp();
   setSecretKmsClientForTests(createApiTestKmsClient());

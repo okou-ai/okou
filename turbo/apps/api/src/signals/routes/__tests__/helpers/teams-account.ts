@@ -5,7 +5,7 @@ import type { TestContext } from "../../../../__tests__/test-context";
 import { createAppWithRoutes } from "../../../../app-factory-core";
 import { mockEnv, optionalEnv } from "../../../../lib/env";
 import { server } from "../../../../mocks/server";
-import { flushWaitUntilForTest } from "../../../context/wait-until";
+import { flushApiTasksForTest } from "../../../../__tests__/api-task-host";
 import { teamsOauthRoutes } from "../../teams-oauth";
 import { seedOrgMembership$ } from "./org-membership";
 import { createRouteMocks } from "./route-test";
@@ -120,7 +120,7 @@ export async function connectTeamsAccountForTest(
         `Teams OAuth ${flow} failed: ${result ?? completed.status}`,
       );
     }
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   }
   // A verified provider message supplies the bot-scoped Teams user ID.
   if (options.learnSender !== false) {
@@ -138,6 +138,6 @@ export async function connectTeamsAccountForTest(
         `Teams sender verification failed with ${response.status}`,
       );
     }
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   }
 }

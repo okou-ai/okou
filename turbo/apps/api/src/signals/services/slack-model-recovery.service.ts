@@ -9,8 +9,7 @@ import { slackOrgInstallations } from "@okouai/db/schema/slack-org-installation"
 import { db$ } from "../external/db";
 import { createSlackClient } from "../external/slack-message-client";
 import type { SlackView } from "../external/slack-block-kit";
-import { safeJsonParse, settle } from "../utils";
-import { waitUntil } from "../context/wait-until";
+import { bestEffort, safeJsonParse, settle } from "../utils";
 import { logger } from "../../lib/log";
 import { decryptPersistentSecretValue } from "./crypto.utils";
 import { integrationModelRecoveryIdentity$ } from "./integration-model-recovery-access.service";
@@ -139,8 +138,7 @@ export const handleSlackModelRecovery$ = command(
     );
     signal.throwIfAborted();
     if (openedView.viewId) {
-      waitUntil(
-        "populate_slack_model_recovery",
+      await bestEffort(
         set(
           populateSlackModelRecovery$,
           {

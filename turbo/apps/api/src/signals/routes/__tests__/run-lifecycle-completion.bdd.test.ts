@@ -28,7 +28,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { env } from "../../../lib/env";
 import { now, nowDate, withMockNowForTest } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { joinAll } from "../../utils";
 import { chatThreadRoutes } from "../chat-threads";
 import { cliAuthRoutes } from "../cli-auth";
@@ -186,7 +186,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       first.trackedEntry.done = true;
 
       const second = await setup.launchChatRun({
@@ -206,7 +206,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       second.trackedEntry.done = true;
 
       const third = await setup.launchChatRun({
@@ -266,7 +266,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       completedRun.trackedEntry.done = true;
 
       const heartbeat = await accept(
@@ -301,7 +301,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       failedRun.trackedEntry.done = true;
 
       const heartbeat = await accept(
@@ -359,7 +359,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(initialFailure.body).toStrictEqual({
         success: true,
         status: "failed",
@@ -379,7 +379,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(recovery.body).toStrictEqual({ success: true, status: "failed" });
 
       const afterRecovery = await setup.readRunOutcome(
@@ -444,7 +444,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(recovery.body).toStrictEqual({ success: true, status: "failed" });
       first.trackedEntry.done = true;
 
@@ -515,7 +515,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const timedOut = await accept(
         webhooksAgentCompleteApi.complete({
@@ -528,7 +528,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(timedOut.body).toStrictEqual({ success: true, status: "failed" });
       first.trackedEntry.done = true;
 
@@ -547,7 +547,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       await expect(ingest.completions(first.runId)).resolves.toMatchObject([
         {
           status: "failed",
@@ -598,7 +598,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(timedOut.body).toStrictEqual({ success: true, status: "failed" });
       first.trackedEntry.done = true;
 
@@ -617,7 +617,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(lateRecovery.body).toStrictEqual({
         success: true,
         status: "failed",
@@ -803,7 +803,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       launched.trackedEntry.done = true;
       expect(completed.body).toStrictEqual({
         success: true,
@@ -989,7 +989,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       run.trackedEntry.done = true;
       expect(receipt.body).toStrictEqual({ success: true, status: "failed" });
 
@@ -1049,7 +1049,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       launched.trackedEntry.done = true;
 
       expect(completed.body).toStrictEqual({ success: true, status: "failed" });
@@ -1114,7 +1114,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       launched.trackedEntry.done = true;
 
       expect(completed.body).toStrictEqual({ success: true, status: "failed" });
@@ -1150,7 +1150,7 @@ describe("RUN-03: run lifecycle completion, cancellation, and runner authenticat
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       launched.trackedEntry.done = true;
 
       expect(lateCleanCompletion.body).toStrictEqual({

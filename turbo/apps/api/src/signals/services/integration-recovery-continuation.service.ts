@@ -1,4 +1,4 @@
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import { command } from "ccstate";
 import { eq } from "drizzle-orm";
 import { chatFeishuContext } from "@okouai/db/schema/chat-feishu-context";
@@ -173,10 +173,7 @@ export const saveAndContinueIntegrationModelChoice$ = command(
   ): Promise<string> => {
     const saved = await set(saveIntegrationModelChoice$, args, signal);
     if (saved.input) {
-      waitUntil(
-        "continue_integration_recovery",
-        set(continueIntegrationRecovery$, saved.input, signal),
-      );
+      requestIO().enqueue({ kind: "model-recovery", ...saved.input });
     }
     return saved.message;
   },

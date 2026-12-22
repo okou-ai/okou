@@ -13,7 +13,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
 import { createBddApi } from "./helpers/api-bdd";
@@ -390,7 +390,7 @@ describe("POST /api/connectors/:connectorSlug/manual-grant", () => {
     const member = newMember();
 
     await addOpenAi(member);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     expect(
       channelsPublishedTo(context.mocks, "connector:changed"),

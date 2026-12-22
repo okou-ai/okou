@@ -48,7 +48,7 @@ import {
   postSubscriptionInvoicePaid,
 } from "./helpers/stripe-billing-webhook";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { mockNow, now } from "../../../lib/time";
 import {
   TEST_WITH_DOUBLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
@@ -400,7 +400,7 @@ describe("CHAT-01 thread detail, create, and delete cascades", () => {
       subscriptionId,
       currentPeriodEnd: new Date(now() + 30 * 86_400_000),
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const runs = createRunsApi(context);
     const funded = await runs.readBillingStatus(member);
     if (funded.tier !== "pro" || funded.credits <= 0) {
@@ -424,7 +424,7 @@ describe("CHAT-01 thread detail, create, and delete cascades", () => {
       },
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const status = await runs.readBillingStatus(member);
     expect(status).toMatchObject({ tier: "limited-free-1", status: "active" });
     expect(status.credits).toStrictEqual(funded.credits);
@@ -470,7 +470,7 @@ async function complete(run: {
   readonly headers: { readonly authorization: string };
 }) {
   await fixture.completeChatRunOk(run.runId, run.headers);
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 }
 
 function memberChannel(actor: ApiTestUser) {
@@ -524,7 +524,7 @@ describe("CHAT-01 run state and thread read cursors", () => {
         fixture.chat.requestDeleteThread(member, target.threadId, [204]),
         [204],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const [
         queue,
         siblingRun,
@@ -615,7 +615,7 @@ describe("CHAT-01 run state and thread read cursors", () => {
       };
       const originalCount = countPublishedTo(context.mocks, readCursorTopic);
       const read = await fixture.chat.markThreadRead(member, active.threadId);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(read.lastReadAt).toBe(after.unreadAt[active.threadId]);
       expect(countPublishedTo(context.mocks, readCursorTopic)).toBe(
         originalCount + 1,
@@ -627,7 +627,7 @@ describe("CHAT-01 run state and thread read cursors", () => {
       await expect(
         fixture.chat.markThreadRead(member, active.threadId),
       ).resolves.toStrictEqual(read);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(countPublishedTo(context.mocks, readCursorTopic)).toBe(
         originalCount + 1,
       );
@@ -788,7 +788,7 @@ describe("CHAT-01 run state and thread read cursors", () => {
       };
       const originalCount = countPublishedTo(context.mocks, updated);
       await fixture.chat.requestMarkAllThreadsRead(member, [204]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(countPublishedTo(context.mocks, updated)).toBe(originalCount + 1);
       expect(context.mocks.ably.publish).toHaveBeenCalledWith(
         "chatIndicatorsChanged",
@@ -798,7 +798,7 @@ describe("CHAT-01 run state and thread read cursors", () => {
         fixture.chat.listUnreadChatThreadIds(member),
       ).resolves.toStrictEqual([]);
       await fixture.chat.requestMarkAllThreadsRead(member, [204]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(countPublishedTo(context.mocks, updated)).toBe(originalCount + 1);
     },
   );
@@ -821,13 +821,13 @@ describe("CHAT-01 run state and thread read cursors", () => {
       [201],
     );
     const { threadId } = first.body;
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     await fixture.chat.requestSendEvent(
       member,
       { threadId, prompt: "Second unfunded prompt", clientEventId: secondId },
       [201],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const rows = await fixture.chat.listThreadEventRows(member, threadId);
     expect(
@@ -2533,7 +2533,7 @@ describe("CHAT-01 execution token sync and sort touches", () => {
           );
         });
       };
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       await expect(sortTouches()).resolves.toMatchObject([{ id: sortEventId }]);
       const execution = await runs.nextReceivedExecution(owner.runnerGroup);
       owner.rememberExecution(execution.runId, execution.sandboxToken);

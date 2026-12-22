@@ -16,7 +16,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { integrationsDiscordFileRoutes } from "../integrations-discord-files";
 import { integrationsDiscordMessageRoutes } from "../integrations-discord-message";
 import { integrationsDiscordReadRoutes } from "../integrations-discord-read";
@@ -83,7 +83,7 @@ async function complete(run: Awaited<ReturnType<typeof openDiscordRun>>) {
     run.headers,
     [200],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 }
 
 test(
@@ -188,7 +188,7 @@ test(
       );
       expect(receipt.body).toStrictEqual({ success: true, status: "failed" });
     }
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const chat = createChatFilesBddApi(context);
     const { events } = await chat.listThreadEvents(run.linked.actor, threadId);
     expect(

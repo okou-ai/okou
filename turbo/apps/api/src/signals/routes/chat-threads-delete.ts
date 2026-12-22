@@ -6,7 +6,7 @@ import { chatThreadByIdContract } from "@okouai/api-contracts/contracts/chat-thr
 import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { pathParamsOf, queryOf } from "../context/request";
-import { requestIO, waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import {
   publishChatIndicatorsChangedSafely$,
   publishThreadListChanged$,
@@ -18,7 +18,7 @@ import { reconcileBrowsers$ } from "../services/browser-reconcile.service";
 import { cleanupBrowserScreenshots$ } from "../services/browser-screenshot-cleanup.service";
 import { dispatchCancelSideEffects$ } from "../services/run-cancel.service";
 import { publishBrowserInvalidationsForRuns$ } from "../services/remote-runtime-wakeup.service";
-import { tapError } from "../utils";
+import { bestEffort, tapError } from "../utils";
 import type { RouteEntry } from "../route-entry";
 
 const L = logger("ChatThreadDelete");
@@ -64,8 +64,7 @@ const deleteAndCleanUp$ = command(
     // reconciliation) for every run we stopped while tearing down the thread.
     for (const cancelled of result.cancelledRuns) {
       const backgroundSignal = new AbortController().signal;
-      waitUntil(
-        "dispatch_cancel_side_effects",
+      await bestEffort(
         tapError(
           set(dispatchCancelSideEffects$, cancelled, backgroundSignal),
           (error) => {
@@ -128,7 +127,6 @@ const deleteInner$ = command(async ({ get, set }, signal: AbortSignal) => {
   // Register its entire deletion/cleanup owner before awaiting that statement,
   // so committed Run cancellation receipts retain a finite completion owner.
   const completion = set(deleteAndCleanUp$, args, new AbortController().signal);
-  waitUntil("delete_thread_and_clean_up", completion);
   const result = await completion;
   signal.throwIfAborted();
   return result;

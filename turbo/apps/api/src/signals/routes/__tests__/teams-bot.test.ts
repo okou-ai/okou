@@ -22,7 +22,7 @@ import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { teamsBotRoutes } from "../teams-bot";
 import { teamsConnectRoutes } from "../teams-connect";
 import { createBddApi } from "./helpers/api-bdd";
@@ -131,7 +131,7 @@ async function deliverToBot(activity: Record<string, unknown>) {
   });
   expect(response.status).toBe(200);
   const ingress = teamsBotIngressResponseSchema.parse(await response.json());
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   return ingress;
 }
 
@@ -506,7 +506,7 @@ describe("POST /api/webhooks/teams/bot", () => {
     await connectTeamsAccountForTest(context, fixture, { learnSender: false });
 
     await removeTeamsForTest(context.signal, fixture);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const connection = await adminTeamsConnection(fixture);
 
     expect(connection).toMatchObject({
@@ -631,7 +631,7 @@ describe("POST /api/webhooks/teams/bot", () => {
           text: "<at>Nova</at> run without entitlement",
         }),
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       expect(posts).toHaveLength(1);
       expect(posts[0]?.inReplyTo).toBe(activityId);

@@ -24,7 +24,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { createAppWithRoutes } from "../../../app-factory-core";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createDeferredPromise } from "../../utils";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadActivitySummaryRoutes } from "../chat-threads-activity-summary";
@@ -100,7 +100,7 @@ describe("thread activity summary", () => {
     onTestFinished(async () => {
       if (!settled) {
         await fixture.completeChatRunOk(launched.runId, sandboxHeaders);
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
       }
     });
     return {
@@ -249,7 +249,7 @@ describe("thread activity summary", () => {
         completedAt: null,
         activity: result.body.activity,
       });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(activityNotifications(run)).toBe(1);
     }
     const completed = await webhooks.requestAgentComplete(
@@ -267,7 +267,7 @@ describe("thread activity summary", () => {
     }
     const { provisionalActivity } = completed.body;
     run.markSettled();
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     return {
       ...run,
       provisionalActivity,
@@ -304,7 +304,7 @@ describe("thread activity summary", () => {
       }),
     );
     const saved = await run.submit();
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(activityNotifications(run)).toBe(1);
     expect(saved?.panel.tasks).toStrictEqual(finalTasks);
     expect((await run.read())?.activity).toStrictEqual(saved);
@@ -337,7 +337,7 @@ describe("thread activity summary", () => {
       }),
     );
     await run.submit();
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(attempts).toBe(1);
     expect(activityNotifications(run)).toBe(2);
     await expect(run.read()).resolves.toMatchObject({
@@ -355,7 +355,7 @@ describe("thread activity summary", () => {
       }),
     );
     await run.submit();
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect((await run.read())?.activity).toStrictEqual({
       panel: { tasks: finalTasks, connectors: ["github"], connections: [] },
     });
@@ -382,7 +382,7 @@ describe("thread activity summary", () => {
     await fixture.completeChatRunOk(next.runId, execution.sandboxHeaders);
     release.resolve();
     await submitted;
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(activityNotifications(run)).toBe(0);
     await expect(run.read()).resolves.toMatchObject({
       runId: next.runId,
@@ -428,7 +428,7 @@ describe("thread activity summary", () => {
           second.runId,
           secondExec.sandboxHeaders,
         );
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
       });
 
       const oldSummary = await requestSummary(
@@ -661,7 +661,7 @@ describe("thread activity summary", () => {
       );
 
       // Settle the accepted Chat output before comparing public history.
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const beforeEvents = await fixture.chat.listThreadEvents(
         run.actor,
@@ -1234,7 +1234,7 @@ describe("thread activity summary", () => {
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       server.use(
         http.get(
           `https://:runnerHost/runners/:runnerId/control/runs/${run.runId}/activity`,
@@ -1449,7 +1449,7 @@ describe("thread activity summary", () => {
         firstLaunch.runId,
         firstExec.sandboxHeaders,
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const secondLaunch = await fixture.sendChatRun(actor, {
         prompt: "Check 16 KiB snapshot rejection",
@@ -1481,7 +1481,7 @@ describe("thread activity summary", () => {
         secondLaunch.runId,
         secondExec.sandboxHeaders,
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       expect(requests).toHaveLength(0);
     },

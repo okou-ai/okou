@@ -36,7 +36,7 @@ import {
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsRoutes } from "../connectors";
@@ -458,7 +458,7 @@ describe("Google Workspace Events subscription lifecycle", () => {
         [200],
       );
       completedRunIds.add(runId);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     }
 
     onTestFinished(async () => {
@@ -473,7 +473,7 @@ describe("Google Workspace Events subscription lifecycle", () => {
         },
       );
       const cleaned = await settleIncludingAbort(async () => {
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
         for (let pass = 0; pass < 6; pass += 1) {
           const pending = acceptedOrder.filter((runId) => {
             return !completedRunIds.has(runId);
@@ -669,7 +669,7 @@ describe("Google Workspace Events subscription lifecycle", () => {
         [200],
       );
       await completeMeetOauth(started.body.authorizationUrl, code);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     }
 
     return {
@@ -740,7 +740,7 @@ describe("Google Workspace Events subscription lifecycle", () => {
         }),
         [201],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const threadId = created.body.chatThreadId;
       const [subscription] = provider.subscriptionsForToken(
         primary.accessToken,
@@ -750,7 +750,7 @@ describe("Google Workspace Events subscription lifecycle", () => {
       }
 
       const pushed = await accept(pushMeetTranscript(subscription), [200]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       expect(pushed.body).toStrictEqual({
         success: true,
@@ -882,7 +882,7 @@ describe("Google Workspace Events subscription lifecycle", () => {
         { target: MEET_TARGET, connectionId: secondaryConn.id },
         { bootstrapOrg: false, model: CLAUDE_MODEL },
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const primarySubs = provider.subscriptionsForToken(primary.accessToken);
       const secondarySubs = provider.subscriptionsForToken(
@@ -897,7 +897,7 @@ describe("Google Workspace Events subscription lifecycle", () => {
       }
 
       const primaryPush = await accept(pushMeetTranscript(primarySub), [200]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(primaryPush.body).toStrictEqual({
         success: true,
         watchStates: 1,
@@ -909,7 +909,7 @@ describe("Google Workspace Events subscription lifecycle", () => {
         pushMeetTranscript(secondarySub),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(secondaryPush.body).toStrictEqual({
         success: true,
         watchStates: 1,
@@ -934,7 +934,7 @@ describe("Google Workspace Events subscription lifecycle", () => {
           [201],
         ),
       ]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       expect(resolvedSecret).toStrictEqual({
         sourceId: secondaryConn.id,
@@ -997,7 +997,7 @@ describe("Google Workspace Events subscription lifecycle", () => {
         { target: MEET_TARGET, connectionId: secondaryConn.id },
         { bootstrapOrg: false, model: CLAUDE_MODEL },
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const copiedWorkflow = await accept(
         workflowsDetailApi.copy({
@@ -1007,7 +1007,7 @@ describe("Google Workspace Events subscription lifecycle", () => {
         }),
         [201],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(copiedWorkflow.body.id).not.toBe(sourceWorkflowId);
 
       const sourceSub = provider
@@ -1022,7 +1022,7 @@ describe("Google Workspace Events subscription lifecycle", () => {
       expect(sourceSub).not.toBe(copiedSub);
 
       const sourcePush = await accept(pushMeetTranscript(sourceSub), [200]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(sourcePush.body).toStrictEqual({
         success: true,
         watchStates: 1,
@@ -1031,7 +1031,7 @@ describe("Google Workspace Events subscription lifecycle", () => {
       });
 
       const copiedPush = await accept(pushMeetTranscript(copiedSub), [200]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(copiedPush.body).toStrictEqual({
         success: true,
         watchStates: 1,
@@ -1072,7 +1072,7 @@ describe("Google Workspace Events subscription lifecycle", () => {
         ),
         listMeetAccounts(),
       ]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const primaryConn = accounts.find((account) => {
         return account.externalEmail === primary.email;
       });
@@ -1094,7 +1094,7 @@ describe("Google Workspace Events subscription lifecycle", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(deletedPrimary.body).toStrictEqual({
         deletedConnectionId: primaryConn.id,
         resolvedSelectionCount: 0,
@@ -1124,7 +1124,7 @@ describe("Google Workspace Events subscription lifecycle", () => {
         pushMeetTranscript(secondarySub),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(promotedPush.body).toStrictEqual({
         success: true,
         watchStates: 1,
@@ -1143,7 +1143,7 @@ describe("Google Workspace Events subscription lifecycle", () => {
           [200],
         ),
       ]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(deletedSecondary.body).toStrictEqual({
         deletedConnectionId: secondaryConn.id,
         resolvedSelectionCount: 0,
@@ -1179,7 +1179,7 @@ describe("Google Workspace Events subscription lifecycle", () => {
       expect(readdedSub).not.toBe(firstPrimarySub);
 
       const readdedPush = await accept(pushMeetTranscript(readdedSub), [200]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(readdedPush.body).toStrictEqual({
         success: true,
         watchStates: 1,

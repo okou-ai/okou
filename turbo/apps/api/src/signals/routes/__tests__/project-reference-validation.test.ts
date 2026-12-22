@@ -25,7 +25,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
@@ -107,7 +107,7 @@ describe("project reference admission through chat send", () => {
       },
     });
     await accept(clerkWebhookClient.post({ body: "{}" }), [200]);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   }
 
   async function createProject(actor: ApiTestUser, name: string) {
@@ -196,7 +196,7 @@ describe("project reference admission through chat send", () => {
         mockOptionalEnv("RUNNER_DEFAULT_GROUP", runnerGroup);
       }
       context.mocks.ably.publish.mockResolvedValue(undefined);
-      await settleIncludingAbort(flushWaitUntilForTest);
+      await settleIncludingAbort(flushApiTasksForTest);
 
       if (runnerGroup !== undefined) {
         for (const envelope of runs.receivedDispatches(runnerGroup)) {
@@ -225,7 +225,7 @@ describe("project reference admission through chat send", () => {
           );
         }
       }
-      await settleIncludingAbort(flushWaitUntilForTest);
+      await settleIncludingAbort(flushApiTasksForTest);
     });
 
     return {
@@ -379,7 +379,7 @@ describe("project reference admission through chat send", () => {
         }),
         [201],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(runs.unobservedDispatches(runnerGroup)).toStrictEqual([]);
 
       await renameProject(actor, projects.bound.id, "Bound at pick");
@@ -686,7 +686,7 @@ describe("project reference admission through chat send", () => {
       },
     });
 
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const eventsAfter = await readThreadEvents(actor, thread.id);
     expect(eventsAfter).toStrictEqual(eventsBefore);
   });

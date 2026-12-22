@@ -26,7 +26,7 @@ import { setupApp } from "../../../../__tests__/test-helpers";
 import { mockEnv } from "../../../../lib/env";
 import { now } from "../../../../lib/time";
 import { server } from "../../../../mocks/server";
-import { flushWaitUntilForTest } from "../../../context/wait-until";
+import { flushApiTasksForTest } from "../../../../__tests__/api-task-host";
 import { feishuBrowserConnectRoutes } from "../../feishu-browser-connect";
 import { feishuConnectRoutes } from "../../feishu-connect";
 import { feishuEventsRoutes } from "../../feishu-events";
@@ -412,7 +412,7 @@ async function installArtifactFeishuWithClients(
   }
   async function bind(user: ApiTestUser, memberOpenId: string) {
     const prepared = await prepareBind(user, memberOpenId);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const started = await startBindOauth(prepared);
     await finishBindOauth(started);
   }
@@ -435,7 +435,7 @@ async function installArtifactFeishuWithClients(
       return prepareBind(entry.user, entry.openId);
     }),
   ]);
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   await Promise.all(
     preparedMembers.map(async (prepared) => {
       const started = await startBindOauth(prepared);
@@ -459,7 +459,7 @@ async function installArtifactFeishuWithClients(
         client.remove({ headers: { authorization: "Bearer clerk-session" } }),
         [200, 404],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     },
     async restore() {
       installClerkSessionRouter(context, actor, actorsById);
@@ -484,7 +484,7 @@ async function installArtifactFeishuWithClients(
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     },
     installationId,
     apiOrigin,

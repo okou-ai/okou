@@ -9,7 +9,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now, nowDate } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import {
   createBddApi,
   expectApiError,
@@ -101,7 +101,7 @@ describe("run-reads.bdd", () => {
       if (ownerSent.status !== 201 || memberSent.status !== 201) {
         throw new Error("Expected both concurrency chat sends to succeed");
       }
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const ownerRunId = await findLaunchedRunId(
         owner.actor,
@@ -206,7 +206,7 @@ describe("run-reads.bdd", () => {
       if (ownerSent.status !== 201 || memberSent.status !== 201) {
         throw new Error("Expected both cap=2 chat sends to succeed");
       }
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const runAId = await findLaunchedRunId(
         owner.actor,
@@ -252,11 +252,11 @@ describe("run-reads.bdd", () => {
         prompt: "queued third prompt",
         model: owner.model,
       });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       await runs.requestCancelRun(owner.actor, runAId, [200]);
       await runs.requestCancelRun(member, memberRunId, [200]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const afterCancelQueue = await runs.readRunQueue(owner.actor);
       expect(afterCancelQueue.body.concurrency.active).toBe(2);
@@ -282,7 +282,7 @@ describe("run-reads.bdd", () => {
           [200],
         ),
       ]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const launched = await waiting.launchedRun();
       const launchedToken = runs.dispatchedRun(launched.runId).executionContext
@@ -298,7 +298,7 @@ describe("run-reads.bdd", () => {
         { authorization: `Bearer ${launchedToken}` },
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const finalQueue = await runs.readRunQueue(owner.actor);
       expect(finalQueue.body.concurrency.active).toBe(0);
@@ -350,7 +350,7 @@ describe("run-reads.bdd", () => {
       await fixture.completeChatRunOk(execution.runId, {
         authorization: `Bearer ${execution.sandboxToken}`,
       });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const cancelled = await runs.requestCancelRun(
         actor,
@@ -400,7 +400,7 @@ describe("run-reads.bdd", () => {
           [201],
         ),
       ]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const launchedQueue = await runs.readRunQueue(owner.actor);
       expect(launchedQueue.body.runningTasks).toHaveLength(3);
@@ -418,7 +418,7 @@ describe("run-reads.bdd", () => {
         prompt: "pro slot 4 queued",
         model: owner.model,
       });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const beforeDisable = await chat.listThreadEvents(
         owner.actor,

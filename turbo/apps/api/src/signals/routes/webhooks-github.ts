@@ -8,9 +8,8 @@ import { optionalEnv } from "../../lib/env";
 import { logger } from "../../lib/log";
 import type { RouteEntry } from "../route-entry";
 import { request$ } from "../context/hono";
-import { waitUntil } from "../context/wait-until";
 import { now } from "../../lib/time";
-import { safeJsonParse, safeSync, tapError } from "../utils";
+import { bestEffort, safeJsonParse, safeSync, tapError } from "../utils";
 import {
   gitHubDeploymentStatusEventSchema,
   gitHubInstallationEventSchema,
@@ -212,15 +211,14 @@ function parseGithubAutomationEvent(
 }
 
 const postGithubInstallationWebhook$ = command(
-  ({ set }, payload: unknown, signal: AbortSignal): Response => {
+  async ({ set }, payload: unknown, signal: AbortSignal): Promise<Response> => {
     const parsed = gitHubInstallationEventSchema.safeParse(payload);
     if (!parsed.success) {
       L.error("Invalid installation event payload", { error: parsed.error });
       return jsonError("Invalid payload structure", 400);
     }
 
-    waitUntil(
-      "handle_github_installation",
+    await bestEffort(
       tapError(
         set(handleGithubInstallationEvent$, parsed.data, signal),
         (error) => {
@@ -228,6 +226,7 @@ const postGithubInstallationWebhook$ = command(
         },
       ),
     );
+    signal.throwIfAborted();
     return new Response("OK", { status: 200 });
   },
 );
@@ -286,8 +285,7 @@ const postGithubWebhook$ = command(
       return jsonError("Invalid payload structure", 400);
     }
     if (event !== "ignored") {
-      waitUntil(
-        "dispatch_github_automations",
+      await bestEffort(
         tapError(
           set(
             dispatchGithubWebhookAutomations$,

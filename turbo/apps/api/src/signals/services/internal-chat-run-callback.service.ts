@@ -1,3 +1,4 @@
+import type { ApiContinuation } from "../../lib/api-continuation";
 import { openRouterKey$ } from "./openrouter-key";
 import { isFeatureEnabled } from "@okouai/core/feature-switch";
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
@@ -66,12 +67,18 @@ import { DatabaseError } from "pg";
 
 import { logger } from "../../lib/log";
 import { safeSqlStateCode } from "../../lib/pg-errors";
-import { requestIO, waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import {
   publishChatIndicatorsChangedSafely$,
   publishThreadListChanged$,
 } from "../external/realtime";
-import { settle, settleIncludingAbort, tapError } from "../utils";
+import {
+  bestEffort,
+  settle,
+  settleIncludingAbort,
+  tapError,
+  withAsyncCleanup,
+} from "../utils";
 import type { AgentPhoneDeliveryTarget } from "./agentphone-chat-callback-payload";
 import { createAgentPhoneQueuedDelivery } from "./agentphone-queued-launch-context.service";
 import { integrationCompletionFallbackEventIdForRun } from "./assistant-event-id";
@@ -92,11 +99,8 @@ import {
   type TerminalRunCallbackSnapshot,
   loadTerminalChatCallbackContext$,
 } from "./chat-run-state-read.service";
-import {
-  generateChatNotificationSummary,
-  generateAndPersistChatThreadTitle$,
-} from "./chat-title.service";
-import { estimateLaunchedRun$ } from "./run-estimate.service";
+import { generateChatNotificationSummary } from "./chat-title.service";
+
 import type { DiscordDeliveryTarget } from "./discord-chat-callback-payload";
 import type { FeishuDeliveryTarget } from "./feishu-chat-callback-payload";
 import {
@@ -280,29 +284,22 @@ function completedChatCallbackFailure(error: unknown) {
   };
 }
 
-const runTerminalChatCallbackSideEffects$ = command(
+export const runTerminalChatCallbackSideEffects$ = command(
   async (
     { get, set },
-    args: {
-      readonly runId: string;
-      readonly chatThread: ChatThreadForRunRow;
-      readonly deferredSideEffects: Extract<
-        TerminalChatCallbackWork,
-        { readonly outcome: "written" }
-      >["deferredSideEffects"];
-    },
+    args: Extract<ApiContinuation, { kind: "terminal-push" }>,
     signal: AbortSignal,
   ): Promise<void> => {
-    const { deferredSideEffects } = args;
+    const deferredSideEffects = args.result;
     const basePush = {
       runId: args.runId,
       status: deferredSideEffects.status,
-      userId: args.chatThread.userId,
-      orgId: args.chatThread.orgId,
-      threadId: args.chatThread.chatThreadId,
+      userId: args.userId,
+      orgId: args.orgId,
+      threadId: args.chatThreadId,
     };
-    const title = deferredSideEffects.run.prompt.slice(0, 60);
-    const url = `/chats/${args.chatThread.chatThreadId}`;
+    const title = args.prompt.slice(0, 60);
+    const url = `/chats/${args.chatThreadId}`;
     if (deferredSideEffects.status === "completed") {
       const pushed = await settle(
         (async () => {
@@ -311,7 +308,7 @@ const runTerminalChatCallbackSideEffects$ = command(
             ? await generateChatNotificationSummary(
                 await get(openRouterKey$),
                 {
-                  prompt: deferredSideEffects.run.prompt,
+                  prompt: args.prompt,
                   resultText: deferredSideEffects.lastResultText,
                   runId: args.runId,
                 },
@@ -569,35 +566,17 @@ export const recordQueuedPromptRunLaunch$ = command(
     signal.throwIfAborted();
     set(writeDb$);
     const { threadId, userId, channel } = args;
-    waitUntil(
-      "generate_thread_title",
-      set(
-        generateAndPersistChatThreadTitle$,
-        {
-          threadId,
-          userId,
-          orgId: args.orgId,
-          userMessage: args.userMessage,
-          titled: args.titled,
-        },
-        signal,
-      ),
-    );
-    waitUntil(
-      "estimate_launched_run",
-      set(
-        estimateLaunchedRun$,
-        {
-          runId,
-          threadId,
-          userId,
-          orgId: args.orgId,
-          prompt: args.prompt,
-          incompleteRequests: args.incompleteRequests,
-        },
-        signal,
-      ),
-    );
+    requestIO().enqueue({
+      kind: "launch-observations",
+      runId,
+      chatThreadId: threadId,
+      userId,
+      orgId: args.orgId,
+      userMessage: args.userMessage,
+      titled: args.titled,
+      prompt: args.prompt,
+      incompleteRequests: args.incompleteRequests,
+    });
     if (channel?.kind === "Discord") {
       set(scheduleDiscordRunTyping$, {
         runId,
@@ -994,28 +973,30 @@ const finishTerminalChatCallbackAfterProjection$ = command(
       return;
     }
 
-    await set(
-      dispatchCanonicalChannelDelivery$,
-      {
-        runId: args.runId,
-        status: args.callbackStatus,
-        chatEventId: work.deliveryEventId,
-        channel: args.deliveryChannel,
+    await withAsyncCleanup(
+      () => {
+        return set(
+          dispatchCanonicalChannelDelivery$,
+          {
+            runId: args.runId,
+            status: args.callbackStatus,
+            chatEventId: work.deliveryEventId,
+            channel: args.deliveryChannel,
+          },
+          signal,
+        );
       },
-      signal,
-    ).finally(() => {
-      // Integration status clears keep their established detached owner: they
-      // must neither hold the completion ACK nor be cancelled with its request.
-      // The thread's queue is woken by whoever releases the run's active slot.
-      waitUntil(
-        "clear_integration_status",
-        set(
-          clearTerminalIntegrationStatus$,
-          args.deliveryChannel,
-          new AbortController().signal,
-        ),
-      );
-    });
+      async () => {
+        // Always clear the indicator, including a rejected delivery.
+        await bestEffort(
+          set(
+            clearTerminalIntegrationStatus$,
+            args.deliveryChannel,
+            new AbortController().signal,
+          ),
+        );
+      },
+    );
     signal.throwIfAborted();
 
     await set(
@@ -1036,18 +1017,24 @@ const finishTerminalChatCallbackAfterProjection$ = command(
     }
 
     // Terminal chat events commit at most once per run, so push runs at most once.
-    waitUntil(
-      "push_run_notification",
-      set(
-        runTerminalChatCallbackSideEffects$,
-        {
-          runId: args.runId,
-          chatThread: args.chatThread,
-          deferredSideEffects: work.deferredSideEffects,
-        },
-        new AbortController().signal,
-      ),
-    );
+    requestIO().enqueue({
+      kind: "terminal-push",
+      runId: args.runId,
+      chatThreadId: args.chatThread.chatThreadId,
+      userId: args.chatThread.userId,
+      orgId: args.chatThread.orgId,
+      prompt: work.deferredSideEffects.run.prompt,
+      result:
+        work.deferredSideEffects.status === "completed"
+          ? {
+              status: "completed",
+              lastResultText: work.deferredSideEffects.lastResultText,
+            }
+          : {
+              status: "failed",
+              displayErrorMessage: work.deferredSideEffects.displayErrorMessage,
+            },
+    });
   },
 );
 

@@ -25,7 +25,7 @@ import {
   chatWechatContext,
   wechatMessages,
 } from "@okouai/db/schema/wechat";
-import { requestIO } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import type { WechatMessage } from "@okouai/api-contracts/contracts/wechat-protocol";
 import { monotonicNow, nowDate } from "../../lib/time";
 import { recordWechatDeliveryPhase } from "./wechat-delivery-timing.service";

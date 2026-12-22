@@ -11,7 +11,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockNow, now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadMarkReadRoutes } from "../chat-threads-mark-read";
 import { chatThreadMarkUnreadRoutes } from "../chat-threads-mark-unread";
@@ -77,7 +77,7 @@ describe("chat thread read cursor", () => {
     await accept(markRead(owner, unknownThreadId), [404]);
     await accept(markUnread(owner, unknownThreadId), [404]);
 
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(
       channelsPublishedTo(context.mocks, "chatThreadReadCursorUpdated"),
     ).toStrictEqual([]);
@@ -95,7 +95,7 @@ describe("chat thread read cursor", () => {
       });
       await owner.run(async () => {
         await createRunsApi(context).requestCancelRun(actor, sent.runId, [200]);
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
       });
       const threadId = sent.threadId;
       const rows = await chat.listThreadEventRows(actor, threadId);
@@ -146,7 +146,7 @@ describe("chat thread read cursor", () => {
       ] as const) {
         await accept(confirm(member, id, eventId), [404]);
       }
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const [after, unreadAfter] = await Promise.all([
         chat.readThread(actor, threadId),
         chat.listUnreadChatThreadIds(actor),
@@ -186,7 +186,7 @@ describe("chat thread read cursor", () => {
             { authorization: `Bearer ${execution.sandboxToken}` },
             [200],
           );
-          await flushWaitUntilForTest();
+          await flushApiTasksForTest();
         });
         return sent;
       }
@@ -275,7 +275,7 @@ describe("chat thread read cursor", () => {
             { authorization: `Bearer ${execution.sandboxToken}` },
             [200],
           );
-          await flushWaitUntilForTest();
+          await flushApiTasksForTest();
         });
         const terminal = (
           await chat.listThreadEventRows(actor, sent.threadId)

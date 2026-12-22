@@ -9,7 +9,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow, now } from "../../../lib/time";
 import webClientCompatibility from "../../../lib/web-client-compatibility.json";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatThreadRoutes } from "../chat-threads";
 import { composerDraftRoutes } from "../composer-draft";
 import { captureAblyPublications } from "./helpers/ably-publications";
@@ -90,7 +90,7 @@ test("the submitted iOS build saves a workspace draft that a realtime client can
   expect(updated.body.draftUserMessage).toStrictEqual(first.draftUserMessage);
   expect(updated.body.sync?.revision).toBe(1);
   expect(updated.body.sync?.signature).toMatch(/\S/u);
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   expect(publications).toContainEqual({
     channel: `user-org:${member.userId}:${member.orgId}`,
     name: "draftChanged:new",

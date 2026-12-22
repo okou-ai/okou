@@ -7,6 +7,8 @@ import {
 import { webhookCompleteContract } from "@okouai/api-contracts/contracts/webhooks";
 import { MEMORY_ARTIFACT_NAME } from "@okouai/core/storage-names";
 import { upsertLastThreadRunMetaSql } from "@okouai/db/operations/last-thread-run-meta";
+import { apiTasks } from "@okouai/db/schema/api-task";
+import { sealContinuation } from "./api-continuation-input";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { agentRunConnectorDiagnosticRegistrations } from "@okouai/db/schema/agent-run-connector-diagnostic-registration";
 import { and, count, countDistinct, eq, sql, type SQL } from "drizzle-orm";
@@ -33,6 +35,14 @@ import type { GetStartedTaskSourceEvent } from "../../lib/get-started-task-event
 type CompleteBody = zInfer<typeof webhookCompleteContract.complete.body>;
 interface CompletionPublicationInput {
   readonly body: CompleteBody;
+  readonly snapshot: {
+    readonly triggerSource: string | null;
+    readonly modelProvider: string | null;
+    readonly modelRuntimeProvider: string | null;
+    readonly selectedModel: string | null;
+    readonly autonomyBudget: number | null;
+    readonly failureReason: string | null;
+  };
   readonly userId: string;
   readonly orgId: string;
   readonly expectedChatThreadId: string | null;
@@ -171,6 +181,35 @@ function terminalCleanup() {
   };
 }
 
+// Only the locked transition winner may admit delivery and settlement.
+// Separate receipts so an ambiguous provider send never blocks billing.
+function completionTasks(
+  input: CompletionPublicationInput,
+  marker: { id: string; message?: string } | null,
+) {
+  const values = (["terminal-delivery", "terminal-settlement"] as const).map(
+    (kind) => {
+      const job = sealContinuation({
+        kind,
+        runId: input.body.runId,
+        orgId: input.orgId,
+        userId: input.userId,
+        chatThreadId: input.expectedChatThreadId,
+        status: input.failure ? "failed" : "completed",
+        completedAt: input.at,
+        marker,
+        lastEventSequence: input.body.lastEventSequence ?? null,
+        ...input.snapshot,
+      });
+      return sql`(${job.kind}::text, ${job.taskKey}::text, ${job.encryptedInput}::text, ${job.availableAt})`;
+    },
+  );
+  return sql`INSERT INTO ${apiTasks} (kind, task_key, encrypted_input, available_at)
+    SELECT * FROM (VALUES ${sql.join(values, sql`, `)}) AS jobs
+    WHERE EXISTS (SELECT 1 FROM completion_terminal_runs)
+    ON CONFLICT (kind, task_key) DO NOTHING RETURNING ${apiTasks.taskKey}`;
+}
+
 function workflowCompletionCtes(
   qb: QueryBuilder,
   input: CompletionPublicationInput,
@@ -242,6 +281,9 @@ export function completionPublicationPlan(input: CompletionPublicationInput) {
           sql`SELECT d.id,d.org_id,d.user_id,d.model_provider_id,d.chat_thread_id,d.trigger_source FROM completion_decision AS d WHERE d.decision = 'ready' AND d.status IN ('pending','running')`,
         ),
       ...workflowCompletionCtes(qb, input),
+      qb
+        .$with("completion_tasks", {})
+        .as(completionTasks(input, marker.marker)),
       ...marker.ctes,
       ...publishDiagnostics(qb, input),
       qb.$with("completion_last_thread_run_meta", {}).as(

@@ -5,7 +5,7 @@ import { runnerDispatchEnvelopeSchema } from "@okouai/api-contracts/contracts/ru
 import { http, HttpResponse } from "msw";
 import { vi } from "vitest";
 import type { AppRouter } from "@okouai/api-contracts/contracts/trpc-contract";
-import { flushWaitUntilForTest } from "../../../context/wait-until";
+import { flushApiTasksForTest } from "../../../../__tests__/api-task-host";
 import { mockClaudeCodeTokenEndpoint } from "./api-bdd-auth-device";
 import { createChatFilesBddApi } from "./api-bdd-chat-files";
 import { mockClerkUsers } from "./clerk-users";
@@ -442,7 +442,7 @@ export function createRunsApi(context: TestContext) {
     if (sent.status !== 201) {
       throw new Error("Expected the Thread run send to be accepted");
     }
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const { events } = await chat.listThreadEvents(actor, sent.body.threadId);
     const bound = events.find((event) => {
       return event.revokesEventId === clientEventId;
@@ -493,7 +493,7 @@ export function createRunsApi(context: TestContext) {
     if (sent.status !== 201) {
       throw new Error("Expected the Thread send to be queued without a run");
     }
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const { events } = await chat.listThreadEvents(actor, sent.body.threadId);
     const rejection = events.find((event) => {
       return event.revokesEventId === clientEventId;
@@ -915,7 +915,7 @@ export function createRunsApi(context: TestContext) {
     },
 
     async nextReceivedExecution(group: string) {
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const entry = [...executionInputs(context).values()].find((entry) => {
         return entry.group === group && !entry.observed;
       });
@@ -927,7 +927,7 @@ export function createRunsApi(context: TestContext) {
     },
 
     async executionInput(runId: string) {
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const entry = executionInputs(context).get(runId);
       if (!entry) {
         throw new Error(`Run ${runId} was not directly dispatched`);

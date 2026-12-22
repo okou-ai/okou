@@ -1366,7 +1366,7 @@ export const processCanonicalDiscordIngress$ = command(
       return;
     }
     const ingress = result.value;
-    set(
+    await set(
       scheduleDiscordChannelChat$,
       {
         orgId: ingress.orgId,

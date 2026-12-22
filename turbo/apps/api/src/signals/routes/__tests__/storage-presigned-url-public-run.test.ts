@@ -8,7 +8,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { workflowsRoutes } from "../workflows";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
@@ -47,7 +47,7 @@ async function signedArchiveOwner() {
   async function cancel(execution: RunnerExecutionInput) {
     await owner.run(async () => {
       await runs.requestCancelRun(actor, execution.runId, [200]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     });
   }
   async function fail(execution: RunnerExecutionInput) {
@@ -62,7 +62,7 @@ async function signedArchiveOwner() {
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     });
   }
   async function queue(prompt: string) {
@@ -83,7 +83,7 @@ async function signedArchiveOwner() {
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       return execution.startupInputs.contentBundles;
     });
   }

@@ -14,7 +14,7 @@ import type { ContentfulStatusCode, StatusCode } from "hono/utils/http-status";
 
 import { monotonicNow, now } from "../../lib/time";
 import { logger } from "../../lib/log";
-import { initHono$, type RequestBodyPolicy } from "./hono";
+import { initHono$, startApiInvocation$, type RequestBodyPolicy } from "./hono";
 import { requestValidation$ } from "./request";
 import { setRootSignal$ } from "./root";
 import { safeSync } from "../utils";
@@ -28,6 +28,7 @@ export function rpcSignalHandler<Args extends unknown[], Result>(
   return (signal: AbortSignal, ...args: Args) => {
     const store = createStore();
     store.set(setRootSignal$, signal);
+    store.set(startApiInvocation$, now());
     return store.set(handler$, ...args, signal);
   };
 }

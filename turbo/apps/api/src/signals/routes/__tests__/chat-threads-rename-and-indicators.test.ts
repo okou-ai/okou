@@ -22,7 +22,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv, optionalEnv } from "../../../lib/env";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
 import { chatThreadGetRoutes } from "../chat-threads-get";
@@ -257,7 +257,7 @@ async function cleanupSecondaryRuns(
       }
     }),
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 }
 
 async function prepareLimitedFreeActor(
@@ -392,7 +392,7 @@ describe("chat-thread-indicators", () => {
         enqueueAutoPromptWithHeaders(headers, "First unread thread"),
         enqueueAutoPromptWithHeaders(headers, "Second unread thread"),
       ]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const [firstEventsBefore, secondEventsBefore] = await Promise.all([
         readThreadEventsWithHeaders(headers, firstSent.threadId),
@@ -424,7 +424,7 @@ describe("chat-thread-indicators", () => {
           secondExecution.sandboxToken,
         ),
       ]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const [firstEventsAfter, secondEventsAfter] = await Promise.all([
         readThreadEventsWithHeaders(headers, firstSent.threadId),
@@ -554,7 +554,7 @@ describe("chat-thread-indicators", () => {
             "Peer unread thread",
           ),
         ]);
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
 
         const [ownerEventsBefore, peerEventsBefore] = await Promise.all([
           readThreadEventsWithHeaders(
@@ -603,7 +603,7 @@ describe("chat-thread-indicators", () => {
             peerEntry.completed = true;
           }),
         ]);
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
 
         const [ownerEventsAfter, peerIndicators, scopedIndicators] =
           await Promise.all([
@@ -691,7 +691,7 @@ describe("chat-thread-indicators", () => {
             "Other workspace unread thread",
           ),
         ]);
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
 
         const [ownerEventsBefore, otherOrgEventsBefore] = await Promise.all([
           readThreadEventsWithHeaders(
@@ -740,7 +740,7 @@ describe("chat-thread-indicators", () => {
             otherOrgEntry.completed = true;
           }),
         ]);
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
 
         const [ownerEventsAfter, otherOrgIndicators, scopedIndicators] =
           await Promise.all([
@@ -797,7 +797,7 @@ describe("chat-thread-indicators", () => {
         enqueueAutoPromptWithHeaders(headers, "Cancelled unread thread"),
         enqueueAutoPromptWithHeaders(headers, "Cancelled read thread"),
       ]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const [unreadEventsBefore, readEventsBefore] = await Promise.all([
         readThreadEventsWithHeaders(headers, unreadSent.threadId),
@@ -831,7 +831,7 @@ describe("chat-thread-indicators", () => {
           [200],
         ),
       ]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const markedRead = await accept(
         chatThreadMarkReadClient.markRead({
@@ -925,7 +925,7 @@ describe("chat-threads-rename", () => {
         ),
         enqueueAutoPromptWithHeaders(headers, "Issue workspace run token"),
       ]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const runEvents = await readThreadEventsWithHeaders(
         headers,
@@ -1007,7 +1007,7 @@ describe("chat-threads-rename", () => {
           "Issue other org run token",
         ),
       ]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const otherOrgEvents = await readThreadEventsWithHeaders(
         actorSessionHeaders(otherOrgActor),

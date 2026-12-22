@@ -14,7 +14,7 @@ import {
   piModelConfigObservation,
   type PiModelConfigObservation,
 } from "../../lib/pi-model-config-observation";
-import { requestIO } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import { getDatasetName, ingestToAxiom } from "../external/axiom";
 import { safeSync } from "../utils";
 

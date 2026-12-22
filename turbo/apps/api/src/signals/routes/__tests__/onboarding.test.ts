@@ -19,7 +19,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { feedRoutes } from "../feed";
 import { userPreferencesRoutes } from "../user-preferences";
 import { createChatEventsFixture } from "./helpers/chat-events-fixture";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { billingStatusRoutes } from "../billing-status";
 import { chatThreadCreateRoutes } from "../chat-threads-create";
 import { onboardingCompleteRoutes } from "../onboarding-complete";
@@ -509,7 +509,7 @@ describe("First For You suggestion", () => {
     });
     const { sandboxHeaders } = await chat.runExecution(runId);
     await chat.completeChatRunOk(runId, sandboxHeaders);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     createRouteMocks(context).clerk.session(
       actor.userId,

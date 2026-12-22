@@ -46,7 +46,7 @@ import {
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { billingStatusRoutes } from "../billing-status";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
@@ -422,7 +422,7 @@ describe("webhooks-callbacks.bdd", () => {
         },
       );
       const cleaned = await settleIncludingAbort(async () => {
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
         const active = tracked.filter((entry) => {
           return !entry.done;
         });
@@ -446,7 +446,7 @@ describe("webhooks-callbacks.bdd", () => {
             }),
           );
         }
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
       });
       mockOptionalEnv("RUNNER_DEFAULT_GROUP", previousGroup);
       if (!cleaned.ok) {
@@ -561,7 +561,7 @@ describe("webhooks-callbacks.bdd", () => {
     ) {
       const before = acceptedOrder.length;
       const sent = await sendChatInput(actor, args);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const runId = acceptedOrder[before];
       if (!runId) {
         throw new Error("Expected a Runner dispatch for chat run");
@@ -591,7 +591,7 @@ describe("webhooks-callbacks.bdd", () => {
           return sendChatInput(actor, { prompt, model });
         }),
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const newIds = acceptedOrder.slice(before);
       if (newIds.length !== prompts.length) {
         throw new Error(
@@ -763,7 +763,7 @@ describe("webhooks-callbacks.bdd", () => {
     });
     const delivered = await webhooks.requestClerkWebhook("{}", {}, [200]);
     expect(delivered.body).toBe("OK");
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const status = await billing.readBillingStatus(admin);
     expect(status).toMatchObject({
@@ -2277,7 +2277,7 @@ describe("webhooks-callbacks.bdd", () => {
     });
     const deleted = await webhooks.requestClerkWebhook("{}", {}, [200]);
     expect(deleted.body).toBe("OK");
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     expect(clerkDeletes).toStrictEqual([]);
     expect(stripeMutations).toStrictEqual([]);
@@ -2346,7 +2346,7 @@ describe("webhooks-callbacks.bdd", () => {
       data: { id: sharedUserOrg1.userId },
     });
     await webhooks.requestClerkWebhook("{}", {}, [200]);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     expect(clerkDeletes).toStrictEqual([]);
     const [otherLoopAfter, otherWebhookAfter, s1LoopAfter, s1WebhookAfter] =
@@ -2427,7 +2427,7 @@ describe("webhooks-callbacks.bdd", () => {
       data: { id: sharedUserOrg2.userId },
     });
     await webhooks.requestClerkWebhook("{}", {}, [200]);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     expect(clerkDeletes).toStrictEqual([]);
     const [s2LoopAfter, s2WebhookAfter] = await Promise.all([
@@ -2615,7 +2615,7 @@ describe("webhooks-callbacks.bdd", () => {
     });
     const delivered = await webhooks.requestClerkWebhook("{}", {}, [200]);
     expect(delivered.body).toBe("OK");
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const [billingStatus, voiceQuota, usagePackCredits, runModels] =
       await Promise.all([
@@ -3079,7 +3079,7 @@ describe("webhooks-callbacks.bdd", () => {
         [200],
       );
       firstRun.trackedEntry.done = true;
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const cancelledRun = await runs.readThreadRunOutcome(
         member,
@@ -3132,7 +3132,7 @@ describe("webhooks-callbacks.bdd", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const afterCancel = await runs.readThreadRunOutcome(
         member,
         launched.threadId,
@@ -3235,7 +3235,7 @@ describe("webhooks-callbacks.bdd", () => {
         [200],
       );
       firstRun.trackedEntry.done = true;
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const followUp = await runner.launchRun(member, {
         prompt: "Follow-up run keeping original parent Memory version",
@@ -3282,7 +3282,7 @@ describe("webhooks-callbacks.bdd", () => {
         prompt: "Queued thread waiting for Team capacity",
         model: CLAUDE_MODEL,
       });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(runner.acceptedOrder).toHaveLength(3);
 
       const teamSubId = stripeId("sub_team_up");
@@ -3366,7 +3366,7 @@ describe("webhooks-callbacks.bdd", () => {
         postFastStripe200(teamInvoiceEvent),
         postFastStripe200(teamInvoiceEvent),
       ]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       expect(canceledSubs.length).toBeGreaterThanOrEqual(1);
       expect(canceledSubs[0]).toMatchObject({
@@ -3565,7 +3565,7 @@ describe("webhooks-callbacks.bdd", () => {
           entry.tracked.done = true;
         }),
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect((await readRunQueue(member)).concurrency.active).toBe(0);
     },
   );
@@ -3645,7 +3645,7 @@ describe("webhooks-callbacks.bdd", () => {
     });
     async function deliver() {
       await postFastStripe200(concInvoiceEvent);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     }
     return {
       member,
@@ -3731,7 +3731,7 @@ describe("webhooks-callbacks.bdd", () => {
           model: CLAUDE_MODEL,
         }),
       ]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(runner.acceptedOrder).toHaveLength(3);
 
       await deliver();
@@ -3778,7 +3778,7 @@ describe("webhooks-callbacks.bdd", () => {
         prompt: "Sixth thread should stay queued at limit 5",
         model: CLAUDE_MODEL,
       });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(runner.acceptedOrder).toHaveLength(5);
 
       // Withdraw the queued input before releasing the five active slots.
@@ -3792,7 +3792,7 @@ describe("webhooks-callbacks.bdd", () => {
         }),
         [201],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     },
   );
 
@@ -4018,7 +4018,7 @@ describe("webhooks-callbacks.bdd", () => {
         prompt: "Peer queued input waiting at org capacity",
         model: CLAUDE_MODEL,
       });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(runner.acceptedOrder).toHaveLength(3);
 
       context.mocks.clerk.users.getOrganizationMembershipList.mockResolvedValue(
@@ -4042,7 +4042,7 @@ describe("webhooks-callbacks.bdd", () => {
       });
       const deleted = await webhooks.requestClerkWebhook("{}", {}, [200]);
       expect(deleted.body).toBe("OK");
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       await Promise.all(
         adminRuns.map(async (entry) => {
@@ -4060,7 +4060,7 @@ describe("webhooks-callbacks.bdd", () => {
           entry.trackedEntry.done = true;
         }),
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       expect(runner.acceptedOrder).toHaveLength(4);
       const peerPickedRunId = runner.acceptedOrder[3];

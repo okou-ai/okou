@@ -25,7 +25,7 @@ import {
 } from "./agent-run-context.signals";
 import { queuedChatThreads } from "@okouai/db/schema/queued-chat-thread";
 import { db$, writeDb$ } from "../external/db";
-import { joinPickReads, requestIO, waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import { publishDesktopShellAuthorizationChangedSafely$ } from "../external/realtime";
 import { nowDate } from "../../lib/time";
 import type { EnqueuedChatInputFacts } from "./chat-run-preparation-facts";
@@ -417,19 +417,13 @@ function createPickObjects() {
 
   /** New work uses the same stable command, without reusing S1 prefetch. */
   const scheduleThreadPick$ = command(
-    ({ set }, claim: LeasedThreadClaim, signal: AbortSignal): void => {
+    (_store, claim: LeasedThreadClaim, signal: AbortSignal): void => {
       signal.throwIfAborted();
-      waitUntil(
-        "pick_chat_run",
-        set(
-          pick$,
-          {
-            orgId: claim.orgId,
-            chatThreadId: claim.chatThreadId,
-          },
-          signal,
-        ),
-      );
+      requestIO().enqueue({
+        kind: "pick-thread",
+        orgId: claim.orgId,
+        chatThreadId: claim.chatThreadId,
+      });
     },
   );
 
@@ -651,14 +645,7 @@ function createPickObjects() {
 }
 
 /** Stable entry; successful write receipts own per-Store memoized child graphs. */
-const { pick$ } = createPickObjects();
-export const pickChatThread$ = command(
-  async ({ set }, input: PickInput, signal: AbortSignal) => {
-    return await joinPickReads(() => {
-      return set(pick$, input, signal);
-    });
-  },
-);
+export const pickChatThread$ = createPickObjects().pick$;
 
 /**
  * A finite organization pass visits at most the queued-thread count captured
@@ -706,7 +693,7 @@ export const pickOrgQueuedChatThreads$ = command(
 
 /** Schedule each released organization before other terminal side effects. */
 export const scheduleReleasedSlotPicks$ = command(
-  ({ set }, slots: readonly ReleasedRunSlot[], signal: AbortSignal) => {
+  (_store, slots: readonly ReleasedRunSlot[], signal: AbortSignal) => {
     signal.throwIfAborted();
     const orgIds = new Set(
       slots.map((slot) => {
@@ -714,10 +701,7 @@ export const scheduleReleasedSlotPicks$ = command(
       }),
     );
     for (const orgId of orgIds) {
-      waitUntil(
-        "pick_queued_threads",
-        set(pickOrgQueuedChatThreads$, { orgId }, signal),
-      );
+      requestIO().enqueue({ kind: "pick-org", orgId });
     }
   },
 );

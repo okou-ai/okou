@@ -43,12 +43,14 @@ import {
   currentRequestRuntime,
   type RequestRoute,
 } from "./lib/request-runtime";
-import { monotonicNow, now, nowDate } from "./lib/time";
+import { monotonicNow, now } from "./lib/time";
 import { isSupportedWebClientVersion } from "./lib/web-client-compatibility";
 import {
-  observeWaitUntilLifecycle,
-  type WaitUntilLifecycleResult,
-} from "./signals/context/wait-until";
+  runInvocation,
+  type InvocationMetrics,
+} from "./signals/context/request-io";
+import type { WakeApiTask } from "./lib/api-continuation";
+import { admitContinuations } from "./signals/services/api-continuation.service";
 import { honoSignalHandler } from "./signals/context/route";
 import {
   flushAxiom,
@@ -373,10 +375,9 @@ interface RequestLifecycleTiming {
 function recordRequestLifecycle(
   context: Context,
   timing: RequestLifecycleTiming,
-  lifecycle: WaitUntilLifecycleResult,
+  lifecycle: InvocationMetrics,
 ): Promise<void> | undefined {
   const ingested = safeSync(() => {
-    const { tasks, failureCount } = lifecycle;
     const lifecycleTimeMs = Math.max(
       0,
       monotonicNow() - timing.startedMonotonicAt,
@@ -397,11 +398,7 @@ function recordRequestLifecycle(
           0,
           lifecycleTimeMs - timing.foregroundTimeMs - lifecycle.joinTimeMs,
         ),
-        wait_until_task_count: lifecycle.taskCount,
-        ...(tasks.length ? { wait_until_tasks: tasks } : {}),
-        wait_until_failure_count: failureCount,
-        lifecycle_error:
-          context.res.status >= 500 || timing.handlerFailed || failureCount > 0,
+        lifecycle_error: context.res.status >= 500 || timing.handlerFailed,
       },
     ]);
   });
@@ -452,12 +449,14 @@ function handleError(
 }
 
 export interface CreateAppWithRoutesOptions {
+  readonly wakeApiTask?: WakeApiTask;
   readonly captureException?: (error: unknown) => void;
   readonly signal: AbortSignal | (() => AbortSignal);
   readonly routes: readonly RouteEntry[];
 }
 
 export function createAppWithRoutes({
+  wakeApiTask,
   captureException,
   routes,
   signal,
@@ -493,10 +492,10 @@ export function createAppWithRoutes({
       foregroundTimeMs: 0,
       handlerFailed: false,
     };
-    await observeWaitUntilLifecycle(
+    await runInvocation(
       async () => {
         const result = await settleIncludingAbort(next);
-        // Measure handler return separately from stream delivery and background work.
+        // Measure handler time and the final request I/O join separately.
         timing.requestTimeMs = Math.max(0, now() - timing.startedAt);
         timing.foregroundTimeMs = Math.max(
           0,
@@ -507,18 +506,8 @@ export function createAppWithRoutes({
           throw result.error;
         }
       },
-      (task) => {
-        ingestToAxiom(getDatasetName("web-logs"), [
-          {
-            _time: nowDate().toISOString(),
-            type: "wait_until_slow",
-            method: c.req.method,
-            ...requestRoute(c),
-            ...clientHeaderLogFields(c),
-            ...task,
-          },
-        ]);
-      },
+      admitContinuations,
+      currentRequestRuntime()?.wakeApiTask ?? wakeApiTask,
       (result) => {
         return recordRequestLifecycle(c, timing, result);
       },

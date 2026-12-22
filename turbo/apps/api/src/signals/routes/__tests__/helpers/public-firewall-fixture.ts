@@ -7,7 +7,7 @@ import { expect } from "vitest";
 import { apiTestStripeCustomerId } from "../../../../__tests__/mocks";
 import type { TestContext } from "../../../../__tests__/test-context";
 import { env, mockEnv } from "../../../../lib/env";
-import { flushWaitUntilForTest } from "../../../context/wait-until";
+import { flushApiTasksForTest } from "../../../../__tests__/api-task-host";
 import { createBddApi, type ApiTestUserOptions } from "./api-bdd";
 import { createConnectorBddApi } from "./api-bdd-connectors";
 import { createChatFilesBddApi } from "./api-bdd-chat-files";
@@ -70,7 +70,7 @@ export function createPublicFirewallFixture(
         );
       }
     }
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   }
 
   const owner = createFixtureOperationOwner(async () => {
@@ -84,7 +84,7 @@ export function createPublicFirewallFixture(
       await createChatFilesBddApi(context).deleteThread(actor, threadId);
     }
     if (queuedThreads.size > 0) {
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     }
     await cleanupRuns();
 
@@ -138,7 +138,7 @@ export function createPublicFirewallFixture(
       }
       await connectors.deleteCustomConnector(actor, connectorId);
     }
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     await deleteFeatureSwitchesForUser(context, {
       userId: actor.userId,
       orgId,
@@ -178,7 +178,7 @@ export function createPublicFirewallFixture(
       data: { id: orgId },
     });
     await webhooks.requestClerkWebhook("{}", {}, [200]);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     // Clerk deletion stops active work; UUID-owned history, agents, connections,
     // storage, billing, caches, local identities and tokens remain retained.
   });
@@ -273,7 +273,7 @@ export function createPublicFirewallFixture(
           },
           [200],
         );
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
         await expect(
           runs.readBillingStatus(fundingActor),
         ).resolves.toMatchObject({

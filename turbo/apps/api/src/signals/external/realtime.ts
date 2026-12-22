@@ -26,7 +26,7 @@ import type { BuiltInGenerationRealtimeSubscription } from "@okouai/api-contract
 import { env } from "../../lib/env";
 import { now } from "../../lib/time";
 import { logger } from "../../lib/log";
-import { requestIO } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import { awaitWithSignal, settleIncludingAbort, tapError } from "../utils";
 
 const L = logger("Realtime");
@@ -909,7 +909,7 @@ export const publishBrowserSessionChangedSafely$ = command(
   },
 );
 
-/** Await provider acceptance so the durable projection job owns retry, not waitUntil. */
+/** Await provider acceptance so the durable projection job owns retries. */
 export const publishGetStartedProgressChanged$ = command(
   async (
     { get },

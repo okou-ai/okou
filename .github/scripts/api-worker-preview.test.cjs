@@ -521,6 +521,14 @@ async function captureDeployment(t, mode) {
       );
       const target = mode === "deploy-production" ? "production" : "staging";
       assert.equal(taskConfig.name, "okou-api-tasks-" + target);
+      assert.deepEqual(upload.config.workflows, [
+        {
+          binding: "API_TASKS",
+          name: "okou-api-monitor-" + target,
+          class_name: "ApiTaskWorkflow",
+          script_name: taskConfig.name,
+        },
+      ]);
       assert.equal(taskConfig.workers_dev, false);
       assert.equal(taskConfig.preview_urls, false);
       assert.deepEqual(taskConfig.routes, []);

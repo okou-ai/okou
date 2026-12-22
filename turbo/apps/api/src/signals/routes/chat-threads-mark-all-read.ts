@@ -1,5 +1,5 @@
 import { synchronizeUserPushBadge$ } from "../services/push-notifications.service";
-import { requestIO } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import { command, computed } from "ccstate";
 import { chatThreadMarkAllReadContract } from "@okouai/api-contracts/contracts/chat-threads";
 

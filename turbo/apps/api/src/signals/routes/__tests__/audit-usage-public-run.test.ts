@@ -6,7 +6,7 @@ import { connectorAccountsContract } from "@okouai/api-contracts/contracts/conne
 import { remoteDevicesContract } from "@okouai/api-contracts/contracts/remote-devices";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { auditEventsRoutes } from "../audit-events";
 import { builtinConnectorsRoutes } from "../connectors";
 import { connectorAccountRoutes } from "../connector-accounts";
@@ -142,7 +142,7 @@ test("attributes agent account changes to the run's chat during and after the ru
     [200],
   );
   expect(completed.body).toStrictEqual({ success: true, status: "completed" });
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   // The agent's credential outlives the run; its late change keeps the chat.
   await accept(
     setupApp({ context, routes: connectorAccountRoutes })(

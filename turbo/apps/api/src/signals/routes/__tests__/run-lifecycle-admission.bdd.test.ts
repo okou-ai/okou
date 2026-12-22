@@ -26,7 +26,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { now } from "../../../lib/time";
 import { DEV_SEED_SENTINEL_MANAGED_MODEL_KEY } from "../../../scripts/dev-seed-managed-model-key";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { billingStatusRoutes } from "../billing-status";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { chatEventsRoutes } from "../chat-events";
@@ -121,7 +121,7 @@ async function rejectPinnedModel(
   if (sendResponse.status === 400) {
     expect(sendResponse.body.error.code).toBe("BAD_REQUEST");
   } else {
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const rows = await accept(
       threadEventsApi.rows({
         headers: authHeaders,
@@ -317,7 +317,7 @@ async function startChatRun(
     }),
     [201],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   const rows = await accept(
     threadEventsApi.rows({
       headers: signIn(actor),
@@ -385,7 +385,7 @@ describe("RUN-01: agent run authorization and session boundaries", () => {
         [200],
       );
       expect(cancelResponse.body.status).toBe("cancelled");
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const afterCancel = await runs.readThreadRunOutcome(
         actor,
         firstRun.threadId,
@@ -452,7 +452,7 @@ describe("RUN-01: agent run authorization and session boundaries", () => {
         [200],
       );
       expect(patCancel.body.status).toBe("cancelled");
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const afterPatCancel = await runs.readThreadRunOutcome(
         actor,
         targetRun.threadId,
@@ -524,7 +524,7 @@ describe("RUN-01: agent run authorization and session boundaries", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const queue = await accept(
         runsQueueApi.getQueue({ headers: signIn(owner) }),
@@ -574,7 +574,7 @@ async function rejectSuspendedEntitlementSend(args: {
     },
     [200],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 
   const authHeaders = signIn(actor);
   const clientEventId = randomUUID();
@@ -594,7 +594,7 @@ async function rejectSuspendedEntitlementSend(args: {
     }),
     [201],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 
   const [rows, queue] = await Promise.all([
     accept(

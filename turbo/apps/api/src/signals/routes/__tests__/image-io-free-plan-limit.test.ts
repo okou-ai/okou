@@ -10,7 +10,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { env } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { billingStatusRoutes } from "../billing-status";
 import { userModelPreferenceRoutes } from "../user-model-preference";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -93,7 +93,7 @@ async function settleImage(
   body: Record<string, unknown> = completedImage(),
 ): Promise<void> {
   await postFalWebhookEnvelope(app, requestUrl ?? null, body);
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 }
 
 /** Cancels a Plan through Stripe so the workspace returns to the free plan. */
@@ -119,7 +119,7 @@ async function cancelPlan(
     [200],
     fixture.run,
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   mocks.clerk.session(fixture.userId, fixture.orgId);
   const status = await accept(
     setupApp({ context, routes: billingStatusRoutes })(
@@ -139,7 +139,7 @@ describe("free-plan built-in image limits", () => {
 
   afterEach(async () => {
     clearMockNow();
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   });
 
   it("allows four images per free-plan Run and does not count failed images", async () => {

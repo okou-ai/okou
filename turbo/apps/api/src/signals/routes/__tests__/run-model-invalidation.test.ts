@@ -12,7 +12,7 @@ import { expect, test } from "vitest";
 
 import { testContext, accept } from "../../../__tests__/test-context";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { meModelProvidersDeleteRoutes } from "../me-model-providers-delete";
 import { meModelProvidersUpsertRoutes } from "../me-model-providers-upsert";
 import { modelsV2Routes } from "../models";
@@ -53,7 +53,7 @@ test("run-model-invalidation-001 notifies only the owner about personal account 
     }),
     [201],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   const notice = {
     channel: `user-org:${admin.userId}:${orgId}:member`,
     name: "runModelsChanged",
@@ -72,7 +72,7 @@ test("run-model-invalidation-001 notifies only the owner about personal account 
     }),
     [204],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   expect(modelNotifications(rejected)).toStrictEqual([notice]);
   await accept(
     disconnect.delete({
@@ -109,7 +109,7 @@ test.each(["the last account", "the provider", "one of two accounts"] as const)(
       serviceTier: null,
     });
     expect(preference.selectedModel).toBe(selected.id);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const notice = {
       channel: `user-org:${owner.userId}:${owner.orgId}:member`,
@@ -132,7 +132,7 @@ test.each(["the last account", "the provider", "one of two accounts"] as const)(
     } else {
       await accounts.deletePersonalModelProviderAccount(owner, accountId);
     }
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     expect(modelNotifications(publications)).toStrictEqual([notice]);
     await expect(refresh).resolves.toMatchObject({

@@ -14,7 +14,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockNow, now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { workflowAutomationsRoutes } from "../workflow-automations";
 import { workflowsRoutes } from "../workflows";
 import { createBddApi } from "./helpers/api-bdd";
@@ -127,7 +127,7 @@ async function workflowOwner() {
         { authorization: `Bearer ${execution.sandboxToken}` },
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     });
   }
   function skill(execution: RunnerExecutionInput, name: string) {
@@ -172,7 +172,7 @@ async function workflowOwner() {
           [201],
         );
         expect(response.body.runId).toBeNull();
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
         const execution = await next();
         expect(sameThread(execution)).toBe(response.body.chatThreadId);
         return execution;
@@ -324,7 +324,7 @@ test(
     );
     expect(request.body.runId).toBeNull();
     expect(request.body.chatThreadId).not.toBe(sent.threadId);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const launched = await scene.next();
     expect(sameThread(launched)).toBe(request.body.chatThreadId);
     expect(launched.runId).not.toBe(source.runId);
@@ -499,7 +499,7 @@ test(
       secondLaunch.body.chatThreadId,
     ];
     expect(new Set(destinations).size).toBe(2);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const ownerExecutions = runs
       .receivedDispatches(workspace.runnerGroup)
       .map(({ executionContext }) => {
@@ -535,7 +535,7 @@ test(
     const memberHeaders = signIn(member);
     const own = await createSchedule(release);
     const { body: ownLaunch } = await runNow(own.body.id);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const execution = runs
       .receivedDispatches(workspace.runnerGroup)
       .find(({ executionContext }) => {

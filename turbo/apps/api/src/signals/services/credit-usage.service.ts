@@ -53,8 +53,7 @@ export const completeProcessedOrgUsage$ = command(
     if (sharedCreditsCharged > 0) {
       // Auto-recharge runs OUTSIDE the deduction transaction (Stripe
       // can't be transactional with DB). triggerAutoRecharge$ catches
-      // its own errors (clearPendingFlag in catch); the await here is
-      // bounded by the route handler's outer waitUntil envelope.
+      // its own errors and clears the pending flag before returning.
       await set(triggerAutoRecharge$, orgId, signal);
       signal.throwIfAborted();
     }

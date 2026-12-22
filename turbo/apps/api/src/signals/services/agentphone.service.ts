@@ -1,3 +1,4 @@
+import type { PhoneReply } from "../../lib/api-continuation";
 import { INTEGRATION_SETTINGS_PATHS } from "@okouai/core/integration-routes";
 import { BRAND_PRESENTATION } from "@okouai/core/brand-presentation";
 import { agentphoneGroupMessageReceipts } from "@okouai/db/schema/agentphone-group-message-receipt";
@@ -29,7 +30,7 @@ import {
   timingSafeTextEqual,
 } from "../../lib/signed-token";
 import { now } from "../../lib/time";
-import { requestIO } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import {
   isAgentPhoneApiError,
   sendAgentPhoneMessage$,
@@ -130,7 +131,7 @@ export interface AgentPhoneMessageEvent {
   readonly recentHistory: readonly AgentPhoneRecentHistoryMessage[];
 }
 
-function isAgentPhoneGroupEvent(event: AgentPhoneMessageEvent): boolean {
+function isAgentPhoneGroupEvent(event: PhoneReply): boolean {
   return event.channel === "imessage" && event.isGroup;
 }
 
@@ -733,7 +734,7 @@ function appendAgentPhoneSlashCommandRiskWarning(
 export const sendAgentPhoneText$ = command(
   async (
     { get, set },
-    event: AgentPhoneMessageEvent,
+    event: PhoneReply,
     body: string,
     signal: AbortSignal,
   ): Promise<void> => {
@@ -1210,7 +1211,7 @@ const persistAgentPhoneChatMessage$ = command(
 const replyAgentPhoneChatQueueWait$ = command(
   async (
     { set },
-    event: AgentPhoneMessageEvent,
+    event: PhoneReply,
     notice: string | null,
     signal: AbortSignal,
   ): Promise<void> => {
@@ -1245,24 +1246,29 @@ const runAgentForAgentPhone$ = command(
       return;
     }
 
-    set(
-      scheduleAgentPhoneChannelChat$,
-      {
-        orgId: args.userLink.orgId,
-        userId: args.userLink.userId,
-        chatThreadId: persisted.chatThreadId,
-        createdAt: new Date(args.apiStartTime),
-        eventId: persisted.chatEventId,
-        waitPayload: args.event,
+    requestIO().enqueue({
+      kind: "agentphone-queue",
+      orgId: args.userLink.orgId,
+      userId: args.userLink.userId,
+      chatThreadId: persisted.chatThreadId,
+      createdAt: new Date(args.apiStartTime),
+      eventId: persisted.chatEventId,
+      waitPayload: {
+        channel: args.event.channel,
+        isGroup: args.event.isGroup,
+        messageId: args.event.messageId,
+        conversationId: args.event.conversationId,
+        groupId: args.event.groupId,
+        agentphoneAgentId: args.event.agentphoneAgentId,
+        fromNumber: args.event.fromNumber,
+        toNumber: args.event.toNumber,
       },
-      signal,
-    );
+    });
   },
 );
 
-const scheduleAgentPhoneChannelChat$ = createEnqueuedChannelChatScheduler(
-  replyAgentPhoneChatQueueWait$,
-);
+export const scheduleAgentPhoneChannelChat$ =
+  createEnqueuedChannelChatScheduler(replyAgentPhoneChatQueueWait$);
 
 export const handleAgentPhoneMessage$ = command(
   async (

@@ -9,7 +9,7 @@ import {
 import { describe, expect, it } from "vitest";
 
 import { testContext } from "../../../__tests__/test-context";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createBddApi } from "./helpers/api-bdd";
 import {
   createChatFilesBddApi,
@@ -256,12 +256,12 @@ describe("chat thread lifecycle", () => {
 
     const read = await chat.markThreadRead(member, created.id);
     expect(read.lastReadAt).toBeTruthy();
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     context.mocks.ably.channelGet.mockClear();
     context.mocks.ably.publish.mockClear();
     const unread = await chat.markThreadUnread(member, created.id);
     expect(unread.lastReadAt).toBeNull();
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(
       channelsPublishedTo(context.mocks, "chatThreadReadCursorUpdated"),
     ).toStrictEqual([`user-org:${member.userId}:${member.orgId}`]);

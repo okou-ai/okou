@@ -21,7 +21,7 @@ import {
 } from "../../lib/error";
 import { now } from "../../lib/time";
 import { bodyResultOf } from "../context/request";
-import { requestIO } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import { settleIncludingAbort } from "../utils";
 import type { RouteEntry } from "../route-entry";
 import {

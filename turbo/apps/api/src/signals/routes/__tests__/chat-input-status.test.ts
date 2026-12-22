@@ -41,7 +41,7 @@ import {
 import { mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatEventsRoutes } from "../chat-events";
 import { chatInputStatusRoutes } from "../chat-input-status";
 import { chatThreadRoutes } from "../chat-threads";
@@ -305,7 +305,7 @@ async function sendAutoRun(
     }),
     [201],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   const status = await accept(
     inputStatusClient.get({
       headers: bearerHeaders(token),
@@ -339,7 +339,7 @@ describe("retained chat input observation", () => {
       const firstSent = mcpSendChatMessageOutputSchema.parse(
         firstSendReply.structuredContent,
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const [beforeDetail, firstConsumedHttp] = await Promise.all([
         accept(
@@ -387,7 +387,7 @@ describe("retained chat input observation", () => {
       const secondSent = mcpSendChatMessageOutputSchema.parse(
         secondSendReply.structuredContent,
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const sandboxHeaders = bearerHeaders(execution.sandboxToken);
       const [secondQueuedHttp, polled] = await Promise.all([
@@ -486,7 +486,7 @@ describe("retained chat input observation", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const [
         firstCompletedHttp,
@@ -600,7 +600,7 @@ describe("retained chat input observation", () => {
         }),
         [200],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const [statusResponse, threadRows] = await Promise.all([
         accept(
@@ -673,7 +673,7 @@ describe("retained chat input observation", () => {
         }),
         [201],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const queuedStatus = await accept(
         inputStatusClient.get({
@@ -704,7 +704,7 @@ describe("retained chat input observation", () => {
         eventId: queuedEventId,
       });
       expect(revokeReply.isError).toBeFalsy();
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const unknownEventId = randomUUID();
       const [revokedStatus, unavailableStatus] = await Promise.all([

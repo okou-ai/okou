@@ -15,7 +15,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { env } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createBddApi } from "./helpers/api-bdd";
 import { cronCleanupBackgroundJobsRoutes } from "../cron-cleanup-background-jobs";
 import { gmailRunAttachmentRoutes } from "../gmail-run-attachments";
@@ -436,7 +436,7 @@ test("approval after completion resumes the same chat once with the requested Gm
   await fixture.completeChatRunOk(runId, original.sandboxHeaders, {
     lastEventSequence: 0,
   });
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   expect(calls).toStrictEqual([]);
   await accept(
     files.continueWithGmailAttachments({ headers, params, body }),
@@ -465,7 +465,7 @@ test("approval after completion resumes the same chat once with the requested Gm
   expect(next.execution.prompt).toContain("[Web file] items.csv");
   expect(next.execution.prompt).not.toContain("private.pdf");
   await fixture.completeChatRunOk(claim.runId, next.sandboxHeaders);
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   await accept(
     files.continueWithGmailAttachments({ headers, params, body }),
     [201],
@@ -569,7 +569,7 @@ test("one approved card queues an isolated file input, even when the original ru
   await accept(approved(), [201]);
   await accept(approved(), [201]);
   expect(calls).toStrictEqual(["message", "invoice", "items"]);
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   const inputId = gmailAttachmentInputId(threadId, reply.id);
   const queued = await fixture.chat.listThreadEvents(actor, threadId);
   const pending = queued.events.find((event) => {
@@ -656,7 +656,7 @@ test("one approved card queues an isolated file input, even when the original ru
   await cleanup();
   expect(storage.has(key)).toBeTruthy();
   await fixture.completeChatRunOk(nextId, next.sandboxHeaders);
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   await accept(read(), [401, 403, 404]);
   await cleanup();
   expect(storage.has(key)).toBeFalsy();

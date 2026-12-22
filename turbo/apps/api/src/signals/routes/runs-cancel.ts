@@ -5,7 +5,6 @@ import { organizationAuthContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { apiStartTime$ } from "../context/hono";
 import { pathParamsOf } from "../context/request";
-import { waitUntil } from "../context/wait-until";
 import { logger } from "../../lib/log";
 import { cancelRun$ } from "../services/agent-run-cancellation.service";
 import type { CancelRunResult } from "../services/agent-run-terminal-transition.service";
@@ -13,7 +12,7 @@ import {
   dispatchCancelSideEffects$,
   shouldDispatchCancelSideEffects,
 } from "../services/run-cancel.service";
-import { tapError } from "../utils";
+import { bestEffort, tapError } from "../utils";
 import type { RouteEntry } from "../route-entry";
 
 const L = logger("RunCancel");
@@ -51,8 +50,7 @@ const cancelInner$ = command(async ({ get, set }, signal: AbortSignal) => {
 
   if (shouldDispatchCancelSideEffects(result)) {
     const backgroundSignal = new AbortController().signal;
-    waitUntil(
-      "dispatch_cancel_side_effects",
+    await bestEffort(
       tapError(
         set(dispatchCancelSideEffects$, result, backgroundSignal),
         (error) => {

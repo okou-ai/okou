@@ -10,7 +10,7 @@ import {
   mockOptionalEnv,
   optionalEnv,
 } from "../../../../lib/env";
-import { flushWaitUntilForTest } from "../../../context/wait-until";
+import { flushApiTasksForTest } from "../../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../../utils";
 import type { ApiTestUser } from "./api-bdd";
 import { createRunsApi } from "./api-bdd-runs";
@@ -132,7 +132,7 @@ async function cleanupPublicRuns(
   priorErrors: readonly unknown[] = [],
 ) {
   context.mocks.ably.publish.mockResolvedValue(undefined);
-  const pendingWork = await settleIncludingAbort(flushWaitUntilForTest);
+  const pendingWork = await settleIncludingAbort(flushApiTasksForTest);
   createRouteMocks(context).clerk.session(
     actor.userId,
     actor.orgId,
@@ -181,7 +181,7 @@ async function cleanupPublicRuns(
       });
     }
   });
-  const terminalWork = await settleIncludingAbort(flushWaitUntilForTest);
+  const terminalWork = await settleIncludingAbort(flushApiTasksForTest);
   const afterRuns = await settleIncludingAbort(() => {
     return options.afterRuns?.() ?? Promise.resolve();
   });

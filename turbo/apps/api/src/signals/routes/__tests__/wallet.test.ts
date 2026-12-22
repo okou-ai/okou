@@ -19,7 +19,7 @@ import {
 import { mockEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { walletRoutes } from "../wallet";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -503,7 +503,7 @@ describe("Link wallet Run flows", () => {
         }),
         [400],
       );
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(walletChangedCalls()).toHaveLength(changedBeforeCallback);
 
       mockNow(startTime + 20 * 60_000);
@@ -524,7 +524,7 @@ describe("Link wallet Run flows", () => {
         .digest("base64url");
       expect(computedChallenge).toBe(codeChallenge);
 
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const publishedAfterCallback = walletChangedCalls().slice(
         changedBeforeCallback,
       );
@@ -639,7 +639,7 @@ describe("Link wallet Run flows", () => {
       );
       expect(secondStatus.body).toStrictEqual({ status: "failed" });
 
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(walletChangedCalls().slice(baselineChanges)).toHaveLength(2);
 
       const third = await accept(
@@ -745,7 +745,7 @@ describe("Link wallet Run flows", () => {
         status: "unavailable",
       });
 
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       expect(walletChangedCalls().slice(baselineChanges)).toHaveLength(4);
     },
   );
@@ -1910,7 +1910,7 @@ describe("Link wallet Run flows", () => {
       const member = await startInteractiveWalletRun();
       const clients = walletClients();
       await connectWalletViaRun(member.runHeaders, member.actor, clients);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const changesBeforeSpend = walletChangedCalls().length;
 
       const rejected = await accept(
@@ -1940,7 +1940,7 @@ describe("Link wallet Run flows", () => {
         scopeChange: null,
       });
 
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const newChanges = walletChangedCalls().slice(changesBeforeSpend);
       expect(newChanges).toHaveLength(1);
       expect(newChanges[0]?.[1]).toStrictEqual({ orgId: member.orgId });

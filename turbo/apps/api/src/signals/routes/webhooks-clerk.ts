@@ -11,10 +11,9 @@ import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { request$ } from "../context/hono";
 import { type ClerkWebhookEvent, verifyClerkWebhook } from "../external/clerk";
-import { waitUntil } from "../context/wait-until";
 import { writeDb$ } from "../external/db";
 import type { RouteEntry } from "../route-entry";
-import { settle, tapError } from "../utils";
+import { bestEffort, settle, tapError } from "../utils";
 import { getOrCreateStripeCustomer$ } from "../services/billing-customer.service";
 import { ensureOrgLimitedFreeBootstrap$ } from "../services/org-limited-free-bootstrap.service";
 import { isNull } from "drizzle-orm";
@@ -146,9 +145,8 @@ async function runWelcomeThreadDelivery(
   });
 }
 
-function enqueueWelcomeThreadDelivery(args: WelcomeThreadDelivery): void {
-  waitUntil(
-    "deliver_welcome_thread",
+async function deliverWelcome(args: WelcomeThreadDelivery): Promise<void> {
+  await bestEffort(
     tapError(runWelcomeThreadDelivery(args), (error) => {
       L.error(`${args.trigger} welcome thread delivery failed`, {
         orgId: args.orgId,
@@ -301,7 +299,7 @@ const handleOrganizationCreatedWebhook$ = command(
           setWhere: isNull(orgCache.createdBy),
         });
       signal.throwIfAborted();
-      enqueueWelcomeThreadDelivery({
+      await deliverWelcome({
         trigger: "organization.created",
         orgId: identity.orgId,
         userId: identity.userId,
@@ -387,12 +385,12 @@ const handleBannedUserWebhook$ = command(
       return revokeFailure;
     }
 
-    waitUntil(
-      "cleanup_banned_user",
+    await bestEffort(
       tapError(set(cleanupClerkBannedUser$, userId, signal), (error) => {
         L.error("user.banned cleanup failed", { userId, error });
       }),
     );
+    signal.throwIfAborted();
     return okResponse();
   },
 );
@@ -457,7 +455,7 @@ const handleOrganizationMembershipCreated$ = command(
       }
     }
     // Every new member is owed a welcome, including non-admin invited members.
-    enqueueWelcomeThreadDelivery({
+    await deliverWelcome({
       trigger: "organizationMembership.created",
       orgId: identity.orgId,
       userId: identity.userId,
@@ -467,6 +465,7 @@ const handleOrganizationMembershipCreated$ = command(
         signal,
       ),
     });
+    signal.throwIfAborted();
     return okResponse();
   },
 );
@@ -551,8 +550,7 @@ const postClerkWebhook$ = command(
         return okResponse();
       }
 
-      waitUntil(
-        "cleanup_deleted_org_membership",
+      await bestEffort(
         tapError(
           set(cleanupClerkDeletedOrgMembership$, identity, signal),
           (error) => {
@@ -563,6 +561,7 @@ const postClerkWebhook$ = command(
           },
         ),
       );
+      signal.throwIfAborted();
       return okResponse();
     }
 

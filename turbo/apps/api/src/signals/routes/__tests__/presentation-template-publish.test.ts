@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { mockNow } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { presentationTemplatesRoutes } from "../presentation-templates";
 import { captureAblyPublications } from "./helpers/ably-publications";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -176,7 +176,7 @@ describe("presentation template publish", () => {
       sourceFilename: "brand-system.pptx",
       pageCount: 2,
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(channelsPublishedTo(context.mocks, CHANGED)).toContain(
       `user-org:${member.userId}:${member.orgId}:member`,
     );
@@ -266,7 +266,7 @@ describe("presentation template publish", () => {
       [200],
     );
     expect(shared.body.visibility).toBe("public");
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(channelsPublishedTo(context.mocks, CHANGED)).toContain(
       `org:${owner.orgId ?? ""}`,
     );
@@ -281,7 +281,7 @@ describe("presentation template publish", () => {
       }),
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const memberHeaders = signIn(member);
     const list = await accept(api.list({ headers: memberHeaders }), [200]);
@@ -356,7 +356,7 @@ describe("presentation template publish", () => {
     const api = templatesApi();
     const params = { templateId: published.id };
     mockNow(Date.parse(published.updatedAt) + 60_000);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const beforeRename = publications.length;
 
     const renamed = await accept(
@@ -375,7 +375,7 @@ describe("presentation template publish", () => {
     expect(Date.parse(renamed.body.updatedAt)).toBeGreaterThan(
       Date.parse(published.updatedAt),
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(publications.slice(beforeRename)).toStrictEqual([
       {
         channel: `user-org:${owner.userId}:${owner.orgId}:member`,

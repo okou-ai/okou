@@ -10,7 +10,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { emailSubscriptionRoutes } from "../email-subscription";
 import { notificationsRoutes } from "../notifications";
 import type { ApiTestUser } from "./helpers/api-bdd";
@@ -135,7 +135,7 @@ test(
       reason: null,
     });
     await accept(send({ ...body, text: "Different meeting notes." }), [409]);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     await api.requestCancelRun(current.actor, current.runId, [200]);
     await expect(
       receipt(current.actor, original.body.notificationId),
@@ -179,7 +179,7 @@ test(
         message: expect.stringMatching(/scheduled Morning Brief run/iu),
       },
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(attempts).toStrictEqual([]);
   },
 );
@@ -222,7 +222,7 @@ test(
     const next = request("Revised review", "The revised version is ready.");
     const fresh = await accept(send(next), [200]);
     expect(fresh.body).toMatchObject({ status: "sent", deduplicated: false });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(attempts).toMatchObject([
       { subject: next.subject, text: expect.stringContaining(next.text) },
     ]);

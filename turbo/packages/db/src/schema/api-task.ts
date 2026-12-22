@@ -19,6 +19,8 @@ export const apiTasks = pgTable(
   {
     kind: text("kind").notNull(),
     taskKey: text("task_key").notNull(),
+    // Only resumable operations carry encrypted input. Erase it on settlement.
+    encryptedInput: text("encrypted_input"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     // Before the first attempt this is the due time. During an attempt it is
     // the expiry of the owner's exclusive right to publish its result.

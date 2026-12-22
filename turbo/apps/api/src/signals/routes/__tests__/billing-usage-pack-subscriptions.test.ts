@@ -49,7 +49,7 @@ import { billingConcurrencyCheckoutRoutes } from "../billing-concurrency-checkou
 import { billingRestoreRoutes } from "../billing-restore";
 import { billingStatusRoutes } from "../billing-status";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { orgInviteRoutes } from "../org-invite";
 import { orgMembersRoutes } from "../org-members";
 import { webhooksClerkRoutes } from "../webhooks-clerk";
@@ -3837,7 +3837,7 @@ describe("member removal", () => {
       ).removeMember({ headers, body: { email } }),
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const remaining = await memberCreditGrants(plan.owner, plan.memberId);
     expect(remaining ?? []).toStrictEqual([]);
@@ -4231,7 +4231,7 @@ describe("paid invitation purchases", () => {
     );
 
     await Promise.all([deliverStripe(payment), deliverStripe(payment)]);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     await expect(creditsView(owner)).resolves.toStrictEqual(before);
     expect(
@@ -4266,7 +4266,7 @@ describe("paid invitation purchases", () => {
       deliverClerk("organizationInvitation.accepted", accepted),
       deliverClerk("organizationInvitation.accepted", accepted),
     ]);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const after = await creditsView(owner);
     expect(
@@ -4287,7 +4287,7 @@ describe("paid invitation purchases", () => {
       totalCredits: 20_400,
     });
     await deliverClerk("organizationInvitation.accepted", accepted);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     await expect(creditsView(owner)).resolves.toStrictEqual(after);
     expect(context.mocks.stripe.subscriptions.update).toHaveBeenCalledTimes(1);
@@ -4296,7 +4296,7 @@ describe("paid invitation purchases", () => {
   it("billing-usage-pack-subscriptions-064 refunds a payment delivered after downgrade once across repeated Stripe notifications", async () => {
     const payment = await pendingInvitationPayment();
     await payment.downgrade();
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     await expect(readStatus(payment.owner)).resolves.toMatchObject({
       tier: "limited-free-1",
     });
@@ -4309,7 +4309,7 @@ describe("paid invitation purchases", () => {
       payment.purchaseId,
     );
     await deliverSignedStripeEvent(context.signal, event);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     payment.expectRefundWithoutInvitation();
 
     await deliverSignedStripeEvent(context.signal, event);
@@ -4317,7 +4317,7 @@ describe("paid invitation purchases", () => {
       ...event,
       id: `evt_${randomUUID()}`,
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     payment.expectRefundWithoutInvitation();
   });
 
@@ -4374,7 +4374,7 @@ describe("paid invitation purchases", () => {
       }),
       [409],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(confirmed.body.error.code).toBe("INVITATION_PURCHASE_NOT_SENT");
     await expect(readStatus(payment.owner)).resolves.toMatchObject({
       tier: "limited-free-1",
@@ -4416,7 +4416,7 @@ describe("paid invitation purchases", () => {
         },
       },
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const managementBefore = await readManagement(owner);
     const grantsBefore = await ownCreditGrants(owner);
     const refundId = `re_${randomUUID()}`;

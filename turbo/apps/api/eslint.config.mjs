@@ -71,10 +71,7 @@ const crossRequestStateOwners = {
   "src/lib/time.ts": ["getMockedNow", "scopedMockNow", "getMockedMonotonicNow"],
   "src/signals/auth/tokens.ts": ["getJwtKey"],
   "src/signals/autonomy-budget-limit.ts": ["maxAutonomyBudget"],
-  "src/signals/context/wait-until.ts": [
-    "waitUntilTracker",
-    "waitUntilLifecycle",
-  ],
+  "src/signals/context/request-io.ts": ["invocation"],
   "src/signals/external/axiom.ts": ["axiomIngestClients"],
   "src/signals/external/clerk.ts": ["clerkSdk", "clerkClient"],
   "src/signals/external/gcp-fcm-auth.ts": [
@@ -197,9 +194,6 @@ const promiseChainAllowlist = [
   // Centralized async helpers — these implement .then/.catch so the rest of
   // the codebase doesn't have to.
   "src/signals/utils.ts",
-  // Worker background task registration. It tracks promise
-  // settlement for tests while leaving business code on domain helpers.
-  "src/signals/context/wait-until.ts",
 ];
 
 // Test-boundary exception lists name exact files (#37440). A missing path is a
@@ -289,13 +283,8 @@ const boundaryTestControls = [
     reason: "Scoped application clock control owned by one case.",
   },
   {
-    file: "src/signals/context/wait-until.ts",
-    exports: ["flushWaitUntilForTest"],
-    reason: "Drains tracked waitUntil work before observing effects.",
-  },
-  {
     file: "src/signals/utils.ts",
-    exports: ["acknowledgeDetachedForTest", "collectAllDetachedErrorsForTest"],
+    exports: ["collectAllDetachedErrorsForTest"],
     reason: "Detached-error ownership hooks for case teardown.",
   },
   {

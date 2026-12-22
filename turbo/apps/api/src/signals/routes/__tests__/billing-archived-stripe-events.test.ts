@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import { testContext } from "../../../__tests__/test-context";
 import { mockEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { createBddApi } from "./helpers/api-bdd";
 import { createRunsApi } from "./helpers/api-bdd-runs";
 import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
@@ -76,7 +76,7 @@ async function proWorkspace(transport: "http" | "sdk" = "sdk") {
       transport === "http"
         ? await deliverSignedStripeEvent(context.signal, event, status)
         : await webhooks.postStripeEvent(event, [status]);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     return response.status;
   }
 

@@ -7,7 +7,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { cronProcessUserExportsRoutes } from "../cron-process-user-exports";
 import { userExportRoutes } from "../user-export";
 import type { ApiTestUser } from "./helpers/api-bdd";
@@ -57,7 +57,7 @@ async function exportOwner(
     exportsApi.post({ headers, body: undefined }),
     [202],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   mockEnv("CRON_SECRET", "test-cron-secret");
   await accept(
     exportCronApi.process({
@@ -65,7 +65,7 @@ async function exportOwner(
     }),
     [200],
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   const exported = await accept(exportsApi.get({ headers }), [200]);
   expect(exported.body.job).toMatchObject({
     id: created.body.jobId,

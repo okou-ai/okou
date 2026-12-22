@@ -11,7 +11,7 @@ import { setupApp, setupRawAppRequest } from "../../../__tests__/test-helpers";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { connectorAccountRoutes } from "../connector-accounts";
 import { builtinConnectorsSlugCallbackRoutes } from "../connectors-slug-callback";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -223,7 +223,7 @@ describe("INT-01: Slack integration and Slack app routes", () => {
       );
       expect(response.body).toBe("OK");
     }
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   });
 
   it("integrations.bdd-004 keeps unauthenticated, not-installed, non-admin, and provider-config errors visible through APIs", async () => {
@@ -350,7 +350,7 @@ describe("INT-01: Slack integration and Slack app routes", () => {
     });
 
     const installed = await integrations.installSlackWorkspace(admin);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const adminStatus = await integrations.requestSlackIntegrationStatus(
       admin,
@@ -392,14 +392,14 @@ describe("INT-01: Slack integration and Slack app routes", () => {
     const admin = bdd.user({ orgRole: "org:admin" });
     const member = bdd.user({ orgId: admin.orgId, orgRole: "org:member" });
     const installed = await integrations.installSlackWorkspace(admin);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const memberSlackUserId = uniqueSlackUserId();
     await integrations.connectSlackUser(member, {
       workspaceId: installed.teamId,
       slackUserId: memberSlackUserId,
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const connectedMember = await integrations.requestSlackConnectStatus(
       member,
@@ -425,7 +425,7 @@ describe("INT-01: Slack integration and Slack app routes", () => {
     integrations.configureSlackAppMocks();
     const admin = bdd.user({ orgRole: "org:admin" });
     const installed = await integrations.installSlackWorkspace(admin);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     integrations.clearSlackCallHistory();
     const uninstalled = await integrations.requestSlackDisconnect(
@@ -434,7 +434,7 @@ describe("INT-01: Slack integration and Slack app routes", () => {
       [200],
     );
     expect(uninstalled.body).toStrictEqual({ ok: true });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const publishedViews = stringifyCalls(
       context.mocks.slack.views.publish.mock.calls,
@@ -461,12 +461,12 @@ describe("INT-01: Slack app deep webhook flows", () => {
     const member = bdd.user({ orgRole: "org:admin" });
     const otherAdmin = bdd.user({ orgRole: "org:admin" });
     const home = await integrations.installSlackWorkspace(member);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     await integrations.postSlackEvent(home.teamId, { type: "app_uninstalled" });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const otherWorkspace = await integrations.installSlackWorkspace(otherAdmin);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     mockSlackIdentityLookup(context, {
       id: home.installerSlackUserId,
@@ -482,7 +482,7 @@ describe("INT-01: Slack app deep webhook flows", () => {
       text: `<@${otherWorkspace.botUserId}> run this`,
       ts: "1710000100.000100",
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const threads = await chat.requestThreadEvents(member, {}, [200]);
     if (threads.status !== 200) {
@@ -500,7 +500,7 @@ describe("INT-01: Slack app deep webhook flows", () => {
     const admin = bdd.user({ orgRole: "org:admin" });
     const workspace = await integrations.installSlackWorkspace(admin);
     const unbound = await integrations.installSlackWorkspace(null);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const unconnectedUser = uniqueSlackUserId();
     mockSlackIdentityLookup(context, {
@@ -518,7 +518,7 @@ describe("INT-01: Slack app deep webhook flows", () => {
       text: `<@${workspace.botUserId}> hello`,
       ts: "1710000200.000100",
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const ephemerals = stringifyCalls(
       context.mocks.slack.chat.postEphemeral.mock.calls,
     );
@@ -534,7 +534,7 @@ describe("INT-01: Slack app deep webhook flows", () => {
       text: "hello dm",
       ts: "1710000201.000100",
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const dmMessages = stringifyCalls(
       context.mocks.slack.chat.postMessage.mock.calls,
     );
@@ -565,7 +565,7 @@ describe("INT-01: Slack app deep webhook flows", () => {
       text: "plain channel chatter",
       ts: "1710000204.000100",
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(context.mocks.slack.chat.postMessage.mock.calls).toStrictEqual([]);
     expect(context.mocks.slack.chat.postEphemeral.mock.calls).toStrictEqual([]);
 
@@ -578,7 +578,7 @@ describe("INT-01: Slack app deep webhook flows", () => {
       text: "uploaded file",
       ts: "1710000205.000100",
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const fileShareMessages = stringifyCalls(
       context.mocks.slack.chat.postMessage.mock.calls,
     );
@@ -594,7 +594,7 @@ describe("INT-01: Slack app deep webhook flows", () => {
       text: "hello unbound",
       ts: "1710000206.000100",
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(context.mocks.slack.chat.postMessage.mock.calls).toStrictEqual([]);
     expect(context.mocks.slack.chat.postEphemeral.mock.calls).toStrictEqual([]);
     expect(context.mocks.slack.users.info.mock.calls).toStrictEqual([]);
@@ -605,7 +605,7 @@ describe("INT-01: Slack app deep webhook flows", () => {
     const member = bdd.user({ orgRole: "org:admin" });
     await bdd.bootstrapLimitedFreeOnboarding(member);
     const workspace = await integrations.installSlackWorkspace(member);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const runCommand = async (text: string) => {
       return JSON.stringify(
@@ -633,7 +633,7 @@ describe("INT-01: Slack app deep webhook flows", () => {
     integrations.clearSlackCallHistory();
     const firstDisconnect = await runCommand("disconnect");
     expect(firstDisconnect.toLowerCase()).toContain("disconnected");
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(
       context.mocks.slack.views.publish.mock.calls.length,
     ).toBeGreaterThanOrEqual(1);
@@ -657,7 +657,7 @@ describe("INT-01: Slack app deep webhook flows", () => {
     const member = bdd.user({ orgRole: "org:admin" });
     await bdd.bootstrapLimitedFreeOnboarding(member);
     const workspace = await integrations.installSlackWorkspace(member);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     await integrations.requestSlackDisconnect(member, undefined, [200]);
     integrations.clearSlackCallHistory();
 
@@ -666,7 +666,7 @@ describe("INT-01: Slack app deep webhook flows", () => {
       slackUserId: workspace.installerSlackUserId,
       channelId: "C_BDD_HOME",
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const welcomes = stringifyCalls(
       context.mocks.slack.chat.postMessage.mock.calls,
@@ -684,7 +684,7 @@ describe("INT-01: Slack app deep webhook flows", () => {
     const member = bdd.user({ orgRole: "org:admin" });
     await bdd.bootstrapLimitedFreeOnboarding(member);
     const workspace = await integrations.installSlackWorkspace(member);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     integrations.clearSlackCallHistory();
     await integrations.postSlackEvent(workspace.teamId, {
@@ -707,7 +707,7 @@ describe("INT-01: Slack app deep webhook flows", () => {
       user: workspace.installerSlackUserId,
       tab: "messages",
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     const connectedViews = stringifyCalls(
       context.mocks.slack.views.publish.mock.calls,
@@ -730,7 +730,7 @@ describe("INT-01: Slack app deep webhook flows", () => {
     const member = bdd.user({ orgRole: "org:admin" });
     await bdd.bootstrapLimitedFreeOnboarding(member);
     const workspace = await integrations.installSlackWorkspace(member);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     integrations.clearSlackCallHistory();
     const firstClick = await integrations.postSlackInteractive({
@@ -740,7 +740,7 @@ describe("INT-01: Slack app deep webhook flows", () => {
       actions: [{ action_id: "home_disconnect" }],
     });
     expect(firstClick).toBe("");
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const disconnectViews = stringifyCalls(
       context.mocks.slack.views.publish.mock.calls,
     );
@@ -757,7 +757,7 @@ describe("INT-01: Slack app deep webhook flows", () => {
       user: { id: workspace.installerSlackUserId },
       actions: [{ action_id: "home_disconnect" }],
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(context.mocks.slack.views.publish.mock.calls).toStrictEqual([]);
 
     await integrations.postSlackEvent(workspace.teamId, {
@@ -770,7 +770,7 @@ describe("INT-01: Slack app deep webhook flows", () => {
       user: workspace.installerSlackUserId,
       tab: "messages",
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const disconnectedHome =
       stringifyCalls(context.mocks.slack.views.publish.mock.calls).at(-1) ?? "";
     expect(disconnectedHome).toContain("Account not connected");
@@ -783,7 +783,7 @@ describe("INT-01: Slack app deep webhook flows", () => {
     await integrations.postSlackEvent(workspace.teamId, {
       type: "app_uninstalled",
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     await expect(
       integrations.requestSlackIntegrationStatus(member, [200]),
     ).resolves.toMatchObject({
@@ -794,11 +794,11 @@ describe("INT-01: Slack app deep webhook flows", () => {
   it("integrations.bdd-050 (4/5) publishes no App Home after an unbound workspace is uninstalled", async () => {
     integrations.configureSlackAppMocks();
     const unbound = await integrations.installSlackWorkspace(null);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     await integrations.postSlackEvent(unbound.teamId, {
       type: "app_uninstalled",
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     integrations.clearSlackCallHistory();
     await integrations.postSlackEvent(unbound.teamId, {
@@ -806,7 +806,7 @@ describe("INT-01: Slack app deep webhook flows", () => {
       user: unbound.installerSlackUserId,
       tab: "home",
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     expect(context.mocks.slack.views.publish.mock.calls).toStrictEqual([]);
   });
 
@@ -814,18 +814,18 @@ describe("INT-01: Slack app deep webhook flows", () => {
     integrations.configureSlackAppMocks();
     const member = bdd.user({ orgRole: "org:admin" });
     const unbound = await integrations.installSlackWorkspace(null);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     await integrations.connectSlackUser(member, {
       workspaceId: unbound.teamId,
       slackUserId: uniqueSlackUserId(),
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     await integrations.postSlackEvent(unbound.teamId, {
       type: "tokens_revoked",
       tokens: { bot: [unbound.botUserId] },
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     await expect(
       integrations.requestSlackIntegrationStatus(member, [200]),
     ).resolves.toMatchObject({
@@ -1494,6 +1494,6 @@ describe("INT-03: GitHub and AgentPhone integrations", () => {
         [200],
       ),
     ).resolves.toMatchObject({ body: "OK" });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   });
 });

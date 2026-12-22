@@ -13,7 +13,7 @@ import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { chatThreadRoutes } from "../chat-threads";
 import { teamsConnectRoutes } from "../teams-connect";
 import { createBddApi } from "./helpers/api-bdd";
@@ -235,7 +235,7 @@ async function createInstalledTeamsMember(options: {
     displayName: "Teams User",
     learnSender: false,
   });
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   return { installation, actor, notices };
 }
 
@@ -298,7 +298,7 @@ async function postPersonalTeamsMessage(
   expect(connectUrl.searchParams.get("tenantId")).toBe(
     installation.teamsTenantId,
   );
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 }
 
 async function createChannelMentionThread() {
@@ -336,7 +336,7 @@ async function createChannelMentionThread() {
   });
   expect(response.status).toBe(200);
   teamsBotIngressResponseSchema.parse(await response.json());
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 
   const lifecycle = await accept(
     chatThreads.events({ headers: authFor(fixture), query: {} }),

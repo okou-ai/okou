@@ -215,15 +215,23 @@ task in PostgreSQL (`api_tasks`) and let `ApiTaskWorkflow` drive bounded retries
 Preserve ordering and check for independent work, such as notifying a running
 run of pending input. Do not detach promises or wrap `waitUntil` in a new helper.
 
-`turbo/wait-until-baseline.json` records each legacy call by file, enclosing
-function, task label and call tokens. Line numbers, whitespace and comments
-can change. When migrating a call, remove its entry in the same PR. Remove
-the file key when its last entry is gone. Never add, edit or reuse entries.
+The migration baseline in `turbo/wait-until-baseline.json` is empty. Keep it
+empty. Run `pnpm lint:wait-until "$(git rev-parse origin/main)"` from `turbo/`.
+CI checks production code without inline suppressions and rejects additions
+to the baseline.
 
-From `turbo/`, run `pnpm lint:wait-until "$(git rev-parse origin/main)"`.
-CI checks the complete API against the baseline without inline suppressions
-and allows only deletions relative to the PR or merge group base. Keep the
-ESLint ban in place when the last exemption is removed.
+Start independent reads with `requestIO().prefetch`. Use `hint` for transient
+invalidations and `telemetry` for diagnostic writes. Their caller joins all
+branches, including unused reads and failed paths, before returning. These
+operations must tolerate interruption.
+
+For required work, admit a typed, data-only input before acknowledging the
+request. Couple the receipt to the SQL mutation when losing the transition
+would prevent reconstruction. Pass a stable identity and re-read canonical
+state. Keep credentials out of task inputs. Use the invocation's `enqueue`
+for follow-ups whose source has already committed. The Workflow only receives
+the task ID. On provider ambiguity, record the failure and reconcile before
+attempting delivery again.
 
 #### Run startup I/O
 

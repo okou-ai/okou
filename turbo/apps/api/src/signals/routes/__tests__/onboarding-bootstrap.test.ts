@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { apiTestStripeCustomerId } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { mockNow, now } from "../../../lib/time";
 import { billingStatusRoutes } from "../billing-status";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
@@ -46,7 +46,7 @@ async function deliverOrganizationCreated(ws: Workspace): Promise<void> {
     data: { id: ws.orgId, created_by: ws.creatorId, created_at: ws.createdAt },
   });
   await webhooks.requestClerkWebhook("{}", {}, [200]);
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
 }
 
 function signIn(

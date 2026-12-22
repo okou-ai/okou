@@ -31,7 +31,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
@@ -172,7 +172,7 @@ function prepareRunEnvironment() {
     }
     context.mocks.ably.publish.mockResolvedValue(undefined);
     const result = await settleIncludingAbort(async () => {
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const activeRuns = trackedRuns.filter((tracked) => {
         return !tracked.completed;
       });
@@ -190,7 +190,7 @@ function prepareRunEnvironment() {
           }),
         );
       }
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     });
     mockOptionalEnv("RUNNER_DEFAULT_GROUP", previousRunnerGroup);
     if (!result.ok) {
@@ -280,7 +280,7 @@ function prepareRunEnvironment() {
         [201],
       ),
     ]);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const dispatches = runs.receivedDispatches(runnerGroup);
     const findForThread = (threadId: string) => {
       const execution = dispatches.find((envelope) => {

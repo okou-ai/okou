@@ -11,7 +11,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
 import { nowDate } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createFirewallApi, secretTemplate } from "./helpers/api-bdd-firewall";
 import { createRunsApi } from "./helpers/api-bdd-runs";
@@ -43,7 +43,7 @@ describe("CHAT-02: run-level model overrides", () => {
     onTestFinished(async () => {
       if (!settled) {
         await fixture.completeChatRunOk(runId, sandboxHeaders);
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
       }
     });
     return () => {
@@ -88,7 +88,7 @@ describe("CHAT-02: run-level model overrides", () => {
       });
       const firstExec = await fixture.runExecution(first.runId);
       await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const blockerA = await fixture.sendChatRun(actor, {
         prompt: "Blocker run A",
@@ -133,7 +133,7 @@ describe("CHAT-02: run-level model overrides", () => {
       });
       const firstExec = await fixture.runExecution(first.runId);
       await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       await fixture.chat.updateThreadModelSelection(
         actor,
@@ -207,7 +207,7 @@ describe("CHAT-02: run-level model overrides", () => {
 
       await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders);
       firstDone();
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const second = await fixture.sendChatRun(actor, {
         threadId: first.threadId,
@@ -239,7 +239,7 @@ describe("CHAT-02: run-level model overrides", () => {
 
       await fixture.completeChatRunOk(second.runId, secondExec.sandboxHeaders);
       secondDone();
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const third = await fixture.sendChatRun(actor, {
         threadId: first.threadId,
@@ -277,7 +277,7 @@ describe("CHAT-02: run-level model overrides", () => {
       expect(firstExec.execution.continueSession).toBeFalsy();
 
       await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       await fixture.chat.updateThreadModelSelection(
         actor,
@@ -299,7 +299,7 @@ describe("CHAT-02: run-level model overrides", () => {
       expect(secondExec.execution.prompt).toContain(RECOVERY_PROMPT_SNIPPET);
 
       await fixture.completeChatRunOk(second.runId, secondExec.sandboxHeaders);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const third = await fixture.sendChatRun(actor, {
         threadId: first.threadId,
@@ -382,7 +382,7 @@ describe("CHAT-02: run-level model overrides", () => {
       const firstDispatch = runsApi.dispatchedRun(first.runId);
       expect(firstExec.execution.cliAgentType).toBe("claude-code");
       await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       await runsApi.requestHeartbeatRunner(true, [200], {
         runnerId: firstDispatch.runnerId,
@@ -414,7 +414,7 @@ describe("CHAT-02: run-level model overrides", () => {
       expect(secondExec.execution.continueSession).toBeFalsy();
       expect(secondExec.execution.prompt).toContain(RECOVERY_PROMPT_SNIPPET);
       await fixture.completeChatRunOk(second.runId, secondExec.sandboxHeaders);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const reuseKey = `thread:${first.threadId}`;
       const completedAt = nowDate().toISOString();
@@ -530,7 +530,7 @@ describe("CHAT-02: run-level model overrides", () => {
       await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders, {
         lastEventSequence: 3,
       });
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       await fixture.chat.updateThreadModelSelection(
         actor,
@@ -658,7 +658,7 @@ describe("CHAT-02: run-level model overrides", () => {
       });
       const firstExec = await fixture.runExecution(first.runId);
       await fixture.completeChatRunOk(first.runId, firstExec.sandboxHeaders);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       await fixture.expectThreadCreatedModelEvent(
         actor,
         first.threadId,
@@ -683,7 +683,7 @@ describe("CHAT-02: run-level model overrides", () => {
       );
       expect(secondExec.execution.continueSession).toBeTruthy();
       await fixture.completeChatRunOk(second.runId, secondExec.sandboxHeaders);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       await fixture.authDeviceSupport.deletePersonalModelProvider(
         actor,
@@ -706,7 +706,7 @@ describe("CHAT-02: run-level model overrides", () => {
       expect(thirdExec.execution.continueSession).toBeFalsy();
       expect(thirdExec.execution.prompt).toContain(RECOVERY_PROMPT_SNIPPET);
       await fixture.completeChatRunOk(third.runId, thirdExec.sandboxHeaders);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const fourth = await fixture.sendChatRun(actor, {
         threadId: first.threadId,
@@ -718,7 +718,7 @@ describe("CHAT-02: run-level model overrides", () => {
         RECOVERY_PROMPT_SNIPPET,
       );
       await fixture.completeChatRunOk(fourth.runId, fourthExec.sandboxHeaders);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       for (const runId of [
         first.runId,
@@ -757,7 +757,7 @@ describe("CHAT-02: run-level model overrides", () => {
       if (sent.status !== 201) {
         throw new Error("Expected 201 accepted send");
       }
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
 
       const events = await fixture.chat.listThreadEvents(
         actor,

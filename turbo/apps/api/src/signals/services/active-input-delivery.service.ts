@@ -17,7 +17,7 @@ import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { logger } from "../../lib/log";
-import { requestIO } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import {
   captureTemplateUsage$,
   steeredTemplates,

@@ -9,7 +9,7 @@ import {
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockEnv } from "../../../lib/env";
 import { mockNow, now } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import {
   createConnectorBddApi,
   mockAutomaticMcpOAuthProvider,
@@ -141,7 +141,7 @@ async function start(
       { authorization: `Bearer ${execution.sandboxToken}` },
       [200],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   }
   return {
     actor,

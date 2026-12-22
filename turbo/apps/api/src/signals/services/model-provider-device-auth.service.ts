@@ -5,7 +5,12 @@ import { command } from "ccstate";
 
 import { badRequestMessage } from "../../lib/error";
 import { nowDate } from "../../lib/time";
-import { detach, Mechanism, safeSync, settle } from "../utils";
+import {
+  safeSync,
+  settle,
+  settleIncludingAbort,
+  withAsyncCleanup,
+} from "../utils";
 import {
   antigravityApprovalUrl,
   googleErrorMessage,
@@ -197,17 +202,20 @@ export const startDeviceAuth$ = command(
       await set(cancelAbortedDeviceSession$, session);
       signal.throwIfAborted();
     }
+    // Observe cancellation immediately, then join the cleanup before the
+    // device session leaves its request.
+    let cleanup: Promise<unknown> | undefined;
     const cancel = () => {
-      detach(
-        set(cancelAbortedDeviceSession$, session),
-        Mechanism.WaitUntil,
-        `cancel aborted ${sessionLabel[owner.provider]}`,
-      );
+      cleanup = settleIncludingAbort(set(cancelAbortedDeviceSession$, session));
     };
     signal.addEventListener("abort", cancel, { once: true });
-    return await set(initializeApproval$, session, selection, signal).finally(
+    return await withAsyncCleanup(
       () => {
+        return set(initializeApproval$, session, selection, signal);
+      },
+      async () => {
         signal.removeEventListener("abort", cancel);
+        await cleanup;
       },
     );
   },

@@ -30,9 +30,8 @@ import type { AnyPgColumn, PgTable } from "drizzle-orm/pg-core";
 
 import { parseRawRows } from "../../lib/db-raw-rows";
 import { nowDate } from "../../lib/time";
-import { waitUntil } from "../context/wait-until";
 import { publishThreadListChanged$ } from "../external/realtime";
-import { settle } from "../utils";
+import { joinAllInOrder, settle } from "../utils";
 import { publishCommittedChatThreadEvents$ } from "./chat-event-publication.service";
 import { chatQueueWaitNotice } from "./chat-queue-wait-notice";
 import {
@@ -438,7 +437,7 @@ export function createEnqueuedChannelChatScheduler<TWaitPayload>(
     [payload: TWaitPayload, notice: string | null, signal: AbortSignal]
   >,
 ): Command<
-  void,
+  Promise<void>,
   [
     args: ChannelChatThreadCommit & { readonly waitPayload: TWaitPayload },
     signal: AbortSignal,
@@ -490,15 +489,17 @@ export function createEnqueuedChannelChatScheduler<TWaitPayload>(
   );
 
   return command(
-    (
+    async (
       { set },
       args: ChannelChatThreadCommit & { readonly waitPayload: TWaitPayload },
       signal: AbortSignal,
-    ): void => {
-      waitUntil("run_integration_follow_up", set(runFollowUp$, args, signal));
-      waitUntil(
-        "notify_pending_input",
-        set(notifyRunningChatRunOfPendingInput$, args.chatThreadId, signal),
+    ): Promise<void> => {
+      await joinAllInOrder(
+        [
+          set(runFollowUp$, args, signal),
+          set(notifyRunningChatRunOfPendingInput$, args.chatThreadId, signal),
+        ],
+        signal,
       );
     },
   );

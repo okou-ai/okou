@@ -28,7 +28,7 @@ import {
 import { env, mockEnv, mockOptionalEnv, optionalEnv } from "../../../lib/env";
 import { clearMockNow, mockNow, now } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { settleIncludingAbort } from "../../utils";
 import { chatEventsRoutes } from "../chat-events";
 import { chatThreadRoutes } from "../chat-threads";
@@ -227,7 +227,7 @@ function prepareMcpRunEnv(actor = bdd.user({ orgRole: "org:admin" })) {
     acceptRunAblyBatchPublish();
     const result = await settleIncludingAbort(async () => {
       await Promise.allSettled([runnerGroupPromise, orgCreatedPromise]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const activeRuns = trackedRuns.filter((tracked) => {
         return !tracked.done;
       });
@@ -268,7 +268,7 @@ function prepareMcpRunEnv(actor = bdd.user({ orgRole: "org:admin" })) {
           );
         }
       }
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     });
     mockOptionalEnv("RUNNER_DEFAULT_GROUP", previousRunnerGroup);
     clearMockNow();
@@ -325,7 +325,7 @@ function prepareMcpRunEnv(actor = bdd.user({ orgRole: "org:admin" })) {
       }),
       [201],
     );
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const execution = await runsApi.nextReceivedExecution(runnerGroup);
     const tracked: TrackedMcpRun = {
       runId: execution.runId,
@@ -395,7 +395,7 @@ function prepareMcpRunEnv(actor = bdd.user({ orgRole: "org:admin" })) {
       [200],
     );
     started.tracked.done = true;
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   }
 
   return {

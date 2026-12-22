@@ -17,7 +17,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { TEST_WITH_FOUR_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE } from "../../../__tests__/test-timeouts";
 import { mockOptionalEnv } from "../../../lib/env";
 import { mockNow, nowDate } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { remoteDevicesRoutes } from "../remote-devices";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
 import { createChatFilesBddApi } from "./helpers/api-bdd-chat-files";
@@ -309,7 +309,7 @@ describe("standalone Computer Use host directory", () => {
       if (sent.status !== 201) {
         throw new Error("Expected an accepted chat send");
       }
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const dispatch = runs.receivedDispatches(runnerGroup).at(-1);
       const agentToken =
         dispatch?.executionContext.platformEnvironment.OKOU_TOKEN;
@@ -325,7 +325,7 @@ describe("standalone Computer Use host directory", () => {
           { authorization: `Bearer ${sandboxToken}` },
           [200, 400],
         );
-        await flushWaitUntilForTest();
+        await flushApiTasksForTest();
       });
 
       await api.stopComputerUseHost(boundHost.connection);

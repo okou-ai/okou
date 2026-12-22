@@ -26,7 +26,7 @@ import { env, mockOptionalEnv } from "../../../../lib/env";
 import { computeHmacSignature } from "../../../../lib/webhook-signature/hmac";
 import { server } from "../../../../mocks/server";
 import { seededSkillBundleArchive } from "../../../../test-fixtures/seeded-skill-bundle-archive";
-import { flushWaitUntilForTest } from "../../../context/wait-until";
+import { flushApiTasksForTest } from "../../../../__tests__/api-task-host";
 import { chatEventsRoutes } from "../../chat-events";
 import { chatThreadRoutes } from "../../chat-threads";
 import { mailRoutes } from "../../mail";
@@ -287,7 +287,7 @@ export async function readThreadMessagesAfterBackgroundWork(
   threadId: string,
   predicate: (messages: readonly ChatEvent[]) => boolean,
 ) {
-  await flushWaitUntilForTest();
+  await flushApiTasksForTest();
   const page = await chat.listThreadEvents(actor, threadId);
   expect(predicate(page.events)).toBeTruthy();
   return page;
@@ -430,7 +430,7 @@ export function createChatEventsFixture(context: TestContext) {
     // effects. Tests that intentionally hold publication can opt out and
     // observe their own explicit intermediate boundary.
     if (options?.awaitEnqueuedPick !== false) {
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     }
     const messages = await waitForThreadMessages(
       actor,
@@ -612,7 +612,7 @@ export function createChatEventsFixture(context: TestContext) {
       | "running"
       | "timeout",
   ): Promise<void> {
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     if (status === "running") {
       const queue = await api.readRunQueue(actor);
       expect(
@@ -732,10 +732,10 @@ export function createChatEventsFixture(context: TestContext) {
     sandboxHeaders?: { readonly authorization: string },
   ): Promise<void> {
     await api.requestCancelRun(actor, runId, [200]);
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     if (sandboxHeaders) {
       await failChatRun(runId, sandboxHeaders, "Run cancelled");
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
     }
   }
 
@@ -938,7 +938,7 @@ export function createChatEventsFixture(context: TestContext) {
       duplicate: boolean(),
     }).parse(await response.json());
     // The webhook enqueues and returns; the pick runs in the background.
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     return body;
   }
 
@@ -947,7 +947,7 @@ export function createChatEventsFixture(context: TestContext) {
     threadId: string,
   ) {
     // Automation triggers only enqueue; their picks run in the background.
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const page = await chat.listThreadEvents(actor, threadId);
     const event = [...page.events].reverse().find((item) => {
       return (
@@ -969,7 +969,7 @@ export function createChatEventsFixture(context: TestContext) {
     runId: string,
   ) {
     await waitForRunStatus(actor, runId, "completed");
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     const page = await chat.listThreadEvents(actor, threadId);
     expect(
       page.events
@@ -1101,7 +1101,7 @@ export function createChatEventsFixture(context: TestContext) {
       undefined,
     );
     await waitForRunStatus(args.actor, args.run.runId, "completed");
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
   }
 
   return {

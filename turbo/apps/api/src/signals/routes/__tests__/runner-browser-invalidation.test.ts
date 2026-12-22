@@ -12,7 +12,7 @@ import {
 } from "../../../__tests__/test-timeouts";
 import { env } from "../../../lib/env";
 import { mockNow } from "../../../lib/time";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { browserRoutes } from "../browser";
 import { runnerBrowserRoutes } from "../runner-browser";
 import { createBddApi, type ApiTestUser } from "./helpers/api-bdd";
@@ -246,7 +246,7 @@ test(
       [204],
     );
     pendingHold.release();
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
 
     expect(deleted.status).toBe(204);
     expect(invalidations()).toStrictEqual([]);

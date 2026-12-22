@@ -14,7 +14,7 @@ import { setupApp } from "../../../__tests__/test-helpers";
 import { env, mockOptionalEnv } from "../../../lib/env";
 import { now, nowDate } from "../../../lib/time";
 import { server } from "../../../mocks/server";
-import { flushWaitUntilForTest } from "../../context/wait-until";
+import { flushApiTasksForTest } from "../../../__tests__/api-task-host";
 import { billingUsagePackCreditsRoutes } from "../billing-usage-pack-credits";
 import { orgInviteRoutes } from "../org-invite";
 import type { ApiTestUser } from "./helpers/api-bdd";
@@ -197,7 +197,7 @@ describe("get-started invitations", () => {
       subscriptionId: generatedStripeSubscriptionId(),
       currentPeriodEnd: new Date(now() + 30 * 86_400_000),
     });
-    await flushWaitUntilForTest();
+    await flushApiTasksForTest();
     await useClerkTransport();
     const email = `invitee_${randomUUID()}@example.test`;
     const pending = serveInvitation(inviter, email);
@@ -233,7 +233,7 @@ describe("get-started invitations", () => {
     })(billingUsagePackCreditsContract);
     async function deliver(signedHeaders: typeof headers, status: 200 | 401) {
       await webhooks.requestClerkWebhook(body, signedHeaders, [status]);
-      await flushWaitUntilForTest();
+      await flushApiTasksForTest();
       const balance = await accept(
         credits.get({ headers: api.authenticate(inviter) }),
         [200],

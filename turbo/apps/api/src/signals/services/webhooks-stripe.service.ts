@@ -79,7 +79,7 @@ import { logger } from "../../lib/log";
 import { nowDate } from "../../lib/time";
 import { uuid } from "zod";
 import { clerk$ } from "../external/clerk";
-import { waitUntil } from "../context/wait-until";
+import { requestIO } from "../context/request-io";
 import { db$, writeDb$ } from "../external/db";
 import {
   getStripeClient,
@@ -125,7 +125,7 @@ import {
 } from "./billing-payment-method.service";
 import { restoreSubscription$ } from "./billing-restore.service";
 import { publishBillingChangedForOrg$ } from "./billing-realtime.service";
-import { pickOrgQueuedChatThreads$ } from "./pick-chat-run.service";
+
 import {
   CONCURRENCY_SUBSCRIPTION_PURPOSE,
   concurrencySubscriptionPeriodEnd,
@@ -3651,14 +3651,7 @@ export const reconcilePaidStripeCheckoutSession$ = command(
     }
     await set(publishBillingChanges$, orgIds, signal);
     if (result.drainOrgId) {
-      waitUntil(
-        "pick_queued_threads",
-        set(
-          pickOrgQueuedChatThreads$,
-          { orgId: result.drainOrgId },
-          new AbortController().signal,
-        ),
-      );
+      requestIO().enqueue({ kind: "pick-org", orgId: result.drainOrgId });
     }
     return [...orgIds];
   },
@@ -3678,10 +3671,7 @@ export const reconcilePaidStripeInvoice$ = command(
     }
 
     await set(publishBillingChanges$, new Set([orgId]), signal);
-    waitUntil(
-      "pick_queued_threads",
-      set(pickOrgQueuedChatThreads$, { orgId }, new AbortController().signal),
-    );
+    requestIO().enqueue({ kind: "pick-org", orgId });
     return orgId;
   },
 );
@@ -3808,11 +3798,7 @@ export const handleStripeWebhookEvent$ = command(
     await set(publishBillingChanges$, billingChangedOrgIds, signal);
 
     if (drainOrgId) {
-      const queueSignal = new AbortController().signal;
-      waitUntil(
-        "pick_queued_threads",
-        set(pickOrgQueuedChatThreads$, { orgId: drainOrgId }, queueSignal),
-      );
+      requestIO().enqueue({ kind: "pick-org", orgId: drainOrgId });
     }
   },
 );
