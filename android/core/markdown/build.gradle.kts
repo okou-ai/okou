@@ -24,6 +24,7 @@ dependencies {
     implementation(libs.commonmarkStrikethrough)
     implementation(libs.commonmarkTaskListItems)
     implementation(libs.core.ktx)
+    implementation(libs.htmlunitCssParser)
     implementation(libs.jsoup)
     implementation(libs.webkit)
     implementation(libs.mermaid.compose)

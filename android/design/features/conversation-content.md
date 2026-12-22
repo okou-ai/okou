@@ -184,16 +184,26 @@ syntax-highlighted across common languages at `>= 4.5:1` contrast).
   are disallowed (only embedded and authorized inline images render). Fall back
   immediately to ordinary code cards for regular `html` blocks, unclosed
   fences, disabled previews, or unavailable/failed rendering.
-- **Preview text:** Copy reply and Find messages use the preview's readable
-  body text in place, even for cards outside the viewport. Omit markup,
-  attributes, style rules, scripts and explicitly hidden elements. Skip
-  document titles, input suggestions, unopened popovers and closed dialogs.
-  Keep SVG labels separate and omit chart metadata. Closed details contribute
-  only their summary. Streaming placeholders and image-only previews contribute
-  no text. Omit a quote or list marker if the block contains only textless
-  previews. Keep the numbering of later items in the copied reply.
-  Regular HTML examples, disabled previews and interrupted fences keep their
-  code. Copy code always returns the original source when a code card is shown.
+- **Preview text:** Copy reply and Find messages use the same default body
+  text in reading order, even before a preview has been on screen. Omit
+  markup, attributes, scripts, style rules and hidden content. Skip titles,
+  input suggestions, unopened popovers and closed dialogs. Keep SVG labels
+  separate and omit chart metadata. Closed details contribute only their
+  summary.
+  - Apply common `display` and `visibility` values from inline styles and
+    unconditional style rules with type, class, ID, child and descendant
+    selectors. Respect `!important`, specificity, declaration order and
+    inherited visibility. Separate block, flex and grid items while keeping
+    parts of a single inline label together.
+  - Ignore media queries, imported styles, unsupported selectors and
+    generated content. A label that switches at a breakpoint keeps its
+    default wording for both actions, regardless of screen width.
+  - Streaming placeholders and image-only previews contribute no text.
+    Omit empty quote and list markers while keeping later item numbers.
+    Regular HTML examples, disabled previews, interrupted fences and
+    documents rejected by static filtering keep their code. Image loading
+    or WebView failures leave the default text unchanged for both actions.
+    Copy code always returns the original source when a code card is shown.
 - **Mermaid diagrams:** Keep copyable source until the fence closes and local
   rendering succeeds (supporting flowcharts, sequence, state, class, ER, XY,
   pie, Gantt, mindmap, and timeline diagrams with theme-aware `>= 3:1` lines
@@ -229,4 +239,6 @@ syntax-highlighted across common languages at `>= 4.5:1` contrast).
 - Verify 12-line code truncation, Full Code expand/collapse and Back focus,
   Mermaid rendering/PNG export/error fallback, and `html-preview` lazy loading
   with immediate code fallback when disabled. Verify Copy reply preserves
-  surrounding prose and Find targets the preview without matching CSS names.
+  surrounding prose and Find targets the preview without matching CSS names
+  or hidden labels. Check that default labels stay searchable after resizing
+  and that adjacent flex or grid items copy as separate words.

@@ -160,8 +160,9 @@ class ConversationFindTest {
             )
         val html =
             """
-            <style>.report-accent { color: blue }</style>
+            <style>.report-accent { color: blue } .old { display: none }</style>
             <p class="report-accent">Sales &amp; <b>Tax</b></p>
+            <span class="old">Archived</span>
             <div style="color: red; display: none !important">Draft</div>
             <span hidden>Internal</span><script>notify()</script><button>Submit</button>
             """
@@ -188,6 +189,7 @@ class ConversationFindTest {
         assertEquals("Sales & Tax", hit.text)
         assertEquals(1, hit.passage?.index)
         assertEquals(listOf(code.id), find("report-accent").map { it.id })
+        assertEquals(listOf(code.id), find("Archived").map { it.id })
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)

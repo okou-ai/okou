@@ -64,35 +64,24 @@ class MarkdownCopyHooks(
     val formatTarget: (source: String, outer: String?) -> String? = { _, _ -> null },
 )
 
-private class MarkdownCopyTracker(
-    val hooks: MarkdownCopyHooks,
-    htmlPreview: Boolean,
-    private val streaming: Boolean,
-) {
+private class MarkdownCopyTracker(val hooks: MarkdownCopyHooks, val htmlPreview: Boolean) {
     var lastContentEnd: Int = 0
-    private val previews = if (htmlPreview) mutableMapOf<Node, String?>() else null
+    val markers = mutableListOf<Pair<Int, String>>()
 
-    // Look ahead before writing a quote or list marker, without parsing its HTML twice.
-    // Null keeps normal Markdown handling. An empty string omits a textless preview.
-    fun previewText(node: Node): String? {
-        if (previews == null) return null
-        if (node in previews) return previews[node]
-        val text =
-            when (node) {
-                is FencedCodeBlock -> {
-                    if (!node.isHtmlPreview(streaming)) return null
-                    if (node.closingFenceLength == null) "" else htmlPreviewText(node.literal)
-                }
-                is BlockQuote,
-                is ListBlock,
-                is ListItem -> {
-                    if (node.firstChild != null && node.children().all { previewText(it) == "" }) ""
-                    else null
-                }
-                else -> return null
+    fun finish(text: String): String {
+        // Remove block spacing while retaining explicit line breaks and empty table cells.
+        val end = maxOf(text.indexOfLast { it != '\n' } + 1, lastContentEnd)
+        if (markers.isEmpty()) return text.substring(0, end)
+        return buildString {
+            var offset = 0
+            for ((start, marker) in markers) {
+                if (start >= end) break
+                append(text, offset, start)
+                append(marker)
+                offset = start
             }
-        previews[node] = text
-        return text
+            append(text, offset, end)
+        }
     }
 }
 
@@ -1000,7 +989,7 @@ fun Node.markdownForCopy(
     streaming: Boolean = false,
     htmlPreview: Boolean = false,
 ): String {
-    val tracker = MarkdownCopyTracker(copyHooks, htmlPreview, streaming)
+    val tracker = MarkdownCopyTracker(copyHooks, htmlPreview)
     val text =
         renderMarkdownNode(
                 this,
@@ -1010,9 +999,7 @@ fun Node.markdownForCopy(
                 timeFormat = timeFormat,
             )
             .text
-    // Remove block spacing while retaining explicit line breaks and empty table cells.
-    val end = maxOf(text.indexOfLast { it != '\n' } + 1, tracker.lastContentEnd)
-    return text.substring(0, end)
+    return tracker.finish(text)
 }
 
 private val templateVariablePattern = Regex("\\{\\{([^{}\\r\\n]+)\\}\\}")
@@ -1260,8 +1247,11 @@ private fun renderMarkdownNode(
             }
 
             override fun visit(node: FencedCodeBlock) {
-                copyTracker?.previewText(node)?.let {
-                    return copyCardText(it)
+                if (copyTracker?.htmlPreview == true && node.isHtmlPreview(requireUrlTerminator)) {
+                    if (node.closingFenceLength == null) return
+                    htmlPreviewText(node.literal)?.let {
+                        return copyCardText(it)
+                    }
                 }
                 val optionsFence = parseHooks?.optionsFence
                 if (copyTracker == null || optionsFence == null || !node.isOptionsFence()) {
@@ -1536,11 +1526,18 @@ private fun renderMarkdownNode(
                 }
             }
 
-            override fun visit(node: BlockQuote) {
-                if (copyTracker?.previewText(node) == "") return
-                append("│ ")
+            // Reserve outer markers first. Only keep them if the children produced text.
+            private fun visitContainer(node: Node, marker: String) {
+                val start = length
+                if (copyTracker == null) append(marker)
+                else copyTracker.markers.add(start to marker)
                 visitChildren(node)
+                if (copyTracker != null && length == start) {
+                    copyTracker.markers.removeAt(copyTracker.markers.lastIndex)
+                }
             }
+
+            override fun visit(node: BlockQuote) = visitContainer(node, "│ ")
 
             override fun visit(node: ThematicBreak) {
                 append("────────\n")
@@ -1553,15 +1550,13 @@ private fun renderMarkdownNode(
                         listNumbers[parent] = current + 1
                         current
                     }
-                if (copyTracker?.previewText(node) == "") return
                 val taskChecked = node.taskListCheckedState()
-                if (number != null) append("$number. ")
-                if (taskChecked != null) {
-                    append(if (taskChecked) "[x] " else "[ ] ")
-                } else if (number == null) {
-                    append("• ")
+                val marker = buildString {
+                    if (number != null) append("$number. ")
+                    if (taskChecked != null) append(if (taskChecked) "[x] " else "[ ] ")
+                    else if (number == null) append("• ")
                 }
-                visitChildren(node)
+                visitContainer(node, marker)
             }
         },
     )

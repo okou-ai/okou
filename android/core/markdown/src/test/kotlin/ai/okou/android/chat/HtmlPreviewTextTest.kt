@@ -59,14 +59,125 @@ class HtmlPreviewTextTest {
     }
 
     @Test
+    fun onlyContainersWithContentContributeMarkersAndNumbersKeepTheirPositions() {
+        assertEquals("After", copy(">\n\nAfter"))
+        assertEquals("2. Sales", copy("1.\n2. Sales"))
+        assertEquals("│ [x] Done", copy("> -\n> - [x] Done"))
+        assertEquals("│ 3. [ ] Sales\n4. Tax", copy("> 3. [ ] Sales\n> 4. Tax"))
+    }
+
+    @Test
+    fun deferredQuoteMarkersPreserveTableCellsAndExplicitBreaks() {
+        val hidden = "> ~~~html-preview\n> <p style='display:none'>Draft</p>\n> ~~~\n>\n"
+        assertEquals(
+            "│ Name\tValue\nSales\t",
+            copy(hidden + "> | Name | Value |\n> |--|--|\n> | Sales | |"),
+        )
+        assertEquals("│ Sales\n", copy(hidden + "> Sales<br>"))
+    }
+
+    @Test
+    fun stylesheetHidingUsesTheMatchingSelectorsPriorityAndSourceOrder() {
+        val html =
+            """
+            <style>
+              #net, .metric { display: block }
+              .report > .metric { display: none }
+              .draft { visibility: hidden !important }
+            </style>
+            <style>.metric { display: none }</style>
+            <div class="report">
+              <div class="metric" id="net">Sales</div>
+              <div class="metric">Internal</div>
+              <div class="draft" style="visibility:visible">Draft</div>
+            </div>
+            <p class="metric">Previous</p>
+            """
+                .trimIndent()
+        assertPreviewCopyAndFind("Sales", html)
+    }
+
+    @Test
+    fun inlineHidingCanBeOverriddenInDeclarationOrderUnlessImportant() {
+        assertPreviewCopyAndFind(
+            "Sales Final",
+            """<p>Sales</p><p style="display:none;display:block">Final</p>
+                <p style="display:none!important;display:block">Draft</p>
+                <p style="display:none;display:invalid">Old</p>""",
+        )
+    }
+
+    @Test
+    fun malformedOrConditionalRulesDoNotTurnAPreviewBackIntoCode() {
+        assertPreviewCopyAndFind(
+            "Sales",
+            """
+            <style>
+              @import "https://example.invalid/theme.css";
+              .value:hover { display:none }
+              main > .report .draft { color: ; display:none }
+            </style>
+            <div class="report"><span class="value">Sales</span><span class="draft">Old</span></div>
+            """
+                .trimIndent(),
+        )
+    }
+
+    @Test
+    fun offscreenTextUsesUnconditionalStylesAtEveryWidth() {
+        assertPreviewCopyAndFind(
+            "Q4",
+            """
+            <style>
+              .wide { display: none }
+              @media (min-width:480px) { .wide { display:block } .compact { display:none } }
+            </style>
+            <style media="print">.compact { display:none }</style>
+            <p class="compact">Q4</p><p class="wide">Fourth quarter</p>
+            """
+                .trimIndent(),
+        )
+    }
+
+    @Test
+    fun displayNoneSuppressesTheSubtreeButChildrenCanRestoreVisibility() {
+        assertPreviewCopyAndFind(
+            "Sales",
+            """
+            <div style="display:none"><span style="display:block">Internal</span></div>
+            <div style="visibility:hidden">Draft <span>Old</span>
+              <b style="visibility:visible">Sales</b>
+            </div>
+            """
+                .trimIndent(),
+        )
+    }
+
+    @Test
+    fun flexGridAndBlockBoundariesSeparateLabelsWithoutBreakingInlineWords() {
+        assertPreviewCopyAndFind(
+            "Sales 42 Tax 3 Net 39",
+            """
+            <style>.metric { display:flex } .value { display:block }</style>
+            <div class="metric"><span>Sa<b>les</b></span><span>42</span></div>
+            <div style="display:grid"><span>Tax</span><span>3</span></div>
+            <span>Net</span><span class="value">39</span>
+            """
+                .trimIndent(),
+        )
+    }
+
+    @Test
     fun chartLabelsStaySeparateAndExcludeHiddenSvgContent() {
         val html =
             """
             <svg width="320" height="48">
+              <style>.unused { display:none }</style>
               <metadata>chart-metadata</metadata>
+              <text class="unused">Previous</text>
               <defs><text>Template</text></defs>
               <g display="none"><text>Draft</text></g>
-              <text visibility="hidden">Unpublished</text>
+              <text visibility="HIDDEN">Unpublished</text>
               <text y="20">Sales</text><text x="200" y="20"><tspan>T</tspan><tspan>ax</tspan></text>
             </svg>
             """
