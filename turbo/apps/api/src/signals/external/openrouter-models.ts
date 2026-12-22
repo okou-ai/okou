@@ -7,7 +7,7 @@ export type AuxiliaryModel =
   typeof OPENROUTER_TEXT_MODEL | typeof OPENROUTER_FOLLOWUP_MODEL;
 
 export function openRouterChat(key: string, body: string, signal: AbortSignal) {
-  return fetch("https://openrouter.ai/api/v1/chat/completions", {
+  const request = new Request("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${key}`,
@@ -16,6 +16,11 @@ export function openRouterChat(key: string, body: string, signal: AbortSignal) {
     body,
     signal,
   });
+  // Strip visitor location before handoff. The receiving edge can add its own headers.
+  request.headers.delete("cf-region");
+  request.headers.delete("cf-region-code");
+  request.headers.delete("cf-ipcountry");
+  return fetch(request);
 }
 
 export function mediaPart({
