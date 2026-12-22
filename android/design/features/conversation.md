@@ -282,6 +282,14 @@ to the composer (or selects an existing identical line), focuses the editor,
 and waits for explicit Send. Remove the completion footer as soon as the next
 send, queued trigger, or turn starts.
 
+Keep the finish row but omit the suggested reply when the latest completed
+turn contains an [Options card](conversation-cards.md#options-preview-and-confirmation),
+including one in a collapsed earlier message. A fixed suggestion could name
+the wrong choice after the reader switches previews. Do not request or show
+one, even from cache or a late response. The card's own actions still use
+the selected choice. Examples and links that stay ordinary text or code do
+not suppress suggestions. The next eligible turn can offer one again.
+
 ## Inline text actions
 
 Shared compact text-action style for turn summary expansion, navigable trigger
@@ -549,6 +557,8 @@ state when no rules deliver here.
   access-loss history clearing.
 - Verify that a late-confirmed follow-up appears once above the final reply
   with the completion mark below it, both on refresh and after reopening.
+- Switch Options previews and reopen the chat. Verify the completion mark
+  stays visible without a suggestion, then check a plain reply can offer one.
 - Verify turn timelines, completion mark & cached follow-ups, failure recovery
   cards (including Codex idempotent reset and Google AI renewal display),
   compact `32dp` reply action bar, selection `Quote`/`Fork`, Find date grouping,
