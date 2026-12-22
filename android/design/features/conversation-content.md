@@ -186,10 +186,12 @@ syntax-highlighted across common languages at `>= 4.5:1` contrast).
   fences, disabled previews, or unavailable/failed rendering.
 - **Preview text:** Copy reply and Find messages use the preview's readable
   body text in place, even for cards outside the viewport. Omit markup,
-  attributes, style rules, scripts and explicitly hidden elements. A streaming
-  placeholder and an image-only preview contribute no text. Regular HTML examples,
-  disabled previews and interrupted fences keep their code. Copy code always
-  returns the original source when a code card is shown.
+  attributes, style rules, scripts and explicitly hidden elements. Keep SVG
+  labels separate and omit chart metadata. Closed details contribute only
+  their summary. Closed dialogs, streaming placeholders and image-only previews
+  contribute no text. Regular HTML examples, disabled previews and interrupted
+  fences keep their code. Copy code always returns the original source when
+  a code card is shown.
 - **Mermaid diagrams:** Keep copyable source until the fence closes and local
   rendering succeeds (supporting flowcharts, sequence, state, class, ER, XY,
   pie, Gantt, mindmap, and timeline diagrams with theme-aware `>= 3:1` lines

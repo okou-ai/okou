@@ -25,7 +25,18 @@ private val hiddenStyle =
 internal fun htmlPreviewText(source: String): String? {
     val body = parseStaticChatHtml(source).body()
     if (body.childrenSize() == 0 && body.html().isBlank()) return null
-    body.select("style, [hidden], svg title, svg desc, svg defs").remove()
+    body.select("style, [hidden], dialog:not([open])").remove()
     body.getElementsByAttributeValueMatching("style", hiddenStyle).remove()
+    // Separate chart labels without splitting a label across its styled spans.
+    for (svg in body.select("svg")) {
+        svg.select("title, desc, defs, symbol, [display=none], [visibility=hidden]").remove()
+        svg.text(svg.select("text").eachText().joinToString(" "))
+    }
+    // Static cards cannot be expanded by tapping them.
+    for (details in body.select("details")) {
+        val summary = details.selectFirst("> summary")
+        if (details.hasAttr("open")) summary?.appendText(" ")
+        else details.text(summary?.text().orEmpty())
+    }
     return body.text()
 }

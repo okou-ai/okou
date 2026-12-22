@@ -40,6 +40,43 @@ class HtmlPreviewTextTest {
     }
 
     @Test
+    fun chartLabelsStaySeparateAndExcludeHiddenSvgContent() {
+        val html =
+            """
+            <svg width="320" height="48">
+              <metadata>chart-metadata</metadata>
+              <defs><text>Template</text></defs>
+              <g display="none"><text>Draft</text></g>
+              <text visibility="hidden">Unpublished</text>
+              <text y="20">Sales</text><text x="200" y="20"><tspan>T</tspan><tspan>ax</tspan></text>
+            </svg>
+            """
+                .trimIndent()
+        assertPreviewCopyAndFind("Sales Tax", html)
+    }
+
+    @Test
+    fun staticPreviewKeepsSummariesAndOnlyShowsOpenContent() {
+        val html =
+            """
+            <details><summary>Totals</summary>Folded</details>
+            <dialog>Pending</dialog>
+            <details open><summary>Label</summary>Available</details>
+            """
+                .trimIndent()
+        assertPreviewCopyAndFind("Totals Label Available", html)
+    }
+
+    private fun assertPreviewCopyAndFind(expected: String, html: String) {
+        val markdown = "```html-preview\n$html\n```"
+        assertEquals(expected, copy(markdown))
+        assertEquals(
+            listOf(MarkdownFindPassage(0, expected)),
+            markdownBlocks(markdown, htmlPreview = true).markdownFindPassages(),
+        )
+    }
+
+    @Test
     fun previewBesideAnInlineImageKeepsBothFindTargetsAndOriginalCode() {
         val source = "<p>Revenue</p>\r\n"
         val markdown =
