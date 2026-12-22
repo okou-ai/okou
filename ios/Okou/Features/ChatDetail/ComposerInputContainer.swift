@@ -58,6 +58,7 @@ final class ComposerFollowupHint: UIButton {
   private let suggestion = UILabel()
   private let useLabel = UILabel()
   private let useFill = UIView()
+  private let usePressed = UIView()
 
   init() {
     super.init(frame: .zero)
@@ -68,6 +69,13 @@ final class ComposerFollowupHint: UIButton {
     useFill.layer.cornerRadius = OkouRadius.small
     useFill.layer.cornerCurve = .continuous
     useFill.layer.borderWidth = OkouSpace.hairline
+    // The chip colours (`OkouChip`); pressed lays `state-pressed` over the fill.
+    useFill.backgroundColor = UIColor(OkouColor.gray50)
+    usePressed.backgroundColor = UIColor(OkouColor.statePressed)
+    usePressed.layer.cornerRadius = OkouRadius.small
+    usePressed.layer.cornerCurve = .continuous
+    usePressed.isHidden = true
+    useFill.addSubview(usePressed)
     for view in [suggestion, useFill, useLabel] {
       view.isUserInteractionEnabled = false
       addSubview(view)
@@ -87,7 +95,7 @@ final class ComposerFollowupHint: UIButton {
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
   override var isHighlighted: Bool {
-    didSet { refreshFill() }
+    didSet { usePressed.isHidden = !isHighlighted }
   }
 
   func configure(_ followup: String?, lineLimit: Int) {
@@ -118,6 +126,7 @@ final class ComposerFollowupHint: UIButton {
     let frames = layout(width: bounds.width)
     suggestion.frame = frames.suggestion
     useFill.frame = frames.use
+    usePressed.frame = useFill.bounds
     useLabel.frame = frames.useLabel
   }
 
@@ -156,12 +165,6 @@ final class ComposerFollowupHint: UIButton {
     useLabel.font = metrics.scaledFont(for: useFont, compatibleWith: traitCollection)
     let border = UIColor(OkouColor.gray400).resolvedColor(with: traitCollection)
     useFill.layer.borderColor = border.cgColor
-    refreshFill()
     setNeedsLayout()
-  }
-
-  private func refreshFill() {
-    // The chip colours (`OkouChip`); pressed takes the next step of the gray ramp.
-    useFill.backgroundColor = UIColor(isHighlighted ? OkouColor.gray200 : OkouColor.gray50)
   }
 }
