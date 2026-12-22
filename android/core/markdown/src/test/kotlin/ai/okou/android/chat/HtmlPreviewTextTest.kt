@@ -1,0 +1,62 @@
+package ai.okou.android.chat
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class HtmlPreviewTextTest {
+    private fun copy(markdown: String, streaming: Boolean = false) =
+        parseHistoryMarkdownDocument(markdown)
+            .markdownForCopy(MarkdownCopyHooks("Image"), streaming = streaming, htmlPreview = true)
+
+    @Test
+    fun openFenceContributesNothingUntilItClosesOrTheStreamStops() {
+        val html = "<p>Quarterly sales</p>"
+        val opening = "Before\n```html-preview\n$html"
+        fun find(source: String, streaming: Boolean) =
+            markdownBlocks(source, htmlPreview = true, requireUrlTerminator = streaming)
+                .markdownFindPassages()
+                .last()
+                .text
+
+        assertEquals("Before", copy(opening, streaming = true))
+        assertEquals("", find(opening, streaming = true))
+        val complete = "$opening\n```"
+        assertEquals("Before\n\nQuarterly sales", copy(complete, streaming = true))
+        assertEquals("Quarterly sales", find(complete, streaming = true))
+        assertEquals("Before\n\n$html", copy(opening))
+        assertEquals(html, find(opening, streaming = false))
+    }
+
+    @Test
+    fun imageOnlyPreviewOmitsMarkupButRejectedDocumentKeepsCode() {
+        val image = "<img src=\"data:image/png;base64,dGVzdA==\">"
+        val rejected = "<script>notify()</script>"
+        val markdown = "```html-preview\n$image\n```\n\n```html-preview\n$rejected\n```"
+        val blocks = markdownBlocks(markdown, showCode = true, htmlPreview = true)
+
+        assertEquals(rejected, copy(markdown))
+        assertEquals(listOf("", rejected), blocks.markdownFindPassages().map { it.text.trimEnd() })
+        assertEquals("$image\n", blocks.codeAt("0")?.source?.text)
+    }
+
+    @Test
+    fun previewBesideAnInlineImageKeepsBothFindTargetsAndOriginalCode() {
+        val source = "<p>Revenue</p>\r\n"
+        val markdown =
+            "> ![Chart](/artifacts/chart.png)\r\n>\r\n> ~~~html-preview\r\n> ${source}> ~~~"
+        val blocks =
+            markdownBlocks(
+                markdown,
+                inlineImages = true,
+                showCode = true,
+                htmlPreview = true,
+                parseHooks = MarkdownParseHooks(resolveInlineImage = { it }),
+            )
+
+        assertEquals(
+            listOf(MarkdownFindPassage(0, "Chart", "0/0/0"), MarkdownFindPassage(0, "Revenue")),
+            blocks.markdownFindPassages(),
+        )
+        assertEquals(source, conversationMarkdownCode(markdown, "0/1")?.text)
+    }
+}

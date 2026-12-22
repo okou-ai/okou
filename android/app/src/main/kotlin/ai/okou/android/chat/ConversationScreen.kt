@@ -1145,6 +1145,7 @@ internal fun ConversationRoute(
                     { actions, topGap ->
                         ConversationReplyActions(
                             actions = actions,
+                            htmlPreviewEnabled = htmlPreviewEnabled,
                             optionsText = {
                                 actionCards?.optionsActions.textFor(threadId, chatFormsEnabled)
                             },

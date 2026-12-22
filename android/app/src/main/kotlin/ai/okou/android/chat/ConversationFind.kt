@@ -136,6 +136,7 @@ internal class ConversationFindVisit(
     private var resultImageNames: Map<String, String>? = null
     private var resultTimeFormat: MarkdownTimeFormat? = null
     private var resultOptions: OptionsText? = null
+    private var resultHtmlPreviewEnabled = false
     private val queryInput = CommittedSearchInput(initialQuery, initialSelection)
 
     val needsSnapshot: Boolean
@@ -214,11 +215,12 @@ internal class ConversationFindVisit(
         dispatcher: CoroutineDispatcher =
             if (cacheDirectory == null) Dispatchers.Default else Dispatchers.IO,
         timeFormats: Flow<MarkdownTimeFormat?> = flowOf(null),
+        htmlPreviewEnabled: Boolean = false,
         readOptions: () -> OptionsText? = { null },
     ) {
         val textCache = ConversationFindTextCache(cacheDirectory)
         try {
-            collectResults(dispatcher, textCache, timeFormats, readOptions)
+            collectResults(dispatcher, textCache, timeFormats, htmlPreviewEnabled, readOptions)
         } finally {
             withContext(NonCancellable + dispatcher) { textCache.close() }
         }
@@ -228,9 +230,11 @@ internal class ConversationFindVisit(
         dispatcher: CoroutineDispatcher,
         textCache: ConversationFindTextCache,
         timeFormats: Flow<MarkdownTimeFormat?>,
+        htmlPreviewEnabled: Boolean,
         readOptions: () -> OptionsText?,
     ) {
         val loaded = snapshotFlow { snapshot }.filterNotNull().first()
+        val actionContext = loaded.actionContext?.copy(htmlPreviewEnabled = htmlPreviewEnabled)
         // A restored visit needs the transcript receipts before picking the visible previews.
         val optionsText = readOptions()
         combine(
@@ -243,6 +247,7 @@ internal class ConversationFindVisit(
                 if (request !== query) return@collectLatest
                 if (
                     resultOptions != optionsText ||
+                        resultHtmlPreviewEnabled != htmlPreviewEnabled ||
                         resultTimeFormat != timeFormat ||
                         resultImageNames.orEmpty().any { (source, name) -> names[source] != name }
                 ) {
@@ -260,7 +265,7 @@ internal class ConversationFindVisit(
                             names,
                             request.keyword,
                             textCache,
-                            loaded.actionContext,
+                            actionContext,
                             timeFormat,
                             optionsText,
                         )
@@ -276,6 +281,7 @@ internal class ConversationFindVisit(
                     resultImageNames = names
                     resultTimeFormat = timeFormat
                     resultOptions = optionsText
+                    resultHtmlPreviewEnabled = htmlPreviewEnabled
                     results = matches
                 }
             }
@@ -697,6 +703,7 @@ internal fun ConversationFind(
     visit: ConversationFindVisit,
     history: ConversationUiState? = null,
     chatFormsEnabled: Boolean = false,
+    htmlPreviewEnabled: Boolean = false,
     onClose: () -> Unit,
 ) {
     val cacheDirectory = LocalContext.current.cacheDir
@@ -706,10 +713,11 @@ internal fun ConversationFind(
     val resultFocus = remember { FocusRequester() }
     val timeFormat by rememberUpdatedState(rememberMarkdownTimeFormat())
     val options = LocalConversationActionCards.current?.optionsActions
-    LaunchedWhileInteractive(visit, cacheDirectory, chatFormsEnabled, options) {
+    LaunchedWhileInteractive(visit, cacheDirectory, chatFormsEnabled, htmlPreviewEnabled, options) {
         visit.search(
             cacheDirectory,
             timeFormats = snapshotFlow { timeFormat },
+            htmlPreviewEnabled = htmlPreviewEnabled,
             readOptions = { options.textFor(visit.threadId, chatFormsEnabled) },
         )
     }

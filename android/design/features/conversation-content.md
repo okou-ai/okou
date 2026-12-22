@@ -184,6 +184,12 @@ syntax-highlighted across common languages at `>= 4.5:1` contrast).
   are disallowed (only embedded and authorized inline images render). Fall back
   immediately to ordinary code cards for regular `html` blocks, unclosed
   fences, disabled previews, or unavailable/failed rendering.
+- **Preview text:** Copy reply and Find messages use the preview's readable
+  body text in place, even for cards outside the viewport. Omit markup,
+  attributes, style rules, scripts and explicitly hidden elements. A streaming
+  placeholder and an image-only preview contribute no text. Regular HTML examples,
+  disabled previews and interrupted fences keep their code. Copy code always
+  returns the original source when a code card is shown.
 - **Mermaid diagrams:** Keep copyable source until the fence closes and local
   rendering succeeds (supporting flowcharts, sequence, state, class, ER, XY,
   pie, Gantt, mindmap, and timeline diagrams with theme-aware `>= 3:1` lines
@@ -218,4 +224,5 @@ syntax-highlighted across common languages at `>= 4.5:1` contrast).
   loading/unavailable states, and instant Play launch into the video viewer.
 - Verify 12-line code truncation, Full Code expand/collapse and Back focus,
   Mermaid rendering/PNG export/error fallback, and `html-preview` lazy loading
-  with immediate code fallback when disabled.
+  with immediate code fallback when disabled. Verify Copy reply preserves
+  surrounding prose and Find targets the preview without matching CSS names.

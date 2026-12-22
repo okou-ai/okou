@@ -793,6 +793,7 @@ internal fun WorkspaceConversationSubpageHost(
             Box(Modifier.fillMaxSize().imePadding()) {
                 ConversationFind(
                     visit,
+                    htmlPreviewEnabled = models.htmlPreviewEnabled,
                     chatFormsEnabled = models.chatFormsEnabled,
                     history =
                         retainLivePageContent(
