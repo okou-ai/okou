@@ -718,7 +718,11 @@ test("publishes only the choices in the Android Options share preview", async ()
     JSON.stringify({
       title: "Plan",
       options: [
-        { id: "one", label: "Brief", preview: "First **preview**" },
+        {
+          id: "one",
+          label: "Brief",
+          preview: "First **preview**\nwraps  \nhere\n\n- Review\n  - draft",
+        },
         {
           id: "two",
           label: "Long",
@@ -771,7 +775,7 @@ test("publishes only the choices in the Android Options share preview", async ()
       "assistant: " + [...lines, "Example"].join("\n"),
     );
   }
-  const first = "Plan\nBrief\nFirst preview";
+  const first = "Plan\nBrief\nFirst preview wraps\nhere\n\nReview draft";
   const second = "Plan\nLong\nHidden detail for name Chart Report {{code}}";
   const both = await accept(create(["one", "two"]), [201]);
   await checkSnapshot(both.body.id, ["Choose", first, "Then", second]);

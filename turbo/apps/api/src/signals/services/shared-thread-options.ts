@@ -26,17 +26,22 @@ function visibleText(token: Token): string {
       .join(" ");
   }
   if ("tokens" in token && token.tokens) {
-    return token.tokens
-      .map(visibleText)
-      .join(token.type === "blockquote" ? " " : "");
+    const parts = token.tokens.map(visibleText);
+    // List items and quotes contain blocks. Inline formatting can split a word.
+    return token.type === "list_item" || token.type === "blockquote"
+      ? parts.filter(Boolean).join(" ")
+      : parts.join("");
   }
   const text =
     "text" in token && typeof token.text === "string" ? token.text : "";
   if (token.type !== "text" && token.type !== "html") {
     return text;
   }
-  // Android styles template names in prose but keeps code literal.
-  const literal = token.type === "text" ? decodeHTMLStrict(text) : text;
+  // Only soft breaks remain in prose. Hard breaks and code have their own tokens.
+  const literal =
+    token.type === "text"
+      ? decodeHTMLStrict(text.replaceAll(/ ?\n[ \t]*/gu, " "))
+      : text;
   return literal.replaceAll(/\{\{([^{}\r\n]+)\}\}/gu, (match, name: string) => {
     return name.trim().length > 0 ? name : match;
   });

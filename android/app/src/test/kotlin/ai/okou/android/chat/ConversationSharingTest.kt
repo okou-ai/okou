@@ -25,7 +25,12 @@ import org.junit.Test
 class ConversationSharingTest {
     @Test
     fun createKeepsThePreviewChoiceForEachOptionsCardAcrossRetries() = runTest {
-        val json = PlanOptionsJson.replace("Hidden detail", "[Hidden detail](/chats/private)")
+        val json =
+            PlanOptionsJson.replace(
+                    "First **preview**",
+                    """First **preview**\nwraps  \nhere\n\n- Review\n  - draft""",
+                )
+                .replace("Hidden detail", "[Hidden detail](/chats/private)")
         val card = "```okou-options\n$json\n```"
         val example =
             "Example\n\n````markdown\n${card.replace("Hidden detail", "Literal example")}\n````\n\n```okou-options\n{}\n```"
@@ -37,7 +42,10 @@ class ConversationSharingTest {
         val first = checkNotNull(parseOptionsFence(json, CHAT_PERSONAL, "${reply.id}/0", 0))
         val second = checkNotNull(parseOptionsFence(json, CHAT_PERSONAL, "${reply.id}/0", 1))
         val preview = OptionsText(CHAT_PERSONAL, mapOf(second.requestId to "two"))
-        assertEquals("Plan\nBrief\nFirst preview", preview.content(first).text.text)
+        assertEquals(
+            "Plan\nBrief\nFirst preview wraps\nhere\n\nReview draft",
+            preview.content(first).text.text,
+        )
         assertEquals("Plan\nLong\nHidden detail", preview.content(second).text.text)
 
         val service = ShareService().apply { failBeforeCreate = true }
