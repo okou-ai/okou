@@ -214,7 +214,12 @@ private fun conversationParseHooks(
     )
 }
 
-internal fun HistoryMessage.hasOptionsCard(context: ConversationActionContext): Boolean {
+internal fun HistoryMessage.hasOptionsCard(
+    context: ConversationActionContext,
+    interactiveLinks: Boolean = true,
+    artifactCards: Boolean = true,
+    inlineImages: Boolean = true,
+): Boolean {
     for ((index, block) in blocks.withIndex()) {
         if (block.kind != HistoryBlockKind.Text) continue
         // CommonMark can decode numeric character references in a link destination or fence info.
@@ -222,6 +227,10 @@ internal fun HistoryMessage.hasOptionsCard(context: ConversationActionContext): 
         val markdown =
             markdownBlocks(
                 block.text,
+                // An inline image consumes its description, including links in the alt text.
+                interactiveLinks = interactiveLinks,
+                artifactCards = artifactCards,
+                inlineImages = inlineImages,
                 requireUrlTerminator = streaming,
                 parseHooks = conversationParseHooks(context, "$id/$index"),
                 htmlPreview = context.htmlPreviewEnabled,

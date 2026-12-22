@@ -15,7 +15,7 @@ internal const val PlanOptionsFence = "```okou-options\n$PlanOptionsJson\n```"
 class OptionsFenceTest {
     @Test
     fun onlyRecognizedOptionsActionsSuppressSuggestions() {
-        fun hasCard(text: String, enabled: Boolean = true): Boolean =
+        fun hasCard(text: String, enabled: Boolean = true, inlineImages: Boolean = true): Boolean =
             HistoryMessage(
                     "reply",
                     "run",
@@ -24,6 +24,7 @@ class OptionsFenceTest {
                 )
                 .hasOptionsCard(
                     ConversationActionContext(CHAT_PERSONAL, chatFormsEnabled = enabled),
+                    inlineImages = inlineImages,
                 )
 
         val link = optionsFixtureLink()
@@ -35,6 +36,10 @@ class OptionsFenceTest {
         assertFalse(hasCard(PlanOptionsFence.removeSuffix("```")))
         assertFalse(hasCard("```okou-options\n{}\n```"))
         assertFalse(hasCard("`$link`"))
+        val image = "![[Choose]($link)](https://example.org/plan.png)"
+        assertFalse(hasCard(image))
+        assertTrue(hasCard(image, inlineImages = false))
+        assertTrue(hasCard("[![Plan](https://example.org/plan.png)]($link)"))
         assertFalse(hasCard("| Plan |\n| --- |\n| [Choose]($link) |"))
         assertFalse(hasCard(optionsFixtureLink(thread = thread)))
     }

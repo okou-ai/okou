@@ -351,10 +351,26 @@ internal fun ConversationRoute(
             val candidate = completion?.takeIf {
                 it.followupKey != null && onFollowup != null && shareVisit == null
             }
+            val interactiveLinks = onLink != null || mailModel != null
+            val artifactCards = artifactActions != null
+            val inlineImages = artifactActions?.images != null
             // A fixed suggestion can contradict a preview the reader can still change.
             val hasOptions =
-                remember(candidate, rowActionContext) {
-                    candidate?.replies?.any { it.hasOptionsCard(rowActionContext) } == true
+                remember(
+                    candidate,
+                    rowActionContext,
+                    interactiveLinks,
+                    artifactCards,
+                    inlineImages,
+                ) {
+                    candidate?.replies?.any {
+                        it.hasOptionsCard(
+                            rowActionContext,
+                            interactiveLinks,
+                            artifactCards,
+                            inlineImages,
+                        )
+                    } == true
                 }
             val followupKey = candidate?.followupKey.takeUnless { hasOptions }
             LaunchedWhenInteractive(visit, followupKey, hasOptions) {
@@ -406,7 +422,6 @@ internal fun ConversationRoute(
                 remember(transcript, searchMessageAnchor) {
                     searchMessageAnchor?.let { transcript?.searchMessage(it.sequence) }
                 }
-            val inlineImages = artifactActions?.images != null
             val requestedSearchTarget =
                 if (searchMessage != null && searchMessageAnchor != null) {
                     key(searchMessageAnchor, searchMessage, inlineImages) {
@@ -1026,7 +1041,7 @@ internal fun ConversationRoute(
                     if (mailLinkRestore != null) mailLinkRestore = null else onLinkFocusRestored()
                 }
                 val links =
-                    if (onLink != null || mailModel != null) {
+                    if (interactiveLinks) {
                         ConversationLinkActions(
                             { link, key ->
                                 val anchor =
