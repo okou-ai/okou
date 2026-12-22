@@ -45,7 +45,7 @@ final class ShareChatFixture: Sendable {
         if url.path == "/api/uploads/prepare", let uploadFailureStatus {
           return ChatHTTPResponse(
             status: uploadFailureStatus,
-            body: #"{"error":{"message":"Upload denied"}}"#)
+            body: #"{"error":{"code":"FORBIDDEN","message":"Upload denied"}}"#)
         }
         return try await Self.uploadResponse(request, state: state, upload: upload)
       }
@@ -107,10 +107,14 @@ final class ShareChatFixture: Sendable {
         return $0.creations.count
       }
       if failCreationResponse && count == 1 {
-        return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Response lost"}}"#)
+        throw URLError(.networkConnectionLost)
       }
       return ChatHTTPResponse(
-        status: 201, body: "{\"id\":\"\(id)\",\"createdAt\":\"2026-12-21T02:00:00Z\"}")
+        status: 201,
+        body: """
+          {"id":"\(id)","title":null,"createdAt":"2026-12-21T02:00:00Z",
+           "selectedModel":null,"serviceTier":null}
+          """)
     case ("POST", "/api/chat/events"):
       let message = try JSONDecoder().decode(Message.self, from: chatRequestBody(request))
       guard state.value.withLock({ $0.creations.contains(message.threadId) }) else {
@@ -127,9 +131,12 @@ final class ShareChatFixture: Sendable {
         return fail
       }
       if fail {
-        return ChatHTTPResponse(status: 503, body: #"{"error":{"message":"Response lost"}}"#)
+        if acceptBeforeFailure { throw URLError(.networkConnectionLost) }
+        return ChatHTTPResponse(
+          status: 503,
+          body: #"{"error":{"code":"EVENT_DELIVERY_UNAVAILABLE","message":"Send unavailable"}}"#)
       }
-      return ChatHTTPResponse(body: "{\"threadId\":\"\(message.threadId)\"}")
+      return try ChatHTTPResponse(status: 201, json: ["threadId": message.threadId])
     default: throw URLError(.unsupportedURL)
     }
   }
@@ -142,32 +149,25 @@ final class ShareChatFixture: Sendable {
     case ("GET", let path) where path.hasSuffix("/event-snapshot"):
       return missingHistorySnapshot()
     case ("GET", let path) where path.hasSuffix("/event-rows"):
+      let threadID = try XCTUnwrap(path.split(separator: "/").dropLast().last).description
       let messages = state.value.withLock {
         $0.historyReads += 1
-        return $0.accepted
+        return $0.accepted.filter { $0.threadId == threadID }
       }
-      let threadID = try XCTUnwrap(path.split(separator: "/").dropLast().last).description
-      let bounds = try requireChatEventRowsRequest(request, threadID: threadID) { sequence in
-        messages.indices.contains(sequence - 1) ? messages[sequence - 1].clientEventId : nil
-      }
-      let (after, limit) = bounds
-      let end = min(messages.count, after + limit)
-      let rows = try (after..<end).map { index in
-        let message = messages[index]
+      let rows = try messages.enumerated().map { index, message in
         let document = try JSONEncoder().encodeString(message.userMessage)
         return """
-          {"id":"\(message.clientEventId)","chatThreadId":"\(threadID)","seqId":\(index + 1),"eventType":"input.prompt","createdAt":"2026-12-21T02:00:00Z","payload":{"userMessage":\(document)}}
+          {"id":"\(message.clientEventId)","chatThreadId":"\(message.threadId)","seqId":\(index + 1),
+           "eventType":"input.prompt","createdAt":"2026-12-21T02:00:00Z","payload":{"userMessage":\(document)},
+           "runId":null,"revokesEventId":null,"contextType":"web","contextId":null,
+           "runEventSequenceNumber":null,"runEventId":null}
           """
       }
-      let lastID = messages.prefix(end).last.map { "\"\($0.clientEventId)\"" } ?? "null"
-      return ChatHTTPResponse(
-        body: """
-          {"rows":[\(rows.joined(separator: ","))],"cursor":{"lastEventId":\(lastID),"lastSeqId":\(end)},"hasMore":\(end < messages.count)}
-          """)
+      return try chatEventRowsResponse(request, threadID: threadID, rows: rows)
     case ("GET", let path) where path.hasPrefix("/api/chat-threads/"):
       let id = try XCTUnwrap(path.split(separator: "/").last).description
       return state.value.withLock { $0.creations.contains(id) }
-        ? ChatHTTPResponse(body: "{}")
+        ? ChatHTTPResponse(body: #"{"lastReadAt":null}"#)
         : ChatHTTPResponse(
           status: 404, body: #"{"error":{"code":"NOT_FOUND","message":"Chat not found"}}"#)
     default: throw URLError(.unsupportedURL)

@@ -28,9 +28,10 @@ final class ChatSidebarRowTests: XCTestCase {
         return try sidebarProjectSnapshot(request, id: projectID)
       case "/api/projects/events":
         return try listEventsResponse(request, path: "/api/projects/events", events: [])
-      case "/api/chat-threads/snapshot":
+      case "/api/chat-threads/snapshot": return try sidebarSnapshotLocation(request)
+      case "/sidebar-threads.json":
         return try sidebarThreadSnapshot(
-          projectID: projectID, titles: (1...40).map { "Chat \($0)" })
+          request, projectID: projectID, titles: (1...40).map { "Chat \($0)" })
       case "/api/chat-threads/events":
         return try listEventsResponse(
           request, path: "/api/chat-threads/events", events: events.withLock { $0 })
@@ -215,7 +216,12 @@ final class ChatSidebarRowTests: XCTestCase {
     store.projects.toggle(group.id)
 
     store.sidebar.select(.unread)
-    XCTAssertEqual(try sidebar().threadRowIDs.first, [storeEventID(1)])
+    store.projects.expand(group.id)
+    let unread = try XCTUnwrap(
+      sidebar().projects.first?.expandedSection(in: store.projects.currentPresentation))
+    XCTAssertEqual(unread.threads.map(\.id), [storeEventID(1)])
+    XCTAssertTrue(store.sidebar.row(for: try XCTUnwrap(unread.threads.first)).marks.isUnread)
+    store.projects.toggle(group.id)
     fixture.markRead()
     await store.list.refreshIndicators()
     XCTAssertTrue(try sidebar().isEmpty)
@@ -223,11 +229,11 @@ final class ChatSidebarRowTests: XCTestCase {
     store.sidebar.select(.recent)
     let read = try sidebar()
     XCTAssertEqual(read.projects.first?.indicator, .active)
-    XCTAssertEqual(read.threadRowIDs.first, opened.threadIDs)
     XCTAssertNil(read.projects.first?.expandedSection(in: store.projects.currentPresentation))
     store.projects.expand(group.id)
     let markedRead = try XCTUnwrap(
       read.projects.first?.expandedSection(in: store.projects.currentPresentation))
+    XCTAssertEqual(markedRead.threads.map(\.id), opened.threads.map(\.id))
     XCTAssertTrue(markedRead.threads.contains { store.sidebar.row(for: $0).marks.isWorking })
     XCTAssertFalse(markedRead.threads.contains { store.sidebar.row(for: $0).marks.isUnread })
     store.projects.toggle(group.id)
@@ -279,20 +285,33 @@ private func sidebarProjectSnapshot(_ request: URLRequest, id: String) throws ->
       """)
 }
 
+func sidebarSnapshotLocation(_ request: URLRequest) throws -> ChatHTTPResponse {
+  try requireListSnapshotRead(request)
+  let host = try XCTUnwrap(request.url?.host)
+  return ChatHTTPResponse(
+    body: """
+      {"url":"https://\(host)/sidebar-threads.json","expiresInSeconds":60,
+       "latestEventId":null,"latestSeqId":null}
+      """)
+}
+
 private func sidebarThreadSnapshot(
-  projectID: String?, titles: [String]
+  _ request: URLRequest, projectID: String?, titles: [String]
 ) throws -> ChatHTTPResponse {
+  guard matchesChatRequest(request, method: "GET", path: "/sidebar-threads.json")
+  else { throw URLError(.unsupportedURL) }
   let encoder = JSONEncoder()
   let project = try encoder.encodeString(projectID)
   let records = try titles.enumerated().map { offset, title in
     """
     {"id":"\(storeEventID(offset + 1))","projectId":\(project),"title":\(try encoder.encodeString(title)),
-     "createdAt":"\(storeDate)","updatedAt":"\(storeDate)","sortAt":"\(storeDate)"}
+     "createdAt":"\(storeDate)","updatedAt":"\(storeDate)","sortAt":"\(storeDate)",
+     "pinnedAt":null,"renamedAt":null,"archived":false}
     """
   }
   return ChatHTTPResponse(
     body: """
-      {"chatThreads":[\(records.joined(separator: ","))],"latestEventId":null,"latestSeqId":null}
+      {"chatThreads":[\(records.joined(separator: ","))]}
       """)
 }
 
@@ -313,13 +332,14 @@ private final class ProjectRowFixture: Sendable {
         return try sidebarProjectSnapshot(request, id: project)
       case "/api/projects/events":
         return try listEventsResponse(request, path: "/api/projects/events", events: [])
-      case "/api/chat-threads/snapshot":
+      case "/api/chat-threads/snapshot": return try sidebarSnapshotLocation(request)
+      case "/sidebar-threads.json":
         let titles = (1...48).map { "\($0 == 1 ? "👩🏽‍💻 " : "")Note \($0)" }
-        return try sidebarThreadSnapshot(projectID: project, titles: titles)
+        return try sidebarThreadSnapshot(request, projectID: project, titles: titles)
       case "/api/chat-threads/events":
         let move = """
           {"id":"\(storeEventID(101))","seqId":1,"kind":"project_updated",
-           "chatThreadId":"\(last)","projectId":null,"createdAt":"2026-10-02T00:00:00Z"}
+           "chatThreadId":"\(last)","projectId":null,"title":null,"createdAt":"2026-10-02T00:00:00Z"}
           """
         return try listEventsResponse(
           request, path: "/api/chat-threads/events", events: moved.withLock { $0 } ? [move] : [])

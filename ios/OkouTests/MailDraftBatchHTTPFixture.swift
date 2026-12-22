@@ -108,7 +108,9 @@ final class MailDraftBatchHTTPFixture: Sendable {
           return ChatHTTPResponse(
             body: """
               {"connector":{"slug":"\(slug)","label":"Mail","description":"Email","category":"email",
-              "authMethods":[],"permissionSummary":{"hasPermissions":true},
+              "generation":[],"tags":[],"authMethods":[],"singleAuthCodeAuthMethodId":null,
+              "connectNotice":null,"permissionSummary":{"hasPermissions":true,
+                "permissionCount":1,"hasCategories":false,"hasDefaultPolicyOverrides":false},
               "icon":{"url":"https://icons.example.invalid/\(slug).svg","invertInDarkMode":false}}}
               """)
         }
