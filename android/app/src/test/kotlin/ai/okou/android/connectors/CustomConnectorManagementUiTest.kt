@@ -633,7 +633,9 @@ class CustomConnectorManagementUiTest {
             val otherTag = ConnectorTarget.Custom(EDITOR_OTHER_ID).rowKey
             openCustomEdit(EDITOR_ADVANCED_ID)
             compose
-                .onNodeWithText("advanced credential fields", substring = true)
+                .onNodeWithText(
+                    "To keep advanced credential fields and injection rules, leave API authentication selected when you save.",
+                )
                 .performScrollTo()
                 .assertIsDisplayed()
 

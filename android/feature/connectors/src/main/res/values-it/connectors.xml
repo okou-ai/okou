@@ -193,7 +193,7 @@
     <string name="connector_custom_injection_add">Aggiungi intestazione o parametro di query</string>
     <string name="connector_custom_injection_secret_help">Usa {{secret}} dove deve essere inserito il segreto salvato dell’account.</string>
     <string name="connector_custom_injection_duplicate_error">Rimuovi i nomi duplicati di intestazioni o parametri di query.</string>
-    <string name="connector_custom_manual_advanced_notice">Questo connettore usa campi credenziali avanzati configurati sul web. Le impostazioni attuali di autenticazione API verranno mantenute a meno che non cambi modalità.</string>
+    <string name="connector_custom_manual_advanced_notice">Per mantenere i campi avanzati delle credenziali e le regole di iniezione, lascia selezionata l’opzione «Autenticazione API» al salvataggio.</string>
     <string name="connector_custom_oauth_authorization_url">URL di autorizzazione</string>
     <string name="connector_custom_oauth_token_url">URL del token</string>
     <string name="connector_custom_oauth_client_id">ID client</string>
