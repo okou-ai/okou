@@ -16,6 +16,7 @@ import type {
   ConnectorAuthProviderConnectorSlugByGrantKind,
   ConnectorAuthProviderRevokeInputValuesFor,
 } from "./provider-capabilities";
+import type { ConnectorOAuthSettings } from "./provider-env";
 
 /**
  * Result from buildAuthUrl when PKCE is required.
@@ -28,11 +29,13 @@ export interface AuthUrlResult {
 }
 
 interface OAuthAuthorizeFlowArgs {
+  readonly oauthSettings?: ConnectorOAuthSettings;
   readonly redirectUri: string;
   readonly state: string;
 }
 
 interface OAuthExchangeFlowArgs {
+  readonly oauthSettings?: ConnectorOAuthSettings;
   readonly code: string;
   readonly redirectUri: string;
   readonly state?: string;

@@ -6,6 +6,10 @@ for (const [name, value] of Object.entries(apiTestEnvironment)) {
   vi.stubEnv(name, value);
 }
 
+// Local shell variables would otherwise override the packed Worker bindings.
+vi.stubEnv("VERCEL_INTEGRATION_SLUG", undefined);
+vi.stubEnv("MERCURY_OAUTH_ENVIRONMENT", undefined);
+
 export function stubTestTimezone(
   timezone: "America/New_York" | "Asia/Shanghai" | "UTC",
 ): void {

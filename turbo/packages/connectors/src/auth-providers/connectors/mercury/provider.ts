@@ -11,6 +11,7 @@ export const mercuryProvider: AuthCodeConnectorAuthProvider<"mercury"> = {
     buildAuthUrl: (args) => {
       const { clientId } = args.authClient;
       return buildMercuryAuthorizationUrl(
+        args.oauthSettings?.mercuryOAuthEnvironment,
         args.authCodeGrant,
         clientId,
         args.redirectUri,
@@ -28,6 +29,7 @@ export const mercuryProvider: AuthCodeConnectorAuthProvider<"mercury"> = {
         );
       }
       const result = await exchangeMercuryCode(
+        args.oauthSettings?.mercuryOAuthEnvironment,
         args.authCodeGrant,
         clientId,
         clientSecret,
@@ -56,6 +58,7 @@ export const mercuryProvider: AuthCodeConnectorAuthProvider<"mercury"> = {
       const { clientId, clientSecret } = args.authClient;
       return oauthRefreshResultToProviderResult(
         await refreshMercuryToken(
+          args.oauthSettings?.mercuryOAuthEnvironment,
           clientId,
           clientSecret,
           args.inputs.refreshToken,

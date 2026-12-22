@@ -33,11 +33,9 @@ const installationTokenSchema = object({
  * Build Vercel Integration OAuth authorization URL.
  */
 export function buildVercelAuthorizationUrl(
-  _clientId: string,
-  _redirectUri: string,
+  slug: string | undefined,
   state: string,
 ): string {
-  const slug = process.env.VERCEL_INTEGRATION_SLUG;
   if (!slug) {
     throw new Error("VERCEL_INTEGRATION_SLUG is not configured");
   }

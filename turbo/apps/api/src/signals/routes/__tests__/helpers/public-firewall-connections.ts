@@ -76,7 +76,7 @@ export function createPublicFirewallConnections(context: TestContext) {
 
   async function completeOAuth(
     actor: ApiTestUser,
-    slug: "test-oauth" | "gmail" | "google-ads" | "google-sheets",
+    slug: "test-oauth" | "gmail" | "google-ads" | "google-sheets" | "mercury",
     method: "oauth" | "api" = "oauth",
   ) {
     const started = await connectors.startOauth(actor, slug, method);
@@ -203,5 +203,5 @@ export function createPublicFirewallConnections(context: TestContext) {
     }
   }
 
-  return { run, testOAuth, googleOAuth, deviceOAuth, cleanup };
+  return { run, completeOAuth, testOAuth, googleOAuth, deviceOAuth, cleanup };
 }

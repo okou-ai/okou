@@ -338,6 +338,7 @@
     "src/signals/services/workflow-visibility.ts",
     "src/signals/services/workflow-user-automation-thread.service.ts",
     "src/signals/usage-underbilling.ts",
+    "src/lib/connector-oauth-settings.ts",
     "src/lib/connector-oauth-state.ts",
     "src/lib/oauth-origin.ts",
     "src/signals/external/feishu-client.ts",

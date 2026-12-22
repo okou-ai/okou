@@ -12,8 +12,7 @@ export const vercelProvider: AuthCodeConnectorAuthProvider<"vercel"> = {
     kind: "auth-code",
     buildAuthUrl: (args) => {
       return buildVercelAuthorizationUrl(
-        args.authClient.clientId,
-        args.redirectUri,
+        args.oauthSettings?.vercelIntegrationSlug,
         args.state,
       );
     },

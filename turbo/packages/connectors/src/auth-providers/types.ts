@@ -26,7 +26,7 @@ import type {
   ConnectorAuthProviderRefreshInputValuesFor,
   ConnectorAuthProviderRefreshOutputValuesFor,
 } from "./provider-capabilities";
-import type { ProviderEnv } from "./provider-env";
+import type { ConnectorOAuthSettings, ProviderEnv } from "./provider-env";
 
 interface NoneGrantProvider {
   readonly kind: "none";
@@ -134,6 +134,7 @@ export type ConnectorAuthProviderRefreshArgs<
 > =
   AuthMethodId extends ConnectorAuthProviderAuthMethodId<ConnectorSlug>
     ? {
+        readonly oauthSettings?: ConnectorOAuthSettings;
         readonly inputs: ConnectorAuthProviderRefreshInputValuesFor<
           ConnectorSlug,
           AuthMethodId
