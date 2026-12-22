@@ -533,6 +533,19 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 1
+      - name: Verify the unsigned Play bundle
+        if: needs.detect.outputs.shallow-discovery == 'true'
+        working-directory: android
+        env:
+          ORG_GRADLE_PROJECT_okouNodeJniDir: ${{ runner.temp }}/node-jni
+        run: |
+          set -euo pipefail
+          ./gradlew :app:bundlePlay --no-daemon
+          test -s app/build/outputs/mapping/play/mapping.txt
+          unzip -tq app/build/outputs/bundle/play/app-play.aab \
+            base/manifest/AndroidManifest.xml base/dex/classes.dex \
+            base/lib/arm64-v8a/libokou_node_android.so \
+            base/lib/armeabi-v7a/libokou_node_android.so
       - name: Retain Release smoke evidence
         id: smoke-evidence
         if: always()

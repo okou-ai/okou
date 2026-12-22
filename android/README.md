@@ -1058,6 +1058,21 @@ Both app Kotlin compile tasks should report `FROM-CACHE` on the second run.
 Check the new `android:versionName` in both merged manifests under
 `app/build/intermediates/merged_manifest/`, then restore `version.txt`.
 
+## Distribution builds
+
+Run either command from `android/` with complete Git history.
+
+| Target | Command | Unsigned output |
+| --- | --- | --- |
+| Website APK | `./gradlew :app:assembleRelease` | `app/build/outputs/apk/release/app-release.apk` |
+| Google Play bundle | `./gradlew :app:bundlePlay` | `app/build/outputs/bundle/play/app-play.aab` |
+
+The Play build type shares the Release application ID, version, R8 optimization
+and ARM ABIs. Its mapping is `app/build/outputs/mapping/play/mapping.txt`.
+Android CI checks the bundle on the same changes that trigger shallow dependency
+discovery and on manual runs. The bundle still includes the direct updater,
+installation permissions and receiver. Do not submit it to Play yet.
+
 ## GitHub Releases
 
 Release Please manages the independent `android` component through
@@ -1110,7 +1125,7 @@ At install time Android extracts native libraries for the device ABI. To
 estimate their storage, sum the uncompressed sizes under `lib/<abi>/` in
 the APK. Debug builds keep all four ABIs uncompressed for
 emulator and instrumentation tests. The build leaves
-`useLegacyPackagingFromBundle` false for future Google Play App Bundle builds.
+`useLegacyPackagingFromBundle` false for Google Play App Bundle builds.
 Debug stays unoptimized. Run
 `./gradlew :app:assembleRelease` to build the optimized APK. The matching
 `app/build/outputs/mapping/release/mapping.txt` is required to retrace obfuscated

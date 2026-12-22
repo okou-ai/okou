@@ -1394,15 +1394,17 @@ for native in validation_jobs:
 for consumer in (android['instrumentation'], android['release-smoke'], capture_job, job, manual_job):
     steps = consumer['steps']
     fetch, = (s for s in steps if s.get('uses', '').startswith('actions/download-artifact@'))
-    build, = (s for s in steps if 'ORG_GRADLE_PROJECT_okouNodeJniDir' in s.get('env', {}))
-    assert steps.index(fetch) < steps.index(build)
+    builds = [s for s in steps if 'ORG_GRADLE_PROJECT_okouNodeJniDir' in s.get('env', {})]
+    assert len(builds) == (2 if consumer is android['release-smoke'] else 1)
     assert 'if' not in fetch and not fetch.get('continue-on-error')
-    assert build['env']['ORG_GRADLE_PROJECT_okouNodeJniDir']
-    assert fetch['with'] == {
-        'pattern': 'node-jni-*',
-        'merge-multiple': True,
-        'path': build['env']['ORG_GRADLE_PROJECT_okouNodeJniDir'],
-    }
+    for build in builds:
+        assert steps.index(fetch) < steps.index(build)
+        assert build['env']['ORG_GRADLE_PROJECT_okouNodeJniDir']
+        assert fetch['with'] == {
+            'pattern': 'node-jni-*',
+            'merge-multiple': True,
+            'path': build['env']['ORG_GRADLE_PROJECT_okouNodeJniDir'],
+        }
 
 # Exercise capture's managed emulator preparation and GMD snapshot restore step:
 # retry on corrupt system image ZIP, conditional --restore-gmd, guaranteed gmd-avd-url cleanup,

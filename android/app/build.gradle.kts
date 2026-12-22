@@ -148,6 +148,10 @@ android {
             optimization { enable = true }
             ndk { abiFilters += releaseAbis }
         }
+        create("play") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+        }
     }
     testBuildType = "debug"
     sourceSets["test"].kotlin.directories.add("src/sharedTest/kotlin")
@@ -497,8 +501,7 @@ androidComponents.onVariants { variant ->
     // The shared publishing builder consumes this unsigned APK filename.
     if (variant.buildType == "release") {
         variant.outputs.single().outputFileName.set("app-release.apk")
-        // Compress DEX and native libraries for direct-distribution APKs; leaves Debug
-        // uncompressed and keeps useLegacyPackagingFromBundle false for future AAB builds.
+        // Compress DEX and native libraries only for direct-distribution APKs.
         variant.packaging.dex.useLegacyPackaging.set(true)
         variant.packaging.jniLibs.useLegacyPackaging.set(true)
     }
@@ -542,7 +545,7 @@ androidComponents.onVariants { variant ->
             apiOrigin.set(appApiOrigin)
             webOrigin.set(appWebOrigin)
             clerkPublishableKey.set(appClerkPublishableKey)
-            sentryDsn.set(if (variant.buildType == "release") releaseSentryDsn else "")
+            sentryDsn.set(if (variant.debuggable) "" else releaseSentryDsn)
         }
     checkNotNull(variant.sources.kotlin).addGeneratedSourceDirectory(generateAppBuildConfig) {
         it.outputDirectory
@@ -593,7 +596,9 @@ androidComponents.onVariants { variant ->
                 },
             )
         }
-    tasks.matching { it.name == "assemble$variantName" }.configureEach { dependsOn(audit) }
+    tasks
+        .matching { it.name == "assemble$variantName" || it.name == "bundle$variantName" }
+        .configureEach { dependsOn(audit) }
     if (variant.buildType == "debug") {
         // Keep in-process K2 UAST lint analysis out of the heap window where Zipflinger allocates
         // humongous dex buffers during debug APK packaging; leave release-smoke parallel.
