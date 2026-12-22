@@ -1,6 +1,7 @@
 package ai.okou.android.chat
 
 import ai.okou.android.CHAT_PERSONAL
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -25,6 +26,7 @@ class OptionsFenceTest {
                 .hasOptionsCard(
                     ConversationActionContext(CHAT_PERSONAL, chatFormsEnabled = enabled),
                     inlineImages = inlineImages,
+                    timeFormat = MarkdownTimeFormat(Locale.US, "UTC", "HH:mm"),
                 )
 
         val link = optionsFixtureLink()
@@ -40,6 +42,8 @@ class OptionsFenceTest {
         assertFalse(hasCard(image))
         assertTrue(hasCard(image, inlineImages = false))
         assertTrue(hasCard("[![Plan](https://example.org/plan.png)]($link)"))
+        assertTrue(hasCard("""At <time datetime="invalid">[Choose]($link)</time>."""))
+        assertTrue(hasCard("""[<time datetime="2026-02-02T18:30:00Z">Later</time>]($link)"""))
         assertFalse(hasCard("| Plan |\n| --- |\n| [Choose]($link) |"))
         assertFalse(hasCard(optionsFixtureLink(thread = thread)))
     }

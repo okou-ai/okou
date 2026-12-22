@@ -219,25 +219,27 @@ internal fun HistoryMessage.hasOptionsCard(
     interactiveLinks: Boolean = true,
     artifactCards: Boolean = true,
     inlineImages: Boolean = true,
+    timeFormat: MarkdownTimeFormat? = null,
 ): Boolean {
-    for ((index, block) in blocks.withIndex()) {
-        if (block.kind != HistoryBlockKind.Text) continue
-        // CommonMark can decode numeric character references in a link destination or fence info.
-        if ("options" !in block.text && "&#" !in block.text) continue
-        val markdown =
-            markdownBlocks(
-                block.text,
-                // An inline image consumes its description, including links in the alt text.
-                interactiveLinks = interactiveLinks,
-                artifactCards = artifactCards,
-                inlineImages = inlineImages,
-                requireUrlTerminator = streaming,
-                parseHooks = conversationParseHooks(context, "$id/$index"),
-                htmlPreview = context.htmlPreviewEnabled,
-            )
-        if (markdown.hasAction { it.payload is ConversationActionBlock.Options }) return true
-    }
-    return false
+    // CommonMark can decode numeric character references in a link destination or fence info.
+    if (
+        blocks.none {
+            it.kind == HistoryBlockKind.Text && ("options" in it.text || "&#" in it.text)
+        }
+    )
+        return false
+    // An inline image or localized time can consume a link in its description.
+    return ReplyMarkdown(
+            blocks,
+            interactiveLinks,
+            requireUrlTerminator = streaming,
+            actionContext = context,
+            timeFormat = timeFormat,
+            artifactCards = artifactCards,
+            inlineImages = inlineImages,
+            messageId = id,
+        )
+        .hasOptionsCard()
 }
 
 internal fun imageFocusReply(focusKey: String?): String? =
@@ -315,6 +317,10 @@ internal class ReplyMarkdown(
     val footer =
         if (recap) ReplyArtifactGroup(earlier, followsCard = true)
         else earlier.afterLatestReply(parsed)
+
+    fun hasOptionsCard(): Boolean = parsed.any { markdown ->
+        markdown.hasAction { it.payload is ConversationActionBlock.Options }
+    }
 
     fun previewPages(
         messageId: String,

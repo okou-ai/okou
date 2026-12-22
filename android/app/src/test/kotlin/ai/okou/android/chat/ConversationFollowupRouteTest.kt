@@ -268,6 +268,28 @@ internal class ConversationFollowupRouteTest : ConversationRouteTestFixture() {
     }
 
     @Test
+    fun aLinkHiddenByALocalizedTimeDoesNotSuppressTheSuggestion() {
+        val reply =
+            """Scheduled for <time datetime="2026-02-02T18:30:00Z">[Choose](${optionsFixtureLink()})</time>."""
+        fixture.setHistoryEvents(CHAT_PERSONAL, completedTurn(1, "When?", reply))
+        fixture.followup = {
+            jsonResponse(
+                """{"userEventId":"${eventId(1)}","followup":{"prompt":"Add a reminder","kind":"talk"},"status":"available"}""",
+            )
+        }
+
+        val _ = openConversation {}
+        compose
+            .onNode(
+                hasText("Scheduled for", substring = true) and hasText("2026", substring = true),
+            )
+            .assertIsDisplayed()
+        compose.onNodeWithTag("conversation_finish_mark").assertIsDisplayed()
+        compose.waitUntilExactlyOneExists(hasTestTag("conversation_followup"), 5_000)
+        compose.onNodeWithTag("conversation_followup").assert(hasText("Add a reminder"))
+    }
+
+    @Test
     fun inlineOptionsHideACachedSuggestionWithAndWithoutAnAttachedVisit() {
         fixture.setHistoryEvents(CHAT_PERSONAL, completedTurn(1, "Choose.", PlanOptionsFence))
         val requests = AtomicInteger()

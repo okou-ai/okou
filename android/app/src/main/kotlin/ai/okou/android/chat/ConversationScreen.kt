@@ -354,6 +354,7 @@ internal fun ConversationRoute(
             val interactiveLinks = onLink != null || mailModel != null
             val artifactCards = artifactActions != null
             val inlineImages = artifactActions?.images != null
+            val markdownTimeFormat = rememberMarkdownTimeFormat()
             // A fixed suggestion can contradict a preview the reader can still change.
             val hasOptions =
                 remember(
@@ -362,13 +363,15 @@ internal fun ConversationRoute(
                     interactiveLinks,
                     artifactCards,
                     inlineImages,
+                    markdownTimeFormat,
                 ) {
                     candidate?.replies?.any {
                         it.hasOptionsCard(
                             rowActionContext,
-                            interactiveLinks,
-                            artifactCards,
-                            inlineImages,
+                            interactiveLinks = interactiveLinks,
+                            artifactCards = artifactCards,
+                            inlineImages = inlineImages,
+                            timeFormat = markdownTimeFormat,
                         )
                     } == true
                 }
@@ -1245,7 +1248,6 @@ internal fun ConversationRoute(
                             LocalConversationOverlayEpoch provides overlayDismissEpoch,
                             LocalHtmlViewport provides htmlViewport,
                         ) {
-                            val markdownTimeFormat = rememberMarkdownTimeFormat()
                             LazyColumn(
                                 contentWidth
                                     .fillMaxSize()
