@@ -445,4 +445,187 @@ internal class RemoteDeviceDirectoryCacheTest : RemoteDeviceDirectoryFixture() {
         assertEquals(RemoteDeviceDuration.defaultChoices, defaultDurations.availableDurations)
         assertTrue(defaultDurations.effectiveUnifiedAccess)
     }
+
+    @Test
+    fun forbiddenDirectoryAndCloudRefreshesStopQueuedTrailingReruns() = runHarness { h ->
+        val device = ownedDevice()
+        h.service.listDevicesHandler = { listOf(device) }
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+        assertEquals(1, h.service.listCalls)
+        assertEquals(1, h.service.cloudUsageCalls)
+
+        val directoryGate = CompletableDeferred<List<RemoteDeviceItem>>()
+        val cloudGate = CompletableDeferred<CloudComputersUsage>()
+        h.service.listDevicesHandler = { directoryGate.await() }
+        h.service.cloudUsageHandler = { cloudGate.await() }
+
+        h.invalidations.emit(
+            RemoteDeviceRealtimeInvalidation(remoteDevices = true, cloudUsage = true),
+        )
+        runCurrent()
+        assertEquals(2, h.service.listCalls)
+        assertEquals(2, h.service.cloudUsageCalls)
+
+        // Queue overlapping trailing refreshes while both reads are in flight.
+        h.invalidations.emit(
+            RemoteDeviceRealtimeInvalidation(remoteDevices = true, cloudUsage = true),
+        )
+        runCurrent()
+
+        val forbidden = ApiFailure.Http(403, "FORBIDDEN", "Denied", null)
+        directoryGate.completeExceptionally(forbidden)
+        cloudGate.completeExceptionally(forbidden)
+        runCurrent()
+
+        val state = h.model.uiState.value
+        assertEquals(2, h.service.listCalls)
+        assertEquals(2, h.service.cloudUsageCalls)
+        assertNull(state.devices)
+        assertNull(state.cloudUsage)
+        assertEquals(RemoteDeviceReadFailure.Unavailable, state.directoryFailure)
+        assertTrue(state.cloudFailed)
+        assertFalse(state.directoryRefreshing)
+        assertFalse(state.cloudRefreshing)
+    }
+
+    @Test
+    fun unauthenticatedReadEvictsAllSnapshotsFailuresAndSetup() = runHarness { h ->
+        h.model.refreshSessionSwitches()
+        val device = ownedDevice()
+        val member =
+            WorkspaceMemberSummary("u-2", "bob@example.com", "Bob", null, "", isAdmin = false)
+        h.service.listDevicesHandler = { listOf(device) }
+        h.service.releasesHandler = { RemoteDeviceReleasesInfo(desktop = "1.5.0") }
+        h.service.orgMembersHandler = { listOf(member) }
+        h.model.setOpen(open = true, catalogOpen = true)
+        runCurrent()
+        h.model.loadOrgMembers()
+        h.model.openComputerSetup()
+        runCurrent()
+
+        // Populate transient cloud failure and detail feedback before 401 arrives.
+        h.service.cloudUsageHandler = { throw ApiFailure.Http(400, null, "Bad request", null) }
+        h.invalidations.emit(RemoteDeviceRealtimeInvalidation(cloudUsage = true))
+        h.service.updateHandler = { _, _ -> throw ApiFailure.Http(409, null, "Offline", null) }
+        h.model.requestRemoteUpdate(device.id)
+        runCurrent()
+
+        val before = h.model.uiState.value
+        assertNotNull(before.devices)
+        assertNotNull(before.setup)
+        assertNotNull(before.releases)
+        assertNotNull(before.orgMembers)
+        assertNotNull(before.orgMembersConfirmedAt)
+        assertTrue(before.cloudFailed)
+        assertTrue(before.detailFeedback.isNotEmpty())
+
+        // Hold a sibling cloud read in flight while directory read fails with 401.
+        val siblingCloudGate = CompletableDeferred<CloudComputersUsage>()
+        h.service.cloudUsageHandler = { siblingCloudGate.await() }
+        h.service.listDevicesHandler = { throw ApiFailure.Http(401, null, "Unauthorized", null) }
+        h.invalidations.emit(
+            RemoteDeviceRealtimeInvalidation(remoteDevices = true, cloudUsage = true),
+        )
+        runCurrent()
+
+        siblingCloudGate.complete(CloudComputersUsage(limit = 4, active = 0, available = 4))
+        runCurrent()
+
+        assertEquals(1, h.sessionFailures.size)
+        assertEquals(401, (h.sessionFailures.single() as? ApiFailure.Http)?.status)
+        val after = h.model.uiState.value
+        assertNull(after.devices)
+        assertNull(after.setup)
+        assertNull(after.directoryConfirmedAt)
+        assertFalse(after.directoryRefreshing)
+        assertNull(after.directoryStartedAt)
+        assertNull(after.directoryFailure)
+        assertNull(after.directoryFailureRound)
+        assertTrue(after.presenceByHostId.isEmpty())
+        assertNull(after.releases)
+        assertTrue(after.updatingDeviceVersions.isEmpty())
+        assertNull(after.orgMembers)
+        assertNull(after.orgMembersConfirmedAt)
+        assertFalse(after.orgMembersLoading)
+        assertNull(after.orgMembersStartedAt)
+        assertFalse(after.orgMembersFailed)
+        assertNull(after.cloudUsage)
+        assertNull(after.cloudConfirmedAt)
+        assertFalse(after.cloudRefreshing)
+        assertNull(after.cloudStartedAt)
+        assertFalse(after.cloudFailed)
+        assertNull(after.cloudFailureRound)
+        assertTrue(after.detailFeedback.isEmpty())
+    }
+
+    @Test
+    fun orgMembersUsesIndependentTenMinuteTtlAndJoinDeduplicatesConcurrentReads() =
+        runHarness { h ->
+            val device = ownedDevice()
+            val firstMember =
+                WorkspaceMemberSummary("u-1", "alice@example.com", "Alice", null, "", false)
+            val refreshedMember =
+                WorkspaceMemberSummary("u-2", "bob@example.com", "Bob", null, "", false)
+            h.service.listDevicesHandler = { listOf(device) }
+            h.service.orgMembersHandler = { listOf(firstMember) }
+
+            h.model.setOpen(open = true, catalogOpen = true)
+            h.model.loadOrgMembers()
+            runCurrent()
+            assertEquals(1, h.service.orgMemberCalls)
+            assertEquals(listOf(firstMember), h.model.uiState.value.orgMembers)
+            assertNotNull(h.model.uiState.value.orgMembersConfirmedAt)
+
+            // Refresh directory at +5m (directory confirmedAt = 5m, orgMembers confirmedAt = 0m).
+            h.clock += 5.minutes
+            h.model.onExternalChange()
+            runCurrent()
+
+            // Reopen at +11m: directory is 6m old (fresh), orgMembers is 11m old (stale).
+            h.model.setOpen(open = false)
+            h.clock += 6.minutes
+            val listGate = CompletableDeferred<List<RemoteDeviceItem>>()
+            h.service.listDevicesHandler = { listGate.await() }
+            h.model.setOpen(open = true, catalogOpen = true)
+            runCurrent()
+            assertEquals(listOf(device), h.model.uiState.value.devices)
+            assertNull(h.model.uiState.value.orgMembers)
+            assertNull(h.model.uiState.value.orgMembersConfirmedAt)
+
+            // Reload orgMembers at +11m while directory stays at +5m, then reopen at +16m:
+            // directory is 11m old (stale), orgMembers is 5m old (fresh).
+            h.model.loadOrgMembers()
+            runCurrent()
+            assertEquals(2, h.service.orgMemberCalls)
+            assertEquals(listOf(firstMember), h.model.uiState.value.orgMembers)
+            h.model.setOpen(open = false)
+            h.clock += 5.minutes
+            val staleDirectoryGate = CompletableDeferred<List<RemoteDeviceItem>>()
+            h.service.listDevicesHandler = { staleDirectoryGate.await() }
+            h.model.setOpen(open = true, catalogOpen = true)
+            runCurrent()
+            assertNull(h.model.uiState.value.devices)
+            assertEquals(listOf(firstMember), h.model.uiState.value.orgMembers)
+            assertNotNull(h.model.uiState.value.orgMembersConfirmedAt)
+            staleDirectoryGate.complete(listOf(device))
+            runCurrent()
+
+            // After orgMembers ages past 10m while open, non-forced loadOrgMembers refreshes and
+            // overlapping calls join without queueing a duplicate read.
+            h.clock += 11.minutes
+            val membersGate = CompletableDeferred<List<WorkspaceMemberSummary>>()
+            h.service.orgMembersHandler = { membersGate.await() }
+            h.model.loadOrgMembers()
+            h.model.loadOrgMembers()
+            runCurrent()
+            assertEquals(3, h.service.orgMemberCalls)
+            assertTrue(h.model.uiState.value.orgMembersLoading)
+
+            membersGate.complete(listOf(refreshedMember))
+            runCurrent()
+            assertEquals(3, h.service.orgMemberCalls)
+            assertEquals(listOf(refreshedMember), h.model.uiState.value.orgMembers)
+            assertFalse(h.model.uiState.value.orgMembersLoading)
+        }
 }

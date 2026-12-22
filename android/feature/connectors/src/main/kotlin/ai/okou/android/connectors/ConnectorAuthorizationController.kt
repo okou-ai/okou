@@ -739,9 +739,9 @@ internal class ConnectorAuthorizationController(
         }
     }
 
-    fun invalidateReceiptAccountRead(target: ConnectorTarget, callerJob: Job? = null) {
+    fun invalidateReceiptAccountRead(target: ConnectorTarget) {
         val read = receiptAccountRead ?: return
-        if (read !== callerJob && mutableState.value.action?.target?.target == target) {
+        if (mutableState.value.action?.target?.target == target) {
             read.cancel(ReceiptAccountReadSuperseded())
         }
     }
