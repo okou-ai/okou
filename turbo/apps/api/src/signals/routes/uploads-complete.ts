@@ -7,6 +7,7 @@ import { authContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setArtifactUploadLog$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
+import { waitUntil } from "../context/wait-until";
 import {
   isDeviceVoiceUpload,
   normalizeWebUploadContentType,
@@ -178,10 +179,18 @@ const completeInner$ = command(async ({ get, set }, signal: AbortSignal) => {
         signal,
       );
   signal.throwIfAborted();
-  set(setArtifactUploadLog$, auth, createdArtifactId, {
-    filename,
-    contentType,
-  });
+  if (createdArtifactId) {
+    waitUntil(
+      "artifact_upload_format",
+      set(
+        setArtifactUploadLog$,
+        auth,
+        createdArtifactId,
+        { filename, contentType },
+        signal,
+      ),
+    );
+  }
 
   return {
     status: 200 as const,

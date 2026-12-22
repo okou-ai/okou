@@ -8,6 +8,7 @@ export enum FeatureSwitchKey {
   RealtimeDrafts = "realtimeDrafts",
   ForYouReflection = "forYouReflection",
   ArtifactThreePointTiming = "_artifactThreePointTimingV2",
+  ArtifactUploadFormat = "_artifactUploadFormat",
   ComposerImageCategories = "composerImageCategories",
   ComposerWebsiteCategories = "composerWebsiteCategories",
   IosComputerMentions = "iosComputerMentions",

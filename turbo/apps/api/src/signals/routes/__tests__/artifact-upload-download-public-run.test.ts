@@ -16,6 +16,7 @@ import {
   TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE,
 } from "../../../__tests__/test-timeouts";
 import { mockEnv } from "../../../lib/env";
+import { createUniqueStaffOrgIdFixture } from "../../../test-fixtures/staff-org";
 import { artifactAccessRoutes } from "../artifact-access";
 import { artifactCatalogRoutes } from "../artifact-catalog";
 import { artifactDownloadRoutes } from "../artifact-downloads";
@@ -75,8 +76,8 @@ function session(actor: ApiTestUser) {
   return { authorization: "Bearer clerk-session" };
 }
 
-async function paidScene() {
-  const member = await publicChatActor(context);
+async function paidScene(actor?: ApiTestUser) {
+  const member = await publicChatActor(context, { actor });
   installSharedThreadStorage(context);
   const sent = await member.sendChatRun(member.actor, {
     prompt: "Review the release approval report",
@@ -234,7 +235,9 @@ test(
   "uploads-complete-001 keeps a Run’s Markdown and PDF as separate catalog entries on replay",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
-    const { actor, execution } = await paidScene();
+    const { actor, execution } = await paidScene(
+      bdd.user({ orgId: createUniqueStaffOrgIdFixture() }),
+    );
     const token = okouTokenFromExecution(execution);
     const filename = "private-report.md";
     const contentType = "text/markdown; charset=utf-8";

@@ -1,10 +1,13 @@
 import { CLIENT_REQUEST_ID_HEADER } from "@okouai/api-contracts/contracts/client-headers";
+import { isFeatureEnabled } from "@okouai/core/feature-switch";
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { uuid } from "zod";
 import type { AppRoute } from "@okouai/api-contracts/contracts/trpc-contract";
 import { command, computed, state } from "ccstate";
 import type { Context } from "hono";
 import { inferArtifactFormat } from "../../lib/mimetype";
 import type { AuthContext } from "../../types/auth";
+import { loadUserFeatureSwitchContext$ } from "../services/feature-switches.service";
 
 declare module "hono" {
   interface ContextVariableMap {
@@ -29,16 +32,28 @@ const innerRoute$ = state<AppRoute | null>(null);
 const innerApiStartTime$ = state<number | null>(null);
 
 export const setArtifactUploadLog$ = command(
-  (
-    { get },
+  async (
+    { get, set },
     auth: AuthContext,
-    createdArtifactId: string | undefined,
+    createdArtifactId: string,
     file: { readonly filename: string; readonly contentType: string },
+    signal: AbortSignal,
   ) => {
-    if (!createdArtifactId || auth.tokenType !== "agent" || !auth.orgId) {
+    if (auth.tokenType !== "agent" || !auth.orgId) {
       return;
     }
-    get(innerHonoContext$).set("artifactUpload", {
+    const context = get(innerHonoContext$);
+    const features = await set(
+      loadUserFeatureSwitchContext$,
+      auth.orgId,
+      auth.userId,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (!isFeatureEnabled(FeatureSwitchKey.ArtifactUploadFormat, features)) {
+      return;
+    }
+    context.set("artifactUpload", {
       user_id: auth.userId,
       org_id: auth.orgId,
       run_id: auth.runId,

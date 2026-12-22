@@ -107,6 +107,13 @@ const FEATURE_SWITCHES: Record<FeatureSwitchKey, FeatureSwitch> = {
       "Record versioned research, generation, and authenticated completion observations in Axiom.",
     enabled: true,
   },
+  [FeatureSwitchKey.ArtifactUploadFormat]: {
+    maintainer: "bingjie@okou.ai",
+    description:
+      "Include file format and run identifiers in request logs for newly uploaded agent artifacts.",
+    enabled: false,
+    enabledOrgIdHashes: STAFF_ORG_ID_HASHES,
+  },
   [FeatureSwitchKey.IosComputerMentions]: {
     maintainer: "lancy@okou.ai",
     description: "Mention computers with @ in the iOS chat composer.",

@@ -8,6 +8,7 @@ import { authContext$ } from "../auth/auth-context";
 import { authRoute } from "../auth/auth-route";
 import { setArtifactUploadLog$ } from "../context/hono";
 import { bodyResultOf } from "../context/request";
+import { waitUntil } from "../context/wait-until";
 import {
   abortMultipartS3Upload,
   completeMultipartS3Upload,
@@ -93,7 +94,18 @@ const completeMultipartInner$ = command(
         signal,
       );
       signal.throwIfAborted();
-      set(setArtifactUploadLog$, auth, createdArtifactId, completed);
+      if (createdArtifactId) {
+        waitUntil(
+          "artifact_upload_format",
+          set(
+            setArtifactUploadLog$,
+            auth,
+            createdArtifactId,
+            completed,
+            signal,
+          ),
+        );
+      }
     } else {
       await set(
         registerLegacyArtifactFile$,

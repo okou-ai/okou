@@ -31,6 +31,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.ForYouReflection,
     FeatureSwitchKey.RealtimeDrafts,
     FeatureSwitchKey.RunEstimate,
+    FeatureSwitchKey.ArtifactUploadFormat,
     FeatureSwitchKey.ComposerWebsiteCategories,
     FeatureSwitchKey.IosComposerComputers,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
