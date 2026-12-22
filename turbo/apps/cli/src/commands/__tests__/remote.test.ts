@@ -193,7 +193,7 @@ it("shows publish in remote help only for Runs with Sandbox publication", () => 
   }
 });
 
-it("requests a Thread TCP grant for loopback pipes and separates agent services", async () => {
+it("limits Thread pipes to exact authorized loopback and agent targets", async () => {
   vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
   const threadId = "a0000000-0000-4000-8000-000000000002";
   const requests: unknown[] = [];
@@ -249,7 +249,7 @@ it("requests a Thread TCP grant for loopback pipes and separates agent services"
     ).rejects.toThrow("process.exit called");
   }
   expect(requests).toEqual([
-    { threadId, target: "tcp", legacyTarget: "tcp://127.0.0.1:3000" },
+    { threadId, target: "tcp://127.0.0.1:3000" },
     { threadId, target: "svc:agent:context" },
     { threadId, target: "svc:agent" },
   ]);

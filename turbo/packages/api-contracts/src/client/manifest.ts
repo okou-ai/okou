@@ -208,6 +208,7 @@ export const clientDescriptorManifest = [
       "computerUseAuthorizationRequestsContract",
       "computerUseHostsContract",
       "computerUseSessionHostsContract",
+      "deviceNodeContract",
     ],
   },
   {

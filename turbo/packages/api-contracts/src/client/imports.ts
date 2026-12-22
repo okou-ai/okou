@@ -516,6 +516,7 @@ export const clientContractImportManifest = [
       "computerUseAuthorizationRequestsContract",
       "computerUseHostsContract",
       "computerUseSessionHostsContract",
+      "deviceNodeContract",
     ],
     bindings: [
       {

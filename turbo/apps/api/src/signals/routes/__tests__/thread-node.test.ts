@@ -14,7 +14,10 @@ import { createChatEventsFixture } from "./helpers/chat-events-fixture";
 import { makeIrohTransport, setupOkouRelayEnv } from "./helpers/iroh-host";
 import { createRouteMocks } from "./helpers/route-test";
 
-const currentHost = Object.freeze({ tcpScope: true });
+const currentHost = Object.freeze({
+  tcpScope: true,
+  epoch: randomUUID().replaceAll("-", ""),
+});
 
 describe("Thread node admission", () => {
   const context = testContext();
@@ -78,6 +81,9 @@ describe("Thread node admission", () => {
       finish,
       register(irohTransport = transport) {
         return api.register({ headers, body: { irohTransport } });
+      },
+      state(irohTransport = transport) {
+        return api.state({ headers, body: { irohTransport } });
       },
       withdraw() {
         return api.unregister({ headers, body: { endpointId } });
@@ -222,7 +228,7 @@ describe("Thread node admission", () => {
       });
     });
     await accept(node.dial(session, "svc:agent"), [404]);
-    await accept(node.dial(session, "tcp"), [404]);
+    await accept(node.dial(session, "svc:network"), [404]);
     await accept(node.dial(session, "tcp://127.0.0.1:3000"), [404]);
     await accept(node.dial(node.headers), [404]);
     const grant = await accept(node.dial(), [200]);
@@ -236,7 +242,7 @@ describe("Thread node admission", () => {
         "utf8",
       ),
     );
-    expect(claims).not.toHaveProperty("epoch");
+    expect(claims).toMatchObject({ epoch: currentHost.epoch });
     expect(claims).toMatchObject({
       aud: node.threadId,
       runId: node.runId,
@@ -261,10 +267,15 @@ describe("Thread node admission", () => {
     context.mocks.ably.presenceGet.mockResolvedValue({
       items: [{ clientId: actor.userId, data: currentHost }],
     });
+    await accept(first.state(), [404]);
     await accept(first.register(), [200]);
+    const refreshed = await accept(first.state(), [200]);
+    expect(refreshed.body.irohRelayToken).toBeTruthy();
     const replacement = makeIrohTransport(first.binding);
+    await accept(first.state(replacement.transport), [404]);
     await accept(first.register(replacement.transport), [404]);
     await accept(first.withdraw(), [200]);
+    await accept(first.state(), [404]);
     await accept(first.dial(), [404]);
     await accept(first.register(replacement.transport), [200]);
     await accept(first.withdraw(), [200]);
@@ -272,6 +283,7 @@ describe("Thread node admission", () => {
     const renewed = await accept(first.dial(), [200]);
     expect(renewed.body.target.endpointId).toBe(replacement.endpointId);
     await first.finish();
+    await accept(first.state(), [404]);
     await accept(first.dial(), [404]);
     const next = await start(actor, first.threadId);
     await accept(next.register(replacement.transport), [400]);
@@ -286,38 +298,56 @@ describe("Thread node admission", () => {
     });
   });
 
-  it("only binds TCP to a port and epoch for a draining host", async () => {
+  it("keeps exact grants on both host versions and issues network grants only to compatible hosts", async () => {
     const actor = await workspace();
     const node = await start(actor);
     const peer = await start(actor);
     await accept(node.register(), [200]);
-    const epoch = randomUUID().replaceAll("-", "");
-    const legacyTarget = "tcp://127.0.0.1:3000";
-    for (const data of [{ epoch }, currentHost]) {
+    const target = "tcp://127.0.0.1:3000";
+    for (const data of [
+      { epoch: randomUUID().replaceAll("-", "") },
+      currentHost,
+    ]) {
       context.mocks.ably.presenceGet.mockResolvedValue({
         items: [{ clientId: actor.userId, data }],
       });
-      const grant = await accept(
-        api.connectV3({
-          headers: peer.headers,
-          query: { service: "sandbox" },
-          body: { threadId: node.threadId, target: "tcp", legacyTarget },
-        }),
-        [200],
-      );
+      const exact = await accept(node.dial(peer.headers, target), [200]);
+      expect(
+        JSON.parse(
+          Buffer.from(
+            exact.body.ticket.split(".")[1] ?? "",
+            "base64url",
+          ).toString("utf8"),
+        ),
+      ).toMatchObject({
+        scope: [target],
+        epoch: data.epoch,
+        runId: node.runId,
+      });
+      const network = node.dial(peer.headers, "svc:network");
+      if (!("tcpScope" in data)) {
+        await accept(network, [404]);
+        continue;
+      }
+      const grant = await accept(network, [200]);
       const claims: unknown = JSON.parse(
         Buffer.from(
           grant.body.ticket.split(".")[1] ?? "",
           "base64url",
         ).toString("utf8"),
       );
-      if ("epoch" in data) {
-        expect(claims).toMatchObject({ scope: [legacyTarget], epoch });
-        await accept(node.dial(peer.headers, "tcp"), [404]);
-      } else {
-        expect(claims).toMatchObject({ scope: ["tcp"] });
-        expect(claims).not.toHaveProperty("epoch");
-      }
+      expect(claims).toMatchObject({
+        scope: ["svc:network"],
+        operations: ["tcp"],
+        runId: node.runId,
+        eid: node.endpointId,
+        aud: node.threadId,
+        sub: `${actor.orgId}:${actor.userId}`,
+      });
+      expect(claims).not.toHaveProperty("epoch");
+      expect(grant.body.ticketExp).toBeLessThanOrEqual(
+        Math.floor(now() / 1000) + 60,
+      );
     }
   });
 
@@ -329,7 +359,7 @@ describe("Thread node admission", () => {
     context.mocks.ably.presenceGet.mockResolvedValue({
       items: [{ clientId: actor.userId, data: currentHost }],
     });
-    for (const target of ["svc:agent", "tcp", "tcp://127.0.0.1:3000"]) {
+    for (const target of ["svc:agent", "svc:network"]) {
       const grant = await accept(node.dial(peer.headers, target), [200]);
       const claims: unknown = JSON.parse(
         Buffer.from(

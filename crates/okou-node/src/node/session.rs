@@ -222,10 +222,8 @@ async fn serve_session(
             let Some(services) = ctx.thread_services.get() else {
                 return reject_session(&mut control, "policy_denied", "Thread unavailable").await;
             };
-            if let [target] = claims.scope.as_slice()
-                && target != super::ticket::SCOPE_TCP
-            {
-                publisher = services.lookup(target);
+            if claims.service.is_none() {
+                publisher = services.exact(&claims);
                 if publisher.is_none() {
                     return reject_session(
                         &mut control,
@@ -406,11 +404,11 @@ async fn serve_session(
                     incoming = connection.accept_bi(), if tasks.len() < MAX_STREAMS => {
                         let Ok((send, recv)) = incoming else { return "link closed".into() };
                         let stream = tokio::io::join(recv, send);
-                        if let LinkKind::Sandbox { .. } = policy.link() {
+                        if let Some(owner) = &publisher {
                             let Some(services) = ctx.thread_services.get() else { return "Thread unavailable".into() };
                             let ctx_stream = ctx.clone();
                             tasks.spawn(services.clone().serve(
-                                stream, policy.clone(), publisher.clone(), draining, move || ctx_stream.now_unix(),
+                                stream, policy.clone(), owner.clone(), draining, move || ctx_stream.now_unix(),
                             ));
                             continue;
                         }
@@ -427,6 +425,17 @@ async fn serve_session(
                 }
             };
             let reply = match ctx.verify_ticket(&ticket).await {
+                // Exact grants must still identify the original publisher.
+                Ok(next)
+                    if publisher.as_ref().is_some_and(|owner| {
+                        !ctx.thread_services
+                            .get()
+                            .and_then(|services| services.exact(&next))
+                            .is_some_and(|current| Arc::ptr_eq(&current, owner))
+                    }) =>
+                {
+                    error("ticket_invalid", "Stale Thread publication")
+                }
                 Ok(next) => match policy.apply_reauth(next) {
                     Ok(ticket_exp) => Control::ReauthOk { ticket_exp },
                     Err(err) => error(err.code, &err.message),
@@ -494,37 +503,66 @@ async fn serve_stream(
     }
     match target {
         Target::Tcp { host, port } => {
-            let mut socket =
-                match timeout(TARGET_CONNECT_TIMEOUT, TcpStream::connect((host, port))).await {
-                    Ok(Ok(socket)) => socket,
-                    Ok(Err(err)) => {
-                        reject(
-                            &mut stream,
-                            "refused",
-                            &format!("Connection refused: {err}"),
-                        )
-                        .await;
-                        return Ok(());
-                    }
-                    Err(_) => {
-                        reject(&mut stream, "timeout", "Target did not accept within 10 s").await;
-                        return Ok(());
-                    }
+            // A Thread ticket is a network grant, never a general-purpose proxy.
+            // Check before DNS or connect and hold the same publisher through EOF.
+            let publisher = if matches!(policy.link(), LinkKind::Sandbox { .. }) {
+                let owner = ctx
+                    .thread_services
+                    .get()
+                    .and_then(|services| services.tcp(host, port));
+                let Some(owner) = owner else {
+                    reject(&mut stream, "policy_denied", "No matching publication").await;
+                    return Ok(());
                 };
-            forwards
-                .lock()
-                .unwrap_or_else(|err| err.into_inner())
-                .opened(
-                    host,
-                    Some(port),
-                    ActivityLabels::new(
-                        open.reason.as_deref(),
-                        open.thread_id.as_deref(),
-                        open.thread_title.as_deref(),
-                    ),
-                );
-            write_json(&mut stream, &Control::Opened).await?;
-            tokio::io::copy_bidirectional(&mut stream, &mut socket).await?;
+                Some(owner)
+            } else {
+                None
+            };
+            let forward = async {
+                let mut socket =
+                    match timeout(TARGET_CONNECT_TIMEOUT, TcpStream::connect((host, port))).await {
+                        Ok(Ok(socket)) => socket,
+                        Ok(Err(err)) => {
+                            reject(
+                                &mut stream,
+                                "refused",
+                                &format!("Connection refused: {err}"),
+                            )
+                            .await;
+                            return Ok(());
+                        }
+                        Err(_) => {
+                            reject(&mut stream, "timeout", "Target did not accept within 10 s")
+                                .await;
+                            return Ok(());
+                        }
+                    };
+                if publisher.is_none() {
+                    forwards
+                        .lock()
+                        .unwrap_or_else(|err| err.into_inner())
+                        .opened(
+                            host,
+                            Some(port),
+                            ActivityLabels::new(
+                                open.reason.as_deref(),
+                                open.thread_id.as_deref(),
+                                open.thread_title.as_deref(),
+                            ),
+                        );
+                }
+                write_json(&mut stream, &Control::Opened).await?;
+                tokio::io::copy_bidirectional(&mut stream, &mut socket).await?;
+                Ok(())
+            };
+            if let Some(owner) = &publisher {
+                return tokio::select! {
+                    biased;
+                    () = owner.cancelled.cancelled() => Ok(()),
+                    result = forward => result,
+                };
+            }
+            return forward.await;
         }
         Target::Service(scope @ (super::ticket::SCOPE_SCREEN | super::ticket::SCOPE_TERMINAL)) => {
             if scope == super::ticket::SCOPE_SCREEN

@@ -60,8 +60,7 @@ export async function openThreadTunnel(
   if (
     session.welcome.kind !== "sandbox" ||
     session.welcome.services.length !== 1 ||
-    (session.welcome.services[0] !== target &&
-      !(target.startsWith("tcp://") && session.welcome.services[0] === "tcp"))
+    session.welcome.services[0] !== target
   ) {
     session.close("Unexpected Thread service");
     throw new Error("Unexpected Thread service");

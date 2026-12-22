@@ -314,36 +314,6 @@ describe("node tunnel session", () => {
     },
   );
 
-  it("sends each Sandbox port on its own stream under a shared TCP grant", async () => {
-    const link = fakeNode(
-      (stream) => {
-        return stream.accept();
-      },
-      {
-        ...WELCOME,
-        kind: "sandbox",
-        services: ["tcp"],
-      },
-    );
-    const session = await start(link);
-    await session.openStream("tcp://127.0.0.1:3000");
-    await session.openStream("tcp://127.0.0.1:8080");
-    for (const target of [
-      "svc:agent",
-      "svc:agent:context",
-      "tcp://example.com:443",
-    ]) {
-      await expect(session.openStream(target)).rejects.toMatchObject({
-        code: "policy_denied",
-      });
-    }
-    expect(link.opens).toStrictEqual([
-      { target: "tcp://127.0.0.1:3000" },
-      { target: "tcp://127.0.0.1:8080" },
-    ]);
-    session.close();
-  });
-
   it("labels OPEN with the stream's reason and thread for the activity log", async () => {
     const link = fakeNode(
       (stream) => {

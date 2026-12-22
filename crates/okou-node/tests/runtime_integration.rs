@@ -6,6 +6,33 @@ use uuid::Uuid;
 use okou_node::api::{ApiClient, DeviceTokenPoll, HostPermissions, HostRegisterBody, TokenManager};
 use okou_node::config::NodeConfig;
 
+#[tokio::test]
+async fn shutdown_before_discovery_skips_registration() {
+    use okou_node::runtime::{NodeRuntimeOptions, run_node_service};
+    use tokio_util::sync::CancellationToken;
+
+    let home = tempfile::tempdir().unwrap();
+    let api = MockServer::start_async().await;
+    let register = api
+        .mock_async(|when, then| {
+            when.method(POST).path("/api/computer-use/hosts/register");
+            then.status(403);
+        })
+        .await;
+    let options = NodeRuntimeOptions {
+        config_path: home.path().join("node.json"),
+        api_url: api.base_url(),
+        token_manager: Arc::new(TokenManager::static_token("test".to_string()).unwrap()),
+        installation_id: Uuid::new_v4().to_string(),
+        host_name: "local-test".into(),
+        home_dir: home.path().into(),
+    };
+    let shutdown = CancellationToken::new();
+    shutdown.cancel();
+    run_node_service(options, shutdown, None).await.unwrap();
+    register.assert_calls_async(0).await;
+}
+
 #[cfg(all(feature = "dev-relay", target_os = "linux"))]
 #[tokio::test]
 async fn standalone_advertises_a_new_standby_while_the_home_relay_stays_online() {

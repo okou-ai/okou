@@ -74,6 +74,7 @@ pub struct BridgeGrant {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TicketClaims {
     pub run_id: Option<uuid::Uuid>,
+    pub epoch: Option<uuid::Uuid>,
     pub service: Option<Service>,
     pub owner: bool,
     pub sub: String,
@@ -139,6 +140,7 @@ impl TicketError {
 struct Payload {
     #[serde(rename = "runId")]
     run_id: Option<uuid::Uuid>,
+    epoch: Option<uuid::Uuid>,
     iat: Option<u64>,
     #[serde(default)]
     owner: bool,
@@ -263,8 +265,13 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
     if payload.link.is_some() || payload.jti.is_empty() {
         return Err(TicketError::Invalid);
     }
+    // Exact Thread grants retain the publication fence during the client rollout.
+    // Network grants bind the Run instead and resolve a publisher per stream.
+    if payload.epoch.is_some() != (payload.run_id.is_some() && payload.operations.is_none()) {
+        return Err(TicketError::Invalid);
+    }
     if payload.run_id.is_some()
-        && (payload.operations.is_some()
+        && (payload.owner
             || payload.bridge.is_some()
             || payload.access_version.is_some()
             || payload.access_exp.is_some()
@@ -277,7 +284,7 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
     let (service, scope) = match (payload.scope.as_slice(), payload.operations) {
         ([name], Some(operations)) if !operations.is_empty() => {
             let group = match name.as_str() {
-                "svc:control" => Service::Control,
+                "svc:control" if payload.run_id.is_none() => Service::Control,
                 "svc:network" if !payload.owner => Service::Network,
                 _ => return Err(TicketError::Invalid),
             };
@@ -300,8 +307,6 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
                 && payload.run_id.is_some()
                 && (target == "svc:agent"
                     || target == "svc:agent:context"
-                    || target == SCOPE_TCP
-                    // Older CLIs require their exact port in Welcome.
                     || super::sandbox::published_port(target).is_some()) =>
         {
             (None, payload.scope)
@@ -310,6 +315,7 @@ fn check_claims(payload: Payload, node_id: &str, now: u64) -> Result<TicketClaim
     };
     Ok(TicketClaims {
         run_id: payload.run_id,
+        epoch: payload.epoch,
         service,
         owner: payload.owner,
         sub: payload.sub,

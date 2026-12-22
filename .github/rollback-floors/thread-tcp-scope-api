@@ -1,3 +1,0 @@
-The first main commit adding this marker understands TCP service grants and
-Thread hosts that advertise tcpScope without a publication epoch. Earlier
-APIs reject their presence and cannot issue tickets while these Runs drain.

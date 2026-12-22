@@ -187,11 +187,13 @@ import {
   computerUseAuthorizationRequestsContract as OriginalComputerUseAuthorizationRequestsContract,
   computerUseHostsContract as OriginalComputerUseHostsContract,
   computerUseSessionHostsContract as OriginalComputerUseSessionHostsContract,
+  deviceNodeContract as OriginalDeviceNodeContract,
 } from "../contracts/computer-use";
 import {
   computerUseAuthorizationRequestsContract,
   computerUseHostsContract,
   computerUseSessionHostsContract,
+  deviceNodeContract,
 } from "./computer-use";
 import { connectedConnectorsContract as OriginalConnectedConnectorsContract } from "../contracts/connected-connectors";
 import { connectedConnectorsContract } from "./connected-connectors";
@@ -914,6 +916,7 @@ export const clientDescriptorContracts: readonly (readonly [
   ],
   [computerUseHostsContract, OriginalComputerUseHostsContract],
   [computerUseSessionHostsContract, OriginalComputerUseSessionHostsContract],
+  [deviceNodeContract, OriginalDeviceNodeContract],
   [connectedConnectorsContract, OriginalConnectedConnectorsContract],
   [connectorAccountsContract, OriginalConnectorAccountsContract],
   [connectorCatalogContract, OriginalConnectorCatalogContract],

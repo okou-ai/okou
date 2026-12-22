@@ -202,14 +202,15 @@ export async function threadNodePresence(
   if (!data || typeof data !== "object") {
     return null;
   }
-  if ("tcpScope" in data && data.tcpScope === true) {
-    return { legacyEpoch: undefined };
-  }
-  // A draining host still verifies the epoch it advertised.
+  // Keep the published epoch until exact clients and rollback hosts are
+  // excluded (#58366). Only upgraded receivers understand network grants.
   return "epoch" in data &&
     typeof data.epoch === "string" &&
     /^[0-9a-f]{32}$/.test(data.epoch)
-    ? { legacyEpoch: data.epoch }
+    ? {
+        epoch: data.epoch,
+        network: "tcpScope" in data && data.tcpScope === true,
+      }
     : null;
 }
 

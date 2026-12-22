@@ -52,13 +52,15 @@ pub fn link_accepts(link: &LinkKind, claims: &TicketClaims) -> bool {
             endpoint_id,
             ..
         } => {
-            claims.service.is_none()
+            matches!(claims.service, None | Some(Service::Network))
                 && claims.run_id == Some(*run_id)
                 && claims.sub == *subject
                 && claims.endpoint_id.as_deref() == Some(endpoint_id.as_str())
         }
         LinkKind::Iroh { endpoint_id, .. } => {
-            claims.service.is_some() && claims.endpoint_id.as_deref() == Some(endpoint_id.as_str())
+            claims.run_id.is_none()
+                && claims.service.is_some()
+                && claims.endpoint_id.as_deref() == Some(endpoint_id.as_str())
         }
     }
 }
@@ -238,6 +240,7 @@ mod tests {
     fn claims(owner: bool, sub: &str, scope: &[&str]) -> TicketClaims {
         TicketClaims {
             run_id: None,
+            epoch: None,
             service: Some(Service::Control),
             owner,
             sub: sub.into(),

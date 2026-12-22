@@ -58,7 +58,7 @@ impl Services {
         self: Arc<Self>,
         mut stream: S,
         policy: SessionPolicy,
-        publisher: Option<Arc<thread::Local>>,
+        owner: Arc<thread::Local>,
         draining: bool,
         now: impl FnOnce() -> u64,
     ) -> io::Result<()>
@@ -69,20 +69,13 @@ impl Services {
         if let Err(err) = policy.check_open(draining, now()) {
             return reject(&mut stream, err.code, &err.message).await;
         }
-        let authorized = policy.claims().allows(&open.target)
-            || (policy.claims().allows(super::ticket::SCOPE_TCP)
-                && published_port(&open.target).is_some());
-        if !authorized
+        if !policy.claims().allows(&open.target)
             || open.operation.is_some()
             || open.address.is_some()
             || open.authorization.is_some()
         {
             return reject(&mut stream, "policy_denied", "Target not authorized").await;
         }
-        // Exact sessions keep their original owner even across a rapid rebind.
-        let Some(owner) = publisher.or_else(|| self.lookup(&open.target)) else {
-            return reject(&mut stream, "policy_denied", "No matching publication").await;
-        };
         tokio::select! {
             biased;
             _ = owner.cancelled.cancelled() => Ok(()),
@@ -297,7 +290,7 @@ pub async fn run(run_id: Uuid) -> Result<(), String> {
         let node = node.clone();
         clients.spawn(async move {
             let _withdraw = services.stopped.clone().drop_guard();
-            node.host_thread(services).await;
+            node.host_thread().await;
         });
     }
     let publisher = Arc::new(tokio::sync::Semaphore::new(32));

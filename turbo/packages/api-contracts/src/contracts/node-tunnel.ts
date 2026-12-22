@@ -114,13 +114,18 @@ const interactiveStream = object({
 
 const pairingKeySchema = string().regex(/^[A-Za-z0-9_-]{43}$/);
 
-// Draining hosts still need the exact loopback target to accept a ticket.
-const legacyTcpTarget = string()
-  .regex(/^tcp:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/)
-  .refine((target) => {
-    return Number(target.split(":").at(-1)) <= 65535;
-  })
-  .brand<"ThreadNodeTarget">();
+// Exact TCP targets remain available through the installed CLI and Runner
+// drain and rollback window (#58366).
+const sandboxTargetSchema = union([
+  literal("svc:agent:context"),
+  literal("svc:agent"),
+  literal("svc:network"),
+  string()
+    .regex(/^tcp:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/)
+    .refine((target) => {
+      return Number(target.split(":").at(-1)) <= 65535;
+    }),
+]);
 
 // The API derives the Thread, Run and assignment from the authenticated
 // dispatch. Service publication stays local to the endpoint.
@@ -128,30 +133,18 @@ export const threadNodeRegistrationSchema = object({
   irohTransport: irohHostTransportSchema,
 }).strict();
 
-// Only the endpoint chooses a port for each stream. Keep the exact request
-// form for older CLIs that check the port in Welcome.
-const threadService = object({
+// A Thread dial names one service. It cannot carry device operations,
+// a caller-selected Run, a bridge challenge or a replacement endpoint.
+export const threadNodeConnectSchema = object({
   threadId: uuid(),
-  target: union([
-    literal("svc:agent:context"),
-    literal("svc:agent"),
-    legacyTcpTarget,
-  ]),
+  target: sandboxTargetSchema.brand<"ThreadNodeTarget">(),
 }).strict();
-export const threadNodeConnectSchema = union([
-  threadService,
-  object({
-    threadId: uuid(),
-    target: literal("tcp"),
-    legacyTarget: legacyTcpTarget.optional(),
-  }).strict(),
-]);
 
 export type ThreadNodeConnectRequest = zInfer<typeof threadNodeConnectSchema>;
 
 // Select the narrower schema from the authenticated principal, never from
 // a client-provided role. A custom agent publisher cannot serve Context.
-export const threadNodeBrowserConnectSchema = threadService.extend({
+export const threadNodeBrowserConnectSchema = threadNodeConnectSchema.extend({
   target: literal("svc:agent:context"),
 });
 
@@ -275,6 +268,14 @@ export const threadNodeContract = initContract().router({
     responses: { 200: threadNodeRegistrationResponseSchema, ...threadErrors },
     summary: "Register the current Run's endpoint for its Thread",
   },
+  state: {
+    method: "POST",
+    path: "/api/node-tunnel/v3/state",
+    headers: authHeadersSchema,
+    body: threadNodeRegistrationSchema,
+    responses: { 200: threadNodeRegistrationResponseSchema, ...threadErrors },
+    summary: "Refresh this Run's registered endpoint and relay credentials",
+  },
   unregister: {
     method: "POST",
     path: "/api/node-tunnel/v3/unregister",
@@ -296,6 +297,6 @@ export const threadNodeContract = initContract().router({
     query: object({ service: literal("sandbox") }).strict(),
     body: threadNodeConnectSchema,
     responses: { 200: threadNodeConnectResponseSchema, ...threadErrors },
-    summary: "Authorize a service on a Thread's current Run",
+    summary: "Authorize one service on a Thread's current Run",
   },
 });
