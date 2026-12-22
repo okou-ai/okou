@@ -1142,9 +1142,9 @@ data class UserPreferences(
     val `chatResourcesEnabledByDefault`: Boolean,
     val `theme`: UserPreferencesTheme?,
     val `colorTheme`: UserPreferencesColorTheme?,
-    val `presentationFormat`: UserPreferencesPresentationFormat? = null,
+    val `presentationFormat`: UserPreferencesPresentationFormat?,
     val `forYouCoverId`: String?,
-    val `debugRunUntil`: String? = null,
+    val `debugRunUntil`: String?,
     val `captureNetworkBodiesRemaining`: Long,
     val `memoryInitialized`: Boolean,
 )

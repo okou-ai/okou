@@ -2,25 +2,34 @@ import { describe, expect, it } from "vitest";
 
 import {
   SUPPORTED_USER_LOCALES,
+  type UserPreferencesResponse,
   updateUserPreferencesRequestSchema,
   userLocaleSchema,
   userPreferencesResponseSchema,
 } from "./user-preferences";
 
 describe("user preferences contract", () => {
+  const basePreferences = {
+    timezone: null,
+    locale: null,
+    supportedLocales: ["en-US"],
+    sendMode: "enter",
+    cloudBrowserEnabledByDefault: true,
+    chatResourcesEnabledByDefault: false,
+    forYouCoverId: null,
+    presentationFormat: null,
+    debugRunUntil: null,
+    theme: null,
+    colorTheme: null,
+    captureNetworkBodiesRemaining: 0,
+    memoryInitialized: true,
+  } satisfies UserPreferencesResponse;
+
   it("accepts Indonesian as a user locale", () => {
     const preferences = userPreferencesResponseSchema.parse({
-      timezone: null,
+      ...basePreferences,
       locale: "id-ID",
       supportedLocales: ["en-US", "pt-BR", "id-ID"],
-      sendMode: "enter",
-      cloudBrowserEnabledByDefault: true,
-      chatResourcesEnabledByDefault: true,
-      forYouCoverId: null,
-      theme: null,
-      colorTheme: null,
-      captureNetworkBodiesRemaining: 0,
-      memoryInitialized: true,
     });
 
     expect(preferences.locale).toBe("id-ID");
@@ -30,17 +39,9 @@ describe("user preferences contract", () => {
     expect(userLocaleSchema.parse("ja-JP")).toBe("ja-JP");
     expect(
       userPreferencesResponseSchema.parse({
-        timezone: null,
+        ...basePreferences,
         locale: "ja-JP",
         supportedLocales: ["en-US", "pt-BR", "ja-JP"],
-        sendMode: "enter",
-        cloudBrowserEnabledByDefault: true,
-        chatResourcesEnabledByDefault: true,
-        forYouCoverId: null,
-        theme: null,
-        colorTheme: null,
-        captureNetworkBodiesRemaining: 0,
-        memoryInitialized: true,
       }),
     ).toMatchObject({
       locale: "ja-JP",
@@ -52,17 +53,9 @@ describe("user preferences contract", () => {
     expect(userLocaleSchema.parse("ko-KR")).toBe("ko-KR");
     expect(
       userPreferencesResponseSchema.parse({
-        timezone: null,
+        ...basePreferences,
         locale: "ko-KR",
         supportedLocales: ["en-US", "pt-BR", "ja-JP", "ko-KR"],
-        sendMode: "enter",
-        cloudBrowserEnabledByDefault: true,
-        chatResourcesEnabledByDefault: true,
-        forYouCoverId: null,
-        theme: null,
-        colorTheme: null,
-        captureNetworkBodiesRemaining: 0,
-        memoryInitialized: true,
       }),
     ).toMatchObject({
       locale: "ko-KR",
@@ -74,17 +67,9 @@ describe("user preferences contract", () => {
     expect(userLocaleSchema.parse("es-ES")).toBe("es-ES");
     expect(
       userPreferencesResponseSchema.parse({
-        timezone: null,
+        ...basePreferences,
         locale: "es-ES",
         supportedLocales: ["en-US", "pt-BR", "ja-JP", "es-ES"],
-        sendMode: "enter",
-        cloudBrowserEnabledByDefault: true,
-        chatResourcesEnabledByDefault: true,
-        forYouCoverId: null,
-        theme: null,
-        colorTheme: null,
-        captureNetworkBodiesRemaining: 0,
-        memoryInitialized: true,
       }),
     ).toMatchObject({
       locale: "es-ES",
@@ -98,17 +83,9 @@ describe("user preferences contract", () => {
     ).toStrictEqual({ locale: "it-IT" });
 
     const preferences = userPreferencesResponseSchema.parse({
-      timezone: null,
+      ...basePreferences,
       locale: "it-IT",
       supportedLocales: ["en-US", "it-IT"],
-      sendMode: "enter",
-      cloudBrowserEnabledByDefault: true,
-      chatResourcesEnabledByDefault: true,
-      forYouCoverId: null,
-      theme: null,
-      colorTheme: null,
-      captureNetworkBodiesRemaining: 0,
-      memoryInitialized: true,
     });
 
     expect(preferences.locale).toBe("it-IT");
@@ -132,17 +109,9 @@ describe("user preferences contract", () => {
     ]);
 
     const preferences = userPreferencesResponseSchema.parse({
-      timezone: null,
+      ...basePreferences,
       locale: "zh-Hant",
       supportedLocales: [...SUPPORTED_USER_LOCALES],
-      sendMode: "enter",
-      cloudBrowserEnabledByDefault: true,
-      chatResourcesEnabledByDefault: true,
-      forYouCoverId: null,
-      theme: null,
-      colorTheme: null,
-      captureNetworkBodiesRemaining: 0,
-      memoryInitialized: true,
     });
 
     expect(preferences.locale).toBe("zh-Hant");
@@ -152,36 +121,16 @@ describe("user preferences contract", () => {
   });
 
   describe("presentation format", () => {
-    const preferences = {
-      timezone: null,
-      locale: null,
-      supportedLocales: ["en-US"],
-      sendMode: "enter",
-      cloudBrowserEnabledByDefault: true,
-      chatResourcesEnabledByDefault: false,
-      forYouCoverId: null,
-      theme: null,
-      colorTheme: null,
-      captureNetworkBodiesRemaining: 0,
-      memoryInitialized: true,
-    };
-
     it.each(["html", "pptx", null] as const)(
       "preserves the presentation format %s in responses",
       (presentationFormat) => {
-        const response = { ...preferences, presentationFormat };
+        const response = { ...basePreferences, presentationFormat };
 
         expect(userPreferencesResponseSchema.parse(response)).toStrictEqual(
           response,
         );
       },
     );
-
-    it("accepts an older response without choosing a default format", () => {
-      expect(userPreferencesResponseSchema.parse(preferences)).toStrictEqual(
-        preferences,
-      );
-    });
 
     it.each(["html", "pptx"] as const)(
       "accepts %s as the only preference update",

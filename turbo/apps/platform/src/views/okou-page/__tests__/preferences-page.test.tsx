@@ -31,6 +31,8 @@ function workspace(
     forYouCoverId: null,
     theme,
     colorTheme,
+    presentationFormat: null,
+    debugRunUntil: null,
     captureNetworkBodiesRemaining: 0,
     memoryInitialized: true,
   };
@@ -51,7 +53,7 @@ test("Debug renews logging from the server deadline on each duration click", asy
   const deadlines = ["2030-01-02T12:05:00.000Z", "2030-01-02T12:06:00.000Z"];
   context.mocks.api(userPreferencesContract.update, ({ body, respond }) => {
     expect(body).toStrictEqual({ debugRunDuration: "5min" });
-    return respond(200, { ...prefs, debugRunUntil: deadlines.shift() });
+    return respond(200, { ...prefs, debugRunUntil: deadlines.shift() ?? null });
   });
   await setupPage({
     context,

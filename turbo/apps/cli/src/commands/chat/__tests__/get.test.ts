@@ -94,6 +94,7 @@ describe("okou chat get command", () => {
           id: THREAD_ID,
           title: "Launch plan",
           selectedModel: "claude-sonnet-5",
+          modelSettings: { "claude-sonnet-5": { effort: "extra" } },
           hidden: true,
         });
       }),
@@ -113,6 +114,7 @@ describe("okou chat get command", () => {
         id: THREAD_ID,
         title: "Launch plan",
         selectedModel: "claude-sonnet-5",
+        modelSettings: { "claude-sonnet-5": { effort: "extra" } },
         hidden: true,
         url: `http://localhost:3000/chats/${THREAD_ID}`,
       },

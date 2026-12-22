@@ -315,6 +315,8 @@ function generalPreferences(): UserPreferencesResponse {
     forYouCoverId: null,
     theme: "system",
     colorTheme: null,
+    presentationFormat: null,
+    debugRunUntil: null,
     captureNetworkBodiesRemaining: 0,
     memoryInitialized: true,
   };

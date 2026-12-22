@@ -24,6 +24,7 @@ function preferences(
     theme: "system",
     colorTheme: null,
     presentationFormat,
+    debugRunUntil: null,
     captureNetworkBodiesRemaining: 0,
     memoryInitialized: true,
   };

@@ -50,7 +50,6 @@ Notes:
             title: thread.title,
             selectedModel: thread.selectedModel,
             modelSettings: thread.modelSettings,
-            reasoningEffort: thread.reasoningEffort,
             serviceTier: thread.serviceTier,
             pinnedAt: thread.pinnedAt,
             archived: thread.archived,

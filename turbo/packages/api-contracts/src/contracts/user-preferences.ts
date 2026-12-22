@@ -50,9 +50,9 @@ export const userPreferencesResponseSchema = object({
   chatResourcesEnabledByDefault: boolean(),
   theme: themePreferenceSchema.nullable(),
   colorTheme: colorThemeSchema.nullable(),
-  presentationFormat: presentationOutputFormatSchema.nullable().optional(),
+  presentationFormat: presentationOutputFormatSchema.nullable(),
   forYouCoverId: string().min(1).max(64).nullable(),
-  debugRunUntil: iso.datetime().nullable().optional(),
+  debugRunUntil: iso.datetime().nullable(),
   captureNetworkBodiesRemaining: number().int().min(0),
   // False until this member's memory storage has a HEAD. The Web App then
   // calls the idempotent initialize route before starting runs; run creation

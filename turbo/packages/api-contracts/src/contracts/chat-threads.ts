@@ -380,8 +380,6 @@ const chatThreadMetadataSchema = object({
   title: string().nullable(),
   selectedModel: string().nullable(),
   modelSettings: modelSettingsSchema,
-  /** Legacy pre-GA projection. Ignored by current clients. */
-  reasoningEffort: reasoningEffortSchema.nullable().optional(),
   serviceTier: chatThreadServiceTierSchema.nullable(),
   pinnedAt: string().nullable(),
   archived: boolean(),

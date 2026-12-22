@@ -26,6 +26,8 @@ function preferences(timezone: string | null) {
     cloudBrowserEnabledByDefault: true,
     chatResourcesEnabledByDefault: false,
     forYouCoverId: null,
+    presentationFormat: null,
+    debugRunUntil: null,
     captureNetworkBodiesRemaining: 0,
   };
   const calls: string[] = [];
