@@ -2386,6 +2386,48 @@ async function openSavedComputerReference(
   return editor;
 }
 
+function openChromeReference() {
+  return openSavedComputerReference(
+    {
+      services: [
+        { service: "exec", action: "allow", expiresAt: null },
+        { service: "fs", action: "allow", expiresAt: null },
+        { service: "desktop", action: "allow", expiresAt: null },
+        { service: "forward", action: "ask", expiresAt: null },
+      ],
+      resourcePolicy: { action: "allow", expiresAt: null },
+    },
+    true,
+  );
+}
+
+test("Chrome profile discovery can be retried after a stalled connection", async () => {
+  let available = false;
+  mockTunnelNode(context, {
+    nodeId: deviceId,
+    chromeProfiles() {
+      return available
+        ? [{ profileId: "11223300-0000-4000-8000-000000000001", name: "Work" }]
+        : "pending";
+    },
+    fs: () => {
+      throw new Error("Unexpected filesystem access");
+    },
+  });
+  await openChromeReference();
+  const discover = await screen.findByText("Chrome profiles");
+  click(discover);
+  await expect(
+    screen.findByText(
+      "Connect a Chrome profile in Okou Desktop and try again.",
+    ),
+  ).resolves.toBeInTheDocument();
+
+  available = true;
+  click(screen.getByText("Chrome profiles"));
+  await expect(screen.findByText("112233")).resolves.toBeInTheDocument();
+});
+
 test("a computer reference sends both selected Chrome profiles even with identical names", async () => {
   const profiles = [
     { profileId: "11223300-0000-4000-8000-000000000001", name: "Work" },
@@ -2399,23 +2441,14 @@ test("a computer reference sends both selected Chrome profiles even with identic
   });
   mockTunnelNode(context, {
     nodeId: deviceId,
-    chromeProfiles: profiles,
+    chromeProfiles() {
+      return profiles;
+    },
     fs: () => {
       throw new Error("Unexpected filesystem access");
     },
   });
-  const editor = await openSavedComputerReference(
-    {
-      services: [
-        { service: "exec", action: "allow", expiresAt: null },
-        { service: "fs", action: "allow", expiresAt: null },
-        { service: "desktop", action: "allow", expiresAt: null },
-        { service: "forward", action: "ask", expiresAt: null },
-      ],
-      resourcePolicy: { action: "allow", expiresAt: null },
-    },
-    true,
-  );
+  const editor = await openChromeReference();
   const user = userEvent.setup({ delay: null });
   await user.click(await screen.findByText("Chrome profiles"));
   await user.click(await screen.findByText("112233"));

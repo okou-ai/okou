@@ -7,6 +7,7 @@ import {
   clearTimeout as nodeClearTimeout,
   setTimeout as nodeSetTimeout,
 } from "node:timers";
+import { scheduler } from "node:timers/promises";
 import { URL } from "node:url";
 import { createContext, runInContext, runInNewContext } from "node:vm";
 
@@ -184,7 +185,39 @@ async function dispatchWorkerEvent(
   await listener(event);
 }
 
-await test("desktop worker recovers a rejected key frame and lets slow legacy decodes finish", async () => {
+function desktopWorkerClock() {
+  const alarms = new Map<() => void, number>();
+  let now = 0;
+  return {
+    globals: {
+      performance: {
+        now: () => {
+          return now;
+        },
+      },
+      setTimeout(callback: () => void, ms: number) {
+        alarms.set(callback, now + ms);
+        return callback;
+      },
+      clearTimeout(callback: () => void) {
+        alarms.delete(callback);
+      },
+    },
+    async advance(ms: number) {
+      now += ms;
+      for (const [callback, due] of alarms) {
+        if (due <= now) {
+          alarms.delete(callback);
+          callback();
+        }
+      }
+      // Finish the worker task and its promise continuations before the next frame.
+      await scheduler.yield();
+    },
+  };
+}
+
+await test("desktop worker recovers a rejected frame, expires stalled recovery and allows slow legacy decodes", async () => {
   const result = await build({
     configFile: false,
     logLevel: "silent",
@@ -204,12 +237,13 @@ await test("desktop worker recovers a rejected key frame and lets slow legacy de
     return file.type === "chunk" && file.isEntry;
   });
   assert.ok(entry?.type === "chunk");
-  for (const feedback of [false, true]) {
+  for (const mode of ["legacy", "rejected", "stalled"]) {
+    const feedback = mode !== "legacy";
     const messages: string[] = [];
     const listeners = new Map<string, WorkerListener>();
-    const alarm = new EventTarget();
-    let now = 0;
-    let rejectKey = feedback;
+    const clock = desktopWorkerClock();
+    const frame: { deliver?: () => void } = {};
+    let rejectKey = mode === "rejected";
     const gl = new Proxy(
       {
         NO_ERROR: 0,
@@ -236,16 +270,9 @@ await test("desktop worker recovers a rejected key frame and lets slow legacy de
     };
     runInNewContext(entry.code, {
       DOMException,
-      performance: {
-        now: () => {
-          return now;
-        },
-      },
-      AbortSignal: {
-        timeout: () => {
-          return alarm;
-        },
-      },
+      ...clock.globals,
+      AbortController,
+      AbortSignal,
       addEventListener: listeners.set.bind(listeners),
       postMessage: (status: string) => {
         return messages.push(status);
@@ -266,11 +293,9 @@ await test("desktop worker recovers a rejected key frame and lets slow legacy de
             rejectKey = false;
             throw new DOMException("Missing IDR", "DataError");
           }
-          if (!feedback) {
-            now += 850;
-            alarm.dispatchEvent(new Event("abort"));
-          }
-          this.callbacks.output({ timestamp: 1, close() {} });
+          frame.deliver = () => {
+            this.callbacks.output({ timestamp: 1, close() {} });
+          };
         }
       },
     });
@@ -294,12 +319,26 @@ await test("desktop worker recovers a rejected key frame and lets slow legacy de
     };
     await send({ surface, codec: 1, feedback });
     const key = { key: true, data: new ArrayBuffer(4) };
+    if (mode === "stalled") {
+      await send(key);
+      await clock.advance(750);
+      assert.deepEqual(messages, ["recover"]);
+      await clock.advance(10_000);
+      assert.deepEqual(messages, ["recover", "error"]);
+      continue;
+    }
     if (feedback) {
       await send(key);
       assert.deepEqual(messages, ["recover"]);
       await send({ resume: true });
     }
     await send(key);
+    if (!feedback) {
+      await clock.advance(850);
+    }
+    assert.ok(frame.deliver);
+    frame.deliver();
+    await clock.advance(10_000);
     assert.deepEqual(
       messages,
       feedback ? ["recover", "ack", "paint"] : ["ack", "paint"],

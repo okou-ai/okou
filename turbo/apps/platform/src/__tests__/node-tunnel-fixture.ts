@@ -50,7 +50,8 @@ interface NodeOptions {
     disconnect: () => void,
   ) => void;
   readonly resources?: readonly unknown[];
-  readonly chromeProfiles?: readonly { profileId: string; name: string }[];
+  readonly chromeProfiles?: () =>
+    readonly { profileId: string; name: string }[] | "pending";
   readonly direct?: boolean;
   readonly fs: (request: NodeFsRequest) => NodeFsResponse;
   /** Lifetime of the tickets the API issues; five minutes by default. */
@@ -193,9 +194,14 @@ export function mockTunnelNode(context: TestContext, options: NodeOptions) {
           }
           if (target === "svc:chrome-profiles" && options.chromeProfiles) {
             await stream.accept();
+            const profiles = options.chromeProfiles();
+            if (profiles === "pending") {
+              // Leave the accepted stream open until the client cancels it.
+              return;
+            }
             const data = encoder.encode(
               JSON.stringify(
-                options.chromeProfiles.map((p) => {
+                profiles.map((p) => {
                   return {
                     ...p,
                     version: "0.1.0",
