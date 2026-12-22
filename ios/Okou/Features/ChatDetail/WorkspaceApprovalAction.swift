@@ -62,7 +62,7 @@ struct WorkspaceApprovalAction {
     case "trash_message": String(localized: "Move an email to Trash", table: "ElicitationFeedback")
     case "trash_thread":
       String(localized: "Move an email conversation to Trash", table: "ElicitationFeedback")
-    case "get_thread": String(localized: "Read an email conversation", table: "ElicitationFeedback")
+    case "get_thread": String(localized: "Read email conversations", table: "ElicitationFeedback")
     case "get_message": String(localized: "Read an email", table: "ElicitationFeedback")
     case "search_threads": String(localized: "Search your emails", table: "ElicitationFeedback")
     case "create_label": String(localized: "Create a label", table: "ElicitationFeedback")
@@ -71,13 +71,26 @@ struct WorkspaceApprovalAction {
     }
   }
 
-  func label(_ choice: ChatElicitation.Option) -> String {
+  static func gmailHeading(_ tool: String?, prompt: String?) -> String? {
+    guard let tool,
+      prompt == nil || prompt == "Allow Okou to use \(tool)?"
+        || prompt == "Allow okou-cli to use \(tool)?"
+    else { return nil }
+    return gmailName(tool)
+  }
+
+  func label(_ choice: ChatElicitation.Option, in approval: ChatGmailApproval) -> String {
     switch (choice.value, choice.label) {
     case ("ALLOW_ONCE", "Allow once"):
       return String(localized: "Allow once", table: "ElicitationFeedback")
     case ("DENY_ONCE", "Don't allow"):
       return String(localized: "Don't allow", table: "ElicitationFeedback")
     case ("ALLOW_TOOL_ALWAYS", "Always allow this tool"):
+      if gmail, approval.persistent.count == 1,
+        Self.gmailHeading(name, prompt: approval.title) != nil
+      {
+        return String(localized: "Always allow", table: "ElicitationFeedback")
+      }
       return persistentLabel
     case ("ALLOW_AUDIENCE_ALWAYS", "Always allow for this recipient"):
       return audienceLabel(single: true) ?? choice.label

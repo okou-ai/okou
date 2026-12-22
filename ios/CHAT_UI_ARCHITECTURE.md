@@ -277,7 +277,9 @@ role group may contain many messages, and backward expansion grows the suffix.
   selection and native reverification on approval. Verified Google choices
   submit the selected value directly, including denial. Localize standard
   choices only when the action, value and label match. Distinguish reading
-  a draft from sending it and preserve custom policy text.
+  a draft from sending it and preserve custom policy text. Use `Always allow`
+  when the Gmail heading names the operation and the only persistent choice
+  covers that operation. Spell out distinct scopes and recipient limits.
   Persist the member decision before delivering the returned callback with
   the request ID. Put the callback in the assistant context and display the
   saved decision in the chat bubble. A recovered decision can resume Chat

@@ -56,7 +56,7 @@
         <item quantity="other">%1$d anexos serão removidos do rascunho antes do envio:</item>
     </plurals>
     <string name="elicitation_gmail_policy_reason">Sua organização exige aprovação antes que o Okou possa ler estes e-mails.</string>
-    <string name="elicitation_gmail_read_conversation">Ler uma conversa por e-mail</string>
+    <string name="elicitation_gmail_read_conversation">Ler conversas de e-mail</string>
     <string name="elicitation_gmail_read_email">Ler um e-mail</string>
     <string name="elicitation_gmail_review_request">Revisar esta solicitação do Gmail</string>
     <string name="elicitation_gmail_search_emails">Pesquisar seus e-mails</string>

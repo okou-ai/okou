@@ -3,6 +3,7 @@
     <string name="mail_review_draft">邮件草稿</string>
     <string name="mail_review_allow_any_recipient">始终允许发给任意收件人</string>
     <string name="mail_review_allow_once">仅允许这一次</string>
+    <string name="mail_review_always_allow">始终允许</string>
     <string name="mail_review_allow_recipient">始终允许发给这位收件人</string>
     <string name="mail_review_allow_recipients">始终允许发给这些收件人</string>
     <string name="mail_review_deny_send">不允许</string>

@@ -65,7 +65,7 @@ struct WorkspaceApprovalCard<Status: View>: View {
       choose(choice)
     } label: {
       ApprovalLabelLayout {
-        Text(verbatim: action?.label(choice) ?? choice.label)
+        Text(verbatim: action?.label(choice, in: approval) ?? choice.label)
           .multilineTextAlignment(.center)
           .fixedSize(horizontal: false, vertical: true)
       }
@@ -107,15 +107,7 @@ struct WorkspaceApprovalCard<Status: View>: View {
   }
 
   private func gmailTitle(_ tool: String?) -> String {
-    let generic =
-      tool.map { name in
-        approval.title == "Allow Okou to use \(name)?"
-          || approval.title == "Allow okou-cli to use \(name)?"
-      } == true
-    if approval.title == nil || generic, let name = WorkspaceApprovalAction.gmailName(tool) {
-      return name
-    }
-    return approval.title
+    WorkspaceApprovalAction.gmailHeading(tool, prompt: approval.title) ?? approval.title
       ?? String(localized: "Review this Gmail request", table: "ElicitationFeedback")
   }
 }

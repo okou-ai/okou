@@ -223,7 +223,9 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         }
     }
 
-    private fun gmailRead(account: String) {
+    private fun gmailRead(account: String, includeOwner: Boolean = false) {
+        val ownerChoice = if (includeOwner) "\"ALLOW_OWNER_ALWAYS\"," else ""
+        val ownerLabel = if (includeOwner) "\"Always allow for this owner\"," else ""
         backend.onRead = { _, _ ->
             MemberConfirmationForm.Pending(
                 memberPayload(
@@ -231,7 +233,7 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
                     toolContext = "google-gmail-mcp · get_thread · primary · $account",
                     message = "Check the latest reply?",
                     fields =
-                        """"approval_choice":{"type":"string","title":"Allow Okou to use get_thread?","enum":["DENY_ONCE","ALLOW_TOOL_ALWAYS","ALLOW_ONCE"],"enumNames":["Don't allow","Always allow this tool","Allow once"]}""",
+                        """"approval_choice":{"type":"string","title":"Allow Okou to use get_thread?","enum":["DENY_ONCE",${ownerChoice}"ALLOW_TOOL_ALWAYS","ALLOW_ONCE"],"enumNames":["Don't allow",${ownerLabel}"Always allow this tool","Allow once"]}""",
                 ),
                 MemberConfirmationTestToken,
                 MemberConfirmationSource.Provider,
@@ -244,13 +246,13 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun longGmailAccountWrapsAtLargeTextWithoutHidingActions() {
         val account = "project-updates-and-notifications@example.org"
-        gmailRead(account)
+        gmailRead(account, includeOwner = true)
         render(fontScale = 2f) {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 ElicitationActionCard(request)
             }
         }
-        await("Read an email conversation")
+        await("Read email conversations")
         val address = compose.onNodeWithText("Gmail · $account").textLayoutResult()
         assertTrue(
             "Expected the Gmail account to wrap at ${address.size.width}px",
@@ -258,6 +260,11 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         )
         assertFalse("Gmail account clipped at ${address.size}", address.hasVisualOverflow)
         compose.onNodeWithText("Check the latest reply?").performScrollTo().assertIsDisplayed()
+        compose
+            .onNodeWithText("Always allow access to items owned by this person")
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose.onNodeWithText("Always allow").assertDoesNotExist()
         val permission =
             compose
                 .onNodeWithText("Always allow Okou to read email conversations")
@@ -280,10 +287,10 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
             MemberConfirmationCallback("Refused by the member.", refused = true)
         }
         render { ElicitationActionCard(request) }
-        await("Read an email conversation")
+        await("Read email conversations")
         val title =
             compose
-                .onNodeWithText("Read an email conversation")
+                .onNodeWithText("Read email conversations")
                 .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
                 .getUnclippedBoundsInRoot()
         val account =
@@ -302,9 +309,12 @@ internal class MemberConfirmationElicitationCardTest : ConversationActionCardTes
         val once = compose.onNodeWithText("Allow once").getUnclippedBoundsInRoot()
         assertTrue(reason.bottom <= once.top)
         compose.onNodeWithText("Always allow this tool").assertDoesNotExist()
+        compose.onNodeWithText("Always allow Okou to read email conversations").assertDoesNotExist()
         val always =
             compose
-                .onNodeWithText("Always allow Okou to read email conversations")
+                .onNodeWithText("Always allow")
+                .assertIsDisplayed()
+                .assertIsEnabled()
                 .getUnclippedBoundsInRoot()
         val deny = compose.onNodeWithText("Don't allow")
         assertTrue(

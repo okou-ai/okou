@@ -131,7 +131,9 @@ private fun GmailApprovalSummary(payload: McpElicitationPayload, approval: Works
         )
         Column {
             Text(
-                gmailTitle(tool, approval.field.title),
+                gmailHeading(tool, approval.field.title)
+                    ?: approval.field.title
+                    ?: stringResource(R.string.elicitation_gmail_review_request),
                 modifier = Modifier.semantics { heading() },
                 style = titleStyle,
             )
@@ -155,17 +157,15 @@ private fun GmailApprovalSummary(payload: McpElicitationPayload, approval: Works
 }
 
 @Composable
-private fun gmailTitle(tool: String?, prompt: String?): String {
+private fun gmailHeading(tool: String?, prompt: String?): String? {
+    if (tool == null) return null
     if (
-        prompt == null ||
-            (tool != null &&
-                (prompt == "Allow Okou to use $tool?" || prompt == "Allow okou-cli to use $tool?"))
-    ) {
-        gmailActionName(tool)?.let {
-            return it
-        }
-    }
-    return prompt ?: stringResource(R.string.elicitation_gmail_review_request)
+        prompt != null &&
+            prompt != "Allow Okou to use $tool?" &&
+            prompt != "Allow okou-cli to use $tool?"
+    )
+        return null
+    return gmailActionName(tool)
 }
 
 @Composable
@@ -222,7 +222,14 @@ private fun WorkspaceApproval.optionLabel(option: McpElicitationOption): String 
     return when (option.value to option.label) {
         "ALLOW_ONCE" to "Allow once" -> stringResource(MailR.string.mail_review_allow_once)
         "DENY_ONCE" to "Don't allow" -> stringResource(MailR.string.mail_review_deny_send)
-        "ALLOW_TOOL_ALWAYS" to "Always allow this tool" -> operation.persistentLabel()
+        "ALLOW_TOOL_ALWAYS" to "Always allow this tool" ->
+            if (
+                operation.gmail &&
+                    choices.singleOrNull { it.value in persistentChoices } == option &&
+                    gmailHeading(operation.name, field.title) != null
+            ) {
+                stringResource(MailR.string.mail_review_always_allow)
+            } else operation.persistentLabel()
         "ALLOW_AUDIENCE_ALWAYS" to "Always allow for this recipient" ->
             operation.audienceLabel(single = true) ?: option.label
         "ALLOW_AUDIENCE_ALWAYS" to "Always allow for these recipients" ->

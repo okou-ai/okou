@@ -303,6 +303,8 @@ for expired or mismatched requests.
   Align the wrapping `Gmail · account` metadata and the approval reason with
   the heading. Separate the reason from the account with an `8dp` gap.
   Describe each standard choice using the verified action, value and label.
+  Use `Always allow` when the Gmail heading names the operation and the only
+  persistent choice covers that operation. Spell out distinct scopes.
   Distinguish draft reads from sends and the selected recipients from any
   recipient. Preserve custom prompts, policy text and unfamiliar choices.
   Order the supplied options as allow once, available

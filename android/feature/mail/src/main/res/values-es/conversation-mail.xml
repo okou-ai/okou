@@ -3,6 +3,7 @@
     <string name="mail_review_draft">Borrador de correo</string>
     <string name="mail_review_allow_any_recipient">Permitir siempre para cualquier destinatario</string>
     <string name="mail_review_allow_once">Permitir una vez</string>
+    <string name="mail_review_always_allow">Permitir siempre</string>
     <string name="mail_review_allow_recipient">Permitir siempre solo para este destinatario</string>
     <string name="mail_review_allow_recipients">Permitir siempre solo para estos destinatarios</string>
     <string name="mail_review_deny_send">No permitir</string>

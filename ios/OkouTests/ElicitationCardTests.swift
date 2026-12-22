@@ -475,6 +475,30 @@ final class ElicitationCardTests: XCTestCase {
 }
 
 extension ElicitationCardTests {
+  func testGmailDraftUsesShortLabelOnlyWithOneStandardScope() throws {
+    let request = """
+      {"requestId":"\(id)","payload":{"v":1,"source":"gmail","message":"Review the draft",
+       "requestedSchema":{"type":"object","properties":{"approval_choice":{
+       "type":"string","title":"Allow Okou to use get_draft?",
+       "enum":["ALLOW_ONCE","ALLOW_TOOL_ALWAYS","DENY_ONCE"],
+       "enumNames":["Allow once","Always allow this tool","Don't allow"]}},
+       "required":["approval_choice"]}}}
+      """
+    let approval = try JSONDecoder().decode(ChatGmailApproval.self, from: Data(request.utf8))
+    let action = try XCTUnwrap(WorkspaceApprovalAction(sendQuestion: approval.title))
+    let choice = try XCTUnwrap(approval.persistent.first)
+    XCTAssertEqual(action.label(choice, in: approval), "Always allow")
+    XCTAssertEqual(approval.answer(choice)?.choice, "ALLOW_TOOL_ALWAYS")
+    let custom = request.replacingOccurrences(
+      of: "Always allow this tool", with: "Allow in this account only")
+    let restricted = try JSONDecoder().decode(ChatGmailApproval.self, from: Data(custom.utf8))
+    XCTAssertEqual(
+      action.label(try XCTUnwrap(restricted.persistent.first), in: restricted),
+      "Allow in this account only")
+    XCTAssertNil(
+      WorkspaceApprovalAction.gmailHeading("get_thread", prompt: "Review a custom policy"))
+  }
+
   func testGmailSendLabelsDistinguishTheRecipientSetFromAnyRecipient() throws {
     let request = """
       {"requestId":"\(id)","payload":{"v":1,"source":"gmail","message":"Review the draft",
@@ -487,23 +511,25 @@ extension ElicitationCardTests {
     let approval = try JSONDecoder().decode(ChatGmailApproval.self, from: Data(request.utf8))
     let action = try XCTUnwrap(WorkspaceApprovalAction(sendQuestion: approval.title))
     XCTAssertEqual(
-      approval.persistent.map(action.label),
+      approval.persistent.map { action.label($0, in: approval) },
       ["Always allow for these recipients only", "Always allow for any recipient"])
-    XCTAssertEqual(action.label(approval.deny), "Deny")
+    XCTAssertEqual(action.label(approval.deny, in: approval), "Deny")
     XCTAssertEqual(
       approval.persistent.compactMap { approval.answer($0)?.choice },
       ["ALLOW_AUDIENCE_ALWAYS", "ALLOW_TOOL_ALWAYS"])
     let read = try XCTUnwrap(WorkspaceApprovalAction(sendQuestion: "Allow Okou to use get_draft?"))
     XCTAssertEqual(read.reviewTitle, "Read an email draft")
     XCTAssertEqual(
-      read.label(try XCTUnwrap(approval.persistent.last)), "Always allow Okou to read email drafts")
+      read.label(try XCTUnwrap(approval.persistent.last), in: approval),
+      "Always allow Okou to read email drafts")
     XCTAssertEqual(
-      read.label(try XCTUnwrap(approval.persistent.first)), "Always allow for these recipients")
+      read.label(try XCTUnwrap(approval.persistent.first), in: approval),
+      "Always allow for these recipients")
     let forward = try XCTUnwrap(
       WorkspaceApprovalAction(
         source: "gmail", context: "google-gmail-mcp · forward · primary · test@example.org"))
     XCTAssertEqual(
-      approval.persistent.map(forward.label),
+      approval.persistent.map { forward.label($0, in: approval) },
       [
         "Always allow forwarding to these recipients only",
         "Always allow forwarding to any recipient"
@@ -523,8 +549,13 @@ extension ElicitationCardTests {
     let action = try XCTUnwrap(
       WorkspaceApprovalAction(source: pending.form.source, context: pending.form.toolContext))
     XCTAssertEqual(
-      approval.persistent.map(action.label), ["Always allow Okou to read email conversations"])
-    XCTAssertEqual(action.label(approval.deny), "Don't allow")
+      approval.persistent.map { action.label($0, in: approval) }, ["Always allow"])
+    XCTAssertEqual(
+      WorkspaceApprovalAction.gmailHeading("get_thread", prompt: approval.title),
+      "Read email conversations")
+    XCTAssertEqual(
+      approval.answer(try XCTUnwrap(approval.persistent.first))?.choice, "ALLOW_TOOL_ALWAYS")
+    XCTAssertEqual(action.label(approval.deny, in: approval), "Don't allow")
     await card.respond(.accept, member: pending, choice: approval.deny)
     await card.respond(.accept, member: pending, choice: approval.allow)
     XCTAssertTrue(card.current.submitted)

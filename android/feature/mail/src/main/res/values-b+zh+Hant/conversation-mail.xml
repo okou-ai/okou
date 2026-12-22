@@ -3,6 +3,7 @@
     <string name="mail_review_draft">郵件草稿</string>
     <string name="mail_review_allow_any_recipient">一律允許寄給任何收件人</string>
     <string name="mail_review_allow_once">僅允許這一次</string>
+    <string name="mail_review_always_allow">一律允許</string>
     <string name="mail_review_allow_recipient">一律允許寄給這位收件人</string>
     <string name="mail_review_allow_recipients">一律允許寄給這些收件人</string>
     <string name="mail_review_deny_send">不允許</string>

@@ -3,6 +3,7 @@
     <string name="mail_review_draft">Draf email</string>
     <string name="mail_review_allow_any_recipient">Selalu izinkan untuk semua penerima</string>
     <string name="mail_review_allow_once">Izinkan sekali</string>
+    <string name="mail_review_always_allow">Selalu izinkan</string>
     <string name="mail_review_allow_recipient">Selalu izinkan hanya untuk penerima ini</string>
     <string name="mail_review_allow_recipients">Selalu izinkan hanya untuk para penerima ini</string>
     <string name="mail_review_deny_send">Jangan izinkan</string>

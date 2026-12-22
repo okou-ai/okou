@@ -3,6 +3,7 @@
     <string name="mail_review_draft">이메일 초안</string>
     <string name="mail_review_allow_any_recipient">모든 수신자에게 항상 전송 허용</string>
     <string name="mail_review_allow_once">이번만 허용</string>
+    <string name="mail_review_always_allow">항상 허용</string>
     <string name="mail_review_allow_recipient">이 수신자에게만 항상 전송 허용</string>
     <string name="mail_review_allow_recipients">이 수신자들에게만 항상 전송 허용</string>
     <string name="mail_review_deny_send">허용 안 함</string>

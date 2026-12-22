@@ -54,7 +54,7 @@
         <item quantity="other">送信前に下書きから次の添付ファイル %1$d 件を削除します：</item>
     </plurals>
     <string name="elicitation_gmail_policy_reason">組織の方針により、Okou がこれらのメールを読むには承認が必要です。</string>
-    <string name="elicitation_gmail_read_conversation">メールの会話を読む</string>
+    <string name="elicitation_gmail_read_conversation">メールのスレッドを読み取る</string>
     <string name="elicitation_gmail_read_email">メールを読む</string>
     <string name="elicitation_gmail_review_request">Gmail のリクエストを確認</string>
     <string name="elicitation_gmail_search_emails">メールを検索</string>

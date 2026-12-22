@@ -3,6 +3,7 @@
     <string name="mail_review_draft">E-Mail-Entwurf</string>
     <string name="mail_review_allow_any_recipient">Für alle Empfänger immer erlauben</string>
     <string name="mail_review_allow_once">Einmal erlauben</string>
+    <string name="mail_review_always_allow">Immer erlauben</string>
     <string name="mail_review_allow_recipient">Nur für diesen Empfänger immer erlauben</string>
     <string name="mail_review_allow_recipients">Nur für diese Empfänger immer erlauben</string>
     <string name="mail_review_deny_send">Nicht erlauben</string>

@@ -1410,7 +1410,10 @@ private enum class GmailReviewAction {
 }
 
 @Composable
-private fun GmailChoice.reviewLabel(action: GmailReviewAction?): String {
+private fun GmailChoice.reviewLabel(
+    action: GmailReviewAction?,
+    approval: GmailSendResult.Approval,
+): String {
     if (action == null) return label
     return when (value to label) {
         "ALLOW_ONCE" to "Allow once" -> stringResource(MailR.string.mail_review_allow_once)
@@ -1433,7 +1436,11 @@ private fun GmailChoice.reviewLabel(action: GmailReviewAction?): String {
             else label
         "ALLOW_TOOL_ALWAYS" to "Always allow this tool" ->
             when (action) {
-                GmailReviewAction.ReadDraft -> stringResource(MailR.string.mail_review_allow_draft)
+                GmailReviewAction.ReadDraft ->
+                    stringResource(
+                        if (approval.persistent.size == 1) MailR.string.mail_review_always_allow
+                        else MailR.string.mail_review_allow_draft,
+                    )
                 GmailReviewAction.Send ->
                     stringResource(MailR.string.mail_review_allow_any_recipient)
             }
@@ -1498,14 +1505,14 @@ private fun GmailApprovalFooter(review: GmailReview, choose: (GmailChoice) -> Un
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             OkouActionButton(
-                label = approval.deny.reviewLabel(action),
+                label = approval.deny.reviewLabel(action, approval),
                 onClick = { choose(approval.deny) },
                 enabled = !busy,
                 treatment = OkouActionTreatment.Text,
                 pending = review.submitting == approval.deny,
             )
             OkouActionButton(
-                label = approval.allow.reviewLabel(action),
+                label = approval.allow.reviewLabel(action, approval),
                 onClick = { choose(approval.allow) },
                 enabled = !busy,
                 pending = review.submitting == approval.allow,
@@ -1527,7 +1534,7 @@ private fun GmailApprovalFooter(review: GmailReview, choose: (GmailChoice) -> Un
                         items =
                             approval.persistent.map { option ->
                                 WorkspaceMenuItem(
-                                    label = option.reviewLabel(action),
+                                    label = option.reviewLabel(action, approval),
                                     key = option.value,
                                 ) {
                                     expanded = false

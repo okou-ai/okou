@@ -109,7 +109,8 @@ class MailReviewBatchBulkTest : MailReviewPanelFixture() {
             waitText("Read an email draft")
             panelText("More actions").performClick()
             assertTextNotShown("Always allow for any recipient")
-            text("Always allow Okou to read email drafts").performClick()
+            assertTextNotShown("Always allow Okou to read email drafts")
+            text("Always allow").performClick()
             waitNode(hasText("1 skipped"))
             onIdle { assertTrue(fixture.batchSends.isEmpty()) }
         }

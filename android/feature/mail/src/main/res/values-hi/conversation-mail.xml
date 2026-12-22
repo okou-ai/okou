@@ -3,6 +3,7 @@
     <string name="mail_review_draft">ईमेल का ड्राफ़्ट</string>
     <string name="mail_review_allow_any_recipient">किसी भी प्राप्तकर्ता को भेजने की हमेशा अनुमति दें</string>
     <string name="mail_review_allow_once">एक बार अनुमति दें</string>
+    <string name="mail_review_always_allow">हमेशा अनुमति दें</string>
     <string name="mail_review_allow_recipient">सिर्फ़ इस प्राप्तकर्ता को भेजने की हमेशा अनुमति दें</string>
     <string name="mail_review_allow_recipients">सिर्फ़ इन प्राप्तकर्ताओं को भेजने की हमेशा अनुमति दें</string>
     <string name="mail_review_deny_send">अनुमति न दें</string>

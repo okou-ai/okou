@@ -75,6 +75,43 @@
         }
       }
     },
+    "Always allow": {
+      "localizations": {
+        "de": {
+          "stringUnit": { "state": "translated", "value": "Immer erlauben" }
+        },
+        "es": {
+          "stringUnit": { "state": "translated", "value": "Permitir siempre" }
+        },
+        "fr": {
+          "stringUnit": { "state": "translated", "value": "Toujours autoriser" }
+        },
+        "hi": {
+          "stringUnit": { "state": "translated", "value": "हमेशा अनुमति दें" }
+        },
+        "id": {
+          "stringUnit": { "state": "translated", "value": "Selalu izinkan" }
+        },
+        "it": {
+          "stringUnit": { "state": "translated", "value": "Consenti sempre" }
+        },
+        "ja": {
+          "stringUnit": { "state": "translated", "value": "常に許可" }
+        },
+        "ko": {
+          "stringUnit": { "state": "translated", "value": "항상 허용" }
+        },
+        "pt-BR": {
+          "stringUnit": { "state": "translated", "value": "Sempre permitir" }
+        },
+        "zh-Hans": {
+          "stringUnit": { "state": "translated", "value": "始终允许" }
+        },
+        "zh-Hant": {
+          "stringUnit": { "state": "translated", "value": "一律允許" }
+        }
+      }
+    },
     "Always allow Okou to read email conversations": {
       "localizations": {
         "zh-Hans": {
@@ -1259,40 +1296,40 @@
         }
       }
     },
-    "Read an email conversation": {
+    "Read email conversations": {
       "localizations": {
         "de": {
-          "stringUnit": { "state": "translated", "value": "Eine E-Mail-Unterhaltung lesen" }
+          "stringUnit": { "state": "translated", "value": "E-Mail-Unterhaltungen lesen" }
         },
         "es": {
-          "stringUnit": { "state": "translated", "value": "Leer una conversación de correo" }
+          "stringUnit": { "state": "translated", "value": "Leer conversaciones de correo" }
         },
         "fr": {
-          "stringUnit": { "state": "translated", "value": "Lire une conversation par e-mail" }
+          "stringUnit": { "state": "translated", "value": "Lire des fils de discussion par e-mail" }
         },
         "hi": {
-          "stringUnit": { "state": "translated", "value": "ईमेल की बातचीत पढ़ें" }
+          "stringUnit": { "state": "translated", "value": "ईमेल थ्रेड पढ़ें" }
         },
         "id": {
-          "stringUnit": { "state": "translated", "value": "Baca percakapan email" }
+          "stringUnit": { "state": "translated", "value": "Baca rangkaian email" }
         },
         "it": {
-          "stringUnit": { "state": "translated", "value": "Leggi una conversazione email" }
+          "stringUnit": { "state": "translated", "value": "Leggi conversazioni email" }
         },
         "ja": {
-          "stringUnit": { "state": "translated", "value": "メールの会話を読む" }
+          "stringUnit": { "state": "translated", "value": "メールのスレッドを読み取る" }
         },
         "ko": {
           "stringUnit": { "state": "translated", "value": "이메일 대화 읽기" }
         },
         "pt-BR": {
-          "stringUnit": { "state": "translated", "value": "Ler uma conversa por e-mail" }
+          "stringUnit": { "state": "translated", "value": "Ler conversas de e-mail" }
         },
         "zh-Hans": {
-          "stringUnit": { "state": "translated", "value": "阅读邮件对话" }
+          "stringUnit": { "state": "translated", "value": "读取邮件会话" }
         },
         "zh-Hant": {
-          "stringUnit": { "state": "translated", "value": "閱讀郵件對話" }
+          "stringUnit": { "state": "translated", "value": "讀取郵件串" }
         }
       }
     },

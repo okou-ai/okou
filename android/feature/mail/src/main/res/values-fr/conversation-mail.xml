@@ -3,6 +3,7 @@
     <string name="mail_review_draft">Brouillon d’e-mail</string>
     <string name="mail_review_allow_any_recipient">Toujours autoriser pour tous les destinataires</string>
     <string name="mail_review_allow_once">Autoriser une fois</string>
+    <string name="mail_review_always_allow">Toujours autoriser</string>
     <string name="mail_review_allow_recipient">Toujours autoriser pour ce destinataire uniquement</string>
     <string name="mail_review_allow_recipients">Toujours autoriser pour ces destinataires uniquement</string>
     <string name="mail_review_deny_send">Ne pas autoriser</string>

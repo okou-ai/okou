@@ -3,6 +3,7 @@
     <string name="mail_review_draft">メールの下書き</string>
     <string name="mail_review_allow_any_recipient">すべての宛先への送信を常に許可</string>
     <string name="mail_review_allow_once">今回のみ許可</string>
+    <string name="mail_review_always_allow">常に許可</string>
     <string name="mail_review_allow_recipient">この宛先への送信のみ常に許可</string>
     <string name="mail_review_allow_recipients">これらの宛先への送信のみ常に許可</string>
     <string name="mail_review_deny_send">許可しない</string>

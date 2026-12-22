@@ -60,7 +60,7 @@ struct GmailSendReviewFooter: View {
           Button {
             card.choose(choice, for: prompt)
           } label: {
-            Text(verbatim: action?.label(choice) ?? choice.label)
+            Text(verbatim: action?.label(choice, in: approval) ?? choice.label)
           }
         }
       } label: {
@@ -79,7 +79,7 @@ struct GmailSendReviewFooter: View {
     Button {
       card.choose(choice, for: prompt)
     } label: {
-      Text(verbatim: action?.label(choice) ?? choice.label)
+      Text(verbatim: action?.label(choice, in: approval) ?? choice.label)
         .opacity(prompt.submitting == choice ? 0 : 1)
         .overlay {
           if prompt.submitting == choice { ProgressView() }

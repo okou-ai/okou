@@ -56,7 +56,7 @@
         <item quantity="other">Se eliminarán %1$d archivos adjuntos del borrador antes de enviarlo:</item>
     </plurals>
     <string name="elicitation_gmail_policy_reason">Tu organización requiere aprobación para que Okou pueda leer estos correos.</string>
-    <string name="elicitation_gmail_read_conversation">Leer una conversación de correo</string>
+    <string name="elicitation_gmail_read_conversation">Leer conversaciones de correo</string>
     <string name="elicitation_gmail_read_email">Leer un correo</string>
     <string name="elicitation_gmail_review_request">Revisar esta solicitud de Gmail</string>
     <string name="elicitation_gmail_search_emails">Buscar en tus correos</string>

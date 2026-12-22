@@ -56,7 +56,7 @@
         <item quantity="other">%1$d pièces jointes seront retirées du brouillon avant l’envoi :</item>
     </plurals>
     <string name="elicitation_gmail_policy_reason">Votre organisation exige une autorisation avant qu’Okou puisse lire ces e-mails.</string>
-    <string name="elicitation_gmail_read_conversation">Lire une conversation par e-mail</string>
+    <string name="elicitation_gmail_read_conversation">Lire des fils de discussion par e-mail</string>
     <string name="elicitation_gmail_read_email">Lire un e-mail</string>
     <string name="elicitation_gmail_review_request">Examiner cette demande Gmail</string>
     <string name="elicitation_gmail_search_emails">Rechercher dans vos e-mails</string>

@@ -55,7 +55,7 @@
         <item quantity="other">भेजने से पहले ड्राफ़्ट से %1$d अटैचमेंट हटाए जाएँगे:</item>
     </plurals>
     <string name="elicitation_gmail_policy_reason">आपके संगठन की नीति के अनुसार, Okou को ये ईमेल पढ़ने के लिए आपकी मंज़ूरी चाहिए।</string>
-    <string name="elicitation_gmail_read_conversation">ईमेल की बातचीत पढ़ें</string>
+    <string name="elicitation_gmail_read_conversation">ईमेल थ्रेड पढ़ें</string>
     <string name="elicitation_gmail_read_email">ईमेल पढ़ें</string>
     <string name="elicitation_gmail_review_request">Gmail के इस अनुरोध की समीक्षा करें</string>
     <string name="elicitation_gmail_search_emails">अपने ईमेल खोजें</string>

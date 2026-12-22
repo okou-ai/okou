@@ -55,7 +55,7 @@
         <item quantity="other">%1$d Anhänge werden vor dem Senden aus dem Entwurf entfernt:</item>
     </plurals>
     <string name="elicitation_gmail_policy_reason">Deine Organisation verlangt eine Genehmigung, bevor Okou diese E-Mails lesen kann.</string>
-    <string name="elicitation_gmail_read_conversation">Eine E-Mail-Unterhaltung lesen</string>
+    <string name="elicitation_gmail_read_conversation">E-Mail-Unterhaltungen lesen</string>
     <string name="elicitation_gmail_read_email">Eine E-Mail lesen</string>
     <string name="elicitation_gmail_review_request">Diese Gmail-Anfrage prüfen</string>
     <string name="elicitation_gmail_search_emails">E-Mails durchsuchen</string>

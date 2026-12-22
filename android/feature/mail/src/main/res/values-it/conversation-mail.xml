@@ -3,6 +3,7 @@
     <string name="mail_review_draft">Bozza di email</string>
     <string name="mail_review_allow_any_recipient">Consenti sempre per qualsiasi destinatario</string>
     <string name="mail_review_allow_once">Consenti una volta</string>
+    <string name="mail_review_always_allow">Consenti sempre</string>
     <string name="mail_review_allow_recipient">Consenti sempre solo per questo destinatario</string>
     <string name="mail_review_allow_recipients">Consenti sempre solo per questi destinatari</string>
     <string name="mail_review_deny_send">Non consentire</string>
