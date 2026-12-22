@@ -528,7 +528,7 @@ private fun ConnectorCatalogHeaderRow(
 ) {
     val newDescription = stringResource(R.string.connector_custom_create_title)
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp, end = 4.dp),
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = 16.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {

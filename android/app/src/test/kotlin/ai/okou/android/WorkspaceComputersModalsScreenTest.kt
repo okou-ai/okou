@@ -79,6 +79,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.serialization.json.Json
@@ -153,6 +154,8 @@ class WorkspaceComputersModalsScreenTest {
         RemoteDeviceDirectoryModel(
             service = service,
             authorized = { true },
+            // Compose drives the feedback delay. Host execution time must not consume it.
+            snapshotClock = TestTimeSource(),
             onSessionFailure = {},
         )
 
@@ -496,10 +499,11 @@ class WorkspaceComputersModalsScreenTest {
             compose.mainClock.advanceTimeBy(150)
 
             // Before 250ms, no loading skeleton or spinner flashes.
-            compose.onNodeWithTag("computer-sharing-members-skeleton").assertDoesNotExist()
+            val skeleton = compose.onNodeWithTag("computer-sharing-members-skeleton")
+            skeleton.assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(150)
             compose.mainClock.autoAdvance = true
-            compose.waitForIdle()
-            compose.onNodeWithTag("computer-sharing-members-skeleton").assertIsDisplayed()
+            skeleton.assertIsDisplayed()
 
             membersGate.complete(
                 listOf(WorkspaceMemberSummary("user-2", "alice@okou.ai", "Alice", null, "", false)),
