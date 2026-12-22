@@ -47,6 +47,9 @@ internal val ElicitationActionRequest.receiptKey: ElicitationReceiptKey
 
 internal const val ElicitationRadioLimit = 4
 
+internal val McpElicitationPayload.isOptionalChatForm: Boolean
+    get() = schema.required.isEmpty() && isChatQuestion
+
 internal val McpElicitationSchema.inlineChoice: Map.Entry<String, McpElicitationField>?
     get() =
         fields.entries.singleOrNull()?.takeIf { (key, field) ->
@@ -642,6 +645,7 @@ internal constructor(
         request: ElicitationActionRequest,
         currentValues: Map<String, JsonElement> = emptyMap(),
         labels: ChatQuestionAnswerLabels = ChatQuestionAnswerLabels(),
+        skipAll: Boolean = false,
     ) {
         if (retired) return
         val key = request.receiptKey
@@ -652,6 +656,7 @@ internal constructor(
             } else {
                 request.payload
             }
+        if (skipAll && !payload.isOptionalChatForm) return
         val schema = payload.schema
         if (schema.fields.isEmpty()) {
             submitDraft(request, schema, currentValues, labels)
@@ -695,7 +700,13 @@ internal constructor(
                 )
             }
         }
-        validSubmission?.let { respond(request, ElicitationResponse.Accept(it.content), labels) }
+        val content = validSubmission?.content ?: return
+        // A text edit can change the intended action before the footer recomposes.
+        if (skipAll != (payload.isOptionalChatForm && content.isEmpty())) return
+        val response =
+            if (skipAll) ElicitationResponse.Decline else ElicitationResponse.Accept(content)
+        // Skip all submits the sheet, even though the wire decision is decline.
+        respond(request, response, ElicitationPendingAction.Submit, labels)
     }
 
     private fun submitDraft(
@@ -706,7 +717,12 @@ internal constructor(
     ) {
         val valid = validateElicitationDraft(schema, draft)
         if (valid.issues.isEmpty()) {
-            respond(request, ElicitationResponse.Accept(valid.content), labels)
+            respond(
+                request,
+                ElicitationResponse.Accept(valid.content),
+                ElicitationPendingAction.Submit,
+                labels,
+            )
         }
     }
 
@@ -714,14 +730,14 @@ internal constructor(
         request: ElicitationActionRequest,
         labels: ChatQuestionAnswerLabels = ChatQuestionAnswerLabels(),
     ) {
-        respond(request, ElicitationResponse.Decline, labels)
+        respond(request, ElicitationResponse.Decline, ElicitationPendingAction.Decline, labels)
     }
 
     internal fun cancelRequest(
         request: ElicitationActionRequest,
         labels: ChatQuestionAnswerLabels = ChatQuestionAnswerLabels(),
     ) {
-        respond(request, ElicitationResponse.Cancel, labels)
+        respond(request, ElicitationResponse.Cancel, ElicitationPendingAction.Cancel, labels)
     }
 
     private fun updateEditorDraft(
@@ -872,21 +888,16 @@ internal constructor(
     private fun respond(
         request: ElicitationActionRequest,
         response: ElicitationResponse,
-        labels: ChatQuestionAnswerLabels = ChatQuestionAnswerLabels(),
+        pendingAction: ElicitationPendingAction,
+        labels: ChatQuestionAnswerLabels,
     ) {
         val key = request.receiptKey
         if (retired || !effectiveEntry(key).canSend || isReadBlocked(request)) return
         if (request.payload.requiresMemberConfirmation) {
             if (pendingMemberConfirmation(request) == null) return
-            respondMemberConfirmation(request, response, labels)
+            respondMemberConfirmation(request, response, pendingAction, labels)
             return
         }
-        val pendingAction =
-            when (response) {
-                is ElicitationResponse.Accept -> ElicitationPendingAction.Submit
-                ElicitationResponse.Decline -> ElicitationPendingAction.Decline
-                ElicitationResponse.Cancel -> ElicitationPendingAction.Cancel
-            }
         // A pending status read must not block or race with an explicit submission write.
         cards.cancel(key)
         cards.launchExclusive(
@@ -928,16 +939,11 @@ internal constructor(
     private fun respondMemberConfirmation(
         request: ElicitationActionRequest,
         response: ElicitationResponse,
+        pendingAction: ElicitationPendingAction,
         labels: ChatQuestionAnswerLabels,
     ) {
         val key = request.receiptKey
         val service = memberConfirmations ?: return
-        val pendingAction =
-            when (response) {
-                is ElicitationResponse.Accept -> ElicitationPendingAction.Submit
-                ElicitationResponse.Decline -> ElicitationPendingAction.Decline
-                ElicitationResponse.Cancel -> ElicitationPendingAction.Cancel
-            }
         cards.launchExclusive(
             key = key,
             onStarted = { setEntry(key, FollowupState.Sending, pendingAction) },
