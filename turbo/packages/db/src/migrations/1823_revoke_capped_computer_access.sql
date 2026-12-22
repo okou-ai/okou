@@ -2,12 +2,26 @@
 -- these writes a fresh snapshot after waiting for in-flight grant writers.
 CREATE OR REPLACE FUNCTION public.revoke_capped_computer_access(p_org_id text, p_deadline timestamp)
 RETURNS jsonb LANGUAGE sql VOLATILE STRICT AS $revoke$
-  WITH owner_grants AS (
+  -- Host and share deletion cascade to grants. Lock affected parents first,
+  -- using the same host rows for both owner and member changes.
+  WITH targets AS MATERIALIZED (
+    SELECT h.id, g.user_id, g.service
+    FROM public.computer_use_hosts AS h
+    JOIN (
+      SELECT connection_id, NULL::text AS user_id, service, action, expires_at
+      FROM public.remote_service_grants
+      UNION ALL
+      SELECT connection_id, user_id, service, action, expires_at
+      FROM public.remote_member_grants
+    ) AS g ON g.connection_id = h.id
+    WHERE h.org_id = p_org_id AND g.action = 'allow'
+      AND (g.expires_at IS NULL OR g.expires_at > p_deadline)
+    FOR NO KEY UPDATE OF h
+  ), owner_grants AS (
     UPDATE public.remote_service_grants AS g
     SET expires_at = p_deadline
-    FROM public.computer_use_hosts AS h
-    WHERE h.org_id = p_org_id AND h.id = g.connection_id
-      AND g.action = 'allow' AND (g.expires_at IS NULL OR g.expires_at > p_deadline)
+    FROM targets AS t
+    WHERE t.user_id IS NULL AND g.connection_id = t.id AND g.service = t.service
     RETURNING g.connection_id, g.service
   ), owner_changes AS (
     -- Update each host once. Device-wide legacy access includes forwarding.
@@ -31,12 +45,16 @@ RETURNS jsonb LANGUAGE sql VOLATILE STRICT AS $revoke$
     FROM owner_changes AS c
     WHERE h.id = c.connection_id
     RETURNING h.id
+  ), member_targets AS (
+    SELECT t.* FROM targets AS t
+    JOIN public.remote_shares AS s ON s.connection_id = t.id
+    WHERE t.user_id IS NOT NULL
+    FOR SHARE OF s
   ), member_grants AS (
     UPDATE public.remote_member_grants AS g
     SET expires_at = p_deadline
-    FROM public.computer_use_hosts AS h
-    WHERE h.org_id = p_org_id AND h.id = g.connection_id
-      AND g.action = 'allow' AND (g.expires_at IS NULL OR g.expires_at > p_deadline)
+    FROM member_targets AS t
+    WHERE g.connection_id = t.id AND g.user_id = t.user_id AND g.service = t.service
     RETURNING g.connection_id, g.user_id, g.service
   ), members AS (
     INSERT INTO public.remote_member_versions AS v (connection_id, user_id, control, network)
