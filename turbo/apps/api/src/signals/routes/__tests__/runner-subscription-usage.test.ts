@@ -105,10 +105,14 @@ async function heartbeat(
 async function publishUsage(
   token: string,
   body: WebhookSubscriptionUsageRequest,
+  retryAfter?: string,
 ) {
   const res = await accept(
     app()(webhookSubscriptionUsageContract).publish({
-      headers: { authorization: `Bearer ${token}` },
+      headers: {
+        authorization: `Bearer ${token}`,
+        ...(retryAfter && { "x-upstream-retry-after": retryAfter }),
+      },
       body,
     }),
     [200],
@@ -596,22 +600,17 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     calls = 0;
 
     const report = async (retryAfter: string) => {
-      const res = await accept(
-        app()(webhookSubscriptionUsageContract).publish({
-          headers: {
-            authorization: `Bearer ${run.execution.firewallToken}`,
-            "x-upstream-retry-after": retryAfter,
-          },
-          body: {
-            accountId: account.providerId,
-            endpoint: "codex_usage",
-            observedAtMs: now(),
-            httpStatus: 429,
-          },
-        }),
-        [200],
+      const res = await publishUsage(
+        run.execution.firewallToken,
+        {
+          accountId: account.providerId,
+          endpoint: "codex_usage",
+          observedAtMs: now(),
+          httpStatus: 429,
+        },
+        retryAfter,
       );
-      return res.body.status;
+      return res.status;
     };
     const throttledAt = start + 1000;
     mockNow(throttledAt);
@@ -636,6 +635,20 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
     await expect(report("60")).resolves.toBe("ignored");
     await listSubscription(actor, account.providerId);
     expect(calls).toBe(0);
+    // A forced read may bypass the deadline. A 429 without a retry hint
+    // must not replace the remaining 25 minutes with the one-minute floor.
+    server.use(
+      http.get(DIRECT_USAGE_URL, () => {
+        calls += 1;
+        return new HttpResponse(null, { status: 429 });
+      }),
+    );
+    await listSubscription(actor, account.providerId, true);
+    expect(calls).toBe(1);
+    mockNow(throttledAt + 30 * 60_000 - 1);
+    await expect(heartbeat(run)).resolves.toStrictEqual({ ok: true });
+    await listSubscription(actor, account.providerId);
+    expect(calls).toBe(1);
     mockNow(throttledAt + 30 * 60_000);
     await expect(heartbeat(run)).resolves.toStrictEqual(grant);
   });
@@ -890,7 +903,20 @@ describe("Passive MITM subscription usage webhook (Codex)", () => {
       expect(directCalls).toBe(1);
       expect(directAfterTtl?.subscriptionUsage?.fiveHour?.usedPercent).toBe(22);
 
-      // Host-observed 401 arms 60m cooldown, suppressing stale direct list reads.
+      // A short rate limit must not mask a subsequent credential rejection.
+      mockNow(start + FIVE_MINUTES_MS + 1500);
+      await expect(
+        publishUsage(
+          run1.execution.firewallToken,
+          {
+            accountId: account.providerId,
+            endpoint: "codex_usage",
+            observedAtMs: now(),
+            httpStatus: 429,
+          },
+          "60",
+        ),
+      ).resolves.toStrictEqual({ status: "published" });
       mockNow(start + FIVE_MINUTES_MS + 2000);
       await expect(
         publishUsage(run2.execution.firewallToken, {

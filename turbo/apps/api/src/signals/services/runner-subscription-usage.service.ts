@@ -423,7 +423,13 @@ function shouldIgnoreRunObservation(
   }
   const stored = storedSubscription(account);
   const retryAfterMs = stored.snapshot?.usageRetryAfterMs ?? 0;
-  if (parsed.kind === "auth_rejected" && retryAfterMs > nowMs) {
+  // A 429 does not expire the Codex token. Process the first 401 so the
+  // refresh cron can replace that credential even during a rate limit.
+  if (
+    parsed.kind === "auth_rejected" &&
+    retryAfterMs > nowMs &&
+    !(parsed.clearTokenExpiresAt && account.tokenExpiresAt !== null)
+  ) {
     return true;
   }
   if (
