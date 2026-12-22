@@ -193,29 +193,12 @@ function workerModules(files) {
   return [...scripts, ...wasm];
 }
 
-test("Worker resumes user export SHA-256 checkpoints across runtimes", async (t) => {
+async function startExportWorker(t, contents, options) {
   const { outputFiles } = await build({
     ...workerBuildOptions(apiRoot),
     outfile: resolve(apiRoot, "dist-worker/worker.js"),
     write: false,
-    stdin: {
-      resolveDir: apiRoot,
-      contents: `
-        import { createSHA256 } from "hash-wasm";
-        import { Buffer } from "node:buffer";
-        export default {
-          async fetch(request) {
-            const hash = await createSHA256();
-            hash.load(Buffer.from(request.headers.get("checkpoint"), "base64"));
-            hash.update(new Uint8Array(await request.arrayBuffer()));
-            return Response.json({
-              checkpoint: Buffer.from(hash.save()).toString("base64"),
-              digest: hash.digest("hex"),
-            });
-          },
-        };
-      `,
-    },
+    stdin: { resolveDir: apiRoot, contents },
   });
   const runtime = new Miniflare(
     convertV4MiniflareOptions({
@@ -226,11 +209,34 @@ test("Worker resumes user export SHA-256 checkpoints across runtimes", async (t)
       telemetry: { enabled: false },
       modulesRoot: resolve(apiRoot, "dist-worker"),
       modules: workerModules(outputFiles),
+      ...options,
     }),
   );
   t.after(() => {
     return runtime.dispose();
   });
+  return runtime;
+}
+
+test("Worker resumes user export SHA-256 checkpoints across runtimes", async (t) => {
+  const runtime = await startExportWorker(
+    t,
+    `
+      import { createSHA256 } from "hash-wasm";
+      import { Buffer } from "node:buffer";
+      export default {
+        async fetch(request) {
+          const hash = await createSHA256();
+          hash.load(Buffer.from(request.headers.get("checkpoint"), "base64"));
+          hash.update(new Uint8Array(await request.arrayBuffer()));
+          return Response.json({
+            checkpoint: Buffer.from(hash.save()).toString("base64"),
+            digest: hash.digest("hex"),
+          });
+        },
+      };
+    `,
+  );
   const prefix = "first inventory page\n";
   const original = (await createSHA256()).update(prefix);
   const expected = createHash("sha256").update(prefix);
@@ -258,6 +264,72 @@ test("Worker resumes user export SHA-256 checkpoints across runtimes", async (t)
   );
   assert.equal(restored.digest("hex"), expected.digest("hex"));
 });
+
+test(
+  "Worker returns the R2 ETag for a 2 MiB export part",
+  { timeout: 10_000 },
+  async (t) => {
+    // The S3 SDK starts requesting 100 Continue at exactly 2 MiB.
+    const bytes = Buffer.alloc(2 * 1024 * 1024, 0xab);
+    const runtime = await startExportWorker(
+      t,
+      `
+        import { createStore } from "ccstate";
+        import { withRequestRuntime } from "./src/lib/request-runtime";
+        import { uploadMultipartS3Part } from "./src/signals/external/s3";
+        export default {
+          async fetch(request, storage) {
+            const { signal } = request;
+            const body = new Uint8Array(await request.arrayBuffer());
+            return withRequestRuntime({ signal, storage }, async () => {
+              const part = await createStore().get(uploadMultipartS3Part({
+                bucket: "user", key: "exports/result.zip",
+                uploadId: "export", partNumber: 1, body,
+              }, signal));
+              return Response.json(part);
+            });
+          },
+        };
+      `,
+      {
+        bindings: {
+          API_VALIDATED_ENV: JSON.stringify({
+            ENV: "preview",
+            GIT_COMMIT_SHA: "worker-test",
+            R2_ACCOUNT_ID: "account",
+            R2_USER_STORAGES_BUCKET_NAME: "user",
+            R2_ACCESS_KEY_ID: "writer",
+            R2_SECRET_ACCESS_KEY: "writer-secret",
+          }),
+        },
+        async outboundService(request) {
+          const url = new globalThis.URL(request.url);
+          assert.equal(request.method, "PUT");
+          assert.equal(
+            url.origin,
+            "https://user.account.r2.cloudflarestorage.com",
+          );
+          assert.equal(url.pathname, "/exports/result.zip");
+          assert.equal(url.searchParams.get("uploadId"), "export");
+          assert.equal(url.searchParams.get("partNumber"), "1");
+          assert.deepEqual(Buffer.from(await request.arrayBuffer()), bytes);
+          return new globalThis.Response(null, {
+            headers: { ETag: '"part-1"' },
+          });
+        },
+      },
+    );
+    const response = await runtime.dispatchFetch("https://api.test/upload", {
+      method: "POST",
+      body: bytes,
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      partNumber: 1,
+      etag: '"part-1"',
+    });
+  },
+);
 
 test("Worker authenticates Google Pub/Sub pushes with the configured audience", async (t) => {
   const { outputFiles } = await bundleWorker(apiRoot, [workerSchemas]);
