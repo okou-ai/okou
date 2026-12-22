@@ -715,6 +715,25 @@ release_node = jobs['android-node']
 manual_node = manual_workflow['jobs']['android-node']
 assert release_node['needs'] == 'release-please'
 assert release_node['permissions'] == {'contents': 'read'}
+# A failed matrix skips the publisher, including its normal failure notification.
+notice = jobs['notify-android-node-failure']
+assert set(notice['needs']) == {'release-please', 'android-node'}
+assert notice['permissions'] == {} and 'environment' not in notice
+for result, failed, channel, expected in [
+    ('failure', True, 'release', True),
+    ('failure', True, '', False),
+    ('skipped', True, 'release', False),  # Release Please itself failed.
+    ('success', False, 'release', False),
+    ('cancelled', False, 'release', False),
+]:
+    expression = (notice['if'].replace('&&', 'and').replace('failure()', repr(failed))
+                  .replace('needs.android-node.result', repr(result))
+                  .replace('vars.SLACK_RELEASE_CHANNEL_ID', repr(channel)))
+    assert eval(expression, {'__builtins__': {}}, {}) is expected
+post, = notice['steps']
+assert post['with']['method'] == 'chat.postMessage'
+assert 'channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}' in post['with']['payload']
+
 for call, consumer, sha in [
     (android['node'], android['release-smoke'], '${{ github.sha }}'),
     (release_node, job, checkout['with']['ref']),

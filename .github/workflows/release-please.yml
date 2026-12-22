@@ -524,6 +524,25 @@ jobs:
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
 
+  # The publisher cannot report failures that prevent it from starting.
+  notify-android-node-failure:
+    needs: [release-please, android-node]
+    if: >-
+      failure() && needs.android-node.result == 'failure' &&
+      vars.SLACK_RELEASE_CHANNEL_ID != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Notify Slack - Android native build failed
+        uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
+        with:
+          method: chat.postMessage
+          token: ${{ secrets.CI_SLACK_BOT_TOKEN }}
+          payload: |
+            channel: ${{ vars.SLACK_RELEASE_CHANNEL_ID }}
+            text: "*Android* ❌ Native build failed for `${{ needs.release-please.outputs.android_version }}`. APK publication skipped. <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
+
   publish-android:
     needs: [release-please, resolve-r2-cache-credentials, android-node]
     if: ${{ needs.release-please.outputs.android_release_created == 'true' }}
@@ -710,7 +729,7 @@ jobs:
               - type: section
                 text:
                   type: mrkdwn
-                  text: "*Android* ✅ APK published\n📦 Version: `${{ needs.release-please.outputs.android_version }}`\n⏱️ `${{ steps.duration.outputs.text }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.release-please.outputs.android_tag }}|View Release>"
+                  text: "*Android* ✅ APK published\n📦 Version: `${{ needs.release-please.outputs.android_version }}`\n⏱️ APK job (excluding native build) `${{ steps.duration.outputs.text }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.release-please.outputs.android_tag }}|View Release>"
 
       - name: Notify Slack - Failure
         if: ${{ failure() && steps.slack-start.outputs.ts }}
@@ -726,7 +745,7 @@ jobs:
               - type: section
                 text:
                   type: mrkdwn
-                  text: "*Android* ❌ APK publish failed\n📦 Version: `${{ needs.release-please.outputs.android_version }}`\n⏱️ `${{ steps.duration.outputs.text }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.release-please.outputs.android_tag }}|View Release>\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
+                  text: "*Android* ❌ APK publish failed\n📦 Version: `${{ needs.release-please.outputs.android_version }}`\n⏱️ APK job (excluding native build) `${{ steps.duration.outputs.text }}`\n🔗 <${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ needs.release-please.outputs.android_tag }}|View Release>\n🔗 <${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}|View Logs>"
 
   publish-ios-testflight:
     name: publish-ios-testflight
