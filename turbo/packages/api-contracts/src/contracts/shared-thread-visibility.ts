@@ -2,6 +2,7 @@ import { array, enum as zEnum, object, string, uuid } from "zod";
 import type { infer as zInfer } from "zod";
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
+import { CHAT_OPTIONS_MAX_OPTION_ID_LENGTH } from "../validators/chat-options";
 
 export const sharedThreadAudienceSchema = zEnum([
   "private",
@@ -35,10 +36,25 @@ export const sharedThreadVisibilityContract = c.router({
     path: "/api/chat-threads/:threadId/shared-threads/visibility",
     headers: authHeadersSchema,
     pathParams: object({ threadId: uuid() }),
+    // Never send the legacy eventIds alongside choices. An older API would
+    // ignore the choices and publish the full assistant messages.
     body: object({
-      eventIds: array(uuid()).min(1),
+      eventIds: array(uuid()).min(1).optional(),
+      events: array(
+        object({
+          id: uuid(),
+          // One entry per valid top-level card, null for an unavailable card.
+          optionIds: array(
+            string().min(1).max(CHAT_OPTIONS_MAX_OPTION_ID_LENGTH).nullable(),
+          ),
+        }),
+      )
+        .min(1)
+        .optional(),
       id: uuid().optional(),
       audience: sharedThreadAudienceSchema,
+    }).refine(({ eventIds, events }) => {
+      return (eventIds === undefined) !== (events === undefined);
     }),
     responses: { 201: object({ id: uuid() }), 413: apiErrorSchema, ...errors },
     summary:

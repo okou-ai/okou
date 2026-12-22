@@ -29,6 +29,7 @@ import {
   type SharedThreadAttachmentCopy,
 } from "./shared-thread-attachments.service";
 import { generateSharedThreadTitle } from "./chat-title.service";
+import { projectSharedOptions } from "./shared-thread-options";
 import {
   projectUserMessageForPublicShare,
   type PublicShareSegment,
@@ -59,7 +60,11 @@ export interface CreateSharedThreadArgs {
   readonly orgId: string;
   readonly userId: string;
   readonly threadId: string;
-  readonly eventIds: readonly string[];
+  readonly eventIds?: readonly string[];
+  readonly events?: readonly {
+    readonly id: string;
+    readonly optionIds: readonly (string | null)[];
+  }[];
   readonly audience?: SharedThreadAudience;
   /** Client-generated ID, so the caller can copy the link before creation. */
   readonly id?: string;
@@ -68,12 +73,14 @@ export interface CreateSharedThreadArgs {
 type CreateSharedThreadResult =
   | { readonly kind: "created"; readonly id: string }
   | { readonly kind: "thread-not-found" }
+  | { readonly kind: "invalid-options" }
   | { readonly kind: "no-shareable-messages" }
   | { readonly kind: "artifact-unavailable" }
   | { readonly kind: "too-large" }
   | { readonly kind: "id-conflict" };
 
 interface SharedThreadSourceRow {
+  readonly id: string;
   readonly eventType: ChatEventRow["eventType"];
   readonly content: string | null;
   readonly userMessage: ReturnType<typeof canonicalChatEventRowUserMessage>;
@@ -131,6 +138,7 @@ export const loadSelectedChatMessageRows$ = command(
       }
       return [
         {
+          id: row.id,
           eventType: row.eventType,
           content: canonicalChatEventRowContent(row),
           userMessage: canonicalChatEventRowUserMessage(row),
@@ -158,10 +166,16 @@ const prepareSharedThreadMessages$ = command(
   async (
     { set },
     args: CreateSharedThreadArgs,
-    rows: readonly SharedThreadSourceRow[],
+    {
+      rows,
+      choices,
+    }: {
+      readonly rows: readonly SharedThreadSourceRow[];
+      readonly choices: ReadonlyMap<string, readonly (string | null)[]>;
+    },
     shareId: string,
     signal: AbortSignal,
-  ): Promise<SharedThreadArtifactInput> => {
+  ): Promise<SharedThreadArtifactInput | null> => {
     const runIndices = new Map<string, number>();
     const attachmentCopies = new Map<string, SharedThreadAttachmentCopy>();
     const segmentsByMessage = new Map<number, readonly PublicShareSegment[]>();
@@ -182,7 +196,13 @@ const prepareSharedThreadMessages$ = command(
       const projection = document
         ? projectUserMessageForPublicShare(document)
         : null;
-      const content = projection?.content ?? row.content;
+      let content = projection?.content ?? row.content;
+      if (row.eventType === "output.message" && content !== null) {
+        content = projectSharedOptions(content, choices.get(row.id));
+        if (content === null) {
+          return null;
+        }
+      }
       const attachments = await set(
         prepareSharedThreadMessageAttachments$,
         {
@@ -525,7 +545,14 @@ export const createSharedThread$ = command(
       }
     }
 
-    const selectedEventIds = [...new Set(args.eventIds)];
+    const choices = new Map(
+      args.events?.map(({ id, optionIds }) => {
+        return [id.toLowerCase(), optionIds];
+      }),
+    );
+    const selectedEventIds = args.eventIds
+      ? [...new Set(args.eventIds)]
+      : [...choices.keys()];
     const rows = await set(
       loadSelectedChatMessageRows$,
       {
@@ -540,10 +567,13 @@ export const createSharedThread$ = command(
     const prepared = await set(
       prepareSharedThreadMessages$,
       args,
-      rows,
+      { rows, choices },
       shareId,
       signal,
     );
+    if (prepared === null) {
+      return { kind: "invalid-options" };
+    }
     const { messages } = prepared;
 
     if (messages.length === 0) {

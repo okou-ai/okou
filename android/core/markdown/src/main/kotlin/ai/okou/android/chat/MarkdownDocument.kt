@@ -625,6 +625,14 @@ private fun Node.matchedReadingBlock(path: String, range: IntRange): Pair<String
 // Only direct children of the reply count toward an Options receipt's occurrence index.
 fun FencedCodeBlock.isOptionsFence() = parent is Document && info?.trim() == "okou-options"
 
+/** Preserve the renderer's occurrence index even when a closed fence has invalid JSON. */
+fun closedOptionsFences(source: String): Sequence<String> =
+    parseHistoryMarkdownDocument(source)
+        .children()
+        .filterIsInstance<FencedCodeBlock>()
+        .filter { it.isOptionsFence() && it.closingFenceLength != null }
+        .map { it.literal }
+
 fun markdownBlocks(
     source: String,
     artifactCards: Boolean = false,

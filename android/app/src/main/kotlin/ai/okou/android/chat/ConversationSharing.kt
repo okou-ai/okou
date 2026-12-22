@@ -7,6 +7,7 @@ import ai.okou.android.api.generated.ConversationShareVisibility
 import ai.okou.android.api.generated.ConversationShareVisibilityAudience
 import ai.okou.android.api.generated.CreateConversationShareRequest
 import ai.okou.android.api.generated.CreateConversationShareRequestAudience
+import ai.okou.android.api.generated.CreateConversationShareRequestEventsItem
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequest
 import ai.okou.android.api.generated.UpdateConversationShareVisibilityRequestAudience
 import ai.okou.android.api.isWorkspaceSessionFailure
@@ -210,6 +211,24 @@ internal fun conversationShareRows(
     return eligible
 }
 
+private fun HistoryMessage.sharedOptionIds(options: OptionsText?): List<String?> {
+    if (role != HistoryRole.Assistant || options == null) return emptyList()
+    return buildList {
+        for ((index, block) in blocks.withIndex()) {
+            if (
+                block.kind != HistoryBlockKind.Text ||
+                    ("options" !in block.text && "&#" !in block.text)
+            )
+                continue
+            for ((occurrence, json) in closedOptionsFences(block.text).withIndex()) {
+                val card =
+                    parseOptionsFence(json, options.threadId, "$id/$index", occurrence) ?: continue
+                add(options.selectedOption(card)?.id)
+            }
+        }
+    }
+}
+
 /** Selection and write identity belong to one authorized conversation visit. */
 internal class ConversationShareVisit(
     val threadId: String,
@@ -291,7 +310,7 @@ internal class ConversationShareVisit(
             )
     }
 
-    fun create() {
+    fun create(optionsText: OptionsText? = null) {
         val current = mutable.value
         if (!current.canCreate) return
         launch(ConversationShareProgress.Creating) {
@@ -342,19 +361,31 @@ internal class ConversationShareVisit(
             }
             val request =
                 previous
-                    ?: CreateConversationShareRequest(
-                        withContext(Dispatchers.Default) {
+                    ?: withContext(Dispatchers.Default) {
+                        val events =
                             current.rows
                                 .asSequence()
                                 .map { it.message }
                                 .filter { it.id in current.selected }
                                 .sortedBy { it.sourceSeqId }
-                                .map { it.id }
+                                .map {
+                                    CreateConversationShareRequestEventsItem(
+                                        it.id,
+                                        it.sharedOptionIds(optionsText),
+                                    )
+                                }
                                 .toList()
-                        },
-                        UUID.randomUUID().toString(),
-                        CreateConversationShareRequestAudience.valueOf(current.audience.name),
-                    )
+                        val hasOptions = events.any { it.optionIds.isNotEmpty() }
+                        CreateConversationShareRequest(
+                            eventIds = if (hasOptions) null else events.map { it.id },
+                            events = events.takeIf { hasOptions },
+                            id = UUID.randomUUID().toString(),
+                            audience =
+                                CreateConversationShareRequestAudience.valueOf(
+                                    current.audience.name,
+                                ),
+                        )
+                    }
             attempt = request
             setProgress(ConversationShareProgress.Creating)
             try {

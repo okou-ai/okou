@@ -59,7 +59,7 @@ const createSharedThreadResponse$ = command(
     { get, set },
     body: Pick<
       CreateSharedThreadArgs,
-      "threadId" | "eventIds" | "id" | "audience"
+      "threadId" | "eventIds" | "events" | "id" | "audience"
     >,
     signal: AbortSignal,
   ) => {
@@ -73,6 +73,7 @@ const createSharedThreadResponse$ = command(
         userId: auth.userId,
         threadId: body.threadId,
         eventIds: body.eventIds,
+        events: body.events,
         ...(body.audience === undefined ? {} : { audience: body.audience }),
         ...(body.id === undefined ? {} : { id: body.id }),
       },
@@ -82,6 +83,11 @@ const createSharedThreadResponse$ = command(
     switch (result.kind) {
       case "thread-not-found": {
         return notFound("Chat thread not found");
+      }
+      case "invalid-options": {
+        return badRequestMessage(
+          "The selected options do not match the conversation",
+        );
       }
       case "no-shareable-messages": {
         return {

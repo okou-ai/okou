@@ -357,7 +357,7 @@ internal fun ConversationShareSheet(
     val options = LocalConversationActionCards.current?.optionsActions
     val optionsText =
         remember(visit, options, chatFormsEnabled) {
-            options.textFor(visit.threadId, chatFormsEnabled)
+            options.shareTextFor(visit.threadId, chatFormsEnabled)
         }
     val selected =
         remember(state.rows, state.selected) {
@@ -471,12 +471,13 @@ internal fun ConversationShareSheet(
                         !state.outcomeUnconfirmed && state.link?.accessConfirmed != false
                     else linkNotice?.isError == true,
                 pending = busy,
-                onClick =
+                onClick = {
                     when (panel) {
-                        ConversationSharePanel.Review -> visit::create
-                        ConversationSharePanel.Link -> onDone
-                        ConversationSharePanel.Access -> visit::saveAccess
-                    },
+                        ConversationSharePanel.Review -> visit.create(optionsText)
+                        ConversationSharePanel.Link -> onDone()
+                        ConversationSharePanel.Access -> visit.saveAccess()
+                    }
+                },
                 enabled =
                     !busy &&
                         when (panel) {

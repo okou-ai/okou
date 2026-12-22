@@ -1,0 +1,99 @@
+import { chatOptionsSpecSchema } from "@okouai/api-contracts/validators/chat-options";
+import { decodeHTMLStrict } from "entities";
+import { Lexer, type Token } from "marked";
+
+import { safeJsonParse } from "../utils";
+
+// Match Android's read-only preview. Keep labels (including nested emphasis)
+// without copying link destinations, image sources or reference definitions.
+function visibleText(token: Token): string {
+  if (token.type === "br") {
+    return "\n";
+  }
+  if (token.type === "html" && token.block) {
+    // Android treats HTML as literal text and still resolves Markdown links inside it.
+    return Lexer.lexInline(token.raw).map(visibleText).join("");
+  }
+  if (token.type === "list") {
+    return token.items.map(visibleText).join(" ");
+  }
+  if (token.type === "table") {
+    return [token.header, ...token.rows]
+      .flat()
+      .map((cell) => {
+        return cell.tokens.map(visibleText).join("");
+      })
+      .join(" ");
+  }
+  if ("tokens" in token && token.tokens) {
+    return token.tokens
+      .map(visibleText)
+      .join(token.type === "blockquote" ? " " : "");
+  }
+  return "text" in token && typeof token.text === "string" ? token.text : "";
+}
+
+function readOptionsFence(token: Token) {
+  // Only complete top-level fences count. Android includes the final newline
+  // in the 64 KiB limit and decodes character references in the info string.
+  if (
+    token.type !== "code" ||
+    typeof token.lang !== "string" ||
+    decodeHTMLStrict(token.lang) !== "okou-options" ||
+    typeof token.text !== "string" ||
+    token.text.length >= 64 * 1024 ||
+    !/\n {0,3}(?:`{3,}|~{3,})[ \t]*\n?$/u.test(token.raw)
+  ) {
+    return null;
+  }
+  return chatOptionsSpecSchema.safeParse(safeJsonParse(token.text)).data;
+}
+
+/** Null rejects an explicit selection that disagrees with the stored reply. */
+export function projectSharedOptions(
+  source: string,
+  optionIds: readonly (string | null)[] | undefined,
+): string | null {
+  if (!source.includes("options") && !source.includes("&#")) {
+    return optionIds?.length ? null : source;
+  }
+  let index = 0;
+  const parts: string[] = [];
+  for (const token of Lexer.lex(source)) {
+    const spec = readOptionsFence(token);
+    if (!spec) {
+      parts.push(token.raw);
+      continue;
+    }
+    const id = optionIds?.[index];
+    index++;
+    // Legacy shares have no choice information. Never infer what was visible.
+    if (id === null || id === undefined) {
+      continue;
+    }
+    const { title, options, note } = spec;
+    const option = options.find((item) => {
+      return item.id === id;
+    });
+    if (!option) {
+      return null;
+    }
+    const preview = Lexer.lex(option.preview)
+      .map(visibleText)
+      .filter(Boolean)
+      .join("\n\n");
+    const lines = [
+      title,
+      ...(options.length > 1 ? [option.label] : []),
+      preview,
+    ];
+    if (note) {
+      lines.push(note);
+    }
+    parts.push(lines.join("\n") + (token.raw.endsWith("\n") ? "\n" : ""));
+  }
+  if (optionIds && index !== optionIds.length) {
+    return null;
+  }
+  return index === 0 ? source : parts.join("");
+}

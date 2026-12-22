@@ -610,7 +610,9 @@ async function sharedCatalogEntries(member: ApiTestUser, threadId: string) {
   return listed.body.artifacts;
 }
 
-async function turnWithDelayedConfirmation() {
+async function turnWithDelayedConfirmation(
+  answer = "The monthly plan costs less",
+) {
   const owner = await publicChatActor(context);
   const { actor } = owner;
   const { runId, threadId } = await owner.sendChatRun(actor, {
@@ -649,7 +651,7 @@ async function turnWithDelayedConfirmation() {
   }
 
   const early = await submit("Include the cost");
-  await reply("The monthly plan costs less", 0);
+  await reply(answer, 0);
   await runs.declareSteeredInput(sandboxToken, runId, early);
   const late = await submit("What about support?");
   await runs.declareSteeredInput(sandboxToken, runId, late);
@@ -671,6 +673,11 @@ async function turnWithDelayedConfirmation() {
 
   return {
     ids,
+    actor,
+    threadId,
+    replyId: listed.body.rows.find((row) => {
+      return row.eventType === "output.message";
+    })?.id,
     async finish(laterAnswer?: string) {
       if (laterAnswer) {
         await reply(laterAnswer, 1);
@@ -704,6 +711,89 @@ async function turnWithDelayedConfirmation() {
     },
   };
 }
+
+test("publishes only the choices in the Android Options share preview", async () => {
+  const card = [
+    "```okou-options",
+    JSON.stringify({
+      title: "Plan",
+      options: [
+        { id: "one", label: "Brief", preview: "First **preview**" },
+        {
+          id: "two",
+          label: "Long",
+          preview: "[Hidden detail](/chats/private)",
+        },
+      ],
+      actions: [{ type: "confirm", label: "Use it" }],
+    }),
+    "```",
+  ].join("\n");
+  const example =
+    "Example\n\n````markdown\n" +
+    card.replaceAll("Hidden detail", "Literal example") +
+    "\n````\n\n```okou-options\n{}\n```";
+  const source = ["Choose", card, "Then", card, example].join("\n");
+  const turn = await turnWithDelayedConfirmation(source);
+  await turn.finish();
+  installSharedThreadStorage(context);
+  const { actor, threadId, replyId } = turn;
+  if (!replyId) {
+    throw new Error("Missing assistant reply");
+  }
+  const requests = titleModel("Plan");
+  const params = { threadId };
+  const create = (optionIds: (string | null)[]) => {
+    return visibility.create({
+      headers: signIn(actor),
+      params,
+      body: { audience: "public", events: [{ id: replyId, optionIds }] },
+    });
+  };
+  async function checkSnapshot(id: string, lines: string[]) {
+    const content = [...lines, example].join("\n");
+    const read = await accept(
+      shares.get({ headers: signIn(null), params: { id } }),
+      [200],
+    );
+    expect(read.body.messages).toStrictEqual([
+      { role: "assistant", messageIndex: 0, runIndex: 0, content },
+    ]);
+    expect(requests.at(-1)?.messages.at(-1)?.content).toContain(
+      "assistant: " + [...lines, "Example"].join("\n"),
+    );
+  }
+  const first = "Plan\nBrief\nFirst preview";
+  const second = "Plan\nLong\nHidden detail";
+  const both = await accept(create(["one", "two"]), [201]);
+  await checkSnapshot(both.body.id, ["Choose", first, "Then", second]);
+  const one = await accept(create(["two", null]), [201]);
+  await checkSnapshot(one.body.id, ["Choose", second, "Then"]);
+  await accept(create(["missing", "one"]), [400]);
+  await accept(create(["two"]), [400]);
+  const legacy = await accept(
+    shares.create({
+      headers: signIn(actor),
+      params,
+      body: { eventIds: [replyId] },
+    }),
+    [201],
+  );
+  await checkSnapshot(legacy.body.id, ["Choose", "Then"]);
+  const original = await accept(
+    threadEvents.rows({
+      headers: signIn(actor),
+      params,
+      query: { sinceSeqId: 0 },
+    }),
+    [200],
+  );
+  expect(
+    original.body.rows.find((row) => {
+      return row.id === replyId;
+    })?.payload?.content,
+  ).toBe(source);
+});
 
 test("only moves the completed reply past prompts submitted before it", async () => {
   const turn = await turnWithDelayedConfirmation();

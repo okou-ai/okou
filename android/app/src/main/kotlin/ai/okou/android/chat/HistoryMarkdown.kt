@@ -147,12 +147,15 @@ internal data class OptionsText(
     private val unavailable: Set<String> = emptySet(),
     private val hasModel: Boolean = true,
 ) {
-    fun content(request: OptionsActionRequest): MarkdownContent {
+    fun selectedOption(request: OptionsActionRequest): ChatOptionsOption? {
         // Cached chat can render a placeholder before the workspace attaches its card models.
-        if (!hasModel || request.requestId in unavailable)
-            return MarkdownContent(AnnotatedString(""))
+        if (!hasModel || request.requestId in unavailable) return null
+        return request.payload.selectedOption(selected[request.requestId])
+    }
+
+    fun content(request: OptionsActionRequest): MarkdownContent {
+        val option = selectedOption(request) ?: return MarkdownContent(AnnotatedString(""))
         val payload = request.payload
-        val option = payload.selectedOption(selected[request.requestId])
         // Match the card's link labels, then discard the link annotations for read-only text.
         val preview =
             optionsPreviewBlocks(option.preview, interactiveLinks = true)

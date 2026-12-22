@@ -1,5 +1,6 @@
 package ai.okou.android.chat
 
+import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.generated.ConversationShareCreated
 import ai.okou.android.api.generated.ConversationShareVisibility
@@ -22,6 +23,53 @@ import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ConversationSharingTest {
+    @Test
+    fun createKeepsThePreviewChoiceForEachOptionsCardAcrossRetries() = runTest {
+        val json = PlanOptionsJson.replace("Hidden detail", "[Hidden detail](/chats/private)")
+        val card = "```okou-options\n$json\n```"
+        val example =
+            "Example\n\n````markdown\n${card.replace("Hidden detail", "Literal example")}\n````\n\n```okou-options\n{}\n```"
+        val text = "Choose\n$card\nThen\n$card\n$example"
+        val reply =
+            message(2, HistoryRole.Assistant)
+                .copy(blocks = listOf(HistoryBlock(HistoryBlockKind.Text, text)))
+        val first = checkNotNull(parseOptionsFence(json, CHAT_PERSONAL, "${reply.id}/0", 0))
+        val second = checkNotNull(parseOptionsFence(json, CHAT_PERSONAL, "${reply.id}/0", 1))
+        val preview = OptionsText(CHAT_PERSONAL, mapOf(second.requestId to "two"))
+        assertEquals("Plan\nBrief\nFirst preview", preview.content(first).text.text)
+        assertEquals("Plan\nLong\nHidden detail", preview.content(second).text.text)
+
+        val service = ShareService().apply { failBeforeCreate = true }
+        val visit = createVisit(service) { transcript(message(1, HistoryRole.User), reply) }
+        visit.prepare()
+        val _ = visit.settled()
+        visit.toggle(reply.id)
+        visit.review()
+        visit.create(preview)
+        assertEquals(ConversationShareProblem.Unconfirmed, visit.settled().problem)
+        val request = service.attempts.single()
+        assertNull(request.eventIds)
+        val event = checkNotNull(request.events).single()
+        assertEquals(reply.id, event.id)
+        assertEquals(listOf("one", "two"), event.optionIds)
+        service.failBeforeCreate = false
+        visit.create(OptionsText(CHAT_PERSONAL))
+        assertEquals(ConversationSharePanel.Link, visit.settled().panel)
+        assertEquals(request, service.attempts.last())
+
+        val hidden =
+            createVisit(service, replyId = reply.id) {
+                transcript(message(1, HistoryRole.User), reply)
+            }
+        hidden.prepare()
+        val _ = hidden.settled()
+        val unavailable = null.shareTextFor(CHAT_PERSONAL, enabled = false)
+        assertEquals("", unavailable.content(first).text.text)
+        hidden.create(unavailable)
+        assertEquals(ConversationSharePanel.Link, hidden.settled().panel)
+        assertEquals(listOf(null, null), service.attempts.last().events?.last()?.optionIds)
+    }
+
     @Test
     fun shareReplyIncludesTheSavedWorkflowButThePickerCanShareOnlyTheCard() = runTest {
         val question = message(1, HistoryRole.User)
