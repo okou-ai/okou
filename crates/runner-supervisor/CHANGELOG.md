@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.37.1](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.37.0...runner-supervisor-v0.37.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **runner:** preserve sandbox dns and confirmed agent oom failure reasons ([#58423](https://github.com/okou-ai/okou/issues/58423)) ([e3850b6](https://github.com/okou-ai/okou/commit/e3850b68f289813fabbea1a7502673ca9043056f)) [#58416](https://github.com/okou-ai/okou/issues/58416)
+
 ## [0.37.0](https://github.com/okou-ai/okou/compare/runner-supervisor-v0.36.4...runner-supervisor-v0.37.0) (2026-12-22)
 
 
