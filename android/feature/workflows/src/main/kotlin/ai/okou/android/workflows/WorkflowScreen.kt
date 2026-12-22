@@ -1197,9 +1197,7 @@ private fun WorkflowDetailPane(
                 state = position,
                 contentPadding = listPadding,
             ) {
-                item(key = "header") {
-                    WorkflowDetailHeader(detail.withCommand(command), model, state, editEnabled)
-                }
+                item(key = "header") { WorkflowDetailHeader(detail, model, state, editEnabled) }
                 // Keep an action clear of the tabs even when the detail viewport is short.
                 if (pinTabs) stickyHeader(key = "tabs") { tabs() }
                 else item(key = "tabs") { tabs() }

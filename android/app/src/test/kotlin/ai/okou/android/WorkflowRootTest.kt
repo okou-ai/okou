@@ -184,6 +184,19 @@ internal abstract class WorkflowRootTestFixture : MainActivityComposeFixture {
         text("Edit instructions").performClick()
     }
 
+    protected fun refreshCommand(id: String, name: String, title: String) {
+        val repository = checkNotNull(readySession().workflows).repository
+        app.fixture.chats.interceptCommandPath("/api/workflows/recent") {
+            jsonResponse("""{"workflowIds":[]}""")
+        }
+        app.fixture.chats.interceptCommandPath("/api/workflows/for-composer") {
+            jsonResponse(
+                """[{"id":"$id","name":"$name","displayName":"$title","description":null}]""",
+            )
+        }
+        compose.runOnIdle { repository.refresh() }
+    }
+
     protected fun fillerGithubRules(count: Int): List<String> =
         List(count) { index ->
             """{"id":"filler-$index","ownerUserId":"user-a","enabled":false,"chatThreadId":"$CHAT_PERSONAL","nextRunAt":null,"lastRunAt":null,"official":null,"kind":"event","eventType":"github-pull-request","eventConfig":{"provider":"github","event":"pull_request","repository":"example/repo-$index","action":"opened","filters":{}},"schedule":null,"scheduleSummary":null}"""
@@ -723,23 +736,11 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
     fun openSharedDetailTracksTheCurrentCommandWhileManagementDataStaysCached() {
         openWorkflowDetail(WORKFLOW_SHARED)
         val use = tag("workflow_use").assertIsEnabled()
-        val repository = checkNotNull(readySession().workflows).repository
-        app.fixture.chats.interceptCommandPath("/api/workflows/recent") {
-            jsonResponse("""{"workflowIds":[]}""")
-        }
-        fun refresh(id: String, title: String) {
-            app.fixture.chats.interceptCommandPath("/api/workflows/for-composer") {
-                jsonResponse(
-                    """[{"id":"$id","name":"release-follow-up","displayName":"$title","description":null}]""",
-                )
-            }
-            compose.runOnIdle { repository.refresh() }
-        }
-        refresh(WORKFLOW_RELEASE, "Private follow-up")
+        refreshCommand(WORKFLOW_RELEASE, "release-follow-up", "Private follow-up")
         awaitText("Command unavailable")
         use.assertIsNotEnabled()
         tag("workflow_detail_title").assertTextContains(app.fixture.sharedTitle)
-        refresh(WORKFLOW_SHARED, "Updated follow-up")
+        refreshCommand(WORKFLOW_SHARED, "release-follow-up", "Updated follow-up")
         awaitNode(hasTestTag("workflow_detail_title") and hasText("Updated follow-up"))
         use.assertIsEnabled().performClick()
         awaitTag("message_input").assertTextContains("/release-follow-up Keep my existing draft")
@@ -1325,6 +1326,16 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
     application = WorkflowRootApplication::class,
 )
 internal class WorkflowManagementRootTest : WorkflowRootTestFixture() {
+    @Test
+    fun commandRefreshUpdatesTheTitleAndConfirmsAClearedPurposeWhileEditing() {
+        openEditInstructions()
+        desc("Purpose").performTextReplacement("")
+        val save = tag("workflow_save").assertIsEnabled()
+        refreshCommand(WORKFLOW_RELEASE, "release-review", "Updated release checklist")
+        awaitNode(hasContentDescription("Display name") and hasText("Updated release checklist"))
+        save.assertIsNotEnabled()
+    }
+
     private fun chooseZone(key: String, label: String) {
         tag("workflow_timezone").performScrollTo().performClick()
         node(hasScrollToIndexAction() and hasAnyAncestor(isDialog())).performScrollToKey(key)

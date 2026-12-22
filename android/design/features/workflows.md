@@ -136,6 +136,9 @@ showing field errors on blur or keyboard confirm and keeping `Save` disabled
 while invalid. Refresh the display name, purpose and instructions independently.
 Keep local edits and selections, including an intentional clear. Show the
 latest confirmed text in untouched fields and omit them from the save request.
+When a chat command refresh arrives after opening a detail or its editor,
+apply the same field rules to the name and purpose for that workflow ID.
+Keep Save disabled if the response confirms all outstanding edits.
 When a save or a later refresh confirms a new display name or purpose, update
 the [composer suggestions](composer.md#slash-workflow-suggestions) for the next
 query. Editing only the instructions or files leaves those suggestions intact.

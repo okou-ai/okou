@@ -75,6 +75,7 @@ class WorkflowRepository(
     private val authorized: () -> Boolean,
     private val report: (Exception) -> Unit,
     private val onAccessDenied: () -> Unit = {},
+    private val onCommandsReceived: (Map<String, ComposerWorkflow>) -> Unit = {},
 ) {
     private val mutable = MutableStateFlow(WorkflowDirectoryState())
     val state = mutable.asStateFlow()
@@ -179,8 +180,8 @@ class WorkflowRepository(
     private fun receiveCommands(commands: List<ComposerWorkflow>) {
         // Retain management metadata only when the server still offers the same commands.
         // Never infer the new owner or visibility of a same-name replacement.
+        val byId = commands.associateBy { it.id }
         val rows = catalog?.let { current ->
-            val byId = commands.associateBy { it.id }
             if (current.count { it.canUse } != byId.size) return@let null
             current.map { row ->
                 if (row.canUse) {
@@ -193,6 +194,7 @@ class WorkflowRepository(
             }
         }
         publish(rows, commands, removed = false)
+        onCommandsReceived(byId)
     }
 
     private fun canReadRecent(): Boolean {

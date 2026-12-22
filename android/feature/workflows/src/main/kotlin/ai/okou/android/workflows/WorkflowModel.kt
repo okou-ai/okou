@@ -334,6 +334,7 @@ class WorkflowModel(
             authorized,
             ::reportSessionFailure,
             onAccessDenied = ::clearAccess,
+            onCommandsReceived = ::publishCommands,
         )
     private val catalogRead = repository.catalogRead
     internal val imports =
@@ -617,9 +618,18 @@ class WorkflowModel(
     }
 
     // Cached details only carry metadata. Render each range from the same confirmed rules.
-    private fun cachedDetail(id: String): WorkflowDetail? {
-        val detail = details.getFresh(id)?.withRules(ruleStore.forWorkflow(id)) ?: return null
-        return detail.withCommand(repository.state.value.commandFor(detail))
+    private fun cachedDetail(id: String): WorkflowDetail? =
+        details.getFresh(id)?.withRules(ruleStore.forWorkflow(id))
+
+    private fun publishCommands(byId: Map<String, ComposerWorkflow>) {
+        // A command response confirms labels for matching IDs without refreshing detail age.
+        details.updateValues { id, cached -> cached.withCommand(byId[id]) }
+        val current = mutable.value
+        val detail = current.detail?.let { it.withCommand(byId[it.id]) }
+        val catalog = repository.catalog ?: current.catalog
+        if (detail != current.detail || catalog != current.catalog) {
+            publishRules(current.copy(detail = detail, catalog = catalog))
+        }
     }
 
     internal fun useTarget(shown: ComposerWorkflow): WorkflowUseTarget? {
@@ -1823,7 +1833,7 @@ private fun WorkflowDetail.toCatalogItem() =
 
 private fun WorkflowDetail.chatOwner() = ChatWorkflow(id, name, displayName, description)
 
-internal fun WorkflowDetail.withCommand(command: ComposerWorkflow?) =
+private fun WorkflowDetail.withCommand(command: ComposerWorkflow?) =
     if (command == null) this
     else
         copy(

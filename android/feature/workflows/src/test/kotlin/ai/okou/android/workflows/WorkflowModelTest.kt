@@ -1398,6 +1398,41 @@ internal class ChatAutomationsModelTest : WorkflowModelTestFixture() {
 
 internal class WorkflowCommandDirectoryTest : WorkflowModelTestFixture() {
     @Test
+    fun aLateCommandReadUpdatesTheInstructionBaselineWithoutReplacingLocalText() {
+        for (alreadyEditing in listOf(false, true)) {
+            workflowTest {
+                openWorkflow()
+                showDirectory(false)
+                val response = CompletableDeferred<List<ComposerWorkflow>>()
+                service.commandRead = { response.await() }
+                model.repository.refresh()
+                runCurrent()
+                val _ = service.holdCatalog()
+                val _ = service.holdDetail()
+                showDirectory()
+
+                fun editInstructions() = model.edit(editableInstructions().withInstruction("Mine"))
+                if (alreadyEditing) editInstructions()
+                val latest = service.detail.copy(displayName = "Current", description = "Purpose")
+                service.detail = latest
+                completeAndRun(response, listOf(latest.toCommand()))
+                if (!alreadyEditing) editInstructions()
+
+                val draft = instructionDraft()
+                assertEquals(
+                    latest.editableInstructions().value.copy(instruction = "Mine"),
+                    draft.value,
+                )
+                saveAndRun(draft)
+                val request = service.workflowUpdates.single()
+                assertEquals(CanonicalOptional.Present("Mine"), request.instruction)
+                assertEquals(CanonicalOptional.Absent, request.displayName)
+                assertEquals(CanonicalOptional.Absent, request.description)
+            }
+        }
+    }
+
+    @Test
     fun aCommandRefreshCanOverrideAndRestoreAnOpenDetailWithoutChangingItsPermissions() =
         workflowTest {
             val mine = catalogList.single().command
