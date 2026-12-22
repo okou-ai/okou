@@ -15,6 +15,11 @@ The bundled `okou-screen` helper uses VideoToolbox HEVC or H.264 and CGEvent inp
 
 ### Connect to another computer
 
+The `desktopComputers` Lab switch enables the viewer by default in staff
+workspaces. After changing the switch, bring Desktop back to the foreground
+to refresh it. Turning it off closes the viewer and hides the tab and its
+menu shortcut. Hosting on this Mac is independent of the switch.
+
 After signing in and selecting a workspace, open **Computers** (⌘4) and
 select an owned or shared computer. You can connect without going online
 as a host or enabling Screen Recording on this Mac. **View only**

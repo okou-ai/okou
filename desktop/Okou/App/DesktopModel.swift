@@ -5,11 +5,11 @@ import Darwin
 import IOKit.pwr_mgt
 import OkouCore
 
-enum WindowMode: Int, CaseIterable {
-  case status = 0
-  case computers = 1
-  case logs = 2
-  case settings = 3
+enum WindowMode: String, CaseIterable {
+  case status = "Status"
+  case computers = "Computers"
+  case logs = "Logs"
+  case settings = "Settings"
 }
 
 struct DesktopConfiguration: Decodable {
@@ -88,7 +88,8 @@ final class DesktopModel: ObservableObject {
   @Published var canCheckForUpdates = false
   @Published var showDiagnostics = false
   let computers = ComputersModel()
-  @Published var windowMode: WindowMode = .status
+  @Published private(set) var computersAvailable = false
+  @Published private(set) var windowMode: WindowMode = .status
   @Published var logsSidebarWidth: CGFloat = CGFloat(LogsLayout.defaultSidebarWidth)
   @Published var logsDetailHeight: CGFloat = CGFloat(LogsLayout.defaultDetailHeight)
   @Published var logsClearedBefore: Date?
@@ -119,17 +120,21 @@ final class DesktopModel: ObservableObject {
   var permissionsReady: Bool {
     permissions["accessibility"].bool == true && permissions["screenRecording"].bool == true
   }
-  // Viewing another computer does not require permission to capture this Mac.
-  var viewerReady: Bool {
+  private var workspaceReady: Bool {
     sessionCoordinator?.state.canAuthenticateHost == true
       && signedIn && organization != nil && !compatibility.required
   }
-  var ready: Bool { viewerReady && permissionsReady }
+  var ready: Bool { workspaceReady && permissionsReady }
+  var windowModes: [WindowMode] {
+    WindowMode.allCases.filter { $0 != .computers || computersAvailable }
+  }
   func canShow(_ mode: WindowMode) -> Bool {
-    guard !preparing, viewerReady else { return false }
+    guard !preparing, workspaceReady else { return false }
     switch mode {
-    case .status, .computers: return true
-    case .logs, .settings: return ready
+    case .status: return permissionsReady || computersAvailable
+    // Viewing another computer does not require permission to capture this Mac.
+    case .computers: return computersAvailable
+    case .logs, .settings: return permissionsReady
     }
   }
   var online: Bool { ["online", "connecting", "stopping"].contains(runtime.status) }
@@ -228,8 +233,11 @@ final class DesktopModel: ObservableObject {
       onChange: { [weak self] state in
         guard let self else { return }
         let identityChanged = self.lastSessionIdentity != state.identity
-        if identityChanged || !state.signedIn || !state.canAuthenticateHost {
+        let lostComputers = self.computersAvailable && !state.computersAvailable
+        self.computersAvailable = state.computersAvailable
+        if identityChanged || lostComputers || !state.canAuthenticateHost {
           self.computers.reset()
+          if self.windowMode == .computers { self.windowMode = .status }
         }
         self.lastSessionIdentity = state.identity
         self.preparing = !self.startupComplete || state.preparing
@@ -387,16 +395,18 @@ final class DesktopModel: ObservableObject {
     try await sessionCoordinator.token(forceRefresh: forceRefresh)
   }
   var computerClient: ComputerClient? {
-    guard viewerReady, let identity = lastSessionIdentity else { return nil }
+    guard canShow(.computers), let identity = lastSessionIdentity else { return nil }
     return ComputerClient(
       api: api, version: version, helper: Self.helpersDirectoryURL.appendingPathComponent("okou-node"),
       token: { [weak self] refresh in
-        guard let self, self.lastSessionIdentity == identity, self.viewerReady else {
+        guard let self, self.lastSessionIdentity == identity, self.canShow(.computers) else {
           throw CancellationError()
         }
         let token = try await self.sessionToken(forceRefresh: refresh)
         try Task.checkCancellation()
-        guard self.lastSessionIdentity == identity, self.viewerReady else { throw CancellationError() }
+        guard self.lastSessionIdentity == identity, self.canShow(.computers) else {
+          throw CancellationError()
+        }
         return token
       },
       reverify: { try await ClerkSessionSource.reverifyAccess(for: identity) })
@@ -684,7 +694,7 @@ final class DesktopModel: ObservableObject {
     }
   }
   func setWindowMode(_ mode: WindowMode) {
-    guard windowMode != mode else { return }
+    guard windowMode != mode, mode == .status || canShow(mode) else { return }
     windowMode = mode
     if mode == .logs { remoteActivityWatcher.refresh() }
     didChange?()

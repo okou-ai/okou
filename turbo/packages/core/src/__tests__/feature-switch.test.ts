@@ -17,6 +17,7 @@ describe("FeatureSwitchKey", () => {
     expect(FeatureSwitchKey.RealAgentInPreview).toBe("_realAgentInPreview");
     expect(FeatureSwitchKey.TestOauthConnector).toBe("_testOauthConnector");
     expect(FeatureSwitchKey.IosComposerComputers).toBe("iosComposerComputers");
+    expect(FeatureSwitchKey.DesktopComputers).toBe("desktopComputers");
   });
 });
 
@@ -35,6 +36,7 @@ describe("isFeatureEnabled", () => {
     FeatureSwitchKey.TemplateUsage,
     FeatureSwitchKey.ComposerWebsiteCategories,
     FeatureSwitchKey.IosComposerComputers,
+    FeatureSwitchKey.DesktopComputers,
   ])("defaults %s to staff and honors Lab overrides", (key) => {
     const staff = { orgId: "org_3ANttyrbWYJk6JKRSTRLEsbsDLe" };
     for (const [context, enabled] of [
