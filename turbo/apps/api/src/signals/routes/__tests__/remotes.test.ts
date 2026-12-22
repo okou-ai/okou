@@ -2,11 +2,17 @@ import { randomUUID } from "node:crypto";
 
 import { remotesContract } from "@okouai/api-contracts/contracts/remotes";
 
-import { accept, testContext } from "../../../__tests__/test-context";
+import {
+  accept,
+  androidClientCompatibility,
+  testContext,
+} from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { remotesRoutes } from "../remotes";
 import type { ApiTestUser } from "./helpers/api-bdd";
 import { createComputerUseBddApi } from "./helpers/api-bdd-computer-use";
+import { makeIrohTransport, setupOkouRelayEnv } from "./helpers/iroh-host";
+import { publicPlanLifecycle } from "./helpers/public-plan-lifecycle";
 import { createRouteMocks } from "./helpers/route-test";
 
 const context = testContext();
@@ -51,6 +57,38 @@ describe("GET /api/remotes/overview", () => {
     });
     await desktops.startComputerUseHost(otherOrgSelf, {
       hostName: "Other Org Desktop",
+    });
+
+    const overview = await readOverview(owner);
+
+    expect(overview.computerUseHosts).toStrictEqual([
+      expect.objectContaining({
+        displayName: "Owned Desktop",
+        hostName: "Owned Desktop",
+        status: "online",
+      }),
+    ]);
+  });
+
+  it("excludes Android hosts from the computer-use overview", async () => {
+    setupOkouRelayEnv();
+    androidClientCompatibility.minimumSupportedVersion = "0.191.0";
+    const desktops = createComputerUseBddApi(context);
+    const owner = member();
+    await publicPlanLifecycle(context, owner).update("active");
+    await desktops.startComputerUseHost(owner, { hostName: "Owned Desktop" });
+    const phoneInstallationId = randomUUID();
+    await desktops.startComputerUseHost(owner, {
+      installationId: phoneInstallationId,
+      hostKind: "android",
+      hostName: "Owned Phone",
+      appVersion: "0.191.0",
+      osVersion: "Android 17",
+      permissions: { accessibility: false, screenRecording: false },
+      irohTransport: {
+        ...makeIrohTransport(phoneInstallationId).transport,
+        directAddrs: [],
+      },
     });
 
     const overview = await readOverview(owner);

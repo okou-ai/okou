@@ -11,6 +11,7 @@ import {
   deviceNodeContract,
   type ComputerUseHost,
   type ComputerUseHostListResponse,
+  type ComputerUseHostKind,
 } from "@okouai/api-contracts/contracts/computer-use";
 
 import { accept, type TestContext } from "../../../../__tests__/test-context";
@@ -42,6 +43,7 @@ interface ComputerUseHostStartOptions {
     readonly screenRecording: boolean;
   };
   readonly installationId?: string;
+  readonly hostKind?: ComputerUseHostKind;
   readonly hostName?: string;
   readonly appVersion?: string;
   readonly osVersion?: string;
@@ -61,6 +63,7 @@ function hostRuntimeBody(options: ComputerUseHostStartOptions = {}) {
     // Every Desktop registers with its installation; a new one per start
     // unless the test is exercising reactivation of the same installation.
     installationId: options.installationId ?? randomUUID(),
+    ...(options.hostKind === undefined ? {} : { hostKind: options.hostKind }),
     hostName: options.hostName ?? "BDD Desktop",
     appVersion: options.appVersion ?? "1.9.1",
     osVersion: options.osVersion ?? "macOS 15",

@@ -281,10 +281,10 @@ The `services` array contains one entry unless an Android host has no matching
 handler, in which case it is empty. A device advertises `svc:control` or
 `svc:network`. A Sandbox advertises its authorized service.
 
-The `node.android.v1` profile requires `node.tunnel.v3`, `node.v3.presence.v1`
-and `node.service.v1`. Android hosts use the standard owner Control (`exec` +
-`fs`) and Network (`forward`) Run grants without desktop resources or
-interactive browser/owner sessions.
+Android hosts register with `hostKind: "android"` and the operational
+capabilities `node.tunnel.v3`, `node.v3.presence.v1`, and `node.service.v1`.
+They use the standard owner Control (`exec` + `fs`) and Network (`forward`)
+Run grants without desktop resources or interactive browser/owner sessions.
 
 ```json
 { "type": "error", "code": "ticket_expired", "message": "Ticket expired" }

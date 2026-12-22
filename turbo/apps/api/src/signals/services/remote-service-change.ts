@@ -6,9 +6,7 @@ import {
 } from "@okouai/db/schema/remote-sharing";
 import { mayUseSharedHost$ } from "./remote-sharing";
 import type { RemoteServiceChange } from "@okouai/api-contracts/contracts/remote-devices";
-import { isNodeHostSessionId } from "./computer-use-host-auth.service";
 import {
-  isAndroidHost,
   NODE_SCREEN_CAPABILITY,
   NODE_RESOURCES_CAPABILITY,
   NODE_TUNNEL_V3_CAPABILITY,
@@ -276,8 +274,8 @@ export const changeRemoteService$ = command(
     const [host] = await get(db$)
       .select({
         userId: hosts.userId,
+        hostKind: hosts.hostKind,
         capabilities: hosts.supportedCapabilities,
-        sessionId: hosts.sessionId,
         generation: hosts.connectionGeneration,
       })
       .from(hosts)
@@ -289,11 +287,11 @@ export const changeRemoteService$ = command(
       )
       .limit(1);
     signal.throwIfAborted();
-    if (!host?.sessionId) {
+    if (!host) {
       return undefined;
     }
-    const node = isNodeHostSessionId(host.sessionId);
-    const mac = !node && !isAndroidHost(host.capabilities);
+    const standalone = host.hostKind === "standalone";
+    const mac = host.hostKind === "desktop";
     const change =
       requested.service === "ios-connection" && mac
         ? { ...requested, service: "mac" as const }
@@ -363,7 +361,7 @@ AND ${hosts.supportedCapabilities} @> jsonb_build_array(${NODE_TUNNEL_V3_CAPABIL
       UNION ALL
       SELECT id,other.service,'allow',access_expires_at FROM saved
       CROSS JOIN (VALUES ('exec'),('fs'),('forward'),('desktop')) AS other(service)
-      WHERE ${node && !legacyNode} AND access_allowed AND (access_expires_at IS NULL OR access_expires_at > ${timestamp})
+      WHERE ${standalone && !legacyNode} AND access_allowed AND (access_expires_at IS NULL OR access_expires_at > ${timestamp})
         AND other.service NOT IN (VALUES ${policy.selected}) AND (other.service <> 'desktop' OR desktop)
       ON CONFLICT (connection_id,service) DO UPDATE
         SET action=excluded.action,expires_at=excluded.expires_at

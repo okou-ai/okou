@@ -12,16 +12,12 @@ import {
 } from "zod";
 
 import { authHeadersSchema, initContract } from "./base";
-import { loopbackChallengeSchema } from "../validators/computer-use";
+import {
+  loopbackChallengeSchema,
+  type ComputerUseHostKind,
+} from "../validators/computer-use";
 import { ablyTokenRequestSchema } from "./realtime";
 import { apiErrorSchema } from "./errors";
-
-/** Restricted session host profile. This conveys no operation grants. */
-export const NODE_ANDROID_CAPABILITY = "node.android.v1";
-
-export function isAndroidHost(capabilities: readonly string[]) {
-  return capabilities.includes(NODE_ANDROID_CAPABILITY);
-}
 
 export const NODE_SERVICE_CAPABILITY = "node.service.v1";
 
@@ -37,12 +33,14 @@ export function supportsTunnelV3(capabilities: readonly string[]) {
   );
 }
 
-export function supportsV3ServiceSessions(capabilities: readonly string[]) {
+export function supportsV3ServiceSessions(
+  capabilities: readonly string[],
+  hostKind: ComputerUseHostKind,
+) {
   return (
     supportsTunnelV3(capabilities) &&
     capabilities.includes(NODE_SERVICE_CAPABILITY) &&
-    (isAndroidHost(capabilities) ||
-      capabilities.includes(NODE_RESOURCES_CAPABILITY))
+    (hostKind === "android" || capabilities.includes(NODE_RESOURCES_CAPABILITY))
   );
 }
 

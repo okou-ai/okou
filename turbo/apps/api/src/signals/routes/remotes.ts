@@ -1,4 +1,3 @@
-import { isAndroidHost } from "@okouai/api-contracts/contracts/node-tunnel";
 import { remotesContract } from "@okouai/api-contracts/contracts/remotes";
 import { command } from "ccstate";
 
@@ -19,7 +18,7 @@ const overview$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
   const owner = { orgId: auth.orgId, userId: auth.userId };
   const [hosts, capabilities, paidSlots] = await Promise.all([
-    set(listComputerUseHosts$, owner, signal),
+    set(listComputerUseHosts$, { ...owner, excludeAndroid: true }, signal),
     set(loadOrgPlanCapabilities$, owner.orgId),
     set(loadActivePaidConcurrencySlots$, owner.orgId),
   ]);
@@ -30,19 +29,15 @@ const overview$ = command(async ({ get, set }, signal: AbortSignal) => {
     status: 200 as const,
     body: {
       // This overview lists targets for general computer use.
-      computerUseHosts: hosts.hosts
-        .filter((host) => {
-          return !isAndroidHost(host.supportedCapabilities);
-        })
-        .map((host) => {
-          return {
-            id: host.id,
-            hostName: host.hostName ?? host.displayName,
-            displayName: host.displayName,
-            lastSeenAt: host.lastSeenAt,
-            status: host.status,
-          };
-        }),
+      computerUseHosts: hosts.hosts.map((host) => {
+        return {
+          id: host.id,
+          hostName: host.hostName ?? host.displayName,
+          displayName: host.displayName,
+          lastSeenAt: host.lastSeenAt,
+          status: host.status,
+        };
+      }),
       // Use the same capacity calculation as managed browser admission. Do not
       // confuse this with free slots, session state or the user's preference.
       cloudBrowserAvailable:

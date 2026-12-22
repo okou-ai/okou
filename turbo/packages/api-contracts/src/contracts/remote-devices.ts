@@ -15,7 +15,10 @@ import {
 import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 
-import { computerUseHostStatusSchema } from "../validators/computer-use";
+import {
+  computerUseHostKindSchema,
+  computerUseHostStatusSchema,
+} from "../validators/computer-use";
 import { remoteServiceSchema } from "../validators/remote-device-approval";
 import { computerAccessDurationSchema } from "../validators/computer-access";
 
@@ -68,7 +71,7 @@ const connection = object({
   id: uuid(),
   kind: remoteDeviceConnectionKindSchema,
   /** V3 host identity, independent of the connection category used for routing. */
-  hostKind: zEnum(["desktop", "standalone", "android"]).optional(),
+  hostKind: computerUseHostKindSchema.optional(),
   displayName: string(),
   lastSeenAt: iso.datetime().nullable(),
   sshDependencyIds: array(uuid()),

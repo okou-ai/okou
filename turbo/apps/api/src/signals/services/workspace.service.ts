@@ -1,6 +1,5 @@
 import { command } from "ccstate";
-import { androidHostCondition } from "./android-node-host";
-import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import type {
   HostWorkspaceTarget,
   WorkspaceSkill,
@@ -80,7 +79,7 @@ function activeOwnedHostWhere(params: {
     eq(computerUseHosts.orgId, params.orgId),
     eq(computerUseHosts.userId, params.userId),
     isNull(computerUseHosts.revokedAt),
-    sql`NOT (${androidHostCondition()})`,
+    ne(computerUseHosts.hostKind, "android"),
   );
 }
 

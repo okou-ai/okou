@@ -40,7 +40,7 @@ export function nodeHostSessionId(hostId: string): string {
   return `${NODE_HOST_SESSION_PREFIX}${hostId}`;
 }
 
-export function isNodeHostSessionId(sessionId: string): boolean {
+function isNodeHostSessionId(sessionId: string): boolean {
   return (
     sessionId.startsWith(NODE_HOST_SESSION_PREFIX) &&
     sessionId.length > NODE_HOST_SESSION_PREFIX.length

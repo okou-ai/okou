@@ -19,9 +19,15 @@ import { authHeadersSchema, initContract } from "./base";
 import { apiErrorSchema } from "./errors";
 import { irohHostTransportSchema, irohRelayUrlSchema } from "./node-tunnel";
 import { ablyTokenRequestSchema } from "./realtime";
-import { computerUseHostStatusSchema } from "../validators/computer-use";
+import {
+  computerUseHostKindSchema,
+  computerUseHostStatusSchema,
+} from "../validators/computer-use";
 
-export { computerUseHostStatusSchema } from "../validators/computer-use";
+export {
+  computerUseHostStatusSchema,
+  type ComputerUseHostKind,
+} from "../validators/computer-use";
 
 const c = initContract();
 
@@ -70,6 +76,7 @@ const computerUsePermissionsSchema = object({
 
 const computerUseRuntimeBodySchema = object({
   installationId: hostInstallationIdSchema.optional(),
+  hostKind: computerUseHostKindSchema.optional(),
   hostName: hostNameSchema,
   appVersion: hostVersionSchema,
   osVersion: hostOsVersionSchema,

@@ -1,7 +1,6 @@
 import { nodeMemberVersions$ } from "../services/node-access-versions";
 import {
   type IrohHostTransport,
-  isAndroidHost,
   NODE_V3_PRESENCE,
   NODE_TUNNEL_V3_CAPABILITY,
 } from "@okouai/api-contracts/contracts/node-tunnel";
@@ -373,6 +372,7 @@ const enroll$ = command(async ({ get, set }, signal: AbortSignal) => {
     enrollNodeComputerUseHost$,
     {
       ...body.data,
+      hostKind: body.data.hostKind ?? "standalone",
       userId: auth.userId,
       orgId: auth.orgId,
     },
@@ -450,6 +450,7 @@ const register$ = command(
             startNodeComputerUseHost$,
             {
               ...registration,
+              hostKind: registration.hostKind ?? "standalone",
               hostId: auth.identity.boundHostId,
               userId: auth.identity.userId,
               orgId: auth.identity.orgId,
@@ -459,7 +460,11 @@ const register$ = command(
           )
         : await set(
             startComputerUseHost$,
-            { ...registration, ...auth.identity },
+            {
+              ...registration,
+              hostKind: registration.hostKind ?? "desktop",
+              ...auth.identity,
+            },
             signal,
           );
     if (result.status === "computer_limit_reached") {
@@ -511,7 +516,12 @@ const stateHandlers = generationHandlers(
   async ({ set }, { auth, body }, signal) => {
     const result = await set(
       syncComputerUseHostState$,
-      { ...body, ...auth.identity },
+      {
+        ...body,
+        hostKind:
+          body.hostKind ?? (auth.kind === "node" ? "standalone" : "desktop"),
+        ...auth.identity,
+      },
       signal,
     );
     signal.throwIfAborted();
@@ -698,7 +708,7 @@ function createSyncSkillsHandler(kind: "personal" | "workspace") {
         signal,
       );
       signal.throwIfAborted();
-      if (!host || isAndroidHost(host.supportedCapabilities)) {
+      if (!host || host.hostKind === "android") {
         return invalidConnection;
       }
       const result = await set(
