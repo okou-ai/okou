@@ -22,7 +22,12 @@ import {
   OFFICIAL_TELEGRAM_BOT_ID,
 } from "@okouai/api-contracts/contracts/integrations-telegram";
 import { webFilesContract } from "@okouai/api-contracts/contracts/web-files";
-import { http, HttpResponse } from "msw";
+import {
+  http,
+  HttpResponse,
+  type HttpResponseResolver,
+  type JsonBodyType,
+} from "msw";
 import { expect, test } from "vitest";
 import { apiTestS3PresignedUrl } from "../../../__tests__/mocks";
 import { accept, testContext } from "../../../__tests__/test-context";
@@ -282,6 +287,19 @@ test("private-integration-uploads-005 keeps a Telegram upload private through co
   expect(elsewhere.status).toBe(404);
 });
 
+/** Enforce GitHub's User-Agent requirement only on the mocked REST endpoints. */
+function githubRestJson(
+  body: JsonBodyType,
+  status = 200,
+): HttpResponseResolver {
+  return ({ request }) => {
+    if (request.headers.get("user-agent") !== "Okou") {
+      return new HttpResponse(null, { status: 403 });
+    }
+    return HttpResponse.json(body, { status });
+  };
+}
+
 test("private-integration-uploads-003 keeps a GitHub upload private through completion", async () => {
   mockOptionalEnv("GITHUB_APP_WEBHOOK_SECRET", randomUUID());
   mockOptionalEnv("GITHUB_APP_SLUG", GITHUB_APP_SLUG);
@@ -315,37 +333,28 @@ test("private-integration-uploads-003 keeps a GitHub upload private through comp
   const oauthToken = `gho_${randomUUID()}`;
 
   server.use(
-    http.all("https://api.github.com/*", ({ request }) => {
-      if (request.headers.get("user-agent") !== "Okou") {
-        return new HttpResponse(null, { status: 403 });
-      }
-    }),
     http.get(
       `https://api.github.com/app/installations/${installationId}`,
-      () => {
-        return HttpResponse.json({
-          id: Number(installationId),
-          app_id: Number(GITHUB_APP_ID),
-          app_slug: GITHUB_APP_SLUG,
-          account: {
-            id: Number(targetId),
-            login: "bdd-org",
-            type: "Organization",
-          },
-        });
-      },
+      githubRestJson({
+        id: Number(installationId),
+        app_id: Number(GITHUB_APP_ID),
+        app_slug: GITHUB_APP_SLUG,
+        account: {
+          id: Number(targetId),
+          login: "bdd-org",
+          type: "Organization",
+        },
+      }),
     ),
     http.post(
       `https://api.github.com/app/installations/${installationId}/access_tokens`,
-      () => {
-        return HttpResponse.json(
-          {
-            token: `ghs_${installationId}`,
-            expires_at: "2099-01-01T00:00:00Z",
-          },
-          { status: 201 },
-        );
-      },
+      githubRestJson(
+        {
+          token: `ghs_${installationId}`,
+          expires_at: "2099-01-01T00:00:00Z",
+        },
+        201,
+      ),
     ),
     http.post("https://github.com/login/oauth/access_token", () => {
       return HttpResponse.json({
@@ -353,27 +362,27 @@ test("private-integration-uploads-003 keeps a GitHub upload private through comp
         scope: "repo,project,workflow",
       });
     }),
-    http.get("https://api.github.com/user", () => {
-      return HttpResponse.json({
+    http.get(
+      "https://api.github.com/user",
+      githubRestJson({
         id: 7001,
         login: "bdd-gh-admin",
         email: null,
-      });
-    }),
-    http.get("https://api.github.com/user/memberships/orgs", () => {
-      return HttpResponse.json([
+      }),
+    ),
+    http.get(
+      "https://api.github.com/user/memberships/orgs",
+      githubRestJson([
         {
           state: "active",
           role: "admin",
           organization: { id: Number(targetId) },
         },
-      ]);
-    }),
+      ]),
+    ),
     http.post(
       "https://api.github.com/repos/bdd-org/notes/issues/7/comments",
-      () => {
-        return HttpResponse.json({ id: 9001 }, { status: 201 });
-      },
+      githubRestJson({ id: 9001 }, 201),
     ),
   );
 
