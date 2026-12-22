@@ -13,6 +13,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
@@ -93,6 +94,25 @@ internal class ConnectorCardFooterTest {
                     ),
                 )
             assertEquals(1, compose.onAllNodesWithText("Sending…").fetchSemanticsNodes().size)
+        }
+
+    @Test
+    fun failedFollowupKeepsContinueDisabledUntilPermissionCheckSucceeds() =
+        withKeyboardFooter("footer-recheck", R.string.chat_connector_review) { phase, followup ->
+            compose.runOnIdle {
+                phase.value = ConnectorCardPhase.Reading
+                followup.value = FollowupState.Failed
+            }
+            button("Continue").assertIsDisplayed().assertIsNotEnabled()
+            compose.onNodeWithText("Checking request…").assertIsDisplayed()
+
+            compose.runOnIdle { phase.value = ConnectorCardPhase.ReadFailed }
+            button("Continue").assertIsNotEnabled()
+            compose.onNodeWithText("Couldn’t check this request.").assertIsDisplayed()
+
+            compose.runOnIdle { phase.value = ConnectorCardPhase.Applied }
+            button("Continue").assertIsEnabled()
+            compose.onNodeWithText("Couldn’t send the follow-up.").assertIsDisplayed()
         }
 
     @Test

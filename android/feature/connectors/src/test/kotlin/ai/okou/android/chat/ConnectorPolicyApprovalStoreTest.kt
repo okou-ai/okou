@@ -284,6 +284,59 @@ class ConnectorPolicyApprovalStoreTest {
     }
 
     @Test
+    fun revocationAfterFailedFollowupRequiresReviewBeforeRetry() =
+        withPolicy { fixture, continuation, policy ->
+            val id = cardId(25)
+            val request = req(prompt = "Check meetings")
+            continuation.rejectSend = true
+            policy.confirmPolicy(id, policy.activateReady(id, request))
+            val _ = policy.awaitEntry(id) { it.followup == FollowupState.Failed }
+            continuation.rejectSend = false
+
+            fixture.setFirewallGrant(calendar.slug, calendar.name, "deny")
+            policy.notifyPerms()
+            policy.retryFollowup(id)
+            val updated = policy.awaitEntry(id) { it.phase != Phase.Reading }
+            assertReverted(updated, calendar)
+            policy.retryFollowup(id)
+            runCurrent()
+            assertTrue(continuation.accepted.isEmpty())
+            assertEquals(1, fixture.firewallWrites.size)
+        }
+
+    @Test
+    fun renewedGrantAfterFailedFollowupRetriesOnlyTheMessage() =
+        withClockPolicy { fixture, continuation, policy, clock ->
+            val id = cardId(26)
+            val request = req(prompt = "Check meetings")
+            continuation.rejectSend = true
+            policy.confirmPolicy(id, policy.activateReady(id, request))
+            val failed = policy.awaitEntry(id) { it.followup == FollowupState.Failed }
+            val expiry = checkNotNull(failed.permissions.single().grant?.expiresAt)
+            continuation.rejectSend = false
+
+            fixture.failPermissionReads = true
+            policy.notifyPerms()
+            assertEquals(Phase.Reading, policy.reqEntry(id).phase)
+            val _ = policy.awaitPhase(id, Phase.ReadFailed)
+            policy.retryFollowup(id)
+            runCurrent()
+            assertTrue(continuation.accepted.isEmpty())
+
+            fixture.failPermissionReads = false
+            fixture.setFirewallGrant(calendar.slug, calendar.name, "allow")
+            policy.notifyPerms()
+            val renewed = policy.awaitPhase(id, Phase.Applied)
+            assertEquals(FollowupState.Failed, renewed.followup)
+            assertNull(checkNotNull(renewed.permissions.single().grant).expiresAt)
+            clock.overrideNow = expiry
+            policy.retryFollowup(id)
+            val _ = policy.awaitEntry(id) { it.followup == FollowupState.Sent }
+            assertEquals(listOf(id), continuation.accepted)
+            assertEquals(1, fixture.firewallWrites.size)
+        }
+
+    @Test
     fun selectDurationPersistsChoiceAndClearsOnCompletionAndExpiry() {
         val start = Clock.System.now()
         withClockPolicy(start) { fixture, continuation, policy, _ ->

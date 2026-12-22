@@ -299,7 +299,6 @@ internal constructor(
             if (entry != raw) book.put(id, entry)
             return
         }
-        if (entry.followup == FollowupState.Failed) return
         when (entry.phase) {
             Phase.Initial,
             Phase.ReadFailed,
@@ -354,7 +353,8 @@ internal constructor(
         return review.copy(
             phase =
                 when {
-                    entry.phase == Phase.Applied -> Phase.Applied
+                    entry.phase == Phase.Applied || entry.followup == FollowupState.Failed ->
+                        Phase.Applied
                     entry.phase == Phase.ApplyFailed && review.needsPolicyChange ->
                         Phase.ApplyFailed
                     else -> Phase.Ready

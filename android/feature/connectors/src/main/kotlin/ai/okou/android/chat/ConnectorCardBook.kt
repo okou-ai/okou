@@ -144,14 +144,14 @@ internal class ConnectorCardBook<E : ConnectorCardEntry>(
                 ensureActive()
                 preReadPhase.remove(id)
                 val current = entries.value[id] ?: return@launchExclusive
-                if (current.phase == Phase.Reading && current.followup == FollowupState.Idle) {
+                if (current.phase == Phase.Reading && current.followup.canSend) {
                     if (!publishRecorded(id, loaded)) put(id, loaded)
                 }
             } catch (error: ApiFailure) {
                 ensureActive()
                 preReadPhase.remove(id)
                 val current = entries.value[id]
-                if (current?.phase != Phase.Reading || current.followup != FollowupState.Idle) {
+                if (current?.phase != Phase.Reading || !current.followup.canSend) {
                     return@launchExclusive
                 }
                 if (!publishRecorded(id, current)) {

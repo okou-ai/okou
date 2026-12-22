@@ -56,7 +56,7 @@ internal fun ConnectorCardFooter(
     appliesInline: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val retryFollowup = phase == Phase.Applied && followup == FollowupState.Failed
+    val retryFollowup = followup == FollowupState.Failed
     val sendingFollowup = followup == FollowupState.Sending
     val actionLabel =
         if (retryFollowup || sendingFollowup) UiR.string.conversation_action_continue else button
@@ -74,7 +74,7 @@ internal fun ConnectorCardFooter(
     val status =
         followupStatusCopy(
             followup,
-            failedRes = UiR.string.chat_connector_followup_failed,
+            failedRes = UiR.string.chat_connector_followup_failed.takeIf { phase == Phase.Applied },
         )
             ?: when (phase) {
                 Phase.Reading ->
@@ -121,12 +121,11 @@ internal fun ConnectorCardFooter(
                 onClick = onClick,
                 modifier = focusRequester?.let { Modifier.focusRequester(it) } ?: Modifier,
                 enabled =
-                    retryFollowup ||
-                        (phase != Phase.Reading &&
-                            phase != Phase.ReadFailed &&
-                            phase != Phase.Applying &&
-                            !sendingFollowup &&
-                            enabled),
+                    phase != Phase.Reading &&
+                        phase != Phase.ReadFailed &&
+                        phase != Phase.Applying &&
+                        !sendingFollowup &&
+                        (retryFollowup || enabled),
                 layoutLabels = layoutLabels,
                 pending = applyingInline || sendingFollowup,
             )
