@@ -186,6 +186,8 @@
     "src/signals/services/org-credit-expiration.service.ts",
     "src/signals/services/org-member-limit.service.ts",
     "src/signals/services/org-plan-entitlement-read.service.ts",
+    "src/signals/services/christmas-2026.ts",
+    "src/signals/services/christmas-offer.ts",
     "src/signals/services/stripe-billing-helpers.ts",
     "src/signals/services/stripe-preview-metadata.service.ts",
     "src/signals/services/stripe-subscription-schedules.service.ts",

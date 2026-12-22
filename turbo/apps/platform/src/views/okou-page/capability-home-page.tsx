@@ -1,3 +1,5 @@
+import { mobileChatViewport$ } from "../../signals/okou-page/pwa-navigation.ts";
+import { ChristmasEntry } from "./christmas-entry.tsx";
 import type { ReactNode } from "react";
 import {
   ChatComposerFooter,
@@ -459,10 +461,12 @@ export function CapabilityHomePage({
   readonly signals: ComposerSignals;
   readonly heading: ReactNode;
 }) {
+  const mobile = useGet(mobileChatViewport$);
   return (
     <ChatPageLayout
       header={
         <ChatPageHeader className="hidden justify-end gap-2 md:flex">
+          {!mobile && <ChristmasEntry intro />}
           <ExploreLink />
           <FriendReferralEntry />
           <GetStartedEntry />

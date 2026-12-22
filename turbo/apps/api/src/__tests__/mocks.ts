@@ -265,7 +265,11 @@ export interface ApiTestMocks {
     readonly events: {
       readonly list: AsyncMock;
     };
-    readonly promotionCodes: { readonly list: AsyncMock };
+    readonly coupons: { readonly retrieve: AsyncMock };
+    readonly promotionCodes: {
+      readonly list: AsyncMock;
+      readonly create: AsyncMock;
+    };
     readonly paymentMethods: {
       readonly list: AsyncMock;
       readonly retrieve: AsyncMock;
@@ -488,7 +492,11 @@ const apiTestMocks: ApiTestMocks = vi.hoisted((): ApiTestMocks => {
     events: {
       list: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
     },
-    promotionCodes: { list: vi.fn<(...args: unknown[]) => Promise<unknown>>() },
+    coupons: { retrieve: vi.fn<(...args: unknown[]) => Promise<unknown>>() },
+    promotionCodes: {
+      create: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+      list: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+    },
     paymentMethods: {
       list: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
       retrieve: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
@@ -1401,7 +1409,11 @@ vi.mock("stripe", async (importOriginal) => {
         events: {
           list: apiTestMocks.stripe.events.list,
         },
-        promotionCodes: { list: apiTestMocks.stripe.promotionCodes.list },
+        coupons: { retrieve: apiTestMocks.stripe.coupons.retrieve },
+        promotionCodes: {
+          create: apiTestMocks.stripe.promotionCodes.create,
+          list: apiTestMocks.stripe.promotionCodes.list,
+        },
         paymentMethods: {
           list: apiTestMocks.stripe.paymentMethods.list,
           retrieve: apiTestMocks.stripe.paymentMethods.retrieve,
@@ -1876,6 +1888,8 @@ export function resetApiTestMocks(): void {
     has_more: false,
   });
   apiTestMocks.stripe.promotionCodes.list.mockReset();
+  apiTestMocks.stripe.promotionCodes.create.mockReset();
+  apiTestMocks.stripe.coupons.retrieve.mockReset();
   apiTestMocks.stripe.events.list.mockReset();
   apiTestMocks.stripe.events.list.mockResolvedValue({
     data: [],

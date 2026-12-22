@@ -1,3 +1,5 @@
+import { christmasContract } from "@okouai/api-contracts/client/christmas";
+import { accept } from "../../lib/accept.ts";
 import { suggestionFeedbacks } from "@okouai/api-contracts/contracts/suggestion-context";
 import type {
   ChatThreadWorkspace,
@@ -64,6 +66,7 @@ const PWA_COMPOSE_PARAM = "compose";
 const L = logger("NewChatThread");
 
 interface SendNewThreadMessageRequest {
+  christmasTask?: number;
   /** A prepared title skips automatic title generation. */
   title?: string;
   /** The Project the new thread starts in. */
@@ -326,6 +329,25 @@ async function customDirectionIdentity(intent: string) {
   };
 }
 
+const reserveChristmasLaunch$ = command(
+  async (
+    { get },
+    body: { threadId: string; eventId: string; task: number },
+    signal: AbortSignal,
+  ) => {
+    const reservation = await accept(
+      get(apiClient$)(christmasContract).reserve({
+        body,
+        fetchOptions: { signal },
+      }),
+      [200],
+      signal,
+    );
+    signal.throwIfAborted();
+    return reservation.body.reserved;
+  },
+);
+
 const reserveNewThreadSubmissionIdentity$ = command(
   async (
     { set },
@@ -362,6 +384,21 @@ const reserveNewThreadSubmissionIdentity$ = command(
           }),
         );
     signal.throwIfAborted();
+    if (request.christmasTask !== undefined) {
+      const reserved = await set(
+        reserveChristmasLaunch$,
+        {
+          threadId: identity.threadId,
+          eventId: identity.clientEventId,
+          task: request.christmasTask,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
+      if (!reserved) {
+        return null;
+      }
+    }
     return { ...identity, customDirection };
   },
 );
@@ -487,17 +524,21 @@ const sendNewThreadMessage$ = command(
       resolvedModelSelection.selectedModel,
       apiServiceTierFromSelection(resolvedModelSelection) ?? undefined,
     );
+    const identity = await set(
+      reserveNewThreadSubmissionIdentity$,
+      {
+        request,
+        draft,
+        userMessage: annotatedUserMessage,
+        modelSelection: resolvedModelSelection,
+      },
+      signal,
+    );
+    if (!identity) {
+      return null;
+    }
     const { threadId, clientEventId, chatThreadEventId, customDirection } =
-      await set(
-        reserveNewThreadSubmissionIdentity$,
-        {
-          request,
-          draft,
-          userMessage: annotatedUserMessage,
-          modelSelection: resolvedModelSelection,
-        },
-        signal,
-      );
+      identity;
     const createClient = get(apiClient$);
     L.debug("sendNewThreadMessage$ POST chat-threads start", { threadId });
     const creation = newThreadBody(

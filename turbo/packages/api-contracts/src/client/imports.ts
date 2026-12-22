@@ -481,6 +481,11 @@ export const clientContractImportManifest = [
     ],
   },
   {
+    module: "christmas",
+    contracts: ["christmasContract"],
+    bindings: [],
+  },
+  {
     module: "claude-code-device-auth",
     contracts: ["claudeCodeDeviceAuthContract"],
     bindings: [],

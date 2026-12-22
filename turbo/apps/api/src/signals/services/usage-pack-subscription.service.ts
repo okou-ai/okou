@@ -1,3 +1,4 @@
+import { discountedCheckout, type ChristmasOffer } from "./christmas-offer";
 import {
   activationAllocationWhere,
   activationEntitlementValues,
@@ -218,6 +219,7 @@ export type UsagePackCheckoutAllocation =
     };
 
 export interface CreateUsagePackCheckoutSessionArgs {
+  readonly offer?: ChristmasOffer;
   readonly orgId: string;
   readonly tier: SubscriptionCheckoutTier;
   readonly planPriceId: string;
@@ -687,6 +689,10 @@ const preparePendingUsagePackCheckout$ = command(
         return (
           session.status === "open" &&
           Boolean(session.url) &&
+          (args.offer
+            ? args.offer.previousSession === session.id &&
+              session.metadata?.christmasOffer === "2026"
+            : !session.metadata?.christmasOffer) &&
           usagePackCheckoutConfigurationMatches(args, customerId, context)
         );
       });
@@ -832,24 +838,29 @@ const createUsagePackCheckoutForSnapshot$ = command(
       planPriceId: args.purchase.planPriceId,
       usagePackSubscriptionId: args.usagePackSubscriptionId,
     });
-    const session = await stripe.checkout.sessions.create(
-      {
-        mode: "subscription",
-        customer: args.customerId,
-        line_items: [
-          { price: args.purchase.planPriceId, quantity: 1 },
-          ...usagePackLineItems(args.purchase.allocations),
-        ],
-        allow_promotion_codes: true,
-        success_url: args.purchase.successUrl,
-        cancel_url: args.purchase.cancelUrl,
-        metadata,
-        subscription_data: { metadata },
-      },
-      {
-        idempotencyKey: `usage-pack-checkout:${args.usagePackSubscriptionId}`,
-      },
-    );
+    const checkout = {
+      mode: "subscription" as const,
+      customer: args.customerId,
+      line_items: [
+        { price: args.purchase.planPriceId, quantity: 1 },
+        ...usagePackLineItems(args.purchase.allocations),
+      ],
+      allow_promotion_codes: true,
+      success_url: args.purchase.successUrl,
+      cancel_url: args.purchase.cancelUrl,
+      metadata,
+      subscription_data: { metadata },
+    };
+    const session = args.purchase.offer
+      ? await discountedCheckout(
+          set(writeDb$),
+          stripe,
+          args.purchase.offer,
+          checkout,
+        )
+      : await stripe.checkout.sessions.create(checkout, {
+          idempotencyKey: `usage-pack-checkout:${args.usagePackSubscriptionId}`,
+        });
     // Stripe cannot be rolled back. Correlate or expire the Session before
     // returning it to the caller.
     if (!session.url) {

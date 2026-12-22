@@ -1,3 +1,4 @@
+import { ChristmasEntry } from "./christmas-entry.tsx";
 import { workspaceNode } from "../../signals/remote-node.ts";
 import { RemoteNodeSidebar } from "./remote-node-sidebar.tsx";
 import { ChatShareHeaderControls } from "./chat-share-selection-controls.tsx";
@@ -303,6 +304,9 @@ function MobileTopBar() {
         </div>
       ) : (
         <div className="flex-1" />
+      )}
+      {(activeId === "home" || activeId === "chat") && (
+        <ChristmasEntry intro={activeId === "home"} />
       )}
       <MobileTopBarActions activeId={activeId} />
     </div>

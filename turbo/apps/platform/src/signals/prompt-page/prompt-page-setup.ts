@@ -1,3 +1,4 @@
+import { christmasTask } from "../christmas-link.ts";
 import { discardRetiredTaskLink$ } from "./retired-task-link.ts";
 import { isAutoSelectedModel } from "@okouai/core/auto-run-model";
 import { command } from "ccstate";
@@ -175,6 +176,16 @@ export const setupPromptPage$ = command(
 
     set(discardRetiredTaskLink$);
     const params = get(searchParams$);
+    if (params.has("christmasTask")) {
+      const task = christmasTask(params);
+      set(detachedNavigateTo$, "/holiday/tree", {
+        searchParams: task
+          ? new URLSearchParams({ christmasTask: String(task) })
+          : new URLSearchParams(),
+        replace: true,
+      });
+      return;
+    }
     const prompt = params.get("prompt")?.trim();
     const requestedModel = params.get("model")?.trim();
     const template = params.get("template")?.trim() ?? null;

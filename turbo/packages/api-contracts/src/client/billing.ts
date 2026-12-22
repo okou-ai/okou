@@ -164,6 +164,7 @@ export const billingCreditCheckoutContract: ClientDescriptor<
       400: true,
       401: true,
       403: true,
+      409: true,
       500: true,
       503: true,
     },

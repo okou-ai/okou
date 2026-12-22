@@ -560,6 +560,9 @@ export const setupAuthPageWrapper = (
         {
           redirectUrl:
             isIntegrationAuthContinuation(new URL(location.href)) ||
+            pathname() === ROUTES.christmas ||
+            (pathname() === ROUTES.onboarding &&
+              new URLSearchParams(search()).has("christmasTask")) ||
             (pathname() === ROUTES.onboarding &&
               new URLSearchParams(search()).has("prefill"))
               ? location.href

@@ -1,3 +1,5 @@
+import { christmasClaims } from "@okouai/db/schema/christmas-2026";
+import { settleChristmasCheckout } from "./christmas-offer";
 import {
   billingTaskInvoiceOffers,
   billingPlanGrantReceipts,
@@ -653,6 +655,7 @@ const grantInvoiceMemberCredits$ = command(
     args: {
       readonly invoiceId: string;
       readonly details: MemberGrantInvoiceDetails;
+      readonly sourceEventId?: string;
       readonly paidCents: number;
       readonly lineId?: string;
       readonly taskPayment?: TaskInvoicePayment | undefined;
@@ -691,12 +694,23 @@ const grantInvoiceMemberCredits$ = command(
       expiresAt: details.creditsExpiresAt,
     };
     if (!args.taskPayment) {
-      const { rowCount } = await db.execute(
-        invoiceUsagePackCreditGrantSql({
-          ...grant,
-          expectedCustomerId: details.customerId,
-        }),
-      );
+      const credit = invoiceUsagePackCreditGrantSql({
+        ...grant,
+        expectedCustomerId: details.customerId,
+      });
+      // Publish the claim receipt only when the registered, customer-bound
+      // member invoice actually credited the wallet in this statement.
+      const statement =
+        !purchased && args.sourceEventId
+          ? sql`WITH credited AS (${credit}), receipt AS (
+            UPDATE ${christmasClaims} SET invoice_id=${invoiceId}, credits=${details.credits},
+              expires_at=${details.creditsExpiresAt.toISOString()}::timestamptz
+            WHERE request_id=${args.sourceEventId}::uuid AND user_id=${details.userId}
+              AND org_id=${details.orgId} AND invoice_id IS NULL
+              AND EXISTS (SELECT 1 FROM credited)
+          ) SELECT id FROM credited`
+          : credit;
+      const { rowCount } = await db.execute(statement);
       signal.throwIfAborted();
       if (rowCount !== 1) {
         throw new Error("Member credit invoice identity or customer changed");
@@ -1044,13 +1058,15 @@ const settleCreditGrant$ = command(
           paidCents: invoice.amount_paid,
           lineId: invoice.lines.data[0]?.id,
           details,
+          sourceEventId: uuid().safeParse(invoice.metadata?.taskSourceEventId)
+            .data,
           taskPayment: taskInvoicePayment(invoice, details),
         },
         signal,
       );
     }
     signal.throwIfAborted();
-    if (invoice.metadata?.taskKey) {
+    if (invoice.metadata?.taskKey || invoice.metadata?.taskSourceEventId) {
       await notifyInvoiceRewardChanged(
         details.orgId,
         invoice.metadata.userId ?? null,
@@ -3707,6 +3723,37 @@ function logIgnoredStripeBillingEvent(event: StripeWebhookEvent): void {
   });
 }
 
+const recordChristmasPayment$ = command(
+  async ({ set }, event: StripeWebhookEvent, signal: AbortSignal) => {
+    if (
+      event.kind !== "checkout.session.paid" &&
+      event.kind !== "checkout.session.failed"
+    ) {
+      return;
+    }
+    if (event.object.metadata?.christmasOffer !== "2026") {
+      return;
+    }
+    if (
+      event.kind === "checkout.session.paid" &&
+      event.object.payment_status === "paid"
+    ) {
+      await settleChristmasCheckout(
+        set(writeDb$),
+        event.object,
+        new Date(event.created * 1000),
+      );
+      signal.throwIfAborted();
+    } else if (
+      event.type === "checkout.session.async_payment_failed" &&
+      event.object.payment_status === "unpaid"
+    ) {
+      await settleChristmasCheckout(set(writeDb$), event.object, null);
+      signal.throwIfAborted();
+    }
+  },
+);
+
 export const handleStripeWebhookEvent$ = command(
   async (
     { set },
@@ -3743,6 +3790,8 @@ export const handleStripeWebhookEvent$ = command(
         break;
       }
       case "checkout.session.paid": {
+        await set(recordChristmasPayment$, event, signal);
+        signal.throwIfAborted();
         const result = await set(
           handlePaidCheckoutSession$,
           event.object,
@@ -3756,6 +3805,8 @@ export const handleStripeWebhookEvent$ = command(
         break;
       }
       case "checkout.session.failed": {
+        await set(recordChristmasPayment$, event, signal);
+        signal.throwIfAborted();
         await set(
           handleUsagePackInvitationCheckoutFailed$,
           event.object,

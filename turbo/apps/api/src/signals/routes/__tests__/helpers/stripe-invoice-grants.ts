@@ -21,7 +21,7 @@ function serveCustomer(id: string, orgId: string) {
   );
 }
 
-function serveStripeWorkspace(customer: string, orgId: string) {
+export function serveStripeWorkspace(customer: string, orgId: string) {
   serveCustomer(customer, orgId);
   const cancellations: string[] = [];
   server.use(

@@ -20,6 +20,7 @@ export const ROUTES = {
   workflowDetailInfo: "/workflows/:workflowId/info",
   chat: "/chats/:threadId",
   project: "/projects/:projectId",
+  christmas: "/holiday/tree",
   prompt: "/prompt",
   works: "/works",
   artifacts: "/artifacts",

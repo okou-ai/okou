@@ -1,3 +1,4 @@
+import { discountedCheckout, type ChristmasOffer } from "./christmas-offer";
 import { randomUUID } from "node:crypto";
 
 import { command } from "ccstate";
@@ -81,6 +82,7 @@ type CheckoutCompletionResult =
     };
 
 interface CreateCreditCheckoutSessionArgs {
+  readonly offer?: ChristmasOffer;
   readonly orgId: string;
   readonly credits: number;
   readonly successUrl: string;
@@ -923,11 +925,13 @@ export const createCreditCheckoutSession$ = command(
       },
       metadata,
     };
-    const session = args.checkoutIdempotencyKey
-      ? await stripe.checkout.sessions.create(params, {
-          idempotencyKey: args.checkoutIdempotencyKey,
-        })
-      : await stripe.checkout.sessions.create(params);
+    const session = args.offer
+      ? await discountedCheckout(set(writeDb$), stripe, args.offer, params)
+      : args.checkoutIdempotencyKey
+        ? await stripe.checkout.sessions.create(params, {
+            idempotencyKey: args.checkoutIdempotencyKey,
+          })
+        : await stripe.checkout.sessions.create(params);
     signal.throwIfAborted();
 
     if (!session.url) {

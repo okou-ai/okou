@@ -1,3 +1,4 @@
+import { recordChristmasStart, windowAt } from "./christmas-2026";
 import { chatThreadMutation } from "@okouai/db/operations/chat-thread-mutation";
 import { workflowTaskRunEventInsert } from "./workflow-task-events";
 import {
@@ -2583,6 +2584,17 @@ export function createThreadClaimRunObjects(
         throw dispatched.failure;
       }
       const launched = pending.launchRecord;
+      if (
+        launched.kind === "prompt" &&
+        dispatched.kind === "accepted" &&
+        windowAt(nowDate()).active
+      ) {
+        await recordChristmasStart(
+          set(writeDb$),
+          pending.head,
+          pending.admittedLaunch.run.id,
+        );
+      }
       if (launched.kind === "prompt") {
         set(
           recordQueuedPromptRunLaunch$,

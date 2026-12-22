@@ -183,6 +183,10 @@ export const clientDescriptorManifest = [
     ],
   },
   {
+    module: "christmas",
+    contracts: ["christmasContract"],
+  },
+  {
     module: "claude-code-device-auth",
     contracts: ["claudeCodeDeviceAuthContract"],
   },

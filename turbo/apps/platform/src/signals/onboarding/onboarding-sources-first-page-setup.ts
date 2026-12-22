@@ -1,3 +1,4 @@
+import { christmasTask } from "../christmas-link.ts";
 import { discardRetiredTaskLink$ } from "../prompt-page/retired-task-link.ts";
 import { OnboardingCapabilitiesPage } from "../../views/onboarding-sources-first/onboarding-capabilities-page.tsx";
 import { startOnboardingCapabilitiesDiscovery$ } from "./onboarding-capabilities.ts";
@@ -189,6 +190,16 @@ const setupOnboardingIndustryEntryPage$ = createSourcesFirstPageSetup({
 export const setupOnboardingEntryPage$ = command(
   async ({ get, set }, signal: AbortSignal): Promise<void> => {
     const searchParams = get(searchParams$);
+    if (searchParams.has("christmasTask")) {
+      const task = christmasTask(searchParams);
+      set(detachedNavigateTo$, "/holiday/tree", {
+        searchParams: task
+          ? new URLSearchParams({ christmasTask: String(task) })
+          : new URLSearchParams(),
+        replace: true,
+      });
+      return;
+    }
     if (searchParams.has("prefill")) {
       await set(setupOnboardingPrefillPage$, signal);
       return;

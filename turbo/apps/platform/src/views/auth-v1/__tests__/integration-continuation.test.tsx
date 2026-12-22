@@ -20,6 +20,8 @@ const signedTelegram =
   "19".repeat(32) +
   "&context=mobile&context=setup";
 const destinations = [
+  ["christmas-task", "Christmas task", "/holiday/tree?christmasTask=3"],
+  ["christmas-tree", "Christmas tree", "/holiday/tree"],
   [
     "prefill",
     "Marketing prefill",

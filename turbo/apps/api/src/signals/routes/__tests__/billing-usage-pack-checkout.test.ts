@@ -1,3 +1,6 @@
+import { christmasContract } from "@okouai/api-contracts/contracts/christmas";
+import { christmasRoutes } from "../christmas";
+import { billingCreditCheckoutRoutes } from "../billing-credit-checkout";
 import { http, HttpResponse } from "msw";
 import { server } from "../../../mocks/server";
 import { useStripeHttp } from "./helpers/stripe-http";
@@ -10,6 +13,7 @@ import { deliverSignedStripeEvent } from "./helpers/signed-stripe-event";
 import { randomUUID } from "node:crypto";
 import {
   billingStatusContract,
+  billingCreditCheckoutContract,
   billingUsagePackCatalogContract,
   billingUsagePackCheckoutContract,
 } from "@okouai/api-contracts/contracts/billing";
@@ -19,7 +23,7 @@ import { apiTestEnvironment } from "../../../__tests__/test-environment";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow, now } from "../../../lib/time";
-import { mockEnv } from "../../../lib/env";
+import { mockEnv, mockOptionalEnv } from "../../../lib/env";
 import { createDeferredPromise, settleIncludingAbort } from "../../utils";
 import { billingCheckoutRoutes } from "../billing-checkout";
 import { billingStatusRoutes } from "../billing-status";
@@ -1903,5 +1907,294 @@ describe("Plan checkout through POST /api/billing/usage-pack-checkout", () => {
     expect(context.mocks.stripe.subscriptions.create).toHaveBeenCalledTimes(1);
     expect(context.mocks.stripe.subscriptions.cancel).not.toHaveBeenCalled();
     expect(context.mocks.stripe.invoices.pay).not.toHaveBeenCalled();
+  });
+});
+
+function holidayBilling() {
+  mockOptionalEnv("CHRISTMAS_2026_ENABLED", "true");
+  mockOptionalEnv("CHRISTMAS_2026_COUPON_ID", "coupon_30");
+  mockNow(new Date("2026-12-25T08:00Z"));
+  mockEnv("OKOU_PRICE_CUSTOM_CREDIT_UNIT", "price_christmas_unit");
+  const { admin, checkout, customerId } = setup();
+  const topUp = setupApp({ context, routes: billingCreditCheckoutRoutes })(
+    billingCreditCheckoutContract,
+  );
+  const stripe = context.mocks.stripe;
+  stripe.customers.retrieve.mockResolvedValue({
+    id: customerId,
+    discount: null,
+    metadata: { orgId: admin.orgId },
+  });
+  stripe.prices.retrieve.mockImplementation((id) => {
+    return Promise.resolve(
+      id === "price_christmas_unit"
+        ? {
+            id,
+            active: true,
+            type: "one_time",
+            unit_amount: 100,
+            currency: "usd",
+            product: "prod_unit",
+          }
+        : usagePackPrice(String(id)),
+    );
+  });
+  stripe.coupons.retrieve.mockResolvedValue({
+    id: "coupon_30",
+    valid: true,
+    duration: "once",
+    percent_off: 30,
+    applies_to: { products: ["prod_unit", "prod_usage_pack_plan"] },
+  });
+  const promotionId = "promo_" + randomUUID().replaceAll("-", "");
+  stripe.promotionCodes.create.mockResolvedValue({
+    id: promotionId,
+    customer: customerId,
+  });
+  const sessions = trackedCheckoutSessions();
+  const paid = new Set<string>();
+  const settling = new Set<string>();
+  stripe.checkout.sessions.retrieve.mockImplementation((id) => {
+    const session = sessions.find((s) => {
+      return s.id === id;
+    });
+    if (!session) {
+      throw new Error("Missing session");
+    }
+    return Promise.resolve({
+      ...session,
+      metadata: metadataOfCheckout(session),
+      status:
+        paid.has(session.id) || settling.has(session.id)
+          ? "complete"
+          : session.status,
+      payment_status: paid.has(session.id) ? "paid" : "unpaid",
+    });
+  });
+  return {
+    sessions,
+    admin,
+    customerId,
+    promotionId,
+    paid,
+    settling,
+    stripe,
+    pro: () => {
+      return checkout.create({
+        headers,
+        body: {
+          tier: "pro",
+          memberUsagePacks: packs([admin.userId, 20]),
+          ...redirects,
+        },
+      });
+    },
+    buy: (credits = 20_000) => {
+      return topUp.create({ headers, body: { credits, ...redirects } });
+    },
+  };
+}
+function metadataOfCheckout(s: TrackedSession) {
+  return (s.params as { metadata: Record<string, string> }).metadata;
+}
+test("one paid $20 top-up uses the entire offer and a smaller top-up does not", async () => {
+  const { promotionId, buy, pro, paid, sessions, stripe, customerId } =
+    holidayBilling();
+  await accept(buy(19_000), [200]);
+  expect(stripe.promotionCodes.create).not.toHaveBeenCalled();
+  await accept(buy(), [200]);
+  expect(stripe.promotionCodes.create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      promotion: { type: "coupon", coupon: "coupon_30" },
+      customer: customerId,
+      max_redemptions: 1,
+      restrictions: { minimum_amount: 2000, minimum_amount_currency: "usd" },
+      expires_at: Date.parse("2027-01-11T08:00Z") / 1000,
+    }),
+    expect.anything(),
+  );
+  expect(sessions[1]?.params).toMatchObject({
+    discounts: [{ promotion_code: promotionId }],
+    metadata: { creditsAmountMode: "amount_subtotal" },
+  });
+  paid.add(sessions[1]?.id ?? "");
+  await accept(pro(), [200]);
+  expect(sessions[2]?.params).not.toHaveProperty("discounts");
+  expect(stripe.promotionCodes.create).toHaveBeenCalledTimes(1);
+});
+test("a paid Pro subscription consumes the same account offer and discounts only the plan", async () => {
+  const { buy, pro, paid, sessions, stripe, customerId } = holidayBilling();
+  await accept(pro(), [200]);
+  expect(stripe.promotionCodes.create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      promotion: { type: "coupon", coupon: "coupon_30" },
+      customer: customerId,
+      max_redemptions: 1,
+      restrictions: { minimum_amount: 2000, minimum_amount_currency: "usd" },
+      expires_at: Date.parse("2027-01-11T08:00Z") / 1000,
+    }),
+    expect.anything(),
+  );
+  paid.add(sessions[0]?.id ?? "");
+  await accept(buy(), [200]);
+  expect(sessions[1]?.params).not.toHaveProperty("discounts");
+});
+test("changing category reuses the same promotion after retiring an unpaid checkout", async () => {
+  const { promotionId, buy, pro, sessions, stripe } = holidayBilling();
+  await accept(buy(), [200]);
+  await accept(pro(), [200]);
+  expect(stripe.promotionCodes.create).toHaveBeenCalledTimes(1);
+  expect(sessions[0]?.status).toBe("expired");
+  expect(sessions[1]?.params).toMatchObject({
+    discounts: [{ promotion_code: promotionId }],
+  });
+});
+test("simultaneous top-up and Pro requests leave at most one open discounted checkout", async () => {
+  const { buy, pro, sessions } = holidayBilling();
+  const results = await Promise.all([buy(), pro()]);
+  expect(
+    results.some((r) => {
+      return r.status === 200;
+    }),
+  ).toBeTruthy();
+  expect(
+    sessions.filter((s) => {
+      return (
+        s.status === "open" && metadataOfCheckout(s).christmasOffer === "2026"
+      );
+    }),
+  ).toHaveLength(1);
+});
+
+test("a pending payment blocks a second discounted session until settlement", async () => {
+  const { pro, buy, paid, settling, sessions, stripe } = holidayBilling();
+  await accept(pro(), [200]);
+  const sessionId = sessions[0]?.id ?? "";
+  settling.add(sessionId);
+  await accept(buy(), [409]);
+  expect(stripe.promotionCodes.create).toHaveBeenCalledTimes(1);
+  paid.add(sessionId);
+  await accept(buy(), [200]);
+  expect(sessions[1]?.params).not.toHaveProperty("discounts");
+});
+test("switching from an unpaid Pro order to credits retires the Pro checkout", async () => {
+  const { promotionId, pro, buy, sessions } = holidayBilling();
+  await accept(pro(), [200]);
+  await accept(buy(), [200]);
+  expect(sessions[0]?.status).toBe("expired");
+  expect(sessions[1]?.params).toMatchObject({
+    discounts: [{ promotion_code: promotionId }],
+  });
+});
+test("discounted checkout is available through January 10 Pacific time only", async () => {
+  const { promotionId, buy, sessions, stripe } = holidayBilling();
+  mockNow(new Date("2026-12-25T07:59:59Z"));
+  await accept(buy(), [200]);
+  expect(stripe.promotionCodes.create).not.toHaveBeenCalled();
+  mockNow(new Date("2027-01-11T07:59:59Z"));
+  await accept(buy(), [200]);
+  expect(sessions[1]?.params).toMatchObject({
+    discounts: [{ promotion_code: promotionId }],
+  });
+  mockNow(new Date("2027-01-11T08:00Z"));
+  await accept(buy(), [200]);
+  expect(sessions[2]?.params).not.toHaveProperty("discounts");
+  expect(stripe.promotionCodes.create).toHaveBeenCalledTimes(1);
+});
+
+test("a verified failed delayed payment releases only the matching reservation", async () => {
+  const { buy, sessions, settling } = holidayBilling();
+  const activity = setupApp({ context, routes: christmasRoutes })(
+    christmasContract,
+  );
+  await accept(buy(), [200]);
+  const first = sessions[0];
+  if (!first) {
+    throw new Error("Missing Checkout");
+  }
+  settling.add(first.id);
+  expect((await accept(activity.status({ headers }), [200])).body.offer).toBe(
+    "pending",
+  );
+  const failure = {
+    type: "checkout.session.async_payment_failed",
+    data: {
+      object: {
+        id: first.id,
+        mode: "payment",
+        status: "complete",
+        payment_status: "unpaid",
+        metadata: metadataOfCheckout(first),
+      },
+    },
+  };
+  await deliverSignedStripeEvent(context.signal, failure);
+  await deliverSignedStripeEvent(context.signal, failure);
+  expect((await accept(activity.status({ headers }), [200])).body.offer).toBe(
+    "ready",
+  );
+});
+
+test("keeps an unused promotion in the issuing workspace and blocks duplicate issuance by another admin", async () => {
+  const { buy, admin, stripe } = holidayBilling();
+  const activity = setupApp({ context, routes: christmasRoutes })(
+    christmasContract,
+  );
+  await accept(buy(), [200]);
+  const session = createRouteMocks(context).clerk;
+  for (const [userId, orgId] of [
+    [admin.userId, "org_" + randomUUID()],
+    ["user_" + randomUUID(), admin.orgId],
+  ] as const) {
+    session.session(userId, orgId);
+    if (orgId !== admin.orgId) {
+      const id = "cus_" + randomUUID().slice(0, 8);
+      stripe.customers.create.mockResolvedValue({ id });
+      stripe.customers.retrieve.mockResolvedValue({
+        id,
+        discount: null,
+        metadata: { orgId },
+      });
+    }
+    expect((await accept(activity.status({ headers }), [200])).body.offer).toBe(
+      "assigned",
+    );
+    await accept(buy(), [200]);
+  }
+  expect(stripe.promotionCodes.create).toHaveBeenCalledTimes(1);
+});
+
+test("recovers the same customer promotion after a partial Stripe response", async () => {
+  const { buy, stripe, customerId, promotionId, sessions } = holidayBilling();
+  stripe.promotionCodes.create.mockResolvedValueOnce({
+    id: promotionId,
+    customer: null,
+  });
+  await accept(buy(), [409]);
+  await accept(buy(), [409]);
+  expect(sessions).toHaveLength(0);
+  mockNow(new Date("2026-12-25T08:35Z"));
+  stripe.promotionCodes.list.mockImplementation((params) => {
+    return Promise.resolve({
+      data: [
+        {
+          ...(params as { code: string }),
+          id: promotionId,
+          customer: customerId,
+          promotion: { coupon: "coupon_30" },
+        },
+      ],
+    });
+  });
+  await accept(buy(), [200]);
+  expect(stripe.promotionCodes.list).toHaveBeenCalledWith(
+    expect.objectContaining({
+      customer: customerId,
+      code: expect.stringMatching(/^OKOU[a-f0-9]{32}$/u),
+    }),
+  );
+  expect(stripe.promotionCodes.create).toHaveBeenCalledTimes(1);
+  expect(sessions[0]?.params).toMatchObject({
+    discounts: [{ promotion_code: promotionId }],
   });
 });

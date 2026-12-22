@@ -1,0 +1,26 @@
+[
+  {
+    "task": "Brand asset",
+    "prompt": "Create a visual identity for Side Quest, a newsletter about interesting things to try outside your day job. Generate one finished brand-board image with a wordmark, a small color palette, font suggestions and a sample newsletter header. Use cream, cobalt blue and lime as the shared palette. Make it curious, playful and a little unexpected, while keeping the text easy to read."
+  },
+  {
+    "task": "Consistent illustration",
+    "prompt": "Create a series of three illustrations for Side Quest, a newsletter about trying new things: starting a personal project, learning an unfamiliar skill and sharing something you made. Use cream, cobalt blue and lime, a recurring character and a playful hand-drawn style. Keep the same character, palette, line style and texture across all three."
+  },
+  {
+    "task": "Tell your story",
+    "prompt": "Create a six-slide presentation about an idea for a monthly skill-swap club, where people teach each other something they know. Show why it could be fun, who it is for, how a session works, three example activities and a simple plan for the first meetup. Keep it visual, conversational and easy to share."
+  },
+  {
+    "task": "Find someone",
+    "prompt": "Find five potential guests for a small online conversation about turning a personal interest into a side project. Look for English-speaking independent creators who have publicly shared a non-technical personal project and what they learned in the past 12 months. Include a short intro, relevant project, and public source links."
+  },
+  {
+    "task": "Research anything",
+    "prompt": "Research how people keep a personal project going alongside a full-time job. Compare three practical approaches, with real examples, common obstacles and the trade-offs of each. Use linked public sources and finish with a simple one-week experiment I could try."
+  },
+  {
+    "task": "Make something (video / img / text)",
+    "prompt": "Write a short launch post for a monthly skill-swap club where friends teach each other something they know. Give me three versions: warm and inviting, witty, and short enough for a group chat. Explain the idea with a concrete example and end with a simple invitation to join."
+  }
+]

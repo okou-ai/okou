@@ -674,7 +674,9 @@ export interface StripeCheckoutSessionCreateParams {
     readonly quantity?: number;
   }[];
   readonly allow_promotion_codes?: boolean;
-  readonly discounts?: { readonly coupon: string }[];
+  readonly discounts?: (
+    { readonly coupon: string } | { readonly promotion_code: string }
+  )[];
   readonly success_url?: string;
   readonly cancel_url?: string;
   readonly expires_at?: number;
@@ -791,10 +793,35 @@ interface StripePromotionCode {
 }
 
 export interface StripeClient {
+  readonly coupons: {
+    retrieve(id: string): Promise<{
+      readonly id: string;
+      readonly duration: string;
+      readonly percent_off: number | null;
+      readonly max_redemptions?: number | null;
+      readonly redeem_by?: number | null;
+      readonly valid: boolean;
+      readonly applies_to?: { readonly products: readonly string[] };
+    }>;
+  };
   readonly promotionCodes: {
+    create(
+      params: {
+        promotion: { type: "coupon"; coupon: string };
+        code: string;
+        customer: string;
+        max_redemptions: 1;
+        restrictions: {
+          minimum_amount: number;
+          minimum_amount_currency: "usd";
+        };
+        expires_at: number;
+      },
+      options: StripeRequestOptions,
+    ): Promise<{ id: string; customer: StripeRef | null }>;
     list(params: {
       code: string;
-      active: true;
+      active?: true;
       limit: number;
       expand: string[];
       customer?: string;

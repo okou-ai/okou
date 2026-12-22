@@ -1,3 +1,4 @@
+import { setupChristmasPage$ } from "./christmas-page-setup.ts";
 import { setupAttachmentNavigation$ } from "./attachment-navigation.ts";
 import { setupEmailConnectPage$ } from "./okou-page/email-connect-page.ts";
 import {
@@ -273,6 +274,10 @@ const ROUTE_CONFIG = [
   {
     path: ROUTES.browserUserAction,
     setup: setupAuthPageWrapper(setupBrowserUserActionPage$),
+  },
+  {
+    path: ROUTES.christmas,
+    setup: setupAuthPageWrapper(setupChristmasPage$),
   },
   {
     path: ROUTES.prompt,

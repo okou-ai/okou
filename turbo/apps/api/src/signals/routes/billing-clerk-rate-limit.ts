@@ -1,3 +1,4 @@
+import { HolidayCheckoutConflict } from "../services/christmas-offer";
 import type {
   AppRoute,
   SchemaOutput,
@@ -101,7 +102,17 @@ export function stripeBillingAdminJsonRoute<R extends RouteWithBody, T>(
         if (!bodyResult.ok) {
           return bodyResult.response;
         }
-        return await set(handler$, { auth, body: bodyResult.data }, signal);
+        const result = await settle(
+          set(handler$, { auth, body: bodyResult.data }, signal),
+          signal,
+        );
+        if (result.ok) {
+          return result.value;
+        }
+        if (result.error instanceof HolidayCheckoutConflict) {
+          return conflict(result.error.message);
+        }
+        throw result.error;
       }),
       options,
     ),

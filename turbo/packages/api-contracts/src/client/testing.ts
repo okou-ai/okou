@@ -167,6 +167,8 @@ import {
   chatThreadWorkspaceContract,
   chatThreadsContract,
 } from "./chat-threads";
+import { christmasContract as OriginalChristmasContract } from "../contracts/christmas";
+import { christmasContract } from "./christmas";
 import { claudeCodeDeviceAuthContract as OriginalClaudeCodeDeviceAuthContract } from "../contracts/claude-code-device-auth";
 import { claudeCodeDeviceAuthContract } from "./claude-code-device-auth";
 import {
@@ -900,6 +902,7 @@ export const clientDescriptorContracts: readonly (readonly [
   [chatThreadUsageContract, OriginalChatThreadUsageContract],
   [chatThreadWorkspaceContract, OriginalChatThreadWorkspaceContract],
   [chatThreadsContract, OriginalChatThreadsContract],
+  [christmasContract, OriginalChristmasContract],
   [claudeCodeDeviceAuthContract, OriginalClaudeCodeDeviceAuthContract],
   [cliAuthApproveContract, OriginalCliAuthApproveContract],
   [cliAuthDeviceContract, OriginalCliAuthDeviceContract],

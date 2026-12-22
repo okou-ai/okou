@@ -1,3 +1,4 @@
+import { christmasReturn } from "./christmas-link.ts";
 import type { BrowserClerk, UserResource } from "@clerk/shared/types";
 import { command, computed, state } from "ccstate";
 import {
@@ -235,6 +236,10 @@ export function readActiveSessionContinuation(entry: URL): URL | null {
   const url = readAllowedRedirectUrl(params, [entry.origin]);
   if (!url) {
     return null;
+  }
+  const holiday = christmasReturn(url, entry.origin);
+  if (holiday) {
+    return holiday;
   }
   if (url.pathname === ROUTES.onboarding && url.searchParams.has("prefill")) {
     return url;
@@ -524,11 +529,19 @@ export const setupClerk$ = command(
 );
 
 function createdOrgOnboardingLocation(): string {
+  const direct = christmasReturn(new URL(location.href), location.origin);
+  if (direct) {
+    return direct.href;
+  }
   if (!location.pathname.startsWith("/sign-")) {
     return ONBOARDING_PATH;
   }
   const params = readAuthRedirectParams(location.search, location.hash);
   const destination = readAllowedRedirectUrl(params, [location.origin]);
+  const holiday = christmasReturn(destination, location.origin);
+  if (holiday) {
+    return holiday.href;
+  }
   return destination?.pathname === ROUTES.onboarding &&
     destination.searchParams.has("prefill")
     ? destination.href

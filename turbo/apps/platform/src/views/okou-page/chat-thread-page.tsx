@@ -390,7 +390,9 @@ import {
   startCreditCheckout$,
 } from "../../signals/okou-page/billing.ts";
 import { orgPlanCapabilitiesFromBilling } from "../../signals/okou-page/org-plan-capabilities.ts";
+import { ChristmasEntry } from "./christmas-entry.tsx";
 import {
+  currentLeftThread$,
   currentLeftPane$,
   currentRightPane$,
 } from "../../signals/chat-page/chat-thread-panes.ts";
@@ -570,6 +572,7 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
   const { t } = useTranslation();
   const pageSignal = useGet(pageSignal$);
   const sharingPhase = useGet(thread.sharing.phase$);
+  const mainThread = useGet(currentLeftThread$);
   const startSharing = useSet(thread.sharing.start$);
   if (sharingPhase !== "idle") {
     return (
@@ -589,6 +592,7 @@ function DesktopChatThreadHeader({ thread }: { thread: ChatPanelSignals }) {
       </div>
       <SettledChatThreadActions thread={thread}>
         <div className="flex shrink-0 items-center gap-0.5">
+          {thread === mainThread && <ChristmasEntry />}
           <ChatHeaderIconButton
             thread={thread}
             icon={<Share2 size={18} />}

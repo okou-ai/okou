@@ -1,3 +1,4 @@
+import { eligibleOffer } from "../services/christmas-offer";
 import { command } from "ccstate";
 import {
   billingCheckoutCompletionContract,
@@ -29,7 +30,7 @@ import {
   createClerkReadContext,
   type ClerkClient,
 } from "../external/clerk";
-import { db$ } from "../external/db";
+import { db$, writeDb$ } from "../external/db";
 import {
   activeUsagePackPlanPriceId,
   activeUsagePackPriceId,
@@ -370,6 +371,40 @@ const confirmUsagePackPurchaseForOrg$ = command(
 
 const rateLimitedBillingRoute = { rateLimitClerk: true } as const;
 
+const usagePackDiscount$ = command(
+  async (
+    { set },
+    auth: { userId: string; orgId: string },
+    {
+      tier,
+      promotionCode,
+      previewEnabled,
+    }: {
+      tier: string;
+      promotionCode: string | undefined;
+      previewEnabled: boolean;
+    },
+    signal: AbortSignal,
+  ) => {
+    if (promotionCode && !previewEnabled) {
+      return { error: badRequestMessage("Promotion codes are unavailable") };
+    }
+    const offer =
+      tier === "pro"
+        ? await eligibleOffer(set(writeDb$), auth.userId, auth.orgId, "pro")
+        : undefined;
+    signal.throwIfAborted();
+    if (offer && promotionCode) {
+      return {
+        error: badRequestMessage(
+          "The Christmas discount cannot be combined with a promotion code.",
+        ),
+      };
+    }
+    return { offer, supportsInAppPreview: previewEnabled && !offer };
+  },
+);
+
 const usagePackCheckoutRoute = stripeBillingAdminJsonRoute(
   billingUsagePackCheckoutContract.create,
   command(async ({ get, set }, { auth, body }, signal) => {
@@ -447,8 +482,15 @@ const usagePackCheckoutRoute = stripeBillingAdminJsonRoute(
       );
     }
 
-    if (body.promotionCode && !previewEnabled) {
-      return badRequestMessage("Promotion codes are unavailable");
+    const discount = await set(
+      usagePackDiscount$,
+      auth,
+      { tier: body.tier, promotionCode: body.promotionCode, previewEnabled },
+      signal,
+    );
+    signal.throwIfAborted();
+    if (discount.error) {
+      return discount.error;
     }
     const result = await set(
       startUsagePackPurchase$,
@@ -460,7 +502,8 @@ const usagePackCheckoutRoute = stripeBillingAdminJsonRoute(
         successUrl: body.successUrl,
         cancelUrl: body.cancelUrl,
         promotionCode: body.promotionCode,
-        supportsInAppPreview: previewEnabled,
+        offer: discount.offer,
+        supportsInAppPreview: discount.supportsInAppPreview,
         sourceSubscriptionId: metadata?.stripeSubscriptionId ?? null,
       },
       signal,

@@ -88,6 +88,7 @@ test.each([
       "&tgUserName=localuser",
     "#telegram",
   ],
+  ["christmas-login-return", "/holiday/tree", "christmasTask=5", ""],
   [
     "prefill-login-return",
     "/onboarding",

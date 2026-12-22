@@ -1,3 +1,4 @@
+import { eligibleOffer } from "../services/christmas-offer";
 import { command, computed } from "ccstate";
 import { billingCreditCheckoutContract } from "@okouai/api-contracts/contracts/billing";
 import { orgPlanEntitlements } from "@okouai/db/runtime/org-plan-entitlement";
@@ -140,7 +141,18 @@ export const billingCreditCheckoutRoutes: readonly RouteEntry[] = [
 
       // This shared route also serves the commit-addressed CLI, which requires
       // hosted Checkout, so in-app preview remains an explicit client opt-in.
-      if (supportsInAppPreview === true || previewExistingBilling === true) {
+      const offer = await eligibleOffer(
+        set(writeDb$),
+        auth.userId,
+        auth.orgId,
+        "topup",
+        credits,
+      );
+      signal.throwIfAborted();
+      if (
+        !offer &&
+        (supportsInAppPreview === true || previewExistingBilling === true)
+      ) {
         const preview = await set(
           previewExistingBillingCreditPurchase$,
           { orgId: auth.orgId, credits, successUrl, cancelUrl },
@@ -153,7 +165,7 @@ export const billingCreditCheckoutRoutes: readonly RouteEntry[] = [
 
       const url = await set(
         createCreditCheckoutSession$,
-        { orgId: auth.orgId, credits, successUrl, cancelUrl },
+        { orgId: auth.orgId, credits, successUrl, cancelUrl, offer },
         signal,
       );
       signal.throwIfAborted();
