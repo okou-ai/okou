@@ -17,7 +17,11 @@ import {
 } from "zod";
 
 import { now } from "../../lib/time";
-import type { prepareCodexResetCreditExpiryRead } from "./codex-reset-credit-expiry.service";
+import {
+  readCodexResetCreditExpiry,
+  type CodexResetCreditExpiryRead,
+} from "./codex-reset-credit-expiry.service";
+import type { ModelProviderSubscriptionUsageCache } from "@okouai/db/jsonb-contracts/model-provider-account";
 import type {
   SubscriptionCreditsMetadata,
   SubscriptionUsageMetadata,
@@ -115,6 +119,7 @@ interface CodexUsageMetadata {
   readonly subscriptionCredits: SubscriptionCreditsMetadata | null;
   readonly subscriptionResetCredits: number | null;
   readonly subscriptionResetCreditsNextExpiresAt: Date | null;
+  readonly resetCreditExpiry: CodexResetCreditExpiryRead;
 }
 
 export type CodexRateLimitResetCreditOutcome =
@@ -365,9 +370,8 @@ export async function fetchCodexUsageMetadata(
     readonly accessToken: string;
     readonly accountId: string;
     readonly idToken?: string | null;
-    readonly readResetCreditExpiry: ReturnType<
-      typeof prepareCodexResetCreditExpiryRead
-    >;
+    /** The account's stored snapshot; null while an account is connecting. */
+    readonly usageCache: ModelProviderSubscriptionUsageCache | null;
   },
   signal: AbortSignal,
 ): Promise<CodexUsageMetadata> {
@@ -405,7 +409,7 @@ export async function fetchCodexUsageMetadata(
       // response body reads can finish after a quota window has reset.
       return { response: acceptedResponse.value, receivedAtMs: now() };
     })(),
-    args.readResetCreditExpiry(args, detailsSignal),
+    readCodexResetCreditExpiry(args, args.usageCache, detailsSignal),
   ]).finally(() => {
     detailsWaiter.abort(new Error("Codex usage metadata read settled"));
   });
@@ -416,6 +420,7 @@ export async function fetchCodexUsageMetadata(
   }
 
   signal.throwIfAborted();
+  const { nextExpiresAt } = resetCreditExpiry;
   const fields = extractCodexUsageFields(
     parsed.data,
     receivedAtMs,
@@ -424,7 +429,10 @@ export async function fetchCodexUsageMetadata(
   return {
     accountEmail: extractCodexAccountEmailFromIdToken(args.idToken),
     ...fields,
-    subscriptionResetCreditsNextExpiresAt: resetCreditExpiry(),
+    // The usage body can arrive after the date has passed.
+    subscriptionResetCreditsNextExpiresAt:
+      nextExpiresAt && nextExpiresAt.getTime() > now() ? nextExpiresAt : null,
+    resetCreditExpiry,
   };
 }
 

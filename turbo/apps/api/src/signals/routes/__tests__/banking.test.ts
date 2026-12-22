@@ -23,7 +23,7 @@ const APP_KEY = "finicity-app-key";
 const APP_TOKEN = "finicity-app-token";
 // A generated Finicity webhook secret, configured for the route below.
 const APP_SECRET = randomUUID();
-const PARTNER_ID = "finicity-partner";
+const PARTNER_ID = `finicity-partner-${randomUUID()}`;
 
 type ProviderAccount = Readonly<Record<string, unknown>>;
 

@@ -759,9 +759,6 @@ const getWorkflowOwnerProfileInner$ = command(
       throw result.error;
     }
     const profile = result.value;
-    if (profile === undefined) {
-      return providerUnavailable("Workflow owner profile lookup is busy");
-    }
     return {
       status: 200 as const,
       body: profile ?? { displayName: null, imageUrl: null },

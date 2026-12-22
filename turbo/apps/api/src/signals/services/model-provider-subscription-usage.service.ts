@@ -21,10 +21,7 @@ import {
   usageAuthRetryAfterMs,
   usageRateLimitRetryAfterMs,
 } from "./subscription-usage-backoff";
-import {
-  invalidateCodexResetCreditExpiry,
-  prepareCodexResetCreditExpiryRead,
-} from "./codex-reset-credit-expiry.service";
+import type { CodexResetCreditExpiryRead } from "./codex-reset-credit-expiry.service";
 import { logger } from "../../lib/log";
 import {
   now,
@@ -82,6 +79,7 @@ interface SubscriptionMetadata {
   readonly subscriptionCredits?: ModelProviderResponse["subscriptionCredits"];
   readonly subscriptionResetCredits?: number | null;
   readonly subscriptionResetCreditsNextExpiresAt?: Date | null;
+  readonly resetCreditExpiry?: CodexResetCreditExpiryRead;
 }
 
 function snapshotFields(
@@ -98,6 +96,8 @@ function snapshotFields(
     subscriptionResetCredits: metadata.subscriptionResetCredits ?? null,
     subscriptionResetCreditsNextExpiresAt:
       metadata.subscriptionResetCreditsNextExpiresAt?.toISOString() ?? null,
+    resetCreditExpiryTrustedUntilMs: metadata.resetCreditExpiry?.trustedUntilMs,
+    resetCreditExpiryRetryAfterMs: metadata.resetCreditExpiry?.retryAfterMs,
   };
 }
 
@@ -212,10 +212,6 @@ const readProviderUsage$ = command(
     }
 
     if (account.type === "codex-oauth-token") {
-      const readResetCreditExpiry = prepareCodexResetCreditExpiryRead(
-        { orgId: account.orgId, userId: account.userId },
-        account,
-      );
       const bundle = await set(
         resolveCurrentPersonalSubscriptionBundleForApi$,
         credentialRequest(args, "CHATGPT_ACCESS_TOKEN"),
@@ -235,7 +231,7 @@ const readProviderUsage$ = command(
           accessToken,
           accountId,
           idToken,
-          readResetCreditExpiry,
+          usageCache: account.subscriptionUsageCache,
         },
         signal,
       );
@@ -714,10 +710,6 @@ export const consumePersonalCodexRateLimitResetCredit$ = command(
     // A read can start during consumption. Even if the response is lost,
     // the provider may have reset the quota. Revoke that read and its expiry.
     const invalidateUsage = async () => {
-      invalidateCodexResetCreditExpiry(
-        { orgId: args.orgId, userId: args.userId },
-        { binding: args.modelProviderAccountId ?? null },
-      );
       await set(writeDb$)
         .update(modelProviderAccounts)
         .set({

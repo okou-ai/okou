@@ -2139,7 +2139,10 @@ export const builtinConnectorSearch$ = command(
     },
   ): Promise<BuiltinConnectorSearchResponse> => {
     const featureStates = getAllFeatureStates(args.features);
-    const catalog = await set(loadAcceptedSearchConnectorCatalogSnapshot$);
+    const catalog = await set(
+      loadAcceptedSearchConnectorCatalogSnapshot$,
+      args.keyword,
+    );
     return connectorCatalogSearchFromSnapshot({
       keyword: args.keyword,
       custom: args.custom,

@@ -108,7 +108,8 @@ async function registerAndroidDevice(
 
 function setupGoogleFcmMocks() {
   const project = "android-fcm-test";
-  const fcmAccount = `fcm-dev@${project}.iam.gserviceaccount.com`;
+  // The stored access token is keyed by service account.
+  const fcmAccount = `fcm-${randomUUID().slice(0, 8)}@${project}.iam.gserviceaccount.com`;
   mockOptionalEnv("GCP_LLM_PROJECT_ID", project);
   mockOptionalEnv("GCP_MTLS_WORKLOAD_IDENTITY_PROVIDER", GOOGLE_FCM_PROVIDER);
   mockOptionalEnv("GCP_FCM_SERVICE_ACCOUNT_EMAIL", fcmAccount);

@@ -1556,7 +1556,6 @@ function needsDefaultAwsProfileLookup() {
 }
 
 // Each environment fixes the storage bucket, credential identity and cache policy.
-// Keep only the current UTC signing window, with no request or client attached.
 const contentBundleSigning = envSingleton(() => {
   const bucket = env("R2_USER_STORAGES_BUCKET_NAME");
   const privateBucket = bucket === env("R2_PRIVATE_ARTIFACTS_BUCKET_NAME");
@@ -1727,34 +1726,6 @@ async function writeObject(
   );
   return result.ETag;
 }
-
-/** Write plain request data using the adapter's existing bucket clients. */
-export const putS3Object$ = command(
-  async (
-    { get },
-    args: PutS3ObjectArgs,
-    signal?: AbortSignal,
-  ): Promise<void> => {
-    const registryBucket = publicArtifactWriteRegistrationBucket(
-      args.bucket,
-      args,
-    );
-    if (registryBucket !== null) {
-      await registerLegacyArtifactWrite(
-        get(hostedSitesS3Client$),
-        registryBucket,
-        args,
-        signal,
-      );
-    }
-    const client$ = s3ClientForBucket(args.bucket);
-    await writeObject(
-      writableBucket(client$, args) ?? get(client$),
-      args,
-      signal,
-    );
-  },
-);
 
 function isAbortSignal(value: unknown): value is AbortSignal {
   return (

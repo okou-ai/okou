@@ -57,7 +57,7 @@ import {
   type ConnectorRuntimeSnapshot,
   type ConnectorRuntimeMethod,
 } from "./connector-catalog-runtime.service";
-import { loadAcceptedConnectorCatalogSnapshot$ } from "./connector-catalog-external-reader.service";
+import { loadConnectorCatalogDiagnosticSnapshot$ } from "./connector-catalog-external-reader.service";
 import {
   resolveConnectorRuntimeDiagnosticTargets$,
   type ConnectorRuntimeDiagnosticResult,
@@ -1590,6 +1590,20 @@ async function resolveUrlMode(
   };
 }
 
+/** Selectors that must resolve even when their authority does not match. */
+function requestedConnectorSlugs(
+  request: Extract<ConnectorCheckRequestBody, { readonly mode: "url" }>,
+): readonly ConnectorSlug[] {
+  const target = requestedUrlTarget(request);
+  const slug =
+    target?.kind === "builtin"
+      ? target.connectorSlug
+      : targetAwareUrlRequest(request)
+        ? undefined
+        : request.connectorSlug;
+  return slug === undefined ? [] : [slug];
+}
+
 function parseCheckRequest(
   request: ConnectorCheckRequestBody,
 ): ReturnType<typeof parseConnectorDiagnosticRequest> | null {
@@ -1787,7 +1801,16 @@ export const resolveConnectorCheck$ = command(
       );
     } else {
       const snapshot = materializeConnectorRuntimeSnapshot(
-        await set(loadAcceptedConnectorCatalogSnapshot$),
+        await set(
+          loadConnectorCatalogDiagnosticSnapshot$,
+          {
+            origin: new URL(parsed.url).origin,
+            connectorSlugs: requestedConnectorSlugs(args.request),
+            orgId: args.orgId,
+            userId: args.userId,
+          },
+          signal,
+        ),
       );
       signal.throwIfAborted();
       const storedScope = storedConnectorReadScope(args, snapshot);

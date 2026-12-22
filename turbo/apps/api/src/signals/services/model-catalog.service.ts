@@ -9,12 +9,9 @@ import {
 } from "@okouai/core/auto-run-model";
 import { modelRoutes } from "@okouai/db/schema/model-route";
 import { runModelCatalog } from "@okouai/db/schema/run-model-catalog";
-import { command, computed, type Computed } from "ccstate";
+import { command, computed } from "ccstate";
 import { asc, sql } from "drizzle-orm";
-import { singleton } from "../../lib/singleton";
-import { now } from "../../lib/time";
 import { db$, type ReadonlyDb } from "../external/db";
-import { onRejection } from "../utils";
 
 /** `usage_pricing.kind` of model token usage (the addon's `MODEL_USAGE_KIND`). */
 const MODEL_USAGE_PRICING_KIND = "model";
@@ -452,17 +449,9 @@ const HISTORICAL_USAGE_MODEL_PREFIXES = [
   "deepseek/",
 ] as const;
 
-const usageIdentifierIndexes = singleton(() => {
-  return new WeakMap<ModelCatalog, ReadonlyMap<string, ReadonlySet<string>>>();
-});
-
-function getUsageIdentifierIndex(
+function usageIdentifierIndex(
   catalog: ModelCatalog,
 ): ReadonlyMap<string, ReadonlySet<string>> {
-  const cached = usageIdentifierIndexes().get(catalog);
-  if (cached) {
-    return cached;
-  }
   const byIdentifier = new Map<string, Set<string>>();
   const add = (identifier: string, model: string) => {
     const set = byIdentifier.get(identifier) ?? new Set<string>();
@@ -479,65 +468,54 @@ function getUsageIdentifierIndex(
       add(model.replace(/-(\d+)-(\d+)$/u, "-$1.$2"), model);
     }
   }
-  usageIdentifierIndexes().set(catalog, byIdentifier);
   return byIdentifier;
 }
 
 /**
- * Resolve a recorded usage ledger provider (model ID, retired model ID,
+ * Resolves a recorded usage ledger provider (model ID, retired model ID,
  * upstream route alias, or Auto preset) to its catalog display name.
  * Never resolves a retired model to its replacement; returns undefined when
  * the identifier is unknown or ambiguous.
  */
-export function resolveUsageModelDisplayName(
+export function usageModelDisplayNameResolver(
   catalog: ModelCatalog,
-  rawProvider: string,
-): string | undefined {
-  const identifier = rawProvider.trim();
-  if (!identifier) {
-    return undefined;
-  }
-  const autoIdentity: boolean =
-    isAutoSelectedModel(identifier) || isAutoRunPreset(identifier);
-  if (autoIdentity) {
-    return catalog.byModel.get(AUTO_SELECTED_MODEL)?.displayName ?? "Okou";
-  }
-  const direct = catalog.byModel.get(identifier);
-  if (direct) {
-    return direct.displayName;
-  }
-  const index = getUsageIdentifierIndex(catalog);
-  const prefix = HISTORICAL_USAGE_MODEL_PREFIXES.find((value) => {
-    return identifier.startsWith(value);
-  });
-  const historical = prefix ? identifier.slice(prefix.length) : identifier;
-  const candidates = new Set([
-    ...(index.get(identifier) ?? []),
-    ...(index.get(historical) ?? []),
-  ]);
-  if (candidates.size !== 1) {
-    return undefined;
-  }
-  const [model] = candidates;
-  return model !== undefined
-    ? catalog.byModel.get(model)?.displayName
-    : undefined;
+): (rawProvider: string) => string | undefined {
+  const index = usageIdentifierIndex(catalog);
+  return (rawProvider) => {
+    const identifier = rawProvider.trim();
+    if (!identifier) {
+      return undefined;
+    }
+    const autoIdentity: boolean =
+      isAutoSelectedModel(identifier) || isAutoRunPreset(identifier);
+    if (autoIdentity) {
+      return catalog.byModel.get(AUTO_SELECTED_MODEL)?.displayName ?? "Okou";
+    }
+    const direct = catalog.byModel.get(identifier);
+    if (direct) {
+      return direct.displayName;
+    }
+    const prefix = HISTORICAL_USAGE_MODEL_PREFIXES.find((value) => {
+      return identifier.startsWith(value);
+    });
+    const historical = prefix ? identifier.slice(prefix.length) : identifier;
+    const candidates = new Set([
+      ...(index.get(identifier) ?? []),
+      ...(index.get(historical) ?? []),
+    ]);
+    if (candidates.size !== 1) {
+      return undefined;
+    }
+    const [model] = candidates;
+    return model !== undefined
+      ? catalog.byModel.get(model)?.displayName
+      : undefined;
+  };
 }
-
-const MODEL_CATALOG_CACHE_TTL_MS = 60_000;
 
 export type OrderedModelCatalog = ModelCatalog<
   CatalogModel & { readonly sortOrder: number }
 >;
-
-interface CachedModelCatalogEntry {
-  readonly promise: Promise<OrderedModelCatalog>;
-  readonly expiresAt: number;
-}
-
-const catalogCacheByDb = singleton(() => {
-  return new WeakMap<ReadonlyDb, CachedModelCatalogEntry>();
-});
 
 export const catalogModelProjection = Object.freeze({
   model: runModelCatalog.model,
@@ -596,41 +574,17 @@ async function queryOrderedModelCatalog(
   return validateModelCatalog(models, routes);
 }
 
-/**
- * Global model catalog with a 60s in-process TTL cache keyed by DB instance.
- * Concurrent callers share the in-flight read; failed reads are evicted immediately.
- */
-function readCachedModelCatalog(db: ReadonlyDb): Promise<OrderedModelCatalog> {
-  const cache = catalogCacheByDb();
-  const currentTime = now();
-  const cached = cache.get(db);
-  if (cached && cached.expiresAt > currentTime) {
-    return cached.promise;
-  }
-  const entry: CachedModelCatalogEntry = {
-    promise: onRejection(queryOrderedModelCatalog(db), () => {
-      if (cache.get(db) === entry) {
-        cache.delete(db);
-      }
-    }),
-    expiresAt: currentTime + MODEL_CATALOG_CACHE_TTL_MS,
-  };
-  cache.set(db, entry);
-  return entry.promise;
-}
+/** The global model catalog, read at most once per request. */
+export const modelCatalog$ = computed(
+  async (get): Promise<OrderedModelCatalog> => {
+    return await queryOrderedModelCatalog(get(db$));
+  },
+);
 
-export function createModelCatalog(): Computed<Promise<OrderedModelCatalog>> {
-  return computed((get): Promise<OrderedModelCatalog> => {
-    return readCachedModelCatalog(get(db$));
-  });
-}
-
-export const modelCatalog$ = createModelCatalog();
-
-/** Cached catalog reads for long-lived worker stores; capture and pass the returned snapshot. */
+/** Capture and pass the returned snapshot. */
 export const loadModelCatalog$ = command(
   async ({ get }, signal?: AbortSignal): Promise<OrderedModelCatalog> => {
-    const catalog = await readCachedModelCatalog(get(db$));
+    const catalog = await get(modelCatalog$);
     signal?.throwIfAborted();
     return catalog;
   },

@@ -5146,6 +5146,13 @@
       "when": 1797852127399,
       "tag": "1813_retire_built_in_skills",
       "breakpoints": true
+    },
+    {
+      "idx": 1814,
+      "version": "7",
+      "when": 1797908555924,
+      "tag": "1814_lively_james_howlett",
+      "breakpoints": true
     }
   ]
 }

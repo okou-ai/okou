@@ -27,4 +27,8 @@ export interface ModelProviderSubscriptionUsageCache {
   readonly subscriptionCredits?: ModelProviderResponse["subscriptionCredits"];
   readonly subscriptionResetCredits?: number | null;
   readonly subscriptionResetCreditsNextExpiresAt?: string | null;
+  // How long the expiry above may be reused, and the deadline before which the
+  // provider must not be asked for it again (epoch ms).
+  readonly resetCreditExpiryTrustedUntilMs?: number;
+  readonly resetCreditExpiryRetryAfterMs?: number;
 }

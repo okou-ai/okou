@@ -35,7 +35,7 @@ export async function resolveDiagnosticConnectorSelector(
     const detail = await getConnectorCatalogDetail(slug);
     if (detail) return detail.slug;
   }
-  const catalog = await listConnectorCatalog();
+  const catalog = await listConnectorCatalog({ selector: value });
   const identities: ConnectorSelectorIdentity[] = catalog.connectors.map(
     (connector) => {
       return { kind: "builtin", slug: connector.slug, label: connector.label };

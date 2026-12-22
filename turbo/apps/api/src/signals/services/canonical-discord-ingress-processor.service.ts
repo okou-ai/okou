@@ -88,7 +88,7 @@ import {
   type PreparedDiscordIngress,
 } from "./discord-route-admission.service";
 import { authorizeDiscordSnapshot } from "./discord-provider-access";
-import { scheduleDiscordAdmissionTyping } from "./discord-run-typing.service";
+import { scheduleDiscordAdmissionTyping$ } from "./discord-run-typing.service";
 import { requireNonNullFields } from "./channel-chat-delivery.service";
 import {
   sendDiscordChatReply$,
@@ -829,7 +829,7 @@ const persistClaimedIngress$ = command(
     };
     const destinationChannelId = route.destinationChannelId ?? route.sessionKey;
     // Write access is established before history or attachment work begins.
-    scheduleDiscordAdmissionTyping({
+    set(scheduleDiscordAdmissionTyping$, {
       botToken: source.botToken,
       channelId: route.destinationChannelId ?? message.channel_id,
       ingressId: ingress.id,

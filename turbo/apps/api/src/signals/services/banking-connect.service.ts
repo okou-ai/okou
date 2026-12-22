@@ -38,7 +38,7 @@ import { db$, writeDb$ } from "../external/db";
 import { publishMemberSignal } from "../external/realtime";
 import { safeJsonParse } from "../utils";
 import {
-  fetchFinicityJson,
+  fetchFinicityJson$,
   isBankingErrorResponse,
   type BankingErrorResponse,
 } from "./banking.service";
@@ -134,35 +134,39 @@ function deterministicCustomerUsername(owner: BankingOwner): string {
   return `zero-${digest}`;
 }
 
-async function createTestingCustomer(
-  owner: BankingOwner,
-  signal: AbortSignal,
-): Promise<string | UserErrorResponse> {
-  const result = await fetchFinicityJson(
-    "/aggregation/v2/customers/testing",
-    signal,
-    {
-      method: "POST",
-      body: {
-        username: deterministicCustomerUsername(owner),
-        firstName: "Okou",
-        lastName: "Banking",
+const createTestingCustomer$ = command(
+  async (
+    { set },
+    owner: BankingOwner,
+    signal: AbortSignal,
+  ): Promise<string | UserErrorResponse> => {
+    const result = await set(
+      fetchFinicityJson$,
+      {
+        path: "/aggregation/v2/customers/testing",
+        method: "POST",
+        body: {
+          username: deterministicCustomerUsername(owner),
+          firstName: "Okou",
+          lastName: "Banking",
+        },
       },
-    },
-  );
-  if (isBankingErrorResponse(result)) {
-    return result;
-  }
-  const customerId = finicityCustomerId(result);
-  return (
-    customerId ??
-    userError(
-      502,
-      "FINICITY_INVALID_RESPONSE",
-      "Mastercard customer creation returned an invalid response",
-    )
-  );
-}
+      signal,
+    );
+    if (isBankingErrorResponse(result)) {
+      return result;
+    }
+    const customerId = finicityCustomerId(result);
+    return (
+      customerId ??
+      userError(
+        502,
+        "FINICITY_INVALID_RESPONSE",
+        "Mastercard customer creation returned an invalid response",
+      )
+    );
+  },
+);
 
 const ensureConnection$ = command(
   async (
@@ -181,7 +185,7 @@ const ensureConnection$ = command(
       return existing;
     }
 
-    const customerId = await createTestingCustomer(owner, signal);
+    const customerId = await set(createTestingCustomer$, owner, signal);
     signal.throwIfAborted();
     if (typeof customerId !== "string") {
       return customerId;
@@ -409,12 +413,17 @@ export const startBankingConnectSession$ = command(
         signal,
       );
     }
-    const providerResult = await fetchFinicityJson(
-      session.mode === "fix"
-        ? "/connect/v2/generate/fix"
-        : "/connect/v2/generate",
+    const providerResult = await set(
+      fetchFinicityJson$,
+      {
+        path:
+          session.mode === "fix"
+            ? "/connect/v2/generate/fix"
+            : "/connect/v2/generate",
+        method: "POST",
+        body: providerBody,
+      },
       signal,
-      { method: "POST", body: providerBody },
     );
     signal.throwIfAborted();
     if (isBankingErrorResponse(providerResult)) {
@@ -592,24 +601,30 @@ function providerAccount(
   };
 }
 
-async function fetchCustomerAccounts(
-  connection: BankingConnectionRow,
-  signal: AbortSignal,
-): Promise<readonly ProviderAccount[] | BankingErrorResponse> {
-  const result = await fetchFinicityJson(
-    `/aggregation/v1/customers/${encodeURIComponent(
-      connection.providerCustomerId,
-    )}/accounts`,
-    signal,
-  );
-  if (isBankingErrorResponse(result)) {
-    return result;
-  }
-  return finicityAccounts(result).flatMap((account) => {
-    const parsed = providerAccount(account);
-    return parsed ? [parsed] : [];
-  });
-}
+const fetchCustomerAccounts$ = command(
+  async (
+    { set },
+    connection: BankingConnectionRow,
+    signal: AbortSignal,
+  ): Promise<readonly ProviderAccount[] | BankingErrorResponse> => {
+    const result = await set(
+      fetchFinicityJson$,
+      {
+        path: `/aggregation/v1/customers/${encodeURIComponent(
+          connection.providerCustomerId,
+        )}/accounts`,
+      },
+      signal,
+    );
+    if (isBankingErrorResponse(result)) {
+      return result;
+    }
+    return finicityAccounts(result).flatMap((account) => {
+      const parsed = providerAccount(account);
+      return parsed ? [parsed] : [];
+    });
+  },
+);
 
 const syncCustomerAccounts = command(
   async (
@@ -946,7 +961,8 @@ export const handleFinicityWebhook$ = command(
 
     let providerAccounts: readonly ProviderAccount[] = [];
     if (eventType === "added" || eventType === "done") {
-      const providerResult = await fetchCustomerAccounts(
+      const providerResult = await set(
+        fetchCustomerAccounts$,
         row.connection,
         signal,
       );

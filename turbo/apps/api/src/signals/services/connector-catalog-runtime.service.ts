@@ -41,7 +41,6 @@ import {
 } from "./connector-catalog-external-reader.service";
 import type { ConnectorFeatureStates } from "./connector-catalog-feature-states";
 import type {
-  ConnectorCatalogLookup,
   ConnectorCatalogView,
   ExternalCatalogIdentity,
 } from "./connector-catalog-view";
@@ -51,6 +50,7 @@ import type {
 } from "./connector-catalog-columns";
 import {
   createAcceptedConnectorServerFirewallCatalogFromConnectors,
+  type ConnectorServerFirewallPermissionIndexes,
   selectConnectorServerFirewalls,
   type ConnectorServerFirewallCatalog,
   type ConnectorServerFirewallMetadataCatalog,
@@ -670,109 +670,6 @@ export function materializeConnectorRuntimeAuthLookup(args: {
   };
 }
 
-function runtimeCatalogKey(identity: ExternalCatalogIdentity): string {
-  return [
-    identity.sourceId,
-    identity.schemaVersion,
-    identity.catalogDigest,
-    identity.capabilityDigest,
-  ].join("\0");
-}
-
-interface ConnectorRuntimeState {
-  readonly acceptedSnapshot: ConnectorCatalogView;
-  readonly connectors: Map<ConnectorSlug, ConnectorRuntimeCatalogConnector>;
-  readonly serverFirewalls: ConnectorServerFirewallCatalog;
-  snapshot: ConnectorRuntimeSnapshot | undefined;
-}
-
-interface RuntimeCatalogCache {
-  key: string | undefined;
-  state: ConnectorRuntimeState | undefined;
-}
-
-const runtimeCatalogCache = singleton((): RuntimeCatalogCache => {
-  return { key: undefined, state: undefined };
-});
-
-function materializeConnectorRuntimeEntry(
-  acceptedSnapshot: ConnectorCatalogLookup,
-  connectors: Map<ConnectorSlug, ConnectorRuntimeCatalogConnector>,
-  connectorSlug: ConnectorSlug,
-): ConnectorRuntimeCatalogConnector {
-  const cached = connectors.get(connectorSlug);
-  if (cached !== undefined) {
-    return cached;
-  }
-  const source = acceptedSnapshot.connectorBySlug.get(connectorSlug);
-  if (source === undefined) {
-    throw new Error("Accepted connector runtime source is unavailable");
-  }
-  const connector = runtimeCatalogConnector(
-    source,
-    acceptedSnapshot.filteredMethodKeys,
-  );
-  connectors.set(connectorSlug, connector);
-  return connector;
-}
-
-function connectorRuntimeState(
-  acceptedSnapshot: ConnectorCatalogView,
-): ConnectorRuntimeState {
-  const key = runtimeCatalogKey(acceptedSnapshot.identity);
-  const cache = runtimeCatalogCache();
-  if (cache.key === key && cache.state !== undefined) {
-    return cache.state;
-  }
-  const connectors = new Map<ConnectorSlug, ConnectorRuntimeCatalogConnector>();
-  const createServerFirewalls = (): ConnectorServerFirewallCatalog => {
-    return createAcceptedConnectorServerFirewallCatalogFromConnectors({
-      catalogIdentity: acceptedSnapshot.identity,
-      connectors: acceptedSnapshot.artifact.connectors,
-      runtimeMethodsForSlug: (connectorSlug) => {
-        return [
-          ...materializeConnectorRuntimeEntry(
-            acceptedSnapshot,
-            connectors,
-            connectorSlug,
-          ).methods.values(),
-        ].map((method) => {
-          return method.method;
-        });
-      },
-    });
-  };
-  const state: ConnectorRuntimeState = {
-    acceptedSnapshot,
-    connectors,
-    serverFirewalls: createServerFirewalls(),
-    snapshot: undefined,
-  };
-  cache.key = key;
-  cache.state = state;
-  return state;
-}
-
-function selectedRuntimeConnectors(
-  state: ConnectorRuntimeState,
-  connectorSlugs: readonly ConnectorSlug[],
-): ReadonlyMap<ConnectorSlug, ConnectorRuntimeCatalogConnector> {
-  return new Map(
-    connectorSlugs.map(
-      (connectorSlug): [ConnectorSlug, ConnectorRuntimeCatalogConnector] => {
-        return [
-          connectorSlug,
-          materializeConnectorRuntimeEntry(
-            state.acceptedSnapshot,
-            state.connectors,
-            connectorSlug,
-          ),
-        ];
-      },
-    ),
-  );
-}
-
 function compareStrings(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
@@ -795,36 +692,18 @@ function selectedArtifacts<
   });
 }
 
-type RuntimeConnectorLookupSource<
-  Connector extends ConnectorCatalogExecutionConnector,
-  Detail extends ConnectorRuntimeCatalogDetail,
-> =
-  | {
-      readonly filteredMethodKeys: ReadonlySet<string>;
-      readonly catalogDetailForConnector: (connector: Connector) => Detail;
-      readonly prematerializedRuntimeConnectors?: undefined;
-    }
-  | {
-      readonly prematerializedRuntimeConnectors: ReadonlyMap<
-        ConnectorSlug,
-        ConnectorRuntimeConnector<Detail>
-      >;
-      readonly filteredMethodKeys?: undefined;
-      readonly catalogDetailForConnector?: undefined;
-    };
-
 /** Plain captured entries only; metadata dependencies never grant execution. */
 export function materializeConnectorRuntimeLookup<
   Connector extends ConnectorCatalogExecutionConnector,
   Detail extends ConnectorRuntimeCatalogDetail = ConnectorRuntimeCatalogDetail,
->(
-  args: {
-    readonly catalogIdentity: ExternalCatalogIdentity;
-    readonly connectors: readonly Connector[];
-    readonly runtimeConnectorSlugs: readonly ConnectorSlug[];
-    readonly metadataConnectorSlugs: readonly ConnectorSlug[];
-  } & RuntimeConnectorLookupSource<Connector, Detail>,
-): ConnectorRuntimeLookup<Detail> {
+>(args: {
+  readonly catalogIdentity: ExternalCatalogIdentity;
+  readonly connectors: readonly Connector[];
+  readonly runtimeConnectorSlugs: readonly ConnectorSlug[];
+  readonly metadataConnectorSlugs: readonly ConnectorSlug[];
+  readonly filteredMethodKeys: ReadonlySet<string>;
+  readonly catalogDetailForConnector: (connector: Connector) => Detail;
+}): ConnectorRuntimeLookup<Detail> {
   const builtinConnectorBySlug = new Map(
     args.connectors.map((connector) => {
       return [connector.slug, connector] as const;
@@ -836,17 +715,6 @@ export function materializeConnectorRuntimeLookup<
   });
   const runtimeConnectors = new Map(
     runtimeArtifacts.map((connector) => {
-      if (args.prematerializedRuntimeConnectors !== undefined) {
-        const prematerialized = args.prematerializedRuntimeConnectors.get(
-          connector.slug,
-        );
-        if (prematerialized === undefined) {
-          throw new Error(
-            `Missing prematerialized runtime connector: ${connector.slug}`,
-          );
-        }
-        return [connector.slug, prematerialized] as const;
-      }
       return [
         connector.slug,
         runtimeConnector(
@@ -857,11 +725,12 @@ export function materializeConnectorRuntimeLookup<
       ] as const;
     }),
   );
+  // Both catalogs project the same captured entries.
+  const permissionIndexes: ConnectorServerFirewallPermissionIndexes = new Map();
   const runtimeCatalog =
     createAcceptedConnectorServerFirewallCatalogFromConnectors({
-      catalogIdentity: args.catalogIdentity,
+      permissionIndexes,
       connectors: runtimeArtifacts,
-      shareExecutionMetadata: true,
       runtimeMethodsForSlug: (connectorSlug) => {
         return [
           ...(runtimeConnectors.get(connectorSlug)?.methods.values() ?? []),
@@ -879,7 +748,7 @@ export function materializeConnectorRuntimeLookup<
   });
   const metadataCatalog =
     createAcceptedConnectorServerFirewallCatalogFromConnectors({
-      catalogIdentity: args.catalogIdentity,
+      permissionIndexes,
       connectors: metadataArtifacts,
       runtimeMethodsForSlug: (connectorSlug) => {
         return [
@@ -902,24 +771,33 @@ export function materializeConnectorRuntimeLookup<
 export function materializeConnectorRuntimeSnapshot(
   acceptedSnapshot: ConnectorCatalogView,
 ): ConnectorRuntimeSnapshot {
-  const state = connectorRuntimeState(acceptedSnapshot);
-  if (state.snapshot !== undefined) {
-    return state.snapshot;
-  }
-  const connectorSlugs = acceptedSnapshot.artifact.connectors.map(
-    (connector) => {
-      return connector.slug;
-    },
+  const { artifact, filteredMethodKeys, identity } = acceptedSnapshot;
+  const connectors = new Map(
+    artifact.connectors.map((connector) => {
+      return [
+        connector.slug,
+        runtimeCatalogConnector(connector, filteredMethodKeys),
+      ] as const;
+    }),
   );
-  const snapshot: ConnectorRuntimeSnapshot = {
+  const serverFirewalls =
+    createAcceptedConnectorServerFirewallCatalogFromConnectors({
+      connectors: artifact.connectors,
+      runtimeMethodsForSlug: (connectorSlug) => {
+        return [...(connectors.get(connectorSlug)?.methods.values() ?? [])].map(
+          (method) => {
+            return method.method;
+          },
+        );
+      },
+    });
+  return {
     acceptedSnapshot,
-    catalogIdentity: acceptedSnapshot.identity,
-    connectors: selectedRuntimeConnectors(state, connectorSlugs),
-    serverFirewalls: state.serverFirewalls,
-    serverFirewallMetadata: state.serverFirewalls,
+    catalogIdentity: identity,
+    connectors,
+    serverFirewalls,
+    serverFirewallMetadata: serverFirewalls,
   };
-  state.snapshot = snapshot;
-  return snapshot;
 }
 
 export function getConnectorRuntimeConnector<Connector>(

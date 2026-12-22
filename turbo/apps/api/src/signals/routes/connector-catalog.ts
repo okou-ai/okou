@@ -99,45 +99,62 @@ function withPersonalTools<
   };
 }
 
-const memberDisplayCatalog$ = command(async ({ get, set }) => {
-  const snapshot = await set(loadAcceptedDisplayConnectorCatalogSnapshot$);
-  if (
-    !snapshot.artifact.connectors.some(({ permissionSummary }) => {
-      return permissionSummary.hasToolPolicy;
-    })
-  ) {
-    return snapshot;
-  }
-  const { orgId, userId } = get(organizationAuthContext$);
-  const counts = await set(
-    personalToolCounts$,
-    { orgId, userId },
-    snapshot.identity.catalogDigest,
-  );
-  if (!counts.size) {
-    return snapshot;
-  }
-  const connectors = snapshot.artifact.connectors.map((entry) => {
-    return withPersonalTools(entry, counts);
-  });
-  return {
-    ...snapshot,
-    artifact: { connectors },
-    connectorBySlug: new Map(
-      connectors.map((entry) => {
-        return [entry.slug, entry];
-      }),
-    ),
-  };
-});
+const memberDisplayCatalog$ = command(
+  async (
+    { get, set },
+    filter?: Parameters<
+      typeof loadAcceptedDisplayConnectorCatalogSnapshot$.write
+    >[1],
+  ) => {
+    const snapshot = await set(
+      loadAcceptedDisplayConnectorCatalogSnapshot$,
+      filter,
+    );
+    if (
+      !snapshot.artifact.connectors.some(({ permissionSummary }) => {
+        return permissionSummary.hasToolPolicy;
+      })
+    ) {
+      return snapshot;
+    }
+    const { orgId, userId } = get(organizationAuthContext$);
+    const counts = await set(
+      personalToolCounts$,
+      { orgId, userId },
+      snapshot.identity.catalogDigest,
+    );
+    if (!counts.size) {
+      return snapshot;
+    }
+    const connectors = snapshot.artifact.connectors.map((entry) => {
+      return withPersonalTools(entry, counts);
+    });
+    return {
+      ...snapshot,
+      artifact: { connectors },
+      connectorBySlug: new Map(
+        connectors.map((entry) => {
+          return [entry.slug, entry];
+        }),
+      ),
+    };
+  },
+);
 const listConnectorCatalogInner$ = command(
-  async ({ set }, signal: AbortSignal) => {
+  async ({ get, set }, signal: AbortSignal) => {
+    const { connectorSlugs, selector, generation } = get(
+      queryOf(connectorCatalogContract.list),
+    );
     const context = await set(connectorCatalogRequestContext$);
     signal.throwIfAborted();
 
     const catalog = await settleConnectorCatalogRead(
       (async () => {
-        const snapshot = await set(memberDisplayCatalog$);
+        const snapshot = await set(memberDisplayCatalog$, {
+          connectorSlugs: connectorSlugs?.split(","),
+          selector,
+          generation,
+        });
         return connectorCatalogListFromSnapshot({
           featureStates: context.featureStates,
           catalog: snapshot,

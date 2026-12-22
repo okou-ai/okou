@@ -20,9 +20,7 @@ import {
   nullableDriverValueDecoder,
   pgBooleanDecoder,
 } from "../../lib/db-structured-result";
-import { singleton } from "../../lib/singleton";
 import { writeDb$ } from "../external/db";
-import { awaitWithSignal } from "../utils";
 import { ownedThread } from "./chat-event-row-read.service";
 import { chatEventTypeIn } from "./chat-event-type.service";
 import { visibleChatEventPredicate } from "./chat-event-visibility.service";
@@ -44,16 +42,6 @@ type FollowupResult =
       readonly kind: "followup";
       readonly response: ChatThreadFollowupResponse;
     };
-
-interface InFlightFollowup {
-  readonly promise: Promise<FollowupResult>;
-  readonly controller: AbortController;
-  waiters: number;
-}
-
-const inFlightFollowups = singleton(() => {
-  return new Map<string, InFlightFollowup>();
-});
 
 const completedTerminal = alias(chatEvents, "followup_completed_terminal");
 
@@ -96,38 +84,6 @@ const storedFollowupSelection = Object.freeze({
   kind: chatThreadFollowups.kind,
   generationType: chatThreadFollowups.generationType,
 });
-
-async function runSingleFlightFollowup(
-  key: string,
-  signal: AbortSignal,
-  execute: (sharedSignal: AbortSignal) => Promise<FollowupResult>,
-): Promise<FollowupResult> {
-  signal.throwIfAborted();
-  const active = inFlightFollowups();
-  let entry = active.get(key);
-  if (!entry) {
-    const controller = new AbortController();
-    const created: InFlightFollowup = {
-      controller,
-      waiters: 0,
-      promise: execute(controller.signal).finally(() => {
-        if (active.get(key) === created) {
-          active.delete(key);
-        }
-      }),
-    };
-    active.set(key, created);
-    entry = created;
-  }
-
-  entry.waiters += 1;
-  return await awaitWithSignal(entry.promise, signal).finally(() => {
-    entry.waiters -= 1;
-    if (entry.waiters === 0 && signal.aborted) {
-      entry.controller.abort(signal.reason);
-    }
-  });
-}
 
 /**
  * The key's turn: its `run.completed` position when the key is the thread's
@@ -361,7 +317,8 @@ const generateAndPersistFollowup$ = command(
  * Suggests one follow-up for the thread's latest completed user input. The
  * first request for a key generates it from the conversation through that
  * turn; later requests for the same key return the stored suggestion (or cached
- * intentional omission). Concurrent in-process requests share one flight.
+ * intentional omission). Overlapping first
+ * requests may each generate; the first stored suggestion wins.
  */
 export const requestChatThreadFollowup$ = command(
   async (
@@ -389,9 +346,6 @@ export const requestChatThreadFollowup$ = command(
       return stored;
     }
 
-    const flightKey = `${request.threadId}:${request.userEventId}`;
-    return await runSingleFlightFollowup(flightKey, signal, (sharedSignal) => {
-      return set(generateAndPersistFollowup$, { request, turn }, sharedSignal);
-    });
+    return await set(generateAndPersistFollowup$, { request, turn }, signal);
   },
 );

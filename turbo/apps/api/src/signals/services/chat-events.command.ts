@@ -137,10 +137,6 @@ import {
   preloadAgentRunContext$,
 } from "./agent-run-context.signals";
 import {
-  currentRunCatalogBootstrapCapture,
-  type RunCatalogBootstrapCapture,
-} from "./connector-catalog-entries.service";
-import {
   resolveRunSelectionModel,
   type ModelSelectionBootstrap,
   resolveDefaultModelFirstPin$,
@@ -1992,10 +1988,8 @@ function publishedNormalSendLease(args: {
   readonly enqueuedPreparation: ReturnType<
     typeof normalSendPreparedPublication
   >["enqueuedPreparation"];
-  readonly catalogBootstrap: RunCatalogBootstrapCapture | undefined;
 }): PublishedChatThreadLease | undefined {
-  const { row, claimId, requestInput, enqueuedPreparation, catalogBootstrap } =
-    args;
+  const { row, claimId, requestInput, enqueuedPreparation } = args;
   if (row.claimId !== claimId) {
     return undefined;
   }
@@ -2010,12 +2004,11 @@ function publishedNormalSendLease(args: {
         })
       : undefined;
   const environment =
-    preparation && catalogBootstrap && row.environment !== null
+    preparation && row.environment !== null
       ? materializeBootstrapEnvironmentSnapshot({
           orgId: args.orgId,
           userId: args.userId,
           row: row.environment,
-          catalogBootstrap,
           query: undefined,
           acquisitions: [],
           returnedRowCount: 1,
@@ -2070,9 +2063,7 @@ const appendNormalSendInput$ = command(
     args.enqueueTiming?.setPublicationAdmitPrefetchStart(
       foldEnvironment ? "folded" : "bootstrap",
     );
-    const catalogBootstrap: RunCatalogBootstrapCapture | undefined =
-      foldEnvironment ? currentRunCatalogBootstrapCapture() : undefined;
-    const enqueuedEnvironment = catalogBootstrap
+    const enqueuedEnvironment = foldEnvironment
       ? agentEnvironmentScalarSubquerySql({
           member: {
             userId: args.userId,
@@ -2081,7 +2072,6 @@ const appendNormalSendInput$ = command(
           },
           newThread: false,
           includeExecutionPackages: true,
-          catalogBootstrap,
           at: nowDate(),
         })
       : undefined;
@@ -2121,7 +2111,6 @@ const appendNormalSendInput$ = command(
       orgId: args.orgId,
       requestInput,
       enqueuedPreparation: prepared.enqueuedPreparation,
-      catalogBootstrap,
     });
     return {
       createdAt: row.createdAt,

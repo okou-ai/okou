@@ -18,10 +18,6 @@ import {
   isCodexUsageRequestError,
 } from "./codex-usage.service";
 import {
-  invalidateCodexResetCreditExpiry,
-  prepareCodexResetCreditExpiryRead,
-} from "./codex-reset-credit-expiry.service";
-import {
   usageAuthRetryAfterMs,
   usageRateLimitRetryAfterMs,
 } from "./subscription-usage-backoff";
@@ -48,22 +44,13 @@ export const importCodexAuthJson$ = command(
     const pasteResult = await settle(
       (async () => {
         const parsed = parseCodexAuthJson(args.rawAuthJson);
-        const invalidateExpiry = () => {
-          invalidateCodexResetCreditExpiry(logContext, {
-            accountId: parsed.accountId,
-          });
-        };
-        invalidateExpiry();
         const usageResult = await settle(
           fetchCodexUsageMetadata(
             {
               accessToken: parsed.accessToken,
               accountId: parsed.accountId,
               idToken: parsed.idToken,
-              readResetCreditExpiry: prepareCodexResetCreditExpiryRead(
-                logContext,
-                "connect",
-              ),
+              usageCache: null,
             },
             signal,
           ),
@@ -129,7 +116,7 @@ export const importCodexAuthJson$ = command(
             },
           },
           signal,
-        ).finally(invalidateExpiry);
+        );
         signal.throwIfAborted();
         if ("status" in upserted && !args.authSession) {
           throw new Error(upserted.body.error.message);

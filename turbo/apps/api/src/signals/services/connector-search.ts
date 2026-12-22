@@ -89,11 +89,25 @@ function tokens(text: string) {
     });
 }
 
-/** Apply the CLI's ranking tiers only to public metadata and visible auth methods. */
-export function connectorScorer(query: string) {
+function queryTerms(query: string) {
   const keyword = query.toLowerCase();
   const identifier = /^[a-z0-9_]+$/u.test(keyword) && keyword.includes("_");
-  const terms = new Set(identifier ? [] : tokens(query));
+  return {
+    keyword,
+    identifier,
+    terms: new Set(identifier ? [] : tokens(query)),
+  };
+}
+
+/** A connector scores only when its text contains at least one of these. */
+export function connectorSearchTerms(query: string): readonly string[] {
+  const { keyword, terms } = queryTerms(query);
+  return [...new Set([keyword, ...terms])];
+}
+
+/** Apply the CLI's ranking tiers only to public metadata and visible auth methods. */
+export function connectorScorer(query: string) {
+  const { keyword, identifier, terms } = queryTerms(query);
   const singleTerm = terms.size === 1 ? [...terms][0] : undefined;
 
   return (connector: SearchableConnector): number => {

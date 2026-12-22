@@ -58,10 +58,7 @@ import {
   bootstrapConnectorCatalogIdentityCte,
   bootstrapMemberCatalogSlugsCte,
   createRunConnectorCatalogCapture,
-  currentRunCatalogBootstrapCapture,
-  type RunCatalogBootstrapCapture,
 } from "./connector-catalog-entries.service";
-import { warmRunCatalogSnapshot$ } from "./connector-catalog-run-snapshot.service";
 import { buildAgentRunVariables } from "./agent-run-variables";
 import {
   AVAILABLE_PAID_TOOL_IDS,
@@ -539,32 +536,14 @@ function createIdentityContext(
  * Cached failures remain authoritative.
  */
 export const preloadAgentRunContext$ = command(
-  (
-    { get, set },
-    signals: AgentRunContextSignals,
-    signal: AbortSignal,
-  ): void => {
+  ({ get }, signals: AgentRunContextSignals, signal: AbortSignal): void => {
     signal.throwIfAborted();
     // Start the execution snapshot before launch-only prefetches.
     // Normal sends have already captured the organization/member and Chat row.
     // All nodes start in this turn; the starter awaits none of them.
     waitUntil(settle(get(signals.modelFacts$)));
-    const catalogRead = get(signals.catalog$);
-    waitUntil(
-      settle(
-        (async () => {
-          const catalog = await catalogRead;
-          if (catalog !== null) {
-            const { schemaVersion, catalogDigest } = catalog.catalogIdentity;
-            await set(warmRunCatalogSnapshot$, {
-              schemaVersion,
-              hash: catalogDigest,
-            });
-          }
-        })(),
-      ),
-    );
     const nodes: readonly Computed<Promise<unknown>>[] = [
+      signals.catalog$,
       signals.connectors$,
       signals.orgRows$,
       signals.orgMetadata$,
@@ -798,11 +777,9 @@ export function agentEnvironmentScalarSubquerySql(args: {
   readonly member: ChatRunContextIdentity;
   readonly newThread: boolean;
   readonly includeExecutionPackages: boolean;
-  readonly catalogBootstrap: RunCatalogBootstrapCapture;
   readonly at: Date;
 }): SQL {
-  const { member, newThread, includeExecutionPackages, catalogBootstrap, at } =
-    args;
+  const { member, newThread, includeExecutionPackages, at } = args;
   const {
     variableRows,
     memberSnapshot,
@@ -838,7 +815,6 @@ export function agentEnvironmentScalarSubquerySql(args: {
         'catalogEntries', ${bootstrapConnectorCatalogEntriesColumn({
           catalogIdentity,
           candidateSlugs: catalogSlugs,
-          capture: catalogBootstrap,
         })}
       )`.mapWith(zodDriverValueDecoder(bootstrapEnvironmentRowSchema)),
     })
@@ -850,7 +826,6 @@ export function materializeBootstrapEnvironmentSnapshot(args: {
   readonly orgId: string;
   readonly userId: string;
   readonly row: BootstrapEnvironmentRow;
-  readonly catalogBootstrap: RunCatalogBootstrapCapture;
   readonly query: ConnectorContextDuration | undefined;
   readonly acquisitions: readonly PgPoolAcquisition[];
   readonly returnedRowCount: number;
@@ -893,7 +868,6 @@ export function materializeBootstrapEnvironmentSnapshot(args: {
     threadSources: first.threadSources,
     catalogIdentity: first.catalogIdentity,
     catalogEntries: first.catalogEntries,
-    catalogBootstrap: args.catalogBootstrap,
     observation: bootstrapEnvironmentObservation({
       query: args.query,
       materialize,
@@ -916,7 +890,6 @@ function createAgentEnvironment(
   return computed(async (get) => {
     const { userId, orgId } = member;
     const db = get(db$);
-    const catalogBootstrap = currentRunCatalogBootstrapCapture();
     const {
       variableRows,
       memberSnapshot,
@@ -955,7 +928,6 @@ function createAgentEnvironment(
         catalogEntries: bootstrapConnectorCatalogEntriesColumn({
           catalogIdentity,
           candidateSlugs: catalogSlugs,
-          capture: catalogBootstrap,
         }),
       })
       .from(memberSnapshot);
@@ -976,7 +948,6 @@ function createAgentEnvironment(
       orgId,
       userId,
       row: first,
-      catalogBootstrap,
       query,
       acquisitions: acquisitionCapture.acquisitions,
       returnedRowCount: resultRows.length,
@@ -1141,10 +1112,7 @@ function createConnectorContext(
       runtimeConnectorSlugs: scope.allowedConnectorSlugs,
       metadataConnectorSlugs: catalogMetadataSlugs(selection),
       capturedCatalog: snapshot.catalogIdentity,
-      prefetchedCatalog: {
-        ...snapshot.catalogBootstrap,
-        rows: snapshot.catalogEntries,
-      },
+      rows: snapshot.catalogEntries,
     };
   });
   const catalog$ = createRunConnectorCatalogCapture(requested$);

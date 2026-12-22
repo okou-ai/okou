@@ -64,7 +64,7 @@ export interface DirectRunCachePublication {
     readonly startedAt: string;
     readonly durationMs: number;
     readonly consumerWaitMs: number;
-    readonly localMissCount: number;
+    readonly signedCount: number;
     readonly signingMs: number | undefined;
     readonly urlConsumerWaitMs: number;
   };
@@ -164,7 +164,7 @@ export async function completeDirectRunPreparation(
         startedAt: bundleCacheTiming.timestamp,
         durationMs: bundleCacheTiming.readyAt - bundleCacheTiming.startedAt,
         consumerWaitMs: bundleCacheWaitMs,
-        localMissCount: bundleCacheTiming.localMissCount,
+        signedCount: bundleCacheTiming.signedCount,
         signingMs: publication.signed.signingMs,
         urlConsumerWaitMs: Math.max(0, publication.readyAt - prepared.readyAt),
       },
@@ -231,8 +231,7 @@ export const publishDirectRunCache$ = command(
           ...dimensions,
           span_kind: "nested",
           bundle_cache_consumer_wait_ms: args.bundleCacheRead.consumerWaitMs,
-          bundle_url_local_miss_count: args.bundleCacheRead.localMissCount,
-          bundle_url_signed_count: args.bundleCacheRead.localMissCount,
+          bundle_url_signed_count: args.bundleCacheRead.signedCount,
           bundle_url_signing_ms: args.bundleCacheRead.signingMs,
           bundle_url_consumer_wait_ms: args.bundleCacheRead.urlConsumerWaitMs,
         },
