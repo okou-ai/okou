@@ -2,7 +2,7 @@ import { projectSnapshots } from "@okouai/db/schema/project-snapshot";
 import { command } from "ccstate";
 import { createHash, randomUUID } from "node:crypto";
 import { promisify } from "node:util";
-import { gunzip, gzip } from "node:zlib";
+import { gunzip } from "node:zlib";
 import { chatThreadSnapshotArchiveSchema } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   and,
@@ -13,7 +13,6 @@ import {
   gt,
   gte,
   inArray,
-  isNotNull,
   isNull,
   lt,
   lte,
@@ -40,16 +39,19 @@ import {
   deleteS3Objects,
   downloadS3Buffer,
   listS3ObjectsPage,
-  putImmutableS3Object,
   type S3Object,
 } from "../external/s3";
 import { isAbortError, settleIncludingAbort } from "../utils";
-import { chatThreadSnapshotHeadSelection } from "./chat-thread-event.service";
+import { createChatThreadReplay } from "@okouai/core/chat-thread-event-replay";
 import {
-  chatThreadSnapshotObjectKey,
-  isIncrementalChatThreadSnapshot,
-} from "./chat-thread-snapshot-object";
-import { loadChatThreadSnapshotProjection$ } from "./chat-thread-snapshot-projection.service";
+  chatThreadReplayPage,
+  chatThreadSnapshotHeadSelection,
+} from "./chat-thread-event.service";
+import { isIncrementalChatThreadSnapshot } from "./chat-thread-snapshot-object";
+import {
+  storeChatThreadSnapshot$,
+  type SnapshotPublication,
+} from "./chat-thread-snapshot-publication.service";
 
 interface SnapshotCompactionStats {
   readonly scopes: number;
@@ -73,7 +75,6 @@ const DEFAULT_CHAT_THREAD_SNAPSHOT_BATCH_SIZE = 500;
 const CHAT_THREAD_SNAPSHOT_EVENT_THRESHOLD = 100;
 const DEFAULT_CHAT_THREAD_EVENT_PRUNE_BATCH_SIZE = 500;
 const gunzipAsync = promisify(gunzip);
-const gzipAsync = promisify(gzip);
 
 function chatThreadSnapshotBatchSize(): number {
   const raw = optionalEnv("CHAT_THREAD_SNAPSHOT_COMPACTION_BATCH_SIZE");
@@ -111,24 +112,10 @@ const SNAPSHOT_GC_WORK_BUDGET_MS = 30_000;
 const SNAPSHOT_GC_SHARD_COUNT = 256;
 const SNAPSHOT_GC_SLOT_MS = 60 * 60 * 1000;
 
-interface ScopeKey {
-  readonly userId: string;
-  readonly orgId: string;
-}
-
-interface SnapshotHead {
-  readonly latestEventId: string | null;
-  readonly latestEventSeqId: number | null;
-  readonly objectKey: string | null;
-  readonly contentDigest: string | null;
-  readonly updatedAt: string;
-}
-
-interface SnapshotCandidate extends ScopeKey {
-  readonly previous: SnapshotHead | null;
+interface SnapshotCandidate extends SnapshotPublication {
   readonly eventCount: number;
-  readonly latestEventId: string | null;
-  readonly latestSeqId: number | null;
+  readonly latestEventId: string;
+  readonly latestSeqId: number;
 }
 
 function retentionCutoff() {
@@ -182,7 +169,7 @@ const findSnapshotCandidates$ = command(
         and(eq(heads.userId, streams.userId), eq(heads.orgId, streams.orgId)),
       )
       .crossJoinLateral(pending)
-      .leftJoin(
+      .innerJoin(
         chatThreadEvents,
         and(
           eq(chatThreadEvents.userId, streams.userId),
@@ -192,14 +179,9 @@ const findSnapshotCandidates$ = command(
       )
       .where(
         and(
-          or(gt(streams.lastSeqId, covered), isNull(heads.objectKey)),
+          gt(streams.lastSeqId, covered),
           or(
-            // First build needs a real event. An inline head can have no
-            // retained events left, but still needs conversion to an object.
-            and(
-              isNull(heads.objectKey),
-              or(gt(pending.total, 0), isNotNull(heads.userId)),
-            ),
+            isNull(heads.userId),
             gte(pending.total, CHAT_THREAD_SNAPSHOT_EVENT_THRESHOLD),
             lt(pending.oldest, retentionCutoff()),
           ),
@@ -207,68 +189,7 @@ const findSnapshotCandidates$ = command(
       )
       .orderBy(asc(pending.oldest), asc(streams.userId), asc(streams.orgId))
       .limit(limit);
-    return rows.map((row) => {
-      return {
-        ...row,
-        latestEventId: row.latestEventId ?? row.previous?.latestEventId ?? null,
-        latestSeqId: row.latestSeqId ?? row.previous?.latestEventSeqId ?? null,
-      };
-    });
-  },
-);
-
-/**
- * Publishes one scope's snapshot head with a single-row compare-and-set on the
- * head the candidate was read from. A lost race is left for the next run.
- */
-const publishChatThreadSnapshot$ = command(
-  async (
-    { set },
-    candidate: SnapshotCandidate,
-    objectKey: string,
-    contentDigest: string,
-  ): Promise<boolean> => {
-    const updatedAt = nowDate();
-    const db = set(writeDb$);
-    if (candidate.previous === null) {
-      const inserted = await db
-        .insert(chatThreadSnapshots)
-        .values({
-          userId: candidate.userId,
-          orgId: candidate.orgId,
-          latestEventId: candidate.latestEventId,
-          latestEventSeqId: candidate.latestSeqId,
-          objectKey,
-          contentDigest,
-          createdAt: updatedAt,
-          updatedAt,
-        })
-        .onConflictDoNothing();
-      return (inserted.rowCount ?? 0) > 0;
-    }
-    const previous = candidate.previous;
-    const updated = await db
-      .update(chatThreadSnapshots)
-      .set({
-        latestEventId: candidate.latestEventId,
-        latestEventSeqId: candidate.latestSeqId,
-        objectKey,
-        contentDigest,
-        updatedAt,
-      })
-      .where(
-        and(
-          eq(chatThreadSnapshots.userId, candidate.userId),
-          eq(chatThreadSnapshots.orgId, candidate.orgId),
-          eq(
-            chatThreadSnapshots.updatedAt,
-            sql`${previous.updatedAt}::timestamp`,
-          ),
-          sql`${chatThreadSnapshots.objectKey} IS NOT DISTINCT FROM ${previous.objectKey}`,
-          sql`${chatThreadSnapshots.latestEventSeqId} IS NOT DISTINCT FROM ${previous.latestEventSeqId}`,
-        ),
-      );
-    return (updated.rowCount ?? 0) > 0;
+    return rows;
   },
 );
 
@@ -281,19 +202,21 @@ const compactCandidate$ = command(
   ): Promise<boolean> => {
     signal.throwIfAborted();
     const previous = candidate.previous;
-    let base = null;
-    // Never carry forward pre-atomic rows, even when the old digest matches.
-    if (
-      previous?.objectKey &&
-      previous.contentDigest &&
-      previous.latestEventSeqId !== null &&
-      candidate.latestSeqId !== null &&
-      isIncrementalChatThreadSnapshot(
-        previous.objectKey,
-        candidate.userId,
-        candidate.orgId,
-      )
-    ) {
+    let replay;
+    if (previous === null) {
+      replay = createChatThreadReplay([]);
+    } else {
+      if (
+        !previous.objectKey ||
+        !previous.contentDigest ||
+        !isIncrementalChatThreadSnapshot(
+          previous.objectKey,
+          candidate.userId,
+          candidate.orgId,
+        )
+      ) {
+        throw new Error("Chat thread snapshot requires an offline baseline");
+      }
       const bytes = await get(
         downloadS3Buffer(bucket, previous.objectKey, signal),
       );
@@ -307,58 +230,50 @@ const compactCandidate$ = command(
       const archive = chatThreadSnapshotArchiveSchema.parse(
         JSON.parse((await gunzipAsync(bytes)).toString("utf8")),
       );
-      base = {
-        threads: archive.chatThreads,
-        after: previous.latestEventSeqId,
-        through: candidate.latestSeqId,
-      };
+      replay = createChatThreadReplay(archive.chatThreads);
     }
-    signal.throwIfAborted();
-    // The projection may already see a later mutation. Its atomic event stays
-    // above this fixed cursor and will refresh the same ID on the next pass.
-    const chatThreads = await set(
-      loadChatThreadSnapshotProjection$,
-      candidate,
-      base,
-    );
-    signal.throwIfAborted();
-    const compressed = await gzipAsync(
-      Buffer.from(JSON.stringify({ chatThreads })),
-    );
-    signal.throwIfAborted();
-    const contentDigest = createHash("sha256").update(compressed).digest("hex");
-    const previousKey = base ? (previous?.objectKey ?? null) : null;
-    // Only the sequence moved and the projection is byte-identical: keep the
-    // existing immutable object and advance the head without another upload.
-    const unchanged =
-      previousKey !== null &&
-      candidate.previous?.contentDigest === contentDigest;
-    const objectKey = unchanged
-      ? previousKey
-      : chatThreadSnapshotObjectKey({
+
+    // The selected range can contain allocation gaps. Check the actual row
+    // count and terminal event before publishing or pruning anything.
+    let after = previous?.latestEventSeqId ?? 0;
+    let count = 0;
+    let lastId: string | undefined;
+    while (after < candidate.latestSeqId) {
+      signal.throwIfAborted();
+      const events = await get(
+        chatThreadReplayPage({
           userId: candidate.userId,
           orgId: candidate.orgId,
-        });
-    if (!unchanged) {
-      await get(
-        putImmutableS3Object(
-          bucket,
-          objectKey,
-          compressed,
-          "application/json",
-          {
-            signal,
-            contentEncoding: "gzip",
-          },
-        ),
+          after,
+          through: candidate.latestSeqId,
+        }),
       );
       signal.throwIfAborted();
+      const last = events.at(-1);
+      if (!last) {
+        break;
+      }
+      for (const event of events) {
+        replay.apply(event);
+      }
+      count += events.length;
+      after = last.seqId;
+      lastId = last.id;
+    }
+    if (
+      count !== candidate.eventCount ||
+      lastId !== candidate.latestEventId ||
+      after !== candidate.latestSeqId
+    ) {
+      // A concurrent publisher may already have pruned part of this range.
+      return false;
     }
     return await set(
-      publishChatThreadSnapshot$,
+      storeChatThreadSnapshot$,
       candidate,
-      objectKey,
-      contentDigest,
+      replay.finish(),
+      previous?.contentDigest ?? null,
+      signal,
     );
   },
 );

@@ -107,7 +107,7 @@ function metadataTouchFields(
     return { workspace: event.workspace };
   }
   if (event.hidden !== undefined) {
-    return { hidden: event.hidden };
+    return {};
   }
   if (event.muted !== undefined) {
     return { muted: event.muted };
@@ -123,6 +123,14 @@ function applyEvent(
   event: ReplayChatThreadEvent,
   pendingThreadUpdates: Map<string, ReplayChatThreadEvent[]>,
 ) {
+  // Older streams can carry a visibility policy event for a formerly visible
+  // row. A hidden thread has no sidebar state, even across a snapshot boundary.
+  if (event.hidden === true || event.kind === "deleted") {
+    threads.delete(event.chatThreadId);
+    pendingThreadUpdates.delete(event.chatThreadId);
+    return;
+  }
+
   if (event.kind === "created") {
     threads.set(event.chatThreadId, {
       id: event.chatThreadId,
@@ -133,7 +141,7 @@ function applyEvent(
       updatedAt: event.createdAt,
       pinnedAt: null,
       archived: false,
-      hidden: event.hidden ?? false,
+      hidden: false,
       muted: false,
       renamedAt: null,
       selectedModel: event.selectedModel,
@@ -151,11 +159,6 @@ function applyEvent(
     return;
   }
 
-  if (event.kind === "deleted") {
-    threads.delete(event.chatThreadId);
-    return;
-  }
-
   if (event.kind === "computer_use_host_updated") {
     return;
   }
@@ -164,7 +167,8 @@ function applyEvent(
   if (!thread) {
     if (isDeferrableUpdate(event)) {
       const pendingUpdates = pendingThreadUpdates.get(event.chatThreadId) ?? [];
-      pendingThreadUpdates.set(event.chatThreadId, [...pendingUpdates, event]);
+      pendingUpdates.push(event);
+      pendingThreadUpdates.set(event.chatThreadId, pendingUpdates);
     }
     return;
   }
@@ -204,12 +208,25 @@ type ReplayChatThreadSnapshot = Omit<
     >
   >;
 
-export function replayChatThreadEvents(
+// SQL-built snapshots used UTC timestamps without a zone and up to six
+// fractional digits. Compare them in the same format as API event times.
+function utcMillis(value: string): string {
+  if (value.length === 24 && value.endsWith("Z")) {
+    return value;
+  }
+  const utc = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : value + "Z";
+  return new Date(utc).toISOString();
+}
+
+/** Feed committed events in sequence order, then any local optimistic edits. */
+export function createChatThreadReplay(
   snapshot: readonly ReplayChatThreadSnapshot[],
-  events: readonly ReplayChatThreadEvent[],
-): EventDrivenChatThread[] {
+) {
   const threads = new Map<string, EventDrivenChatThread>();
   for (const thread of snapshot) {
+    if (thread.hidden) {
+      continue;
+    }
     const {
       computerUseHostId: _ignoredHostId,
       cloudBrowserEnabled: _ignoredCloudBrowser,
@@ -221,7 +238,12 @@ export function replayChatThreadEvents(
       // Retained shared snapshots can omit mute; absence is the initial state.
       // Remove only after rewriting those snapshots and requiring the wire field.
       muted: thread.muted ?? false,
-      hidden: thread.hidden ?? false,
+      hidden: false,
+      createdAt: utcMillis(thread.createdAt),
+      updatedAt: utcMillis(thread.updatedAt),
+      sortAt: utcMillis(thread.sortAt),
+      pinnedAt: thread.pinnedAt === null ? null : utcMillis(thread.pinnedAt),
+      renamedAt: thread.renamedAt === null ? null : utcMillis(thread.renamedAt),
       selectedModel: thread.selectedModel ?? null,
       modelSettings: thread.modelSettings ?? {},
       serviceTier: thread.serviceTier ?? null,
@@ -229,8 +251,28 @@ export function replayChatThreadEvents(
     });
   }
   const pendingThreadUpdates = new Map<string, ReplayChatThreadEvent[]>();
+  return {
+    apply(event: ReplayChatThreadEvent) {
+      const createdAt = utcMillis(event.createdAt);
+      applyEvent(
+        threads,
+        createdAt === event.createdAt ? event : { ...event, createdAt },
+        pendingThreadUpdates,
+      );
+    },
+    finish() {
+      return [...threads.values()].sort(compareThreadOrder);
+    },
+  };
+}
+
+export function replayChatThreadEvents(
+  snapshot: readonly ReplayChatThreadSnapshot[],
+  events: readonly ReplayChatThreadEvent[],
+): EventDrivenChatThread[] {
+  const replay = createChatThreadReplay(snapshot);
   for (const event of events) {
-    applyEvent(threads, event, pendingThreadUpdates);
+    replay.apply(event);
   }
-  return [...threads.values()].sort(compareThreadOrder);
+  return replay.finish();
 }

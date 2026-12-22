@@ -5142,6 +5142,10 @@ describe("Morning Brief dispatch", () => {
           id: added.id,
           title: "Updated",
           archived: true,
+          renamedAt: expect.stringMatching(/\.\d{3}Z$/u),
+          sortAt: expect.stringMatching(/\.\d{3}Z$/u),
+          computerUseHostId: null,
+          cloudBrowserEnabled: true,
         }),
       );
       await chats.requestThreadEvents(
