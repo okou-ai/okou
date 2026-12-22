@@ -282,9 +282,7 @@ internal class BrowserUserActionModelTest : BrowserUserActionModelFixture() {
             assertNull(stale.problem)
         }
     }
-}
 
-internal class BrowserUserActionLifecycleTest : BrowserUserActionModelFixture() {
     @Test
     fun dismissCancelsPreflightAndPauseCancelsRead() = runTest {
         withModel { api, model, _ ->

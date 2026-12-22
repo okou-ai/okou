@@ -11,8 +11,20 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -135,3 +147,39 @@ internal fun <A : ComponentActivity> AndroidComposeTestRule<ActivityScenarioRule
         },
         verify = exercise,
     )
+
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeTestRule.waitText(text: String, timeoutMillis: Long = 10_000) =
+    waitUntilAtLeastOneExists(hasText(text), timeoutMillis)
+
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeTestRule.waitTag(tag: String, timeoutMillis: Long = 10_000) =
+    waitUntilAtLeastOneExists(hasTestTag(tag), timeoutMillis)
+
+@OptIn(ExperimentalTestApi::class)
+internal fun ComposeTestRule.waitGoneTag(tag: String, timeoutMillis: Long = 10_000) =
+    waitUntilDoesNotExist(hasTestTag(tag), timeoutMillis)
+
+internal fun ComposeTestRule.popupItem(label: String): SemanticsNodeInteraction =
+    onNode(hasText(label) and hasAnyAncestor(isPopup()))
+
+internal fun ComposeTestRule.dialogButton(label: String): SemanticsNodeInteraction =
+    onNode(hasText(label) and hasClickAction() and hasAnyAncestor(isDialog()))
+
+internal fun ComposeTestRule.selectPopupOption(
+    triggerTag: String,
+    optionText: String,
+    scroll: Boolean = false,
+) {
+    val trigger = onNodeWithTag(triggerTag)
+    if (scroll) trigger.performScrollTo()
+    trigger.performClick()
+    popupItem(optionText).performClick()
+}
+
+internal fun ComposeTestRule.pauseAndResume(model: ConnectorModel) {
+    runOnIdle {
+        model.pause()
+        model.resume()
+    }
+}

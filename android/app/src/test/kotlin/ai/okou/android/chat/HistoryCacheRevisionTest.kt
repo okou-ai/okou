@@ -11,12 +11,10 @@ import ai.okou.android.chat.HistoryPhase.Missing
 import ai.okou.android.chat.HistoryPhase.Ready
 import ai.okou.android.historyEventWire
 import android.database.SQLException
-import androidx.room.Room
 import androidx.sqlite.SQLiteConnection
 import androidx.sqlite.SQLiteDriver
 import androidx.sqlite.SQLiteStatement
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
-import androidx.test.core.app.ApplicationProvider
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
@@ -1115,17 +1113,7 @@ internal abstract class HistoryCacheTestFixture : ConversationHistoryTestFixture
     }
 
     protected fun cache(driver: SQLiteDriver, root: File = temporary.newFolder()) =
-        ChatCacheStore(root, Dispatchers.IO) { file ->
-                Room.databaseBuilder(
-                        ApplicationProvider.getApplicationContext(),
-                        ChatCacheDatabase::class.java,
-                        file.path,
-                    )
-                    .setDriver(driver)
-                    .setQueryCoroutineContext(Dispatchers.IO)
-                    .build()
-            }
-            .also { stores += it }
+        chatCacheStoreWithDriver(root, driver).also { stores += it }
 
     protected fun history(range: IntRange, thread: String = CHAT_PERSONAL): HistoryCheckpoint {
         val rows = range.map {

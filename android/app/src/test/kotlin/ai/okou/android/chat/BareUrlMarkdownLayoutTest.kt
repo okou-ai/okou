@@ -1,13 +1,17 @@
 package ai.okou.android.chat
 
 import ai.okou.android.ChatListApiFixture
+import ai.okou.android.ComposeRuleFixture
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.artifacts.ArtifactProblem
 import ai.okou.android.artifacts.InlineArtifactImages
 import ai.okou.android.jsonResponse
+import ai.okou.android.node
 import ai.okou.android.testPngBytes
+import ai.okou.android.text
 import ai.okou.android.textLayoutResult
+import ai.okou.android.waitExists
 import ai.okou.android.withKeyboardInput
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.*
@@ -37,8 +41,8 @@ import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = TestOkouApplication::class)
-class BareUrlMarkdownLayoutTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class BareUrlMarkdownLayoutTest : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val threadId = "01a24a49-3810-796a-a869-67ff8a19c3ee"
     private val otherThreadId = "01a24a49-3810-796a-a869-67ff8a19c3ff"
@@ -58,16 +62,16 @@ class BareUrlMarkdownLayoutTest {
 
     private fun clickableText(text: String) = hasText(text) and hasClickAction()
 
-    private fun assertCardDisplayed(text: String) {
-        compose.onNode(clickableText(text)).assertIsDisplayed()
+    private fun assertCardDisplayed(label: String) {
+        node(clickableText(label)).assertIsDisplayed()
     }
 
-    private fun assertNoCard(text: String) {
-        compose.onAllNodes(clickableText(text)).assertCountEquals(0)
+    private fun assertNoCard(label: String) {
+        compose.onAllNodes(clickableText(label)).assertCountEquals(0)
     }
 
-    private fun waitForCard(text: String) {
-        compose.waitUntilExactlyOneExists(clickableText(text), 5_000)
+    private fun waitForCard(label: String) {
+        waitExists(clickableText(label), 5_000)
     }
 
     private fun assertUnavailableCards(count: Int) {
@@ -75,8 +79,8 @@ class BareUrlMarkdownLayoutTest {
     }
 
     private fun assertNoText(vararg texts: String, substring: Boolean = false) {
-        for (text in texts) compose
-            .onAllNodes(hasText(text, substring = substring))
+        for (value in texts) compose
+            .onAllNodes(hasText(value, substring = substring))
             .assertCountEquals(0)
     }
 
@@ -171,8 +175,8 @@ class BareUrlMarkdownLayoutTest {
                 "launch.okou.app" to "Website",
                 "slidesdeck.html" to null,
             )) {
-            compose.onNodeWithText(title).assertIsDisplayed().performClick()
-            if (subtitle != null) compose.onNodeWithText(subtitle).assertIsDisplayed()
+            text(title).assertIsDisplayed().performClick()
+            if (subtitle != null) text(subtitle).assertIsDisplayed()
         }
         assertEquals(
             listOf(
@@ -225,40 +229,40 @@ class BareUrlMarkdownLayoutTest {
             artifacts = artifactActions { link, _ -> opened += link },
             links = linkActions { link, _ -> openedLinks += link },
         )
-        compose.onNodeWithText("abcd123456.pdf").performClick()
+        text("abcd123456.pdf").performClick()
         assertEquals(listOf(afterCode), opened)
         assertUnavailableCards(0)
         // Artifact card shows "Image" subtitle only when promoted; table cell has text "Image" so
         // check click action absent for j0cekeay38.png card
         assertNoCard("j0cekeay38.png")
         for (label in listOf("Retired: $badAction", "Connect from the other chat")) {
-            val text = compose.onNodeWithText(label).textLayoutResult().layoutInput.text
+            val annotated = text(label).textLayoutResult().layoutInput.text
             assertTrue(
                 "Expected no link annotations for $label",
-                text.getLinkAnnotations(0, text.length).isEmpty(),
+                annotated.getLinkAnnotations(0, annotated.length).isEmpty(),
             )
         }
-        compose.onNodeWithText("Connect from this chat").performFirstLinkClick()
+        text("Connect from this chat").performFirstLinkClick()
         assertEquals(listOf(allowedLink), openedLinks.webUrls())
     }
 
     @Test
     fun streamingBareUrlStaysPlainUntilTerminatedAndReevaluatesOnDurablePersistence() {
         val url = "https://a.okou.io/j0cekeay38.png"
-        var text by mutableStateOf("Result: https://a.okou.io/j0cekeay")
+        var draft by mutableStateOf("Result: https://a.okou.io/j0cekeay")
         var streaming by mutableStateOf(true)
         val opened = mutableListOf<String>()
 
         setMarkdown(
             "stream-reply",
-            { text },
+            { draft },
             artifacts = artifactActions { link, _ -> opened += link },
             requireUrlTerminator = { streaming },
         )
         assertNoCard("j0cekeay38.png")
 
         // Complete URL still at tail while streaming -> must stay plain text
-        text = "Result: $url"
+        draft = "Result: $url"
         compose.waitForIdle()
         assertNoCard("j0cekeay38.png")
 
@@ -266,7 +270,7 @@ class BareUrlMarkdownLayoutTest {
         // immediately
         streaming = false
         waitForCard("j0cekeay38.png")
-        compose.onNode(clickableText("j0cekeay38.png")).performClick()
+        node(clickableText("j0cekeay38.png")).performClick()
         assertEquals(listOf(url), opened)
     }
 
@@ -274,34 +278,34 @@ class BareUrlMarkdownLayoutTest {
     fun streamingTerminatorPromotesBareUrlOnceWhitespaceOrClosingWrapperArrives() {
         val url = "https://a.okou.io/j0cekeay38.png"
         val opened = mutableListOf<ConversationLink>()
-        var text by mutableStateOf("($url")
+        var draft by mutableStateOf("($url")
         setMarkdown(
             "stream-wrap",
-            { text },
+            { draft },
             links = linkActions { link, _ -> opened += link },
             requireUrlTerminator = { true },
         )
         assertNoCard("j0cekeay38.png")
 
-        text = "($url)"
+        draft = "($url)"
         waitForCard("j0cekeay38.png")
         // Standalone outer parentheses around the single card are omitted
         assertNoText("(", ")")
 
         val wrappedUrl = "https://a.okou.io/bbbbbbbbbb.png"
-        text = "【$wrappedUrl】"
+        draft = "【$wrappedUrl】"
         waitForCard("bbbbbbbbbb.png")
         assertNoText("【", "】")
 
         val bracketedUrl = "https://a.okou.io/cccccccccc.png"
-        text = "[$bracketedUrl]Next"
+        draft = "[$bracketedUrl]Next"
         waitForCard("cccccccccc.png")
-        compose.onNodeWithText("]Next", substring = true).assertIsDisplayed()
+        text("]Next", substring = true).assertIsDisplayed()
 
         val ipv6 = "https://[2001:db8::1]"
-        text = "{$wrappedUrl}[$ipv6]"
+        draft = "{$wrappedUrl}[$ipv6]"
         waitForCard("bbbbbbbbbb.png")
-        compose.onNodeWithText(ipv6, substring = true).performFirstLinkClick()
+        text(ipv6, substring = true).performFirstLinkClick()
         assertEquals(listOf("$ipv6/"), opened.webUrls())
     }
 
@@ -317,9 +321,9 @@ class BareUrlMarkdownLayoutTest {
             requireUrlTerminator = { true },
             context = null,
         )
-        compose.onNodeWithText("Result", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("下一步", substring = true).assertIsDisplayed()
-        compose.onNode(clickableText("j0cekeay38.png")).performClick()
+        text("Result", substring = true).assertIsDisplayed()
+        text("下一步", substring = true).assertIsDisplayed()
+        node(clickableText("j0cekeay38.png")).performClick()
         assertEquals(listOf(url), opened)
     }
 
@@ -341,8 +345,7 @@ class BareUrlMarkdownLayoutTest {
         )
         assertUnavailableCards(2)
         compose.onAllNodes(hasText("Action unavailable")).assertCountEquals(2)
-        compose
-            .onNode(hasTestTag("browser-session-card") and hasClickAction())
+        node(hasTestTag("browser-session-card") and hasClickAction())
             .performScrollTo()
             .performClick()
         assertTrue(opened.isEmpty())
@@ -411,8 +414,8 @@ class BareUrlMarkdownLayoutTest {
         )
         assertUnavailableCards(3)
         assertNoText("threadId=$otherThreadId", substring = true)
-        compose.onNodeWithText("Check", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("please.", substring = true).assertIsDisplayed()
+        text("Check", substring = true).assertIsDisplayed()
+        text("please.", substring = true).assertIsDisplayed()
         val expectedCards =
             listOf(
                 "j0cekeay38.png",
@@ -427,10 +430,7 @@ class BareUrlMarkdownLayoutTest {
                 "mmmmmmmmmm.png",
                 "ffffffffff.png",
             )
-        for (file in expectedCards) compose
-            .onNode(clickableText(file))
-            .performScrollTo()
-            .performClick()
+        for (file in expectedCards) node(clickableText(file)).performScrollTo().performClick()
         assertEquals(expectedCards.map { "https://a.okou.io/$it" }, cardOpened)
         for (snippet in
             listOf(
@@ -447,7 +447,7 @@ class BareUrlMarkdownLayoutTest {
                 "Host emphasis link: $hostEmphasisUrl HostNote",
                 ". Next",
             )) {
-            compose.onNodeWithText(snippet, substring = true).performScrollTo().assertIsDisplayed()
+            text(snippet, substring = true).performScrollTo().assertIsDisplayed()
         }
         assertNoText(
             "**",
@@ -470,10 +470,7 @@ class BareUrlMarkdownLayoutTest {
                 walletDotUnderscore to walletDotUnderscore,
             )
         for ((linkText, _) in inlineTargets) {
-            compose
-                .onNodeWithText(linkText, substring = true)
-                .performScrollTo()
-                .performFirstLinkClick()
+            text(linkText, substring = true).performScrollTo().performFirstLinkClick()
         }
         assertEquals(inlineTargets.map { it.second }, inlineOpened.webUrls())
     }
@@ -505,7 +502,7 @@ class BareUrlMarkdownLayoutTest {
 
         compose.runOnIdle { earlier = earlier.copy(sourceSeqId = 1L, streaming = false) }
         waitForCard("bbbbbbbbbb.pdf")
-        compose.onNode(clickableText("bbbbbbbbbb.pdf")).performClick()
+        node(clickableText("bbbbbbbbbb.pdf")).performClick()
         compose.onAllNodes(clickableText("aaaaaaaaaa.pdf")).assertCountEquals(1)
         assertEquals(listOf(pending), opened)
     }
@@ -540,8 +537,8 @@ class BareUrlMarkdownLayoutTest {
             source = "Q&amp;A \\*note\\*: type \\<img src=\" then open $promoted &amp; done."
         }
         assertCardDisplayed("j0cekeay38.png")
-        compose.onNodeWithText("Q&A *note*:", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("& done.", substring = true).assertIsDisplayed()
+        text("Q&A *note*:", substring = true).assertIsDisplayed()
+        text("& done.", substring = true).assertIsDisplayed()
         assertNoText("&amp;", substring = true)
 
         compose.runOnIdle {
@@ -564,7 +561,7 @@ class BareUrlMarkdownLayoutTest {
         assertCardDisplayed("j0cekeay38.png")
         assertCardDisplayed("bbbbbbbbbb.png")
         // Only the second quote (which has prose) renders the structured quote border container
-        compose.onNode(hasText("Quoted prose", substring = true)).assertIsDisplayed()
+        text("Quoted prose", substring = true).assertIsDisplayed()
         compose.onAllNodes(hasTestTag("conversation_markdown_quote")).assertCountEquals(1)
         assertNoText("│", substring = true)
     }
@@ -588,7 +585,7 @@ class BareUrlMarkdownLayoutTest {
         // Duplicate artifact identities stay inline links instead of promoting extra block cards
         compose.onAllNodes(isButtonCard).assertCountEquals(2)
         for (target in listOf(uploadedBare, pageTwo, "Open spec again")) {
-            compose.onNodeWithText(target).performFirstLinkClick()
+            text(target).performFirstLinkClick()
         }
         assertEquals(3, inlineOpened.size)
         assertTrue(inlineOpened.all { it is ConversationLink.Web })
@@ -644,11 +641,11 @@ class BareUrlMarkdownLayoutTest {
             requireUrlTerminator = { streaming },
         )
         assertUnavailableCards(2)
-        val precedingBottom = compose.onNode(clickableText("j0cekeay38.png")).bounds().bottom
-        val retainedLabelTop = compose.onNodeWithText("Approve GitHub").bounds().top
+        val precedingBottom = node(clickableText("j0cekeay38.png")).bounds().bottom
+        val retainedLabelTop = text("Approve GitHub").bounds().top
         val actionCards = compose.onAllNodesWithTag("conversation_unavailable_action_card")
         assertEquals(12f, retainedLabelTop - precedingBottom, 1.5f)
-        compose.onNodeWithText("next.", substring = true).assertIsDisplayed()
+        text("next.", substring = true).assertIsDisplayed()
         assertTrue(actionCards[1].bounds().top > actionCards[0].bounds().bottom)
         assertNoText("Standalone label")
 
@@ -672,8 +669,8 @@ class BareUrlMarkdownLayoutTest {
             source = mixedMessage.blocks.single().text
             streaming = mixedMessage.streaming
         }
-        compose.waitUntilExactlyOneExists(hasText("bbbbbbbbbb.png", substring = true), 5_000)
-        compose.onNode(clickableText("j0cekeay38.png")).performClick()
+        waitExists(hasText("bbbbbbbbbb.png", substring = true), 5_000)
+        node(clickableText("j0cekeay38.png")).performClick()
         assertEquals(listOf(precedingImage to streamingPages.single().first), galleryOpened)
 
         val earlier =
@@ -730,9 +727,9 @@ class BareUrlMarkdownLayoutTest {
             artifacts = null,
             links = linkActions { link, _ -> opened += link },
         )
-        compose.onNodeWithText("A | B $url").assertIsDisplayed().performFirstLinkClick()
-        compose.onNodeWithText(quotedUrl, substring = true).performFirstLinkClick()
-        compose.onNodeWithText("X | Y $tailPipeUrl").assertIsDisplayed().performFirstLinkClick()
+        text("A | B $url").assertIsDisplayed().performFirstLinkClick()
+        text(quotedUrl, substring = true).performFirstLinkClick()
+        text("X | Y $tailPipeUrl").assertIsDisplayed().performFirstLinkClick()
         assertEquals(3, opened.size)
         assertEquals(listOf(url, quotedUrl, tailPipeUrl), opened.webUrls())
     }
@@ -762,10 +759,10 @@ class BareUrlMarkdownLayoutTest {
             { source },
             links = linkActions { link, _ -> inlineOpened += link },
         )
-        compose.onNode(hasText("j0cekeay38.png") and isButtonCard).assertIsDisplayed()
-        compose.onNode(hasText("sproutpop-launch-deck") and isButtonCard).assertIsDisplayed()
+        node(hasText("j0cekeay38.png") and isButtonCard).assertIsDisplayed()
+        node(hasText("sproutpop-launch-deck") and isButtonCard).assertIsDisplayed()
         assertUnavailableCards(1)
-        compose.onNodeWithText(welcomeDeck).performFirstLinkClick()
+        text(welcomeDeck).performFirstLinkClick()
         assertEquals(1, inlineOpened.size)
     }
 
@@ -803,18 +800,17 @@ class BareUrlMarkdownLayoutTest {
                     if (keyboardMode) Box(Modifier.width(360.dp)) { row() } else row()
                 }
             }
-            compose.onNodeWithText("Open again").performFirstLinkClick()
+            text("Open again").performFirstLinkClick()
             val savedKey = checkNotNull(clickedLinkKey)
             compose.runOnIdle {
                 replyText = "Updated reply without inline links."
                 linkRestoreKey = savedKey
             }
-            compose.waitUntilExactlyOneExists(hasText("Updated reply without inline links."), 5_000)
+            waitExists(hasText("Updated reply without inline links."), 5_000)
             compose.waitForIdle()
             assertNull(linkRestoreKey)
             if (keyboardMode) {
-                compose
-                    .onNode(
+                node(
                         isFocused() and hasAnyAncestor(hasTestTag("message_$messageId")),
                         useUnmergedTree = true,
                     )
@@ -877,17 +873,17 @@ class BareUrlMarkdownLayoutTest {
                     scrollable = true,
                 )
                 assertUnavailableCards(3)
-                compose.onNodeWithText("Approve", substring = true).assertIsDisplayed()
-                compose.onNodeWithText("now", substring = true).assertIsDisplayed()
+                text("Approve", substring = true).assertIsDisplayed()
+                text("now", substring = true).assertIsDisplayed()
                 val bannerImage =
                     hasContentDescription("Banner", substring = true) and hasClickAction()
-                compose.waitUntilExactlyOneExists(bannerImage, 5_000)
-                compose.onNode(bannerImage).performScrollTo().performClick()
+                waitExists(bannerImage, 5_000)
+                node(bannerImage).performScrollTo().performClick()
                 compose.runOnIdle { source = table }
                 val tableImage = hasContentDescription("Table banner") and hasClickAction()
-                compose.waitUntilExactlyOneExists(tableImage, 5_000)
+                waitExists(tableImage, 5_000)
                 assertUnavailableCards(0)
-                compose.onNode(tableImage).performClick()
+                node(tableImage).performClick()
                 assertTrue(openedLinks.isEmpty())
                 assertEquals(listOf(imageRef, imageRef), openedImages)
 

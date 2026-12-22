@@ -26,9 +26,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -46,8 +45,8 @@ import org.robolectric.annotation.GraphicsMode
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w400dp-h800dp", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-internal class WorkspacePagePredictiveBackTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+internal class WorkspacePagePredictiveBackTest : ComposeRuleFixture {
+    @get:Rule override val compose = createAndroidComposeRule<ComponentActivity>()
     private val back = DirectNavigationEventInput()
     private var page by mutableIntStateOf(0)
     private var hostWidth by mutableStateOf(400.dp)
@@ -58,17 +57,17 @@ internal class WorkspacePagePredictiveBackTest {
     fun cancelledDragKeepsTheEditorAndTheSourceIsOnlyPixels() {
         render()
         navigate(1)
-        val editor = compose.onNodeWithTag("editor-1")
+        val editor = tag("editor-1")
         editor.performTextReplacement("Draft")
         compose.runWithManualClock {
             drag()
             assertRed(pixel(0.02f))
-            compose.onNodeWithTag("page-0").assertDoesNotExist()
+            tag("page-0").assertDoesNotExist()
             editor.assertTextContains("Draft")
             compose.runOnIdle { back.backCancelled() }
-            compose.mainClock.advanceTimeByFrame()
+            advanceFrame()
             assertRed(pixel(0.02f))
-            compose.mainClock.advanceTimeBy(256)
+            advance(256)
             assertEquals(Color.Blue, pixel(0.02f))
             editor.assertTextContains("Draft")
             assertEquals(0, rootBacks)
@@ -89,11 +88,11 @@ internal class WorkspacePagePredictiveBackTest {
                 releaseCenter.blue > 0.75f,
             )
 
-            compose.mainClock.advanceTimeBy(160)
+            advance(160)
             assertRed(pixel(0.5f))
             assertEquals(Color.Blue, pixel(0.85f))
 
-            compose.mainClock.advanceTimeBy(96)
+            advance(96)
             assertEquals(Color.Red, pixel(0.5f))
             assertEquals(Color.Red, pixel(0.85f))
         }
@@ -107,7 +106,7 @@ internal class WorkspacePagePredictiveBackTest {
             drag(progress = 0.55f)
             awaitPixel(0.02f, ::isRed)
             compose.runOnIdle { back.backCompleted() }
-            compose.mainClock.advanceTimeByFrame()
+            advanceFrame()
             assertRed(pixel(0.02f))
             drag(edge = NavigationEvent.EDGE_RIGHT, progress = 0.55f)
             assertRed(pixel(0.94f))
@@ -117,7 +116,7 @@ internal class WorkspacePagePredictiveBackTest {
         }
         compose.waitForIdle()
         assertEquals(Color.Blue, pixel(0.02f))
-        compose.onNodeWithTag("page-1").assertIsDisplayed()
+        tag("page-1").assertIsDisplayed()
     }
 
     @Test
@@ -132,8 +131,8 @@ internal class WorkspacePagePredictiveBackTest {
             drag()
             compose.runOnIdle { back.backCompleted() }
             awaitLivePage(0)
-            compose.mainClock.advanceTimeBy(256)
-            compose.onNodeWithTag("page-0").assertIsDisplayed()
+            advance(256)
+            tag("page-0").assertIsDisplayed()
             assertEquals(Color.Red, pixel(0.5f))
         }
     }
@@ -193,10 +192,10 @@ internal class WorkspacePagePredictiveBackTest {
                 Snapshot.sendApplyNotifications()
             }
             repeat(3) {
-                compose.mainClock.advanceTimeByFrame()
+                advanceFrame()
                 compose.waitForIdle()
             }
-            compose.onNodeWithTag("page-0", useUnmergedTree = true).assertDoesNotExist()
+            tag("page-0", useUnmergedTree = true).assertDoesNotExist()
             assertEquals(Color.Blue, pixel(0.02f))
 
             compose.runOnIdle {
@@ -231,10 +230,10 @@ internal class WorkspacePagePredictiveBackTest {
                 Snapshot.sendApplyNotifications()
             }
             repeat(3) {
-                compose.mainClock.advanceTimeByFrame()
+                advanceFrame()
                 compose.waitForIdle()
             }
-            compose.onNodeWithTag("page-0", useUnmergedTree = true).assertExists()
+            tag("page-0", useUnmergedTree = true).assertExists()
 
             compose.runOnIdle {
                 back.backCompleted()
@@ -242,28 +241,28 @@ internal class WorkspacePagePredictiveBackTest {
             }
             var sawSlideMidFlight = false
             repeat(25) {
-                compose.mainClock.advanceTimeByFrame()
+                advanceFrame()
                 compose.waitForIdle()
                 if (isRed(pixel(0.02f)) && pixel(0.85f) == Color.Blue) {
                     sawSlideMidFlight = true
                 }
             }
             assertTrue("Expected zero-progress edge commit to slide smoothly", sawSlideMidFlight)
-            compose.mainClock.advanceTimeBy(200)
+            advance(200)
             compose.waitForIdle()
             assertEquals(Color.Red, pixel(0.5f))
-            compose.onNodeWithTag("page-1", useUnmergedTree = true).assertDoesNotExist()
+            tag("page-1", useUnmergedTree = true).assertDoesNotExist()
         }
     }
 
     private fun assertStandardPopToPage0() {
         awaitLivePage(0)
-        compose.mainClock.advanceTimeBy(32)
+        advance(32)
         assertRed(pixel(0.02f))
         assertEquals(Color.Blue, pixel(0.85f))
-        compose.mainClock.advanceTimeBy(300)
+        advance(300)
         assertEquals(Color.Red, pixel(0.5f))
-        compose.onNodeWithTag("page-1", useUnmergedTree = true).assertDoesNotExist()
+        tag("page-1", useUnmergedTree = true).assertDoesNotExist()
     }
 
     private fun render(
@@ -323,7 +322,7 @@ internal class WorkspacePagePredictiveBackTest {
 
     private fun navigate(to: Int) {
         compose.runOnIdle { page = to }
-        compose.onNodeWithTag("page-$to").assertIsDisplayed()
+        tag("page-$to").assertIsDisplayed()
     }
 
     private fun drag(edge: Int = NavigationEvent.EDGE_LEFT, progress: Float = 0.9f) {
@@ -331,21 +330,21 @@ internal class WorkspacePagePredictiveBackTest {
             back.backStarted(NavigationEvent(swipeEdge = edge, progress = 0f))
             back.backProgressed(NavigationEvent(swipeEdge = edge, progress = progress))
         }
-        if (!compose.mainClock.autoAdvance) compose.mainClock.advanceTimeBy(64)
+        if (!compose.mainClock.autoAdvance) advance(64)
         compose.waitForIdle()
     }
 
     private fun awaitLivePage(index: Int) {
         repeat(5) {
-            compose.mainClock.advanceTimeByFrame()
+            advanceFrame()
             compose.waitForIdle()
-            if (compose.onAllNodesWithTag("page-$index").fetchSemanticsNodes().isNotEmpty()) return
+            if (hasAny(hasTestTag("page-$index"))) return
         }
         error("Page $index did not become live after Back")
     }
 
     private fun pixel(x: Float): Color {
-        val frame = compose.onNodeWithTag("host").captureToImage().toPixelMap()
+        val frame = tag("host").captureToImage().toPixelMap()
         return frame[(frame.width * x).toInt(), frame.height / 2]
     }
 
@@ -360,7 +359,7 @@ internal class WorkspacePagePredictiveBackTest {
         repeat(5) {
             val color = pixel(x)
             if (matches(color)) return color
-            compose.mainClock.advanceTimeByFrame()
+            advanceFrame()
             compose.waitForIdle()
         }
         val color = pixel(x)

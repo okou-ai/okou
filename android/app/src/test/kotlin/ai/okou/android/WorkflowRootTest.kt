@@ -25,7 +25,6 @@ import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
@@ -43,7 +42,6 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
-import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performScrollToNode
@@ -52,7 +50,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextInputSelection
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextRange
@@ -65,13 +62,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.width
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.viewModelScope
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -151,24 +146,7 @@ internal abstract class WorkflowRootTestFixture : MainActivityComposeFixture {
         application.gate.countDown()
         application.fixture.use {
             try {
-                val jobs = compose.runOnIdle {
-                    currentReadySession()
-                        ?.let {
-                            listOfNotNull(
-                                it.chats.viewModelScope.coroutineContext[Job],
-                                it.composer.viewModelScope.coroutineContext[Job],
-                                it.search.viewModelScope.coroutineContext[Job],
-                                it.workflows?.viewModelScope?.coroutineContext?.get(Job),
-                                it.connectors?.viewModelScope?.coroutineContext?.get(Job),
-                            )
-                        }
-                        .orEmpty()
-                }
-                compose.activityRule.scenario.close()
-                compose.waitUntil(10_000) {
-                    shadowOf(Looper.getMainLooper()).idle()
-                    jobs.all { it.isCompleted }
-                }
+                closeAndDrainReadyJobs()
             } finally {
                 application.connectorFixture.use {
                     runBlocking { checkNotNull(application.journalStore).close() }
@@ -727,82 +705,6 @@ internal class WorkflowPaneRootTest : WorkflowRootTestFixture() {
 @Config(
     sdk = [35],
     qualifiers = "en-rUS-w412dp-h840dp",
-    application = WorkflowTriggerRootApplication::class,
-)
-internal class WorkflowTriggerRootTest : WorkflowRootTestFixture() {
-    @Test
-    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
-    fun catalogDenialMakesTheVisibleWorkflowTriggerStaticDuringSearch() {
-        val gate = app.gate
-        val requested = AtomicBoolean()
-        interceptPath("/api/workflows") { _, _ ->
-            requested.set(true)
-            gate.await()
-            httpStatusResponse(403)
-        }
-        awaitText("Personal chat").performClick()
-        waitForWorkflowTrigger()
-        openSearch("Personal")
-        await { requested.get() }
-        node(hasTestTag(WorkflowTriggerTag) and hasClickAction()).assertIsDisplayed()
-        gate.countDown()
-        val staticSource = hasTestTag(WorkflowTriggerTag) and !hasClickAction()
-        waitExists(staticSource)
-        node(staticSource).assertIsDisplayed()
-    }
-
-    @Test
-    fun triggerSourceOpensAutomationDetailsAndReturnsFocusToTheSource() = withHardwareKeyboard {
-        app.gate.countDown()
-        awaitText("Personal chat").performClick()
-        val source = waitForWorkflowTrigger()
-        val position = source.bounds()
-        source.pressEnter()
-        assertAutomationsOpen("Release checklist")
-        compose.activityRule.scenario.recreate()
-        assertAutomationsOpen()
-        back()
-        waitExists(hasTestTag(WorkflowTriggerTag) and isFocused())
-        assertEquals(position, source.bounds())
-        text("Scheduled run started.").assertIsDisplayed()
-    }
-
-    @Test
-    @Config(qualifiers = "en-rUS-w1000dp-h800dp")
-    fun triggerSourceReturnsToTheConversationWithWorkspaceSearchStillOpen() = withHardwareKeyboard {
-        app.gate.countDown()
-        awaitText("Personal chat").performClick()
-        val source = waitForWorkflowTrigger()
-        openSearch("Personal")
-        source.pressEnter()
-        assertAutomationsOpen()
-        back()
-        tag("chat_search_query").assertTextContains("Personal")
-        waitExists(hasTestTag(WorkflowTriggerTag) and isFocused())
-    }
-
-    @Test
-    fun triggerCanOpenAWorkflowCreatedSinceTheCatalogWasRead() {
-        app.fixture.releaseInCatalog = false
-        openHubWithCatalog(waitRowId = WORKFLOW_SHARED)
-        back()
-        app.fixture.releaseInCatalog = true
-        awaitText("Personal chat").performClick()
-        waitForWorkflowTrigger(clickable = true).performClick()
-        assertAutomationsOpen("Release checklist")
-    }
-
-    private fun assertAutomationsOpen(title: String? = null) {
-        val header = awaitTag("workflow_detail_title")
-        if (title != null) header.assertTextContains(title)
-        tag("workflow_tab_automations").assertIsSelected()
-    }
-}
-
-@RunWith(RobolectricTestRunner::class)
-@Config(
-    sdk = [35],
-    qualifiers = "en-rUS-w412dp-h840dp",
     application = WorkflowRootApplication::class,
 )
 internal class WorkflowRootTest : WorkflowRootTestFixture() {
@@ -1286,7 +1188,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         for (label in listOf("Save", "Cancel")) text(label, useUnmergedTree = true)
             .assertLabelLarge()
         save.focus().assertIsFocused()
-        val selection = instruction.selection()
+        val selection = instruction.selectionRange()
         text(error).assertDoesNotExist()
         withGate({ app.fixture.beforeInstructionSave = it }) {
             save.performClick()
@@ -1305,7 +1207,7 @@ internal class WorkflowRootTest : WorkflowRootTestFixture() {
         }
         waitFor(error)
         instruction.assertTextContains("Check the launch owner.")
-        assertEquals(selection, instruction.selection())
+        assertEquals(selection, instruction.selectionRange())
         assertEquals(
             8.dp,
             save.assertIsEnabled().assertIsFocused().bounds().top - text(error).bounds().bottom,
@@ -1541,7 +1443,7 @@ internal class WorkflowRuleRootTest : WorkflowRootTestFixture() {
             assertDisplayed(text(heading), text(discardMessage()))
             text("Keep editing").performScrollTo().assertIsDisplayed().performClick()
             input.assertIsFocused().assertTextContains("Prepare the release")
-            assertEquals(selection, input.selection())
+            assertEquals(selection, input.selectionRange())
             text("Cancel").performScrollTo().assertIsDisplayed().performClick()
             text("Discard").performScrollTo().assertIsDisplayed().performClick()
             awaitTag("workflow_detail_title").assertTextContains(app.fixture.releaseTitle)
@@ -2496,6 +2398,82 @@ internal class WorkflowReturnRootTest : WorkflowRootTestFixture() {
             .assertIsDisplayed()
             .assertTextContains(app.fixture.releaseTitle)
     }
+
+    @Test
+    @Config(
+        qualifiers = "en-rUS-w1000dp-h800dp",
+        application = WorkflowTriggerRootApplication::class,
+    )
+    fun catalogDenialMakesTheVisibleWorkflowTriggerStaticDuringSearch() {
+        val gate = app.gate
+        val requested = AtomicBoolean()
+        interceptPath("/api/workflows") { _, _ ->
+            requested.set(true)
+            gate.await()
+            httpStatusResponse(403)
+        }
+        awaitText("Personal chat").performClick()
+        waitForWorkflowTrigger()
+        openSearch("Personal")
+        await { requested.get() }
+        node(hasTestTag(WorkflowTriggerTag) and hasClickAction()).assertIsDisplayed()
+        gate.countDown()
+        val staticSource = hasTestTag(WorkflowTriggerTag) and !hasClickAction()
+        waitExists(staticSource)
+        node(staticSource).assertIsDisplayed()
+    }
+
+    @Test
+    @Config(application = WorkflowTriggerRootApplication::class)
+    fun triggerSourceOpensAutomationDetailsAndReturnsFocusToTheSource() = withHardwareKeyboard {
+        app.gate.countDown()
+        awaitText("Personal chat").performClick()
+        val source = waitForWorkflowTrigger()
+        val position = source.bounds()
+        source.pressEnter()
+        assertAutomationsOpen("Release checklist")
+        recreate()
+        assertAutomationsOpen()
+        back()
+        waitExists(hasTestTag(WorkflowTriggerTag) and isFocused())
+        assertEquals(position, source.bounds())
+        text("Scheduled run started.").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(
+        qualifiers = "en-rUS-w1000dp-h800dp",
+        application = WorkflowTriggerRootApplication::class,
+    )
+    fun triggerSourceReturnsToTheConversationWithWorkspaceSearchStillOpen() = withHardwareKeyboard {
+        app.gate.countDown()
+        awaitText("Personal chat").performClick()
+        val source = waitForWorkflowTrigger()
+        openSearch("Personal")
+        source.pressEnter()
+        assertAutomationsOpen()
+        back()
+        tag("chat_search_query").assertTextContains("Personal")
+        waitExists(hasTestTag(WorkflowTriggerTag) and isFocused())
+    }
+
+    @Test
+    @Config(application = WorkflowTriggerRootApplication::class)
+    fun triggerCanOpenAWorkflowCreatedSinceTheCatalogWasRead() {
+        app.fixture.releaseInCatalog = false
+        openHubWithCatalog(waitRowId = WORKFLOW_SHARED)
+        back()
+        app.fixture.releaseInCatalog = true
+        awaitText("Personal chat").performClick()
+        waitForWorkflowTrigger(clickable = true).performClick()
+        assertAutomationsOpen("Release checklist")
+    }
+
+    private fun assertAutomationsOpen(title: String? = null) {
+        val header = awaitTag("workflow_detail_title")
+        if (title != null) header.assertTextContains(title)
+        tag("workflow_tab_automations").assertIsSelected()
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -3249,14 +3227,6 @@ private fun WorkflowRootTestFixture.awaitTag(name: String) = awaitNode(hasTestTa
 
 private fun WorkflowRootTestFixture.awaitText(label: String) = awaitNode(hasText(label))
 
-private fun assertDisplayed(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
-    it.assertIsDisplayed()
-}
-
-private fun assertMissing(vararg nodes: SemanticsNodeInteraction) = nodes.forEach {
-    it.assertDoesNotExist()
-}
-
 private inline fun withGate(
     install: (() -> Unit) -> Unit,
     block: (CountDownLatch) -> Unit,
@@ -3368,15 +3338,6 @@ private fun hasLiveRegion() =
 
 private fun discardMessage(title: String = "Release checklist") =
     "Unsaved changes to “$title” on this device will be discarded."
-
-private fun SemanticsNodeInteraction.bounds() = getUnclippedBoundsInRoot()
-
-private fun SemanticsNodeInteraction.selection() =
-    fetchSemanticsNode().config[SemanticsProperties.TextSelectionRange]
-
-private fun SemanticsNodeInteraction.focus() = performSemanticsAction(SemanticsActions.RequestFocus)
-
-private fun SemanticsNodeInteraction.press(key: Key) = performKeyInput { pressKey(key) }
 
 private fun SemanticsNodeInteraction.assertTypography(
     fontSize: TextUnit,

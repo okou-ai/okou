@@ -143,6 +143,38 @@ class ArtifactPreviewFindBarTest {
             )
         }
 
+    private fun awaitTag(tag: String) = compose.waitUntilExactlyOneExists(hasTestTag(tag), 5_000)
+
+    private fun awaitText(text: String) = compose.waitUntilExactlyOneExists(hasText(text), 5_000)
+
+    private fun openFindAndType(
+        controller: PreviewFindController,
+        query: String? = null,
+        barTag: String = "artifact_find_input",
+    ) {
+        compose.runOnIdle { controller.open() }
+        awaitTag(barTag)
+        if (query != null) compose.onNodeWithTag("artifact_find_input").performTextInput(query)
+    }
+
+    private fun zipEntry(index: Int, path: String, size: Long, mime: String): ZipArchiveEntry {
+        val dir = path.substringBeforeLast('/', "")
+        val name = path.substringAfterLast('/')
+        return ZipArchiveEntry(
+            index,
+            path,
+            path,
+            dir,
+            name,
+            size,
+            size,
+            false,
+            0,
+            ZipEntryKind.Document,
+            mime,
+        )
+    }
+
     @Test
     fun replaceToolbarSwapsInPlaceAndBackPrecedenceClosesFindBeforeFullscreenAndExit() {
         var expanded by mutableStateOf(true)
@@ -199,17 +231,17 @@ class ArtifactPreviewFindBarTest {
 
         compose.onNodeWithTag("artifact_image_toolbar").assertIsDisplayed()
         compose.onNodeWithContentDescription("More actions").performClick()
-        compose.waitUntilExactlyOneExists(hasText("Find"), 5_000)
+        awaitText("Find")
         compose.onNodeWithText("Find").performClick()
 
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_bar"), 5_000)
+        awaitTag("artifact_find_bar")
         compose.onNodeWithTag("artifact_image_toolbar").assertDoesNotExist()
         assertTrue(expanded)
         assertTrue(controller.isOpen)
 
         // First Back closes Find, leaving wide fullscreen expanded.
         compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_image_toolbar"), 5_000)
+        awaitTag("artifact_image_toolbar")
         assertFalse(controller.isOpen)
         assertTrue(expanded)
         assertEquals(0, exitCount)
@@ -243,22 +275,21 @@ class ArtifactPreviewFindBarTest {
                 },
             )
 
-        compose.runOnIdle { controller.open() }
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_bar_single_row"), 5_000)
+        openFindAndType(controller, barTag = "artifact_find_bar_single_row")
         compose.onNodeWithTag("artifact_find_prev").assertIsNotEnabled()
         compose.onNodeWithTag("artifact_find_next").assertIsNotEnabled()
 
         compose.onNodeWithTag("artifact_find_input").performTextInput("alpha")
-        compose.waitUntilExactlyOneExists(hasText("1 / 3"), 5_000)
+        awaitText("1 / 3")
         compose.onNodeWithTag("artifact_find_prev").assertIsEnabled()
         compose.onNodeWithTag("artifact_find_next").assertIsEnabled()
 
         compose.onNodeWithTag("artifact_find_next").performClick()
-        compose.waitUntilExactlyOneExists(hasText("2 / 3"), 5_000)
+        awaitText("2 / 3")
         compose.onNodeWithTag("artifact_find_prev").performClick()
-        compose.waitUntilExactlyOneExists(hasText("1 / 3"), 5_000)
+        awaitText("1 / 3")
         compose.onNodeWithTag("artifact_find_prev").performClick()
-        compose.waitUntilExactlyOneExists(hasText("3 / 3"), 5_000)
+        awaitText("3 / 3")
     }
 
     @Test
@@ -272,55 +303,23 @@ class ArtifactPreviewFindBarTest {
                 fontScale = 2f,
             )
 
-        compose.runOnIdle { controller.open() }
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_bar_two_row"), 5_000)
-        compose.onNodeWithTag("artifact_find_input").performTextInput("match")
-        compose.waitUntilExactlyOneExists(hasText("1 / 2"), 5_000)
+        openFindAndType(controller, query = "match", barTag = "artifact_find_bar_two_row")
+        awaitText("1 / 2")
 
-        compose
-            .onNodeWithContentDescription("Close find")
-            .assertTouchWidthIsEqualTo(48.dp)
-            .assertTouchHeightIsEqualTo(48.dp)
-        compose
-            .onNodeWithTag("artifact_find_prev")
-            .assertTouchWidthIsEqualTo(48.dp)
-            .assertTouchHeightIsEqualTo(48.dp)
-        compose
-            .onNodeWithTag("artifact_find_next")
-            .assertTouchWidthIsEqualTo(48.dp)
-            .assertTouchHeightIsEqualTo(48.dp)
+        listOf(
+                compose.onNodeWithContentDescription("Close find"),
+                compose.onNodeWithTag("artifact_find_prev"),
+                compose.onNodeWithTag("artifact_find_next"),
+            )
+            .forEach { it.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp) }
     }
 
     @Test
     fun filterModeOmitsPrevNextButtonsAndClearResetsImmediately() {
         val entries =
             listOf(
-                ZipArchiveEntry(
-                    0,
-                    "README.md",
-                    "README.md",
-                    "",
-                    "README.md",
-                    10,
-                    10,
-                    false,
-                    0,
-                    ZipEntryKind.Document,
-                    "text/markdown",
-                ),
-                ZipArchiveEntry(
-                    1,
-                    "src/Auth.kt",
-                    "src/Auth.kt",
-                    "src",
-                    "Auth.kt",
-                    20,
-                    20,
-                    false,
-                    0,
-                    ZipEntryKind.Document,
-                    "text/plain",
-                ),
+                zipEntry(0, "README.md", 10, "text/markdown"),
+                zipEntry(1, "src/Auth.kt", 20, "text/plain"),
             )
         val index =
             ZipArchiveIndex(
@@ -345,25 +344,24 @@ class ArtifactPreviewFindBarTest {
                 )
             }
 
-        compose.runOnIdle { controller.open() }
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_bar"), 5_000)
+        openFindAndType(controller, barTag = "artifact_find_bar")
         compose.onNodeWithTag("artifact_find_prev").assertDoesNotExist()
         compose.onNodeWithTag("artifact_find_next").assertDoesNotExist()
 
         compose.onNodeWithTag("artifact_find_input").performTextInput("auth")
-        compose.waitUntilExactlyOneExists(hasText("1 / 2"), 5_000)
+        awaitText("1 / 2")
         compose.onNodeWithTag("artifact_zip_entry_0").assertDoesNotExist()
         compose.onNodeWithTag("artifact_zip_entry_1").assertIsDisplayed().performClick()
         assertEquals(listOf(1), opened)
 
         // Empty filter state
         compose.onNodeWithTag("artifact_find_input").performTextInput("zzz")
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_zip_empty_filter"), 5_000)
+        awaitTag("artifact_zip_empty_filter")
         compose.onNodeWithText("No matching files").assertIsDisplayed()
 
         // Clear restores all entries immediately and keeps input focus
         compose.onNodeWithContentDescription("Clear search").performClick()
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_zip_entry_0"), 5_000)
+        awaitTag("artifact_zip_entry_0")
         compose.onNodeWithTag("artifact_zip_entry_1").assertIsDisplayed()
         compose.onNodeWithTag("artifact_find_input").assertIsFocused()
     }
@@ -389,12 +387,11 @@ class ArtifactPreviewFindBarTest {
 
         val initialWidth =
             compose.onNodeWithTag("artifact_csv_table_grid").getUnclippedBoundsInRoot().width
-        compose.runOnIdle { controller.open() }
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_bar"), 5_000)
+        openFindAndType(controller, barTag = "artifact_find_bar")
         compose.onNodeWithTag("artifact_find_prev").assertDoesNotExist()
 
         compose.onNodeWithTag("artifact_find_input").performTextInput("bob")
-        compose.waitUntilExactlyOneExists(hasText("1 / 2"), 5_000)
+        awaitText("1 / 2")
         compose.onNodeWithText("Owner").assertIsDisplayed()
         compose.onNodeWithText("Bob").assertIsDisplayed()
         compose.onNodeWithText("Ada").assertDoesNotExist()
@@ -419,7 +416,7 @@ class ArtifactPreviewFindBarTest {
 
         // Empty filter state beneath header
         compose.onNodeWithTag("artifact_find_input").performTextInput("nope")
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_csv_empty_filter"), 5_000)
+        awaitTag("artifact_csv_empty_filter")
         compose.onNodeWithText("Owner").assertIsDisplayed()
         compose.onNodeWithText("No matching rows").assertIsDisplayed()
     }
@@ -444,10 +441,8 @@ class ArtifactPreviewFindBarTest {
                 canExport = true,
             )
 
-        compose.runOnIdle { controller.open() }
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
-        compose.onNodeWithTag("artifact_find_input").performTextInput("hit")
-        compose.waitUntilExactlyOneExists(hasText("1 / 1,000+"), 5_000)
+        openFindAndType(controller, query = "hit")
+        awaitText("1 / 1,000+")
         compose.onNodeWithTag("artifact_text_truncation_notice").assertIsDisplayed()
     }
 
@@ -455,8 +450,7 @@ class ArtifactPreviewFindBarTest {
     fun rtlLayoutRendersFindBarWithoutOverlap() {
         val controller = renderTextFindPreview(pageKey = "rtl-1", text = "hello world", rtl = true)
 
-        compose.runOnIdle { controller.open() }
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_bar"), 5_000)
+        openFindAndType(controller, barTag = "artifact_find_bar")
         val closeBounds =
             compose.onNodeWithContentDescription("Close find").getUnclippedBoundsInRoot()
         val inputBounds = compose.onNodeWithTag("artifact_find_input").getUnclippedBoundsInRoot()
@@ -479,11 +473,9 @@ class ArtifactPreviewFindBarTest {
                     },
             )
 
-        compose.runOnIdle { controller.open() }
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
-        compose.onNodeWithTag("artifact_find_input").performTextInput("alpha")
+        openFindAndType(controller, query = "alpha")
         compose.onNodeWithTag("artifact_find_input").performImeAction()
-        compose.waitUntilExactlyOneExists(hasText("1 / 2"), 5_000)
+        awaitText("1 / 2")
 
         compose.onNodeWithTag("artifact_find_input").performKeyInput { pressKey(Key.Escape) }
         compose.waitUntil(5_000) { !controller.isOpen }
@@ -525,16 +517,14 @@ class ArtifactPreviewFindBarTest {
                 }
             }
 
-        compose.runOnIdle { controller.open() }
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
-        compose.onNodeWithTag("artifact_find_input").performTextInput("needleFirst")
-        compose.waitUntilExactlyOneExists(hasText("1 / 1"), 5_000)
+        openFindAndType(controller, query = "needleFirst")
+        awaitText("1 / 1")
         compose.onNodeWithContentDescription("Wrap lines").performClick()
         // The same first-line match now lies below the viewport, without navigating again.
         compose.waitUntil(5_000) { compose.runOnIdle { scrollState.value > 0 } }
         val firstPosition = compose.runOnIdle { scrollState.value }
         compose.onNodeWithTag("artifact_find_input").performTextReplacement("needleBottom")
-        compose.waitUntilExactlyOneExists(hasText("1 / 1"), 5_000)
+        awaitText("1 / 1")
         compose.waitUntil(5_000) { compose.runOnIdle { scrollState.value > firstPosition } }
     }
 
@@ -543,14 +533,12 @@ class ArtifactPreviewFindBarTest {
         val controller =
             renderTextFindPreview(pageKey = "ime-pending", text = "alpha one alpha two beta")
 
-        compose.runOnIdle { controller.open() }
-        compose.waitUntilExactlyOneExists(hasTestTag("artifact_find_input"), 5_000)
-        compose.onNodeWithTag("artifact_find_input").performTextInput("alpha")
-        compose.waitUntilExactlyOneExists(hasText("1 / 2"), 5_000)
+        openFindAndType(controller, query = "alpha")
+        awaitText("1 / 2")
 
         compose.onNodeWithTag("artifact_find_input").performTextReplacement("beta")
         compose.onNodeWithTag("artifact_find_input").performImeAction()
-        compose.waitUntilExactlyOneExists(hasText("1 / 1"), 5_000)
+        awaitText("1 / 1")
         assertEquals("beta", controller.debouncedQuery)
         assertEquals(0, controller.activeMatchIndex)
     }
