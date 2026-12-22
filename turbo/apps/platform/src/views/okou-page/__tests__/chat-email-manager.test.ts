@@ -1,3 +1,4 @@
+import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { artifactCatalogContract } from "@okouai/api-contracts/contracts/artifact-catalog";
 import { artifactSummary } from "./chat-navigation-artifact-test-helpers.ts";
 import { mailContract } from "@okouai/api-contracts/contracts/mail";
@@ -43,6 +44,7 @@ function mailbox() {
     const mailDraftId = id(n);
     return {
       mailDraftId,
+      provider: "gmail" as const,
       subject: "Proposal " + n,
       from: "studio@example.invalid",
       createdAt: stamp,
@@ -92,7 +94,7 @@ function mailbox() {
   });
   return { drafts, removed, detail };
 }
-async function mount(split = false, mobile = false) {
+async function mount(split = false, mobile = false, review = false) {
   if (mobile) {
     context.mocks.browser.matchMedia(false);
   }
@@ -144,6 +146,7 @@ async function mount(split = false, mobile = false) {
   await setupPage({
     context,
     path: "/chats/" + left + (split ? "?sidebar=" + right : ""),
+    featureSwitches: { [FeatureSwitchKey.GoogleOAuthRemediation]: review },
   });
   return mail;
 }
@@ -264,6 +267,68 @@ test("thread-mail-004 Opening a sent proposal keeps the list scroll and search, 
     findFastControl("link", /email proposal|Proposal 1|Open.*email/i),
   ).resolves.toBeVisible();
 });
+test("a dismissed Gmail review in Manage emails can be reopened without another send", async () => {
+  await mount(false, false, true);
+  const requests: unknown[] = [];
+  context.mocks.api(mailContract.sendReviewedDraft, ({ body, respond }) => {
+    requests.push(body);
+    return body.answer
+      ? respond(204)
+      : respond(202, {
+          requestId: id(72),
+          payload: {
+            v: 1,
+            source: "gmail",
+            message: "Send to operator@example.invalid?",
+            requestedSchema: {
+              type: "object",
+              properties: {
+                approval_choice: {
+                  type: "string",
+                  title: "Send this email?",
+                  enum: ["ALLOW_ONCE", "DENY_ONCE"],
+                  enumNames: ["Allow once", "Deny"],
+                },
+              },
+              required: ["approval_choice"],
+            },
+          },
+        });
+  });
+  await manage();
+  await userEvent.setup({ delay: null }).click(
+    await within(list()).findByRole("checkbox", {
+      name: "Select email: Proposal 1",
+    }),
+  );
+  await press("Send", list());
+  const parent = await screen.findByRole("dialog", {
+    name: "Send selected drafts?",
+  });
+  await press("Send", parent);
+  const first = await screen.findByRole("dialog", {
+    name: "Review permissions",
+  });
+  await within(first).findByText("Send to operator@example.invalid?");
+  await press("Close", first);
+  expect(requests).toHaveLength(1);
+  expect(queryFastControl("button", "Send", parent)).toBeNull();
+  await press("Review permissions", parent);
+  const second = await screen.findByRole("dialog", {
+    name: "Review permissions",
+  });
+  await press("Deny", second);
+  await waitFor(() => {
+    expect(requests).toStrictEqual([
+      { messageId: "message-1" },
+      {
+        messageId: "message-1",
+        answer: { requestId: id(72), choice: "DENY_ONCE" },
+      },
+    ]);
+  });
+});
+
 test("thread-mail-013 A pending send survives navigation and retry sends only the previously rejected proposal", async () => {
   const mail = await mount();
   const gate = context.mocks.deferred<void>(),

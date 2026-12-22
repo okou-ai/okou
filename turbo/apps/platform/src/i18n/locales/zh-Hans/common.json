@@ -1793,6 +1793,7 @@
       "decline": "拒绝",
       "declineAnswer": "拒绝回答",
       "gmail": {
+        "createDraft": "创建邮件草稿",
         "name": "Gmail",
         "policyReason": "根据组织的要求，Okou 读取这些邮件前需要你允许。",
         "readConversation": "阅读邮件对话",
@@ -1800,8 +1801,9 @@
         "reviewRequest": "确认这次 Gmail 请求",
         "searchEmails": "搜索邮件"
       },
+      "grantAnswered": "请求已处理",
       "grantScope": "适用于当前工作区中你的所有账号和聊天，包括所有使用该工具名的调用路径。",
-      "grantTitle": "允许 {{slug}} 使用 {{toolName}}？",
+      "grantScopeSummary": "你的所有账号和聊天",
       "loadFailed": "无法加载此请求。",
       "loading": "正在加载请求…",
       "more": "更多操作",
@@ -1810,6 +1812,7 @@
       "no": "否",
       "notifyApproval": "将已保存的同意决定发送到对话",
       "notifyRefusal": "将已保存的拒绝决定发送到对话",
+      "notifyRefusalFailed": "拒绝已保存，未能通知聊天。",
       "openConversation": "打开对话",
       "previous": "上一题",
       "selectPlaceholder": "请选择一项",

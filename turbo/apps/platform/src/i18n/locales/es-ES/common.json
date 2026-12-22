@@ -1814,6 +1814,7 @@
       "decline": "Rechazar",
       "declineAnswer": "Rechazar responder",
       "gmail": {
+        "createDraft": "Crear borradores de correo",
         "name": "Gmail",
         "policyReason": "Tu organización requiere aprobación para que Okou pueda leer estos correos.",
         "readConversation": "Leer una conversación de correo",
@@ -1821,8 +1822,9 @@
         "reviewRequest": "Revisar esta solicitud de Gmail",
         "searchEmails": "Buscar en tus correos"
       },
+      "grantAnswered": "Solicitud respondida",
       "grantScope": "Se aplica a todas tus cuentas y chats de este espacio de trabajo y a todas las rutas con este nombre de herramienta.",
-      "grantTitle": "¿Permitir que {{slug}} use {{toolName}}?",
+      "grantScopeSummary": "Todas tus cuentas y chats",
       "loadFailed": "No se pudo cargar esta solicitud.",
       "loading": "Cargando solicitud…",
       "more": "Más opciones",
@@ -1831,6 +1833,7 @@
       "no": "No",
       "notifyApproval": "Enviar la aprobación guardada al chat",
       "notifyRefusal": "Enviar el rechazo guardado al chat",
+      "notifyRefusalFailed": "Se guardó el rechazo, pero no se pudo enviar al chat.",
       "openConversation": "Abrir conversación",
       "previous": "Atrás",
       "selectPlaceholder": "Selecciona una opción",

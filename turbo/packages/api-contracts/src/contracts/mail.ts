@@ -169,6 +169,8 @@ const mailDraftAttachmentPathParamsSchema = mailDraftPathParamsSchema.extend({
 /** `bounced` is present only when a sent email bounced. */
 export const threadMailSummarySchema = object({
   mailDraftId: uuid(),
+  // The manager can route a selection to Gmail review without loading every draft.
+  provider: mailProviderSchema.optional(),
   status: zEnum(["draft", "queued", "sending", "sent"]),
   subject: string(),
   from: string(),

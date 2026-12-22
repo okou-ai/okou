@@ -1793,6 +1793,7 @@
       "decline": "Tolak",
       "declineAnswer": "Tolak menjawab",
       "gmail": {
+        "createDraft": "Buat draf email",
         "name": "Gmail",
         "policyReason": "Organisasi Anda memerlukan persetujuan sebelum Okou dapat membaca email ini.",
         "readConversation": "Baca percakapan email",
@@ -1800,8 +1801,9 @@
         "reviewRequest": "Tinjau permintaan Gmail ini",
         "searchEmails": "Telusuri email Anda"
       },
+      "grantAnswered": "Permintaan dijawab",
       "grantScope": "Berlaku untuk semua akun dan obrolan Anda di ruang kerja ini, termasuk semua rute dengan nama alat ini.",
-      "grantTitle": "Izinkan {{slug}} menggunakan {{toolName}}?",
+      "grantScopeSummary": "Semua akun dan obrolan Anda",
       "loadFailed": "Tidak dapat memuat permintaan ini.",
       "loading": "Memuat permintaan…",
       "more": "Opsi lainnya",
@@ -1810,6 +1812,7 @@
       "no": "Tidak",
       "notifyApproval": "Kirim persetujuan tersimpan ke obrolan",
       "notifyRefusal": "Kirim penolakan tersimpan ke obrolan",
+      "notifyRefusalFailed": "Penolakan tersimpan, tetapi gagal dikirim ke chat.",
       "openConversation": "Buka percakapan",
       "previous": "Kembali",
       "selectPlaceholder": "Pilih opsi",

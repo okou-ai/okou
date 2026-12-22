@@ -6,7 +6,7 @@ import {
 import { FeatureSwitchKey } from "@okouai/core/feature-switch-key";
 import { Button } from "@okouai/ui";
 import { useLastResolved } from "ccstate-react";
-import { ArrowRight, ShieldCheck } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import { featureSwitches$ } from "../../signals/external/feature-switch.ts";
 
 export function useGoogleRemediation() {
@@ -64,7 +64,6 @@ export interface GoogleChoiceProps {
   readonly choices: NonNullable<ReturnType<typeof workspaceChoices>>;
   readonly choose: (value: string) => void;
   readonly submitting?: string;
-  readonly showTitle?: boolean;
 }
 
 export function GoogleApprovalButtons({
@@ -72,46 +71,34 @@ export function GoogleApprovalButtons({
   choose,
   busy,
   submitting,
-  showTitle = true,
 }: GoogleChoiceProps & { readonly busy: boolean }) {
   const options = [choices.allow, ...choices.persistent, choices.deny];
   return (
-    <>
-      {showTitle && (
-        <div className="flex w-full min-w-0 items-start gap-2 text-sm font-medium">
-          <ShieldCheck
-            aria-hidden
-            className="mt-0.5 size-4 shrink-0 text-brand-text"
-          />
-          {choices.title}
-        </div>
-      )}
-      <div className="grid w-full min-w-0 gap-2">
-        {options.map((option) => {
-          return (
-            <Button
-              key={option.value}
-              type="button"
-              variant={
-                option.value === choices.allow.value
-                  ? "default"
-                  : option.value === choices.deny.value
-                    ? "quiet"
-                    : "neutral"
-              }
-              className="h-auto min-h-11 w-full justify-between gap-3 whitespace-normal break-words px-3 py-2.5 text-left leading-5"
-              disabled={busy}
-              pending={submitting === option.value}
-              onClick={() => {
-                choose(option.value);
-              }}
-            >
-              <span className="min-w-0">{option.label}</span>
-              <ArrowRight aria-hidden className="shrink-0" />
-            </Button>
-          );
-        })}
-      </div>
-    </>
+    <div className="grid w-full min-w-0 gap-2">
+      {options.map((option) => {
+        return (
+          <Button
+            key={option.value}
+            type="button"
+            variant={
+              option.value === choices.allow.value
+                ? "default"
+                : option.value === choices.deny.value
+                  ? "quiet"
+                  : "neutral"
+            }
+            className="h-auto min-h-11 w-full justify-between gap-3 whitespace-normal break-words px-3 py-2.5 text-left leading-5"
+            disabled={busy}
+            pending={submitting === option.value}
+            onClick={() => {
+              choose(option.value);
+            }}
+          >
+            <span className="min-w-0">{option.label}</span>
+            <ArrowRight aria-hidden className="shrink-0" />
+          </Button>
+        );
+      })}
+    </div>
   );
 }

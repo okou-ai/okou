@@ -1814,6 +1814,7 @@
       "decline": "Refuser",
       "declineAnswer": "Refuser de répondre",
       "gmail": {
+        "createDraft": "Créer des brouillons d’e-mails",
         "name": "Gmail",
         "policyReason": "Votre organisation exige une autorisation avant qu’Okou puisse lire ces e-mails.",
         "readConversation": "Lire une conversation par e-mail",
@@ -1821,8 +1822,9 @@
         "reviewRequest": "Examiner cette demande Gmail",
         "searchEmails": "Rechercher dans vos e-mails"
       },
+      "grantAnswered": "Demande traitée",
       "grantScope": "S’applique à tous vos comptes et chats de cet espace de travail et à toutes les routes portant ce nom d’outil.",
-      "grantTitle": "Autoriser {{slug}} à utiliser {{toolName}} ?",
+      "grantScopeSummary": "Tous vos comptes et chats",
       "loadFailed": "Impossible de charger cette demande.",
       "loading": "Chargement de la demande…",
       "more": "Plus d’options",
@@ -1831,6 +1833,7 @@
       "no": "Non",
       "notifyApproval": "Envoyer l’accord enregistré dans la discussion",
       "notifyRefusal": "Envoyer le refus enregistré dans la discussion",
+      "notifyRefusalFailed": "Le refus a été enregistré, mais pas envoyé au chat.",
       "openConversation": "Ouvrir la conversation",
       "previous": "Retour",
       "selectPlaceholder": "Sélectionner une option",

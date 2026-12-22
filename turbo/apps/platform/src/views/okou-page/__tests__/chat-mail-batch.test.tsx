@@ -1842,28 +1842,35 @@ test("Gmail pauses the batch on each Google approval and resumes only that draft
   const panel = await openBatch();
   click(await findBatchSendButton(panel, "Send 2 emails"));
   click(await findMailButton("Send", await sendConfirmation(2)));
+  const firstReview = await screen.findByRole("dialog", {
+    name: "Review permissions",
+  });
   await expect(
-    within(panel).findByText("Review Proposal 1"),
+    within(firstReview).findByText("Review Proposal 1"),
   ).resolves.toBeInTheDocument();
-  const allow = await findMailButton("Allow once", panel);
+  const allow = await findMailButton("Allow once", firstReview);
   click(allow);
   click(allow);
+  const recipientReview = await screen.findByRole("dialog", {
+    name: "Review permissions",
+  });
   await expect(
-    within(panel).findByText("Confirm recipient"),
+    within(recipientReview).findByText("Confirm recipient"),
   ).resolves.toBeInTheDocument();
-  expect(within(panel).getByRole("progressbar")).toHaveAttribute(
-    "aria-valuenow",
-    "0",
-  );
-  click(await findMailButton("Allow once", panel));
+  expect(
+    within(panel).getByRole("progressbar", { hidden: true }),
+  ).toHaveAttribute("aria-valuenow", "0");
+  click(await findMailButton("Allow once", recipientReview));
+  const secondReview = await screen.findByRole("dialog", {
+    name: "Review permissions",
+  });
   await expect(
-    within(panel).findByText("Review Proposal 2"),
+    within(secondReview).findByText("Review Proposal 2"),
   ).resolves.toBeInTheDocument();
-  expect(within(panel).getByRole("progressbar")).toHaveAttribute(
-    "aria-valuenow",
-    "1",
-  );
-  click(await findMailButton("Deny", panel));
+  expect(
+    within(panel).getByRole("progressbar", { hidden: true }),
+  ).toHaveAttribute("aria-valuenow", "1");
+  click(await findMailButton("Deny", secondReview));
   await expect(
     within(panel).findByText("1 completed · 0 failed"),
   ).resolves.toBeInTheDocument();
@@ -1911,7 +1918,7 @@ test("Ably completes a Gmail review sent in another page and advances to the nex
   const panel = await openBatch();
   click(await findBatchSendButton(panel, "Send 2 emails"));
   click(await findMailButton("Send", await sendConfirmation(2)));
-  await within(panel).findByText("Review " + first);
+  await screen.findByText("Review " + first);
 
   const channel = `user-org:${MAIL_BATCH_OWNER_ID}:${MAIL_BATCH_STAFF_ORG_ID}`;
   mailbox.drafts.set(
@@ -1919,12 +1926,14 @@ test("Ably completes a Gmail review sent in another page and advances to the nex
     batchGmailDraft(1, { status: "sent", sentAt: MAIL_BATCH_TIMESTAMP }),
   );
   context.mocks.ably.triggerOnChannel(channel, mailDraftChangedEvent(first));
-  await within(panel).findByText("Review " + second);
-  expect(within(panel).getByRole("progressbar")).toHaveAttribute(
-    "aria-valuenow",
-    "1",
-  );
-  click(await findMailButton("Deny", panel));
+  await screen.findByText("Review " + second);
+  expect(
+    within(panel).getByRole("progressbar", { hidden: true }),
+  ).toHaveAttribute("aria-valuenow", "1");
+  const review = await screen.findByRole("dialog", {
+    name: "Review permissions",
+  });
+  click(await findMailButton("Deny", review));
   await within(panel).findByText("1 completed · 0 failed");
   await findBatchStatus(panel, first, "Sent");
   selectMail(panel, 2);
@@ -1970,7 +1979,7 @@ test("Gmail batch recovery narrows the selection to ready drafts and never sends
   selectMail(original, 2);
   click(await findBatchSendButton(original, "Send 2 emails"));
   click(await findMailButton("Send", await sendConfirmation(2)));
-  await within(original).findByText("Review selected proposal");
+  await screen.findByText("Review selected proposal");
   cleanup();
   documentOwner.dispose();
   mailbox.drafts.set(

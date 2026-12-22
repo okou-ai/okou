@@ -28,6 +28,7 @@ import {
 } from "@okouai/api-contracts/contracts/mcp-elicitation-schemas";
 import {
   buildElicitationActionUrl,
+  toolCallbackMessage,
   validateElicitationContent,
   type McpElicitationResult,
 } from "@okouai/api-contracts/validators/mcp-elicitation";
@@ -243,14 +244,7 @@ function toolCallback(
   answer: McpElicitationResult,
 ) {
   const declined = refused(answer);
-  const message = declined
-    ? "Declined the " +
-      state.slug +
-      " tool " +
-      state.toolName +
-      ". Do not retry."
-    : "Do not start a new call. Resume the saved operation once with " +
-      `okou mcp call --elicitation-id ${requestId} -- builtin:${state.slug} ${state.toolName}`;
+  const message = toolCallbackMessage(state, requestId, declined);
   return { message, refused: declined };
 }
 

@@ -1814,6 +1814,7 @@
       "decline": "Recusar",
       "declineAnswer": "Recusar responder",
       "gmail": {
+        "createDraft": "Criar rascunhos de e-mail",
         "name": "Gmail",
         "policyReason": "Sua organização exige aprovação antes que o Okou possa ler estes e-mails.",
         "readConversation": "Ler uma conversa por e-mail",
@@ -1821,8 +1822,9 @@
         "reviewRequest": "Revisar esta solicitação do Gmail",
         "searchEmails": "Pesquisar seus e-mails"
       },
+      "grantAnswered": "Solicitação respondida",
       "grantScope": "Vale para todas as suas contas e conversas neste espaço de trabalho, incluindo todas as rotas com este nome de ferramenta.",
-      "grantTitle": "Permitir que {{slug}} use {{toolName}}?",
+      "grantScopeSummary": "Todas as suas contas e conversas",
       "loadFailed": "Não foi possível carregar esta solicitação.",
       "loading": "Carregando solicitação…",
       "more": "Mais opções",
@@ -1831,6 +1833,7 @@
       "no": "Não",
       "notifyApproval": "Enviar a aprovação salva ao chat",
       "notifyRefusal": "Enviar a recusa salva ao chat",
+      "notifyRefusalFailed": "A recusa foi salva, mas não foi enviada ao chat.",
       "openConversation": "Abrir conversa",
       "previous": "Voltar",
       "selectPlaceholder": "Selecione uma opção",

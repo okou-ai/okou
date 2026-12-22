@@ -1793,6 +1793,7 @@
       "decline": "拒否",
       "declineAnswer": "回答を拒否",
       "gmail": {
+        "createDraft": "メールの下書きを作成",
         "name": "Gmail",
         "policyReason": "組織の方針により、Okou がこれらのメールを読むには承認が必要です。",
         "readConversation": "メールの会話を読む",
@@ -1800,8 +1801,9 @@
         "reviewRequest": "Gmail のリクエストを確認",
         "searchEmails": "メールを検索"
       },
+      "grantAnswered": "回答済み",
       "grantScope": "このワークスペースのすべてのアカウントとチャット、およびこのツール名を使うすべての経路に適用されます。",
-      "grantTitle": "{{slug}} に {{toolName}} の使用を許可しますか？",
+      "grantScopeSummary": "あなたの全アカウントとチャット",
       "loadFailed": "このリクエストを読み込めませんでした。",
       "loading": "リクエストを読み込んでいます…",
       "more": "その他の操作",
@@ -1810,6 +1812,7 @@
       "no": "いいえ",
       "notifyApproval": "保存済みの承認をチャットに送信",
       "notifyRefusal": "保存済みの拒否をチャットに送信",
+      "notifyRefusalFailed": "拒否は保存されましたが、チャットに送信できませんでした。",
       "openConversation": "会話を開く",
       "previous": "戻る",
       "selectPlaceholder": "オプションを選択",

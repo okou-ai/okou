@@ -1799,6 +1799,7 @@
       "decline": "Decline",
       "declineAnswer": "Decline to answer",
       "gmail": {
+        "createDraft": "Create email drafts",
         "name": "Gmail",
         "policyReason": "Your organization requires approval before Okou can read these emails.",
         "readConversation": "Read an email conversation",
@@ -1806,8 +1807,9 @@
         "reviewRequest": "Review this Gmail request",
         "searchEmails": "Search your emails"
       },
+      "grantAnswered": "Request answered",
       "grantScope": "Applies to all your accounts and chats in this workspace, including every route with this tool name.",
-      "grantTitle": "Allow {{slug}} to use {{toolName}}?",
+      "grantScopeSummary": "All your accounts and chats",
       "loadFailed": "Could not load this request.",
       "loading": "Loading request…",
       "more": "More options",
@@ -1816,6 +1818,7 @@
       "no": "No",
       "notifyApproval": "Send saved approval to chat",
       "notifyRefusal": "Send saved refusal to chat",
+      "notifyRefusalFailed": "Could not send the saved refusal to chat.",
       "openConversation": "Open conversation",
       "previous": "Back",
       "selectPlaceholder": "Select an option",

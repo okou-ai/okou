@@ -1799,6 +1799,7 @@
       "decline": "Ablehnen",
       "declineAnswer": "Antwort verweigern",
       "gmail": {
+        "createDraft": "E-Mail-Entwürfe erstellen",
         "name": "Gmail",
         "policyReason": "Deine Organisation verlangt eine Genehmigung, bevor Okou diese E-Mails lesen kann.",
         "readConversation": "Eine E-Mail-Unterhaltung lesen",
@@ -1806,8 +1807,9 @@
         "reviewRequest": "Diese Gmail-Anfrage prüfen",
         "searchEmails": "E-Mails durchsuchen"
       },
+      "grantAnswered": "Anfrage beantwortet",
       "grantScope": "Gilt für alle deine Konten und Chats in diesem Arbeitsbereich und alle Routen mit diesem Toolnamen.",
-      "grantTitle": "Darf {{slug}} das Tool {{toolName}} verwenden?",
+      "grantScopeSummary": "Alle deine Konten und Chats",
       "loadFailed": "Diese Anfrage konnte nicht geladen werden.",
       "loading": "Anfrage wird geladen…",
       "more": "Weitere Optionen",
@@ -1816,6 +1818,7 @@
       "no": "Nein",
       "notifyApproval": "Gespeicherte Zustimmung an den Chat senden",
       "notifyRefusal": "Gespeicherte Ablehnung an den Chat senden",
+      "notifyRefusalFailed": "Ablehnung gespeichert, aber nicht an den Chat gesendet.",
       "openConversation": "Unterhaltung öffnen",
       "previous": "Zurück",
       "selectPlaceholder": "Option auswählen",

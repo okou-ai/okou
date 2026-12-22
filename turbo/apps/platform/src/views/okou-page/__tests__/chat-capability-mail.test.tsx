@@ -765,9 +765,18 @@ test.each(["DENY_ONCE", "ALLOW_ONCE"] as const)(
     await readyChat();
     const panel = await openMail("Open draft email: Release review");
     click(action("Send", panel));
-    await within(panel).findByText("Send to reviewer@example.com?");
+    const review = await screen.findByRole("dialog", {
+      name: "Review permissions",
+    });
+    await within(review).findByText("Send to reviewer@example.com?");
+    expect(within(review).getByText("Release review")).toBeInTheDocument();
+    click(within(review).getByLabelText("Close"));
     expect(calls).toHaveLength(1);
-    click(action(choice === "DENY_ONCE" ? "Deny" : "Allow once", panel));
+    click(action("Review permissions", panel));
+    const reopened = await screen.findByRole("dialog", {
+      name: "Review permissions",
+    });
+    click(action(choice === "DENY_ONCE" ? "Deny" : "Allow once", reopened));
     await waitFor(() => {
       expect(action("Send", panel)).toBeEnabled();
     });

@@ -1814,6 +1814,7 @@
       "decline": "Rifiuta",
       "declineAnswer": "Rifiuta di rispondere",
       "gmail": {
+        "createDraft": "Crea bozze di email",
         "name": "Gmail",
         "policyReason": "La tua organizzazione richiede l’approvazione prima che Okou possa leggere queste email.",
         "readConversation": "Leggi una conversazione email",
@@ -1821,8 +1822,9 @@
         "reviewRequest": "Controlla questa richiesta di Gmail",
         "searchEmails": "Cerca nelle tue email"
       },
+      "grantAnswered": "Richiesta elaborata",
       "grantScope": "Si applica a tutti i tuoi account e a tutte le chat di questo spazio di lavoro, inclusi tutti i percorsi con questo nome di strumento.",
-      "grantTitle": "Consentire a {{slug}} di usare {{toolName}}?",
+      "grantScopeSummary": "Tutti i tuoi account e le tue chat",
       "loadFailed": "Impossibile caricare questa richiesta.",
       "loading": "Caricamento della richiesta…",
       "more": "Altre opzioni",
@@ -1831,6 +1833,7 @@
       "no": "No",
       "notifyApproval": "Invia l’approvazione salvata alla chat",
       "notifyRefusal": "Invia il rifiuto salvato alla chat",
+      "notifyRefusalFailed": "Il rifiuto è stato salvato, ma non inviato alla chat.",
       "openConversation": "Apri conversazione",
       "previous": "Indietro",
       "selectPlaceholder": "Seleziona un'opzione",
