@@ -15,7 +15,9 @@ The bundled `okou-screen` helper uses VideoToolbox HEVC or H.264 and CGEvent inp
 
 ### Connect to another computer
 
-Open **Computers** (⌘4) and select an owned or shared computer. **View only**
+After signing in and selecting a workspace, open **Computers** (⌘4) and
+select an owned or shared computer. You can connect without going online
+as a host or enabling Screen Recording on this Mac. **View only**
 starts the live preview without sending input. **Take control** enables the
 mouse and keyboard after the first decoded frame. Press Escape to return to
 view-only mode. Disconnect or close the viewer to end the stream. Opening

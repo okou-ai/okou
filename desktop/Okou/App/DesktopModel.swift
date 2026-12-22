@@ -119,9 +119,18 @@ final class DesktopModel: ObservableObject {
   var permissionsReady: Bool {
     permissions["accessibility"].bool == true && permissions["screenRecording"].bool == true
   }
-  var ready: Bool {
+  // Viewing another computer does not require permission to capture this Mac.
+  var viewerReady: Bool {
     sessionCoordinator?.state.canAuthenticateHost == true
-      && signedIn && organization != nil && permissionsReady && !compatibility.required
+      && signedIn && organization != nil && !compatibility.required
+  }
+  var ready: Bool { viewerReady && permissionsReady }
+  func canShow(_ mode: WindowMode) -> Bool {
+    guard !preparing, viewerReady else { return false }
+    switch mode {
+    case .status, .computers: return true
+    case .logs, .settings: return ready
+    }
   }
   var online: Bool { ["online", "connecting", "stopping"].contains(runtime.status) }
   var accessState: RemoteDeviceAccessState? { online ? runtime.accessState : nil }
@@ -378,16 +387,16 @@ final class DesktopModel: ObservableObject {
     try await sessionCoordinator.token(forceRefresh: forceRefresh)
   }
   var computerClient: ComputerClient? {
-    guard ready, let identity = lastSessionIdentity else { return nil }
+    guard viewerReady, let identity = lastSessionIdentity else { return nil }
     return ComputerClient(
       api: api, version: version, helper: Self.helpersDirectoryURL.appendingPathComponent("okou-node"),
       token: { [weak self] refresh in
-        guard let self, self.lastSessionIdentity == identity, self.ready else {
+        guard let self, self.lastSessionIdentity == identity, self.viewerReady else {
           throw CancellationError()
         }
         let token = try await self.sessionToken(forceRefresh: refresh)
         try Task.checkCancellation()
-        guard self.lastSessionIdentity == identity, self.ready else { throw CancellationError() }
+        guard self.lastSessionIdentity == identity, self.viewerReady else { throw CancellationError() }
         return token
       },
       reverify: { try await ClerkSessionSource.reverifyAccess(for: identity) })
@@ -520,6 +529,7 @@ final class DesktopModel: ObservableObject {
     await host.updatePermissions(value)
     didChange?()
     if wasReady && !permissionsReady {
+      if windowMode == .logs || windowMode == .settings { setWindowMode(.status) }
       computers.reset()
       await host.stop()
     } else if permissionsReady && !preparing && !busy {

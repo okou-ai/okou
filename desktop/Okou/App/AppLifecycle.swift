@@ -378,13 +378,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   }
   private func syncToolbarModeSwitch() {
     guard let toolbar = window?.toolbar, model != nil else { return }
-    let shouldShow = model.ready && !model.preparing && !model.compatibility.required
+    let shouldShow = model.canShow(.status)
     syncWindowSize(expanded: shouldShow && [.logs, .computers].contains(model.windowMode))
     let existingIndex = toolbar.items.firstIndex { $0.itemIdentifier == Self.modeSwitchItem }
     if shouldShow {
       if existingIndex == nil {
         toolbar.insertItem(withItemIdentifier: Self.modeSwitchItem, at: toolbar.items.count)
         toolbar.insertItem(withItemIdentifier: .flexibleSpace, at: toolbar.items.count)
+      }
+      for mode in WindowMode.allCases {
+        modeSwitchControl?.setEnabled(model.canShow(mode), forSegment: mode.rawValue)
       }
       if modeSwitchControl?.selectedSegment != model.windowMode.rawValue {
         modeSwitchControl?.selectedSegment = model.windowMode.rawValue
@@ -610,17 +613,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
     if model.canCheckForUpdates != canCheckForUpdates {
       model.canCheckForUpdates = canCheckForUpdates
     }
-    let modeSwitchEnabled = model.ready && !model.preparing && !model.compatibility.required
     let viewItems: [(NSMenuItem, WindowMode)] = [
       (statusViewItem, .status), (computersViewItem, .computers),
       (logsViewItem, .logs), (settingsViewItem, .settings),
     ]
     for (menuItem, mode) in viewItems {
-      if menuItem.isEnabled != modeSwitchEnabled { menuItem.isEnabled = modeSwitchEnabled }
+      let enabled = model.canShow(mode)
+      if menuItem.isEnabled != enabled { menuItem.isEnabled = enabled }
       let state: NSControl.StateValue = model.windowMode == mode ? .on : .off
       if menuItem.state != state { menuItem.state = state }
     }
-    if settingsItem.isEnabled != modeSwitchEnabled { settingsItem.isEnabled = modeSwitchEnabled }
+    let settingsEnabled = model.canShow(.settings)
+    if settingsItem.isEnabled != settingsEnabled { settingsItem.isEnabled = settingsEnabled }
     // Replacing the main menu makes AppKit re-read input sources for its shortcuts.
     // Permission changes only need to update the existing menu items.
     if NSApplication.shared.mainMenu !== main {
@@ -682,7 +686,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSTo
   }
 
   @objc private func modeSwitchChanged(_ sender: NSSegmentedControl) {
-    guard let mode = WindowMode(rawValue: sender.selectedSegment) else { return }
+    guard let mode = WindowMode(rawValue: sender.selectedSegment), model.canShow(mode) else { return }
     model.setWindowMode(mode)
   }
   @objc private func showStatus() {

@@ -60,7 +60,8 @@ actor ComputerVideoDecoder {
       session, sampleBuffer: sample, flags: [], infoFlagsOut: nil,
       outputHandler: { result, _, image, _, _ in
         if result == noErr, let image {
-          output.withLock { $0 = Picture(image: image) }
+          let picture = Picture(image: image)
+          output.withLock { $0 = picture }
         }
       })
     guard status == noErr, let picture = output.withLock({ $0 }) else {

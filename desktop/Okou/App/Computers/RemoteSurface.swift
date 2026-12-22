@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import OkouCore
 
 /// The normal responder chain handles typing. Only the two explicitly routed
@@ -62,7 +63,15 @@ final class RemoteSurface: VideoSurface {
   }
 
   private func installTap() {
-    guard focused, tap == nil, sendTab || sendSpace else { return }
+    guard focused, tap == nil else { return }
+    guard sendTab || sendSpace else {
+      Task { [weak self] in self?.session?.captureUnavailable = false }
+      return
+    }
+    guard AXIsProcessTrusted() else {
+      Task { [weak self] in self?.session?.captureUnavailable = true }
+      return
+    }
     let mask: CGEventMask = (1 << CGEventType.keyDown.rawValue) | (1 << CGEventType.keyUp.rawValue)
     let port = CGEvent.tapCreate(
       tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,

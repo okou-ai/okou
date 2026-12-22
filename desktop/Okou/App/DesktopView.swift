@@ -41,7 +41,7 @@ struct DesktopView: View {
               Text("Preparing").font(.system(size: 18, weight: .semibold))
             }
           }.frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if model.ready && model.windowMode == .computers {
+        } else if model.viewerReady && model.windowMode == .computers {
           ComputersView(model: model, directory: model.computers)
         } else if model.ready && model.windowMode == .logs {
           VStack(spacing: 0) {
