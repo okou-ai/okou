@@ -32,7 +32,7 @@ describe("X resource observation wire contract", () => {
     const parsed = parse([event]);
     expect(parsed.success).toBe(true);
     if (parsed.success) {
-      expect(parsed.data.events).toEqual([event]);
+      expect(parsed.data).toMatchObject({ events: [event] });
     }
     expect(parse([{ ...event, quantity: 4 }]).success).toBe(false);
   });

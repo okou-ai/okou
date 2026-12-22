@@ -2,10 +2,9 @@ import { randomUUID } from "node:crypto";
 import { chatThreadUsageContract } from "@okouai/api-contracts/contracts/chat-threads";
 import {
   runWebhookContract,
-  type webhookUsageEventContract,
+  type WebhookUsageBatch,
 } from "@okouai/api-contracts/contracts/webhooks";
 import { expect, test } from "vitest";
-import type { infer as zInfer } from "zod";
 import { accept, testContext } from "../../../__tests__/test-context";
 import { setupApp } from "../../../__tests__/test-helpers";
 import { mockNow, now } from "../../../lib/time";
@@ -17,9 +16,7 @@ import { createWebhookCallbackApi } from "./helpers/api-bdd-webhooks";
 import { publicChatActor } from "./helpers/public-chat-actor";
 import { createRouteMocks } from "./helpers/route-test";
 
-type UsageEvent = zInfer<
-  (typeof webhookUsageEventContract.send)["body"]
->["events"][number];
+type UsageEvent = WebhookUsageBatch["events"][number];
 
 const context = testContext();
 const callbacks = createWebhookCallbackApi(context);

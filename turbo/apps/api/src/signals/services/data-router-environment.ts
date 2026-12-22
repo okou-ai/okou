@@ -34,6 +34,7 @@ export function dataRouterEnvironment(): Environment {
               base: endpoint.toString(),
               auth: {
                 headers: {
+                  "X-Okou-Data-Usage": "v1",
                   Authorization: `Bearer \${{ secrets.${DATA_ROUTER_TOKEN_ALIAS} }}`,
                 },
               },

@@ -26,6 +26,7 @@ import {
   getSandboxAuthForRun,
   unauthorizedRunMismatch,
 } from "./agent-webhook-auth";
+import { acceptDataRouterReceipt$ } from "../services/data-router-receipt.service";
 import { readUsageEventBody } from "./webhooks-usage-body";
 import { ingestXResourceUsage$ } from "../services/x-resource-usage.service";
 import { XResourceUsageError } from "../services/x-resource-usage-values";
@@ -149,6 +150,28 @@ const usageEvent$ = command(async ({ get, set }, signal: AbortSignal) => {
   }
 
   const body = bodyResult.data;
+  if ("dataRouterReceipt" in body) {
+    if (
+      body.runId !== undefined &&
+      !getSandboxAuthForRun(body.runId, get(authorization$))
+    ) {
+      return unauthorizedRunMismatch;
+    }
+    const result = await set(
+      acceptDataRouterReceipt$,
+      body.dataRouterReceipt,
+      body.runId,
+      signal,
+    );
+    signal.throwIfAborted();
+    if (result === "unauthorized") {
+      return unauthorizedRunMismatch;
+    }
+    if (result === "conflict") {
+      return conflict("Conflicting Data Router receipt");
+    }
+    return { status: 200 as const, body: { success: true } };
+  }
   const auth = getSandboxAuthForRun(body.runId, get(authorization$));
   if (!auth) {
     return unauthorizedRunMismatch;

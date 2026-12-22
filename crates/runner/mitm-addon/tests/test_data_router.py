@@ -36,10 +36,15 @@ from tests.request_handler_helpers import _single_firewall_sandbox, _write_regis
 from tests.upstream_connection_helpers import mark_connected_tls_upstream
 
 
-def router_registry(tmp_path, *, owner="data-router", public_destination: bool = False):
+def router_registry(
+    tmp_path, *, owner="data-router", public_destination: bool = False, receipts: bool = False
+):
+    headers = {"Authorization": "Bearer ${{ secrets.OKOU_DATA_TOKEN }}"}
+    if receipts:
+        headers["X-Okou-Data-Usage"] = "v1"
     api_entry: dict[str, object] = {
         "base": "https://data.okou.ai/mcp",
-        "auth": {"headers": {"Authorization": "Bearer ${{ secrets.OKOU_DATA_TOKEN }}"}},
+        "auth": {"headers": headers},
         "permissions": [{"name": "call", "rules": ["ANY /{path*}"]}],
     }
     if public_destination:
@@ -734,3 +739,60 @@ async def test_native_headers_only_requests_do_not_need_a_body_length(
         assert completion is not None
         await completion
         registration.assert_not_awaited()
+
+
+@pytest.mark.parametrize("terminal", ["response", "error"])
+async def test_receipt_uses_original_purchase_on_usage_webhook(
+    tmp_path, real_flow, mitm_ctx, terminal
+):
+    path = router_registry(tmp_path, receipts=True)
+    flow = router_flow(real_flow, name="web_search_get")
+    flow.request.headers["X-Okou-Data-Receipt"] = "untrusted"
+    registration = AsyncMock()
+    purchase = str(uuid.uuid4())
+    receipt = f"v1.staging.{uuid.uuid4()}.{purchase}.7.signed"
+    with (
+        mitm_ctx(registry_path=str(path), api_url="https://api.okou.ai"),
+        patch.object(
+            firewall_auth_cache,
+            "fetch_firewall_headers",
+            AsyncMock(
+                return_value=firewall_auth_client.FirewallAuthSuccess(
+                    payload=firewall_auth_client.FirewallAuthPayload(
+                        headers={
+                            "Authorization": "Okou-Data-v1 staging.ref.service-token",
+                            "X-Okou-Data-Usage": "v1",
+                        }
+                    ),
+                    expires_at=time.time() + 5,
+                )
+            ),
+        ) as auth_fetch,
+        patch.object(data_router, "post_registration", registration),
+    ):
+        await mitm_addon.request(flow)
+        assert flow.response is None
+        assert auth_fetch.await_args is not None
+        assert auth_fetch.await_args.args[0].to_body()["dataRouterReceipts"] is True
+        assert "X-Okou-Data-Receipt" not in flow.request.headers
+        flow.response = http.Response.make(
+            200,
+            b"opaque job result",
+            {
+                "X-Okou-Data-Request-Id": str(uuid.uuid4()),
+                "X-Okou-Data-Receipt": receipt,
+            },
+        )
+        mitm_addon.responseheaders(flow)
+        pending = finish_router_flow(flow, terminal)
+        assert pending is not None
+        await pending
+        assert flow.response.content == b"opaque job result"
+    registration.assert_awaited_once()
+    assert registration.await_args is not None
+    url, body, _token = registration.await_args.args
+    assert url == "https://api.okou.ai/api/webhooks/run/usage-event"
+    assert json.loads(body) == {
+        "runId": json.loads(path.read_text())["sandboxes"]["10.200.0.5"]["runId"],
+        "dataRouterReceipt": receipt,
+    }

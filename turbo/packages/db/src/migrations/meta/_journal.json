@@ -5188,6 +5188,13 @@
       "when": 1797924017412,
       "tag": "1819_smooth_ghost_rider",
       "breakpoints": true
+    },
+    {
+      "idx": 1820,
+      "version": "7",
+      "when": 1797926214030,
+      "tag": "1820_data_router_receipts",
+      "breakpoints": true
     }
   ]
 }
