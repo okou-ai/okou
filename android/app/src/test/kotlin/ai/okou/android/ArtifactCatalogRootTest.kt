@@ -366,6 +366,12 @@ private val ArtifactCatalogRootTestFixture.realtime
 private fun ArtifactCatalogRootTestFixture.row(title: String) =
     hasText(title) and hasTestTag("artifact_row")
 
+private fun ArtifactCatalogRootTestFixture.actionsFor(title: String) {
+    val button = hasContentDescription("Artifact actions") and hasAnyAncestor(row(title))
+    waitExists(button)
+    compose.onNode(button).performClick()
+}
+
 private fun ArtifactCatalogRootTestFixture.toolbarMore() =
     hasContentDescription("More actions") and hasAnyAncestor(hasTestTag("artifact_image_toolbar"))
 
@@ -701,12 +707,6 @@ class ArtifactWorkflowResourcesApplication : ChatListApplication() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w411dp-h850dp", application = ChatListApplication::class)
 internal class ArtifactActionsRootTest : ArtifactCatalogRootTestFixture() {
-    private fun actionsFor(title: String) {
-        val button = hasContentDescription("Artifact actions") and hasAnyAncestor(row(title))
-        waitExists(button)
-        compose.onNode(button).performClick()
-    }
-
     @Test
     fun editorCanFavoriteFromResourcesAndRemoveFromTheDirectoryWithoutOwnerControls() {
         val api = installAndOpen(openResources = true) { editorIds = setOf(checklist.id) }
@@ -748,6 +748,33 @@ internal class ArtifactActionsRootTest : ArtifactCatalogRootTestFixture() {
         clickAfter("Remove from favorites")
         awaitText("No favorites yet")
         assertTrue(api.favoriteIds.isEmpty())
+    }
+
+    @Test
+    @Config(qualifiers = "en-rUS-w1180dp-h640dp")
+    fun deletingAnEarlierRowKeepsTheOpenWebsiteReadingPosition() {
+        val api =
+            installAndOpen(
+                ArtifactApiFixture(app.fixture, websiteCover = testPngBytes(240, 680)),
+                openHub = true,
+                clickItem = { it.site.title },
+            )
+        val cover = hasTestTag("artifact_website_cover")
+        waitExists(cover)
+        val displayed = node(cover)
+        val top = displayed.bounds().top
+        node(verticalScrollParent(cover)).scrollBy(180f)
+        val reading = displayed.bounds()
+        assertTrue(reading.top < top)
+
+        actionsFor(api.checklist.title)
+        clickAfter("Delete")
+        awaitText("Delete artifact?")
+        text("Delete").performClick()
+        awaitRemovedFromCatalog(api.checklist.id)
+        waitTextGone("Delete artifact?")
+        displayed.assertIsDisplayed()
+        assertEquals(reading, displayed.bounds())
     }
 
     @Test
@@ -1855,6 +1882,41 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
             item,
             runBlocking { cache.loadArtifactCatalog(CHAT_PERSONAL)?.page?.items?.single() },
         )
+    }
+
+    @Test
+    fun refreshingACachedChatRowKeepsThePendingDeleteAndItsFailure() {
+        val fresh = CountDownLatch(1)
+        val deleting = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val api = installAndOpen { beforeCatalog = { fresh.waitOrFail(15) } }
+        val cached = ArtifactItem(api.checklist.id, api.checklist.title, ArtifactKind.File, 1_000)
+        seedChatCatalog(listOf(cached), ageMinutes = 1)
+        failPath(
+            "/api/artifacts/catalog/${cached.id}",
+            403,
+            oneShot = true,
+            latch = release,
+            onHit = { deleting.countDown() },
+        )
+        releaseLatches(fresh, release) {
+            openChatResources(api.sourceTitle)
+            actionsFor(cached.title)
+            clickAfter("Delete")
+            awaitText("Delete artifact?")
+            text("Delete").performClick()
+            awaitLatch(deleting, "delete request started")
+
+            fresh.countDown()
+            waitUntilMainIdle("live catalog confirms the cached row's owner") {
+                chatCatalog.value.page?.items?.any { it.id == cached.id && it.isOwner == true } ==
+                    true
+            }
+            text("Cancel").assertIsNotEnabled()
+            release.countDown()
+            awaitText("Couldn’t delete artifact.")
+            text("Delete").assertIsEnabled()
+        }
     }
 
     @Test

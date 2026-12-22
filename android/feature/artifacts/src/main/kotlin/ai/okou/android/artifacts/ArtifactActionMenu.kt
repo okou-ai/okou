@@ -25,14 +25,20 @@ internal fun artifactMenuActions(
     link: String? = null,
     onFavoriteFailure: () -> Unit,
 ): ViewerOverflowActions =
-    key(model, item, link) {
+    // A live row can supply ownership or a new thumbnail while a cached row's menu is open.
+    key(model, item.id, link, item.kind, item.isOwner == false) {
         val actions = model.actions
         val scope = rememberCoroutineScope()
         var lookup by remember { mutableStateOf<Job?>(null) }
         var resolved by remember { mutableStateOf<ArtifactItem?>(null) }
         var failed by remember { mutableStateOf(false) }
         var confirmation by remember { mutableStateOf<ArtifactItem?>(null) }
-        val target = resolved ?: item.takeIf { link == null }
+        val target =
+            when {
+                link != null -> resolved
+                item.isOwner != null -> item
+                else -> resolved ?: item
+            }
         confirmation
             ?.takeIf { target?.isOwner == true }
             ?.let { request ->

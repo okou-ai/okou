@@ -236,9 +236,11 @@ conversation's [composer draft](composer.md#quoted-passages).
 
 - Check favorite status and failure recovery across lists and previews, search
   and page through favorites, and remove unavailable entries. Check owner and
-  editor menus, cancellation, failure and successful deletion with another
-  preview open. Verify stable rows and reachable actions at narrow widths,
-  large text and in both themes.
+  editor menus, cancellation and failure. Refresh a cached chat row during
+  deletion and verify that the pending dialog and retry survive. In two panes,
+  delete an earlier row and verify that the open preview keeps its reading
+  position and active Find query. Verify stable rows and reachable actions at
+  narrow widths, large text and in both themes.
 - Verify Artifact catalog date grouping, type filter, pagination, and phone vs.
   wide two-pane preview framing (`fullscreen` / `fullscreen_exit`).
 - Verify continuous browsing across mixed sequences, horizontal boundary gesture

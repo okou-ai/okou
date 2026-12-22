@@ -97,14 +97,19 @@ internal fun ArtifactPreviewPages(
     val expanded = rememberImageViewerExpanded(overlay?.initiallyExpanded == true)
     val settledPage = settlement.settledPage
     val paging = !settlement.isSettled
-    val selectedEntry = visit.entries[settledPage]
+    val entries = visit.entries
+    // Catalog pages can move after a deletion. Inline sequences can repeat the same link.
+    val pageKey: (Int) -> Any = { index ->
+        if (visit.query == null) index else entries[index].source
+    }
+    val selectedEntry = entries[settledPage]
     val selected = selectedEntry.source
     if (isStandalone && model.previewStore.removedSelection == selected) {
         LaunchedWhenInteractive(model, selected) { onBack() }
         return
     }
-    val findPageKey = Triple(visit, settledPage, selected)
-    val find = rememberPreviewFindController(pageKey = findPageKey, store = findStore)
+    val activeKey = visit to pageKey(settledPage)
+    val find = rememberPreviewFindController(pageKey = activeKey, store = findStore)
     val restoreSourceFocus = page.restoreSourceArtifactId == selected
     val current by
         remember(model, selected) { model.observePreview(selected) }.collectAsStateWithLifecycle()
@@ -120,7 +125,7 @@ internal fun ArtifactPreviewPages(
     val presentation = mode == ArtifactPreviewMode.Presentation
     val fullViewport = mode.isFullViewport
     val context = LocalContext.current
-    var pdfPagingLocked by remember(visit, settledPage, selected) { mutableStateOf(false) }
+    var pdfPagingLocked by remember(activeKey) { mutableStateOf(false) }
     val currentUnavailable = current?.problem.isImageUnavailable
     val original = current?.access?.save.takeUnless { currentUnavailable }
     val allowOpenWith =
@@ -306,6 +311,8 @@ internal fun ArtifactPreviewPages(
                 keepNeighbors = visit.hasPaging,
                 lockPaging = pdf && pdfPagingLocked,
                 settlement = settlement,
+                activeKey = activeKey,
+                itemKey = pageKey,
                 expandedState = expanded,
                 toolbar = { expanded, toggle ->
                     ArtifactLinkControls(
@@ -320,7 +327,7 @@ internal fun ArtifactPreviewPages(
                             wide = wide,
                             expanded = expanded,
                             wideDetailInset = !fullViewport,
-                            resetKey = findPageKey,
+                            resetKey = activeKey,
                         ) { onFind ->
                             ImageViewerToolbar(
                                 backLabel,
@@ -358,7 +365,7 @@ internal fun ArtifactPreviewPages(
                     }
                 },
             ) { index, zoom, viewer, pagingActions, modifier, animationScale ->
-                val entry = visit.entries[index]
+                val entry = entries[index]
                 val active = index == settledPage
                 val preview by
                     remember(model, entry.source) { model.observePreview(entry.source) }
@@ -372,7 +379,7 @@ internal fun ArtifactPreviewPages(
                 val showEdgeFeedback =
                     !isStandalone &&
                         active &&
-                        index == visit.entries.lastIndex &&
+                        index == entries.lastIndex &&
                         (visit.edge == ArtifactPreviewEdge.Loading ||
                             visit.edge == ArtifactPreviewEdge.Failed)
                 val pageChrome =
@@ -661,7 +668,7 @@ internal fun ArtifactPreviewPages(
     } else {
         visit.readingHistory.Content { savedPages ->
             visitBody { index, pageContent ->
-                savedPages.SaveableStateProvider(index, pageContent)
+                savedPages.SaveableStateProvider(pageKey(index), pageContent)
             }
         }
     }
