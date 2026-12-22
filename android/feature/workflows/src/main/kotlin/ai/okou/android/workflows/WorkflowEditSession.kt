@@ -187,9 +187,10 @@ internal sealed class WorkflowEditSession {
         }
 
         fun selectFrequency(next: RuleFrequency) {
-            schedules.getOrPut(next) {
+            if (next !in schedules) {
                 val current = schedules.getValue(frequency).input
-                ScheduleDraft(ScheduleFields(current.timezone, next, time = current.time))
+                schedules[next] =
+                    ScheduleDraft(ScheduleFields(current.timezone, next, time = current.time))
             }
             frequency = next
         }
