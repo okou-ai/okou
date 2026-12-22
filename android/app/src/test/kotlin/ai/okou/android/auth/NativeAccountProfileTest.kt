@@ -4,6 +4,7 @@ import ai.okou.android.OkouColorPalette
 import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.assertColorClose
+import ai.okou.android.dispatchImeInsets
 import ai.okou.android.resolvePalette
 import ai.okou.android.textLayoutResult
 import ai.okou.android.withTestFontScale
@@ -19,6 +20,7 @@ import com.clerk.api.network.model.error.ClerkErrorResponse
 import com.clerk.api.network.serialization.ClerkResult
 import com.clerk.api.session.Session
 import com.clerk.api.user.User
+import com.clerk.ui.R as ClerkR
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.Assert.assertEquals
@@ -70,6 +72,10 @@ class AccountClerkShadow {
     @Implementation fun getSessionsFlow(): StateFlow<List<Session>> = app.accounts
 
     @Implementation fun getMultiSessionModeIsEnabledFlow(): StateFlow<Boolean> = multiSession
+
+    @Implementation fun isFirstNameEnabled() = true
+
+    @Implementation fun isLastNameEnabled() = true
 
     @Implementation fun isBranded() = false
 
@@ -145,13 +151,47 @@ class NativeAccountProfileTest {
     }
 
     @Test
+    @Config(qualifiers = "en-rUS-w320dp-h640dp")
+    fun profileEditorKeepsTheFocusedFieldAndSaveReachableAboveTheKeyboard() {
+        withTestFontScale(2f, recreate = { compose.activityRule.scenario.recreate() }) {
+            compose.setContent { OkouTheme { NativeAccountProfile {} } }
+            compose
+                .onNodeWithText(compose.activity.getString(ClerkR.string.edit_profile))
+                .performScrollTo()
+                .performClick()
+            val field = compose.onAllNodes(hasSetTextAction()).assertCountEquals(2).onLast()
+            field.performScrollTo().performClick().assertIsFocused()
+            val window = compose.onRoot().fetchSemanticsNode().boundsInRoot
+            val imeHeight = with(compose.density) { 320.dp.roundToPx() }
+            compose.runOnIdle { dispatchImeInsets(compose.activity.window.decorView, imeHeight) }
+
+            val save = compose.onNodeWithText(compose.activity.getString(ClerkR.string.save))
+            save.assertIsEnabled().assertHasClickAction()
+            val keyboardTop = window.bottom - imeHeight
+            for (control in listOf(field, save)) {
+                val bounds =
+                    control.performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                assertTrue(
+                    "Clipped target at $bounds",
+                    bounds.height >= with(compose.density) { 48.dp.toPx() },
+                )
+                assertTrue(
+                    "Target at $bounds overlaps keyboard at $keyboardTop",
+                    bounds.bottom <= keyboardTop,
+                )
+            }
+            field.assertIsFocused()
+        }
+    }
+
+    @Test
     @Config(qualifiers = "en-rUS-w640dp-h360dp-land")
     fun shortProfileScrollsAndNestedBackReturnsToTheAccount() {
         var dismissals = 0
         compose.setContent { OkouTheme { NativeAccountProfile { dismissals++ } } }
         row("signOut").performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(48.dp)
         row("manageAccount").performScrollTo().performClick()
-        compose.onNode(hasScrollToIndexAction()).assertExists()
+        compose.onNode(hasScrollToIndexAction()).assertIsDisplayed()
         compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         assertEquals(0, dismissals)
         row("security").performScrollTo().assertIsDisplayed()
