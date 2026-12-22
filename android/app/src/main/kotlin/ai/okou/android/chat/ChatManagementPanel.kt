@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -214,7 +215,7 @@ private fun ManagementActions(
     status: () -> Unit,
 ) {
     val hasStatus = ChatRowAction.Rename in edits && title.canSetChatStatus()
-    val keys = (quick + edits).map { it.name }
+    val keys = (quick + edits).map { it.menuItemKey() }
     Text(
         title?.takeIf { it.isNotBlank() } ?: stringResource(UiR.string.composer_new),
         modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp),
@@ -233,20 +234,26 @@ private fun ManagementActions(
             if (edits.isNotEmpty()) ManagementDivider()
         }
         for (action in edits) {
-            if (action == ChatRowAction.Delete && edits.size > 1) ManagementDivider()
-            ManagementRow(action, position(action.name)) { activate(action) }
-            if (action == ChatRowAction.Rename && hasStatus) {
-                SettingsChoiceRow(
-                    stringResource(R.string.chat_status),
-                    selected = false,
-                    enabled = true,
-                    onClick = status,
-                    modifier = position("status"),
-                    leading = {
-                        Icon(painterResource(R.drawable.ic_check_circle), contentDescription = null)
-                    },
-                    selectable = false,
-                )
+            val actionKey = action.menuItemKey()
+            key(actionKey) {
+                if (action == ChatRowAction.Delete && edits.size > 1) ManagementDivider()
+                ManagementRow(action, position(actionKey)) { activate(action) }
+                if (action == ChatRowAction.Rename && hasStatus) {
+                    SettingsChoiceRow(
+                        stringResource(R.string.chat_status),
+                        selected = false,
+                        enabled = true,
+                        onClick = status,
+                        modifier = position("status"),
+                        leading = {
+                            Icon(
+                                painterResource(R.drawable.ic_check_circle),
+                                contentDescription = null,
+                            )
+                        },
+                        selectable = false,
+                    )
+                }
             }
         }
     }
@@ -288,32 +295,38 @@ private fun QuickChatActions(
         if (fits) {
             Row(Modifier.fillMaxWidth()) {
                 actions.forEachIndexed { index, action ->
-                    Column(
-                        Modifier.weight(1f)
-                            .then(position(action.name))
-                            .settingsRowClickable(enabled = true) { activate(action) }
-                            .padding(vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Box(
-                            Modifier.size(56.dp, 40.dp)
-                                .background(
-                                    MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    CircleShape,
-                                ),
-                            contentAlignment = Alignment.Center,
+                    val actionKey = action.menuItemKey()
+                    key(actionKey) {
+                        Column(
+                            Modifier.weight(1f)
+                                .then(position(actionKey))
+                                .settingsRowClickable(enabled = true) { activate(action) }
+                                .padding(vertical = 8.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Icon(painterResource(action.icon()), contentDescription = null)
+                            Box(
+                                Modifier.size(56.dp, 40.dp)
+                                    .background(
+                                        MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        CircleShape,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(painterResource(action.icon()), contentDescription = null)
+                            }
+                            Text(labels[index], style = style)
                         }
-                        Text(labels[index], style = style)
                     }
                 }
             }
         } else {
             Column {
                 actions.forEach { action ->
-                    ManagementRow(action, position(action.name)) { activate(action) }
+                    val actionKey = action.menuItemKey()
+                    key(actionKey) {
+                        ManagementRow(action, position(actionKey)) { activate(action) }
+                    }
                 }
             }
         }

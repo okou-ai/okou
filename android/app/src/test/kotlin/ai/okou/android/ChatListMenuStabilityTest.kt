@@ -1048,6 +1048,21 @@ internal class ChatListMenuStabilityTest : ChatListInteractionFixture() {
     }
 
     @Test
+    fun managementKeepsDeleteFocusedWhenMoveBecomesAvailable(): Unit = withTouchModeDisabled {
+        val loaded = networkList(chat(MENU_CHAT_A, "Chat A"))
+        val uiState = mutableStateOf(loaded.copy(projectList = ProjectListUiState()))
+        setChatListContent(uiState)
+        longClickChat(MENU_CHAT_A)
+        text("Manage chat").performClick()
+        text("Move chat").assertDoesNotExist()
+        text("Delete chat").focus().assertIsFocused()
+
+        uiState.setOnIdle(loaded)
+        text("Move chat").assertIsDisplayed()
+        text("Delete chat").assertIsFocused()
+    }
+
+    @Test
     fun chatStatusRequiresARealTitleWhileManualRenameRemainsAvailable() {
         val uiState = mutableStateOf(networkList(chat(MENU_CHAT_A, " ")))
         setChatListContent(uiState)

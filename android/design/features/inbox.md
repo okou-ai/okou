@@ -166,6 +166,8 @@ the heading. Start at the top even when the originating menu was scrolled.
 - **Both origins:** Show eligible `Rename chat`, [`Chat status`](#chat-status),
   `Move chat` and `Delete chat` rows in order. Separate delete with a divider
   and require the [shared confirmation dialog](../shared/components.md#menus-panels-and-confirmation-dialogs).
+- When sync adds or removes actions, keep keyboard focus on the same
+  available action, including when its label changes from mute to unmute.
 - Rename, status and move use [nested pages](../shared/motion.md#adaptive-panel-transitions)
   in this panel. Back steps out to management. Back at the root, outside
   dismissal or a downward dismissal gesture closes the panel without

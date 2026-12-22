@@ -2235,7 +2235,7 @@ internal fun ChatActionMenu(
     )
 }
 
-internal fun ChatRowAction.menuItemKey(): Any =
+internal fun ChatRowAction.menuItemKey(): String =
     when (this) {
         ChatRowAction.Pin,
         ChatRowAction.Unpin -> "pin"
@@ -2245,7 +2245,7 @@ internal fun ChatRowAction.menuItemKey(): Any =
         ChatRowAction.Unmute -> "mute"
         ChatRowAction.Archive,
         ChatRowAction.Unarchive -> "archive"
-        else -> this
+        else -> name
     }
 
 internal fun ChatRowAction.label(short: Boolean = false): Int =
