@@ -1,5 +1,22 @@
 # Changelog
 
+## [11.56.2](https://github.com/okou-ai/okou/compare/cli-v11.56.1...cli-v11.56.2) (2026-12-22)
+
+
+### Refactoring
+
+* **api:** remove cross-request memory caches ([#58440](https://github.com/okou-ai/okou/issues/58440)) ([3417fa4](https://github.com/okou-ai/okou/commit/3417fa4d35779161d5e2d179549d88d00c030f97))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * devDependencies
+    * @okouai/api-contracts bumped to 3.97.1
+    * @okouai/connectors bumped to 3.37.3
+    * @okouai/core bumped to 8.1019.2
+    * @okouai/pi-agent-runtime bumped to 1.59.29
+
 ## [11.56.1](https://github.com/okou-ai/okou/compare/cli-v11.56.0...cli-v11.56.1) (2026-12-22)
 
 

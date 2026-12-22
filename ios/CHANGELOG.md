@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.123.1](https://github.com/okou-ai/okou/compare/ios-v0.123.0...ios-v0.123.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **ios:** keep stopping active runs when a queued recall fails ([#58527](https://github.com/okou-ai/okou/issues/58527)) ([9f0f026](https://github.com/okou-ai/okou/commit/9f0f0267d49da8b66ea45db7c04a754ccbed9e3e))
+
 ## [0.123.0](https://github.com/okou-ai/okou/compare/ios-v0.122.0...ios-v0.123.0) (2026-12-22)
 
 
