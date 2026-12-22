@@ -1,13 +1,33 @@
 import { Buffer } from "node:buffer";
-import { createHash, generateKeyPairSync } from "node:crypto";
+import {
+  createHash,
+  createPublicKey,
+  generateKeyPairSync,
+  verify,
+} from "node:crypto";
 
-import { HttpResponse, http } from "msw";
+import { build } from "esbuild";
+import {
+  convertV4MiniflareOptions,
+  Miniflare,
+  Response as WorkerResponse,
+} from "miniflare";
+import { getResponse, HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vitest";
 import {
   literal,
   number,
   object,
+  strictObject,
   string,
   uuid,
   enum as zEnum,
@@ -58,10 +78,10 @@ const awsProviderStateSchema = object({
   runtimeRegion: string(),
 });
 
-const awsDpopHeaderSchema = object({
+const awsDpopHeaderSchema = strictObject({
   typ: literal("dpop+jwt"),
   alg: literal("ES256"),
-  jwk: object({
+  jwk: strictObject({
     kty: literal("EC"),
     crv: literal("P-256"),
     x: string().min(1),
@@ -143,22 +163,26 @@ function awsRefreshInputs() {
   };
 }
 
-function expectAwsDpopHeader(value: string | undefined): void {
-  expect(value).toBeTruthy();
-  const parts = value?.split(".");
-  expect(parts).toHaveLength(3);
-  if (!parts || parts.length !== 3) {
-    return;
+function verifyAwsDpopProof(value: string | undefined) {
+  const [header, payload, signature, extra] = value?.split(".") ?? [];
+  if (!header || !payload || !signature || extra !== undefined) {
+    throw new Error("Expected an AWS DPoP proof");
   }
-  const header = parts[0];
-  const payload = parts[1];
-  const signature = parts[2];
-  if (!header || !payload || !signature) {
-    return;
-  }
-  expectJsonWebTokenPart(awsDpopHeaderSchema, header);
+  const { jwk } = expectJsonWebTokenPart(awsDpopHeaderSchema, header);
   expectJsonWebTokenPart(awsDpopPayloadSchema, payload);
   expect(signature).toMatch(/^[A-Za-z0-9_-]+$/);
+  expect(
+    verify(
+      "sha256",
+      Buffer.from(`${header}.${payload}`),
+      {
+        key: createPublicKey({ key: jwk, format: "jwk" }),
+        dsaEncoding: "ieee-p1363",
+      },
+      Buffer.from(signature, "base64url"),
+    ),
+  ).toBe(true);
+  return jwk;
 }
 
 function expectJsonWebTokenPart<T>(schema: ZodType<T>, value: string): T {
@@ -199,14 +223,14 @@ function awsTokenEndpointResponseBody(
   };
 }
 
-function mockAwsTokenEndpoint(
+function awsTokenHandlers(
   options: {
     readonly expiresIn?: number;
     readonly responseShape?: "flat" | "tokenOutput";
     readonly tokenType?: string;
   } = {},
-): void {
-  server.use(
+) {
+  return [
     http.post(AWS_TOKEN_URL, async ({ request }) => {
       const body = awsTokenRequestSchema.parse(await request.json());
       tokenRequests.push(body);
@@ -237,10 +261,89 @@ function mockAwsTokenEndpoint(
         ].join(""),
       );
     }),
-  );
+  ];
 }
 
 describe("AWS external-code provider", () => {
+  it("signs AWS exchanges and refreshes in workerd with new and existing keys", async () => {
+    const {
+      outputFiles: [worker],
+    } = await build({
+      stdin: {
+        resolveDir: import.meta.dirname,
+        contents: `
+          import { awsProvider } from "../aws/provider";
+          export default {
+            async fetch(request) {
+              const { authClient, existing } = await request.json();
+              const { signal } = request;
+              const args = { authClient, externalCodeGrant: { scopes: ["openid"] } };
+              const { authorizationUrl, providerState } =
+                await awsProvider.grant.startExternalCodeAuthorization(args);
+              const state = new URL(authorizationUrl).searchParams.get("state");
+              const code = btoa(new URLSearchParams({ state, code: "AWS-CODE" }).toString());
+              const { outputs } = await awsProvider.grant.completeExternalCodeAuthorization(
+                { ...args, providerState, code }, signal
+              );
+              await awsProvider.access.refresh({ authClient, inputs: outputs }, signal);
+              await awsProvider.access.refresh({ authClient, inputs: existing }, signal);
+              return new Response(null, { status: 204 });
+            }
+          };
+        `,
+      },
+      bundle: true,
+      platform: "node",
+      format: "esm",
+      write: false,
+      logLevel: "error",
+    });
+    if (!worker) throw new Error("Missing AWS Worker bundle");
+    const handlers = awsTokenHandlers();
+    const runtime = new Miniflare(
+      convertV4MiniflareOptions({
+        name: "aws",
+        script: worker.text,
+        modules: true,
+        compatibilityDate: "2026-09-02",
+        compatibilityFlags: ["nodejs_compat", "global_fetch_strictly_public"],
+        cf: false,
+        telemetry: { enabled: false },
+        async outboundService(request) {
+          const response = await getResponse(
+            handlers,
+            new Request(request.url, {
+              method: request.method,
+              headers: Object.fromEntries(request.headers),
+              body: request.body ? await request.text() : undefined,
+            }),
+          );
+          if (!response) throw new Error("Unexpected outbound AWS request");
+          return new WorkerResponse(await response.text(), {
+            status: response.status,
+            headers: Object.fromEntries(response.headers),
+          });
+        },
+      }),
+    );
+    onTestFinished(() => {
+      return runtime.dispose();
+    });
+
+    // Saved connections created before the Worker cutover use Node's SEC1 PEM.
+    const existing = awsRefreshInputs();
+    const response = await runtime.dispatchFetch("https://worker.test/", {
+      method: "POST",
+      body: JSON.stringify({ authClient: awsAuthClient(), existing }),
+    });
+    expect(response.status, await response.text()).toBe(204);
+    const exchangeKey = verifyAwsDpopProof(dpopHeaders[0]);
+    expect(verifyAwsDpopProof(dpopHeaders[1])).toEqual(exchangeKey);
+    expect(verifyAwsDpopProof(dpopHeaders[2])).toEqual(
+      createPublicKey(existing.dpopKey).export({ format: "jwk" }),
+    );
+  });
+
   it("starts AWS remote sign-in with cross-device PKCE parameters", async () => {
     const result = await startConnectorExternalCodeAuthorization({
       connectorSlug: "aws",
@@ -267,12 +370,11 @@ describe("AWS external-code provider", () => {
       "https://us-east-1.signin.aws.amazon.com/v1/sessions/confirmation",
     );
     expect(url.searchParams.get("state")).toBe(providerState.state);
-    expect(providerState.dpopKey).toContain("BEGIN EC PRIVATE KEY");
     expect(result.expiresIn).toBe(600);
   });
 
   it("exchanges the pasted code, preserves expiresIn, and maps STS identity", async () => {
-    mockAwsTokenEndpoint({ responseShape: "tokenOutput" });
+    server.use(...awsTokenHandlers({ responseShape: "tokenOutput" }));
     const start = await startConnectorExternalCodeAuthorization({
       connectorSlug: "aws",
       authMethod: "cli",
@@ -297,7 +399,9 @@ describe("AWS external-code provider", () => {
         "https://us-east-1.signin.aws.amazon.com/v1/sessions/confirmation",
     });
     expect(tokenRequests[0]?.codeVerifier).toBe(providerState.codeVerifier);
-    expectAwsDpopHeader(dpopHeaders[0]);
+    expect(verifyAwsDpopProof(dpopHeaders[0])).toEqual(
+      createPublicKey(providerState.dpopKey).export({ format: "jwk" }),
+    );
     expect(stsCalls).toBe(1);
     expect(result).toStrictEqual({
       outputs: {
@@ -320,7 +424,7 @@ describe("AWS external-code provider", () => {
   });
 
   it("accepts AWS token metadata that the AWS CLI does not validate", async () => {
-    mockAwsTokenEndpoint({ expiresIn: 3600, tokenType: "Bearer" });
+    server.use(...awsTokenHandlers({ expiresIn: 3600, tokenType: "Bearer" }));
     const start = await startConnectorExternalCodeAuthorization({
       connectorSlug: "aws",
       authMethod: "cli",
@@ -342,7 +446,7 @@ describe("AWS external-code provider", () => {
   });
 
   it("aborts AWS code exchange without sending the token request", async () => {
-    mockAwsTokenEndpoint();
+    server.use(...awsTokenHandlers());
     const start = await startConnectorExternalCodeAuthorization({
       connectorSlug: "aws",
       authMethod: "cli",
@@ -468,14 +572,15 @@ describe("AWS external-code provider", () => {
   });
 
   it("refreshes AWS credentials and returns a rotated refresh token", async () => {
-    mockAwsTokenEndpoint();
+    server.use(...awsTokenHandlers());
+    const inputs = awsRefreshInputs();
 
     await expect(
       refreshConnectorAuthProviderAccessToken({
         connectorSlug: "aws",
         authMethod: "cli",
         authClient: awsAuthClient(),
-        inputs: awsRefreshInputs(),
+        inputs,
         signal: new AbortController().signal,
       }),
     ).resolves.toStrictEqual({
@@ -494,11 +599,13 @@ describe("AWS external-code provider", () => {
         refreshToken: "aws-refresh-token",
       },
     ]);
-    expectAwsDpopHeader(dpopHeaders[0]);
+    expect(verifyAwsDpopProof(dpopHeaders[0])).toEqual(
+      createPublicKey(inputs.dpopKey).export({ format: "jwk" }),
+    );
   });
 
   it("rejects AWS verification codes with a mismatched state before token exchange", async () => {
-    mockAwsTokenEndpoint();
+    server.use(...awsTokenHandlers());
     const start = await startConnectorExternalCodeAuthorization({
       connectorSlug: "aws",
       authMethod: "cli",
