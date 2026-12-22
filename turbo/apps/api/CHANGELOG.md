@@ -11,6 +11,29 @@ Older releases are archived by month:
 - [2026-05](changelog/2026-05/CHANGELOG.md)
 - [2026-04](changelog/2026-04/CHANGELOG.md)
 
+## [3.102.1](https://github.com/okou-ai/okou/compare/api-v3.102.0...api-v3.102.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **api:** send a user-agent on github rest requests from workers ([#58517](https://github.com/okou-ai/okou/issues/58517)) ([a153d4c](https://github.com/okou-ai/okou/commit/a153d4c8c7bc88afc0d305f3e16b16cd8fdaccce))
+
+
+### Refactoring
+
+* **api:** remove cross-request memory caches ([#58440](https://github.com/okou-ai/okou/issues/58440)) ([3417fa4](https://github.com/okou-ai/okou/commit/3417fa4d35779161d5e2d179549d88d00c030f97))
+
+
+### Dependencies
+
+* The following workspace dependencies were updated
+  * dependencies
+    * @okouai/api-contracts bumped to 3.97.1
+    * @okouai/connectors bumped to 3.37.3
+    * @okouai/core bumped to 8.1019.2
+    * @okouai/db bumped to 3.50.1
+    * @okouai/pi-agent-runtime bumped to 1.59.29
+
 ## [3.102.0](https://github.com/okou-ai/okou/compare/api-v3.101.0...api-v3.102.0) (2026-12-22)
 
 
