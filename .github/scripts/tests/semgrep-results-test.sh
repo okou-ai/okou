@@ -50,9 +50,13 @@ cat > "$test_dir/results.sarif" <<'EOF'
   "runs": [
     {
       "results": [
+        {"ruleId": "existing.rule", "message": {"text": "nosemgrep"}, "suppressions": [{"kind": "inSource"}]},
         {"ruleId": "existing.rule", "message": {"text": "baseline"}},
         {"ruleId": "existing.rule", "message": {"text": "regression"}},
-        {"ruleId": "new.rule", "message": {"text": "new"}}
+        {"ruleId": "new.rule", "message": {"text": "new"}, "suppressions": []},
+        {"ruleId": "new.rule", "message": {"text": "accepted"}, "suppressions": [{"kind": "external", "status": "accepted"}]},
+        {"ruleId": "new.rule", "message": {"text": "rejected"}, "suppressions": [{"kind": "inSource", "status": "rejected"}]},
+        {"ruleId": "new.rule", "message": {"text": "pending"}, "suppressions": [{"kind": "inSource", "status": "underReview"}]}
       ]
     }
   ]
@@ -84,7 +88,7 @@ python3 "$results_script" \
   "$test_dir/full-filtered.sarif"
 
 jq -e '
-  [.runs[].results[].message.text] == ["regression", "new"]
+  [.runs[].results[].message.text] == ["regression", "new", "rejected", "pending"]
 ' "$test_dir/full-filtered.sarif" > /dev/null
 
 python3 "$results_script" \
@@ -94,7 +98,7 @@ python3 "$results_script" \
   "$test_dir/diff-filtered.sarif"
 
 jq -e '
-  [.runs[].results[].message.text] == ["baseline", "regression", "new"]
+  [.runs[].results[].message.text] == ["baseline", "regression", "new", "rejected", "pending"]
 ' "$test_dir/diff-filtered.sarif" > /dev/null
 
 python3 - "$results_script" "$test_dir" <<'PY'
