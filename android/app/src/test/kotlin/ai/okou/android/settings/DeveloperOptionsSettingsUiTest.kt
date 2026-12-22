@@ -240,6 +240,11 @@ class DeveloperOptionsSettingsUiTest {
         openFeatureSwitches()
         compose.onNodeWithText("_debug").performScrollTo().performClick()
         compose.onNodeWithText("Turn off Developer options?").assertIsDisplayed()
+        compose
+            .onNodeWithText(
+                "Developer options will disappear from Settings. You can’t turn them back on in the app.",
+            )
+            .assertIsDisplayed()
         compose.onNodeWithText("Cancel").performClick()
         assertEquals(emptyList<Map<String, Boolean>>(), app.settings.featureWrites.toList())
         compose.onNodeWithText("_debug").performScrollTo().performClick()

@@ -256,7 +256,7 @@
     <string name="settings_feature_switches_reset_body">Clear your overrides and shared workspace overrides in %1$s. Server defaults will apply. This may hide Developer options.</string>
     <string name="settings_feature_switches_debug_off_title">Turn off Developer options?</string>
     <string name="settings_feature_switches_debug_off">Turn off</string>
-    <string name="settings_feature_switches_debug_off_body">This closes Developer options and hides its entry. You can turn the _debug switch back on in Web Lab where available.</string>
+    <string name="settings_feature_switches_debug_off_body">Developer options will disappear from Settings. You can’t turn them back on in the app.</string>
     <string name="settings_feature_switches_empty">No matching feature switches</string>
     <string name="settings_feature_switches_refreshing">Refreshing feature switches</string>
     <string name="settings_feature_switches_save_failed">Couldn’t confirm the feature switch changes.</string>
