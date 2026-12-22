@@ -5470,7 +5470,8 @@
         "usage": "{{provider}} 사용량",
         "usageRemaining": "{{provider}} {{window}} 남음",
         "usageUnavailable": "사용량 정보 없음",
-        "weeklyLimit": "주간 한도"
+        "weeklyLimit": "주간 한도",
+        "weeklyUsageUnavailable": "주간 사용량을 확인할 수 없습니다"
       },
       "switchAccount": "계정 전환",
       "userFallback": "사용자"

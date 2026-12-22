@@ -76,6 +76,7 @@
     <string name="settings_weekly_quota">Cuota semanal</string>
     <string name="settings_model_weekly_quota">Cuota semanal de %1$s</string>
     <string name="settings_quota_unavailable">Cuota temporalmente no disponible</string>
+    <string name="settings_quota_remaining">Queda un %1$s</string>
     <string name="settings_quota_updated_today">Actualizado hoy a las %1$s</string>
     <string name="settings_quota_updated">Actualizado el %1$s a las %2$s</string>
     <string name="settings_quota_resets_today">Se restablece hoy a las %1$s</string>

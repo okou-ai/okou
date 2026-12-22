@@ -76,6 +76,7 @@
     <string name="settings_weekly_quota">週間使用枠</string>
     <string name="settings_model_weekly_quota">%1$s 週間使用枠</string>
     <string name="settings_quota_unavailable">現在、使用枠を取得できません</string>
+    <string name="settings_quota_remaining">残り %1$s</string>
     <string name="settings_quota_updated_today">本日 %1$s に更新</string>
     <string name="settings_quota_updated">%1$s %2$s に更新</string>
     <string name="settings_quota_resets_today">本日 %1$s にリセット</string>

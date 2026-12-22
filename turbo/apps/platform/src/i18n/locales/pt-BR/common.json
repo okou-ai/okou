@@ -5554,7 +5554,8 @@
         "usage": "Uso de {{provider}}",
         "usageRemaining": "{{provider}}: {{window}} restante",
         "usageUnavailable": "Uso indisponível",
-        "weeklyLimit": "Limite semanal"
+        "weeklyLimit": "Limite semanal",
+        "weeklyUsageUnavailable": "Uso semanal indisponível"
       },
       "switchAccount": "Trocar de conta",
       "userFallback": "Usuário"

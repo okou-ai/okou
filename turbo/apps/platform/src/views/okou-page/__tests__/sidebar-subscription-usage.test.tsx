@@ -445,7 +445,7 @@ test("ChatGPT shows its default account when an older account follows another pr
   );
 });
 
-test("A ChatGPT plan without a weekly window reports usage unavailable", async () => {
+test("A ChatGPT plan with only a short window reports missing weekly usage without a timestamp", async () => {
   context.mocks.data.personalModelProviders([
     account("ChatGPT", { weekly: null, fiveHour: quota(100, 720) }),
   ]);
@@ -453,7 +453,9 @@ test("A ChatGPT plan without a weekly window reports usage unavailable", async (
   const { rail, panel } = await preview(ordinary);
   expect(rail).toHaveAccessibleDescription("ChatGPT: —");
   const codex = within(panel).getByRole("region", { name: "ChatGPT usage" });
-  expect(within(codex).getByText("Usage unavailable")).toBeInTheDocument();
+  expect(
+    within(codex).getByText("Weekly usage unavailable"),
+  ).toBeInTheDocument();
   expect(within(codex).queryByText(/^Updated at /)).toBeNull();
 });
 

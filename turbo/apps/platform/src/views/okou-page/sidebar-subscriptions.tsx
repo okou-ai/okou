@@ -219,14 +219,7 @@ function AccountMenuSubscriptionProviderSection({
             showAction={onOpenUsage !== undefined}
           />
           <div className="flex flex-col gap-2">
-            {/* ChatGPT shows only its weekly window, which some plans omit. */}
-            {windows.length === 0 && (
-              <span className="text-muted-foreground">
-                {t(($) => {
-                  return $.settings.accountMenu.subscriptions.usageUnavailable;
-                })}
-              </span>
-            )}
+            {windows.length === 0 && <SubscriptionUsageUnavailable row={row} />}
             {windows.map((item) => {
               return (
                 <AccountMenuSubscriptionUsageBar
@@ -239,7 +232,7 @@ function AccountMenuSubscriptionProviderSection({
             })}
           </div>
           {windows.length > 0 && (
-            <SubscriptionUsageUpdatedAt timestamp={row.usageCachedAt} />
+            <SubscriptionUsageUpdatedAt compact timestamp={row.usageCachedAt} />
           )}
           {creditBalance !== null && (
             <div className="flex items-center justify-between gap-2">
@@ -266,6 +259,31 @@ function AccountMenuSubscriptionProviderSection({
         />
       )}
     </section>
+  );
+}
+
+function SubscriptionUsageUnavailable({
+  row,
+}: {
+  readonly row: AccountMenuSubscriptionUsageRow;
+}) {
+  const { t } = useTranslation();
+  // Some ChatGPT plans have a short quota but no weekly quota for this menu.
+  const short = row.usage?.fiveHour;
+  const hasShortQuota =
+    row.type === "codex-oauth-token" &&
+    short &&
+    subscriptionUsageWindowRemainingPercent(short) !== null;
+  return (
+    <span className="text-muted-foreground">
+      {hasShortQuota
+        ? t(($) => {
+            return $.settings.accountMenu.subscriptions.weeklyUsageUnavailable;
+          })
+        : t(($) => {
+            return $.settings.accountMenu.subscriptions.usageUnavailable;
+          })}
+    </span>
   );
 }
 

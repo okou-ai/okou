@@ -924,7 +924,12 @@ private fun ModelAccountRow(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             for (quota in rowQuotas) {
-                                QuotaView(quota, Modifier.weight(1f), currentTime)
+                                QuotaView(
+                                    quota,
+                                    Modifier.weight(1f),
+                                    currentTime,
+                                    paired = rowQuotas.size == 2,
+                                )
                             }
                         }
                     }
@@ -961,6 +966,7 @@ private fun ModelAccountRow(
                 )
             }
             if (resetCredits != null) {
+                HorizontalDivider()
                 ModelAccountResetSection(
                     credits = resetCredits,
                     expiresAt = account.resetCreditExpiresAt(currentTime),
@@ -1063,15 +1069,24 @@ fun modelAccountQuotaLabel(quota: ModelAccountQuota): String {
 }
 
 @Composable
-private fun QuotaView(quota: ModelAccountQuota, modifier: Modifier, nowMillis: Long) {
+private fun QuotaView(
+    quota: ModelAccountQuota,
+    modifier: Modifier,
+    nowMillis: Long,
+    paired: Boolean = false,
+) {
     val typography = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
     val locale = LocalLocale.current.platformLocale
     val label = modelAccountQuotaLabel(quota)
     val remaining = quota.remaining
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(label, Modifier.weight(1f), style = typography.bodyMedium)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            maxItemsInEachRow = if (paired) 1 else 2,
+        ) {
+            Text(label, style = typography.bodyMedium)
             if (remaining != null) {
                 val percent =
                     remember(locale) {
@@ -1081,7 +1096,7 @@ private fun QuotaView(quota: ModelAccountQuota, modifier: Modifier, nowMillis: L
                         }
                         .format(remaining / 100)
                 Text(
-                    percent,
+                    stringResource(R.string.settings_quota_remaining, percent),
                     style = typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
                 )
             }

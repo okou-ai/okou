@@ -294,11 +294,16 @@ class ModelProviderIconsTest {
             )
         setQuotaAccounts { state }
 
-        listOf("5-hour quota", "80%", "Weekly quota", "60%", "Fable weekly quota", "45%").forEach {
-            compose.onNodeWithText(it).assertIsDisplayed()
-        }
+        listOf(
+                "5-hour quota",
+                "80% left",
+                "Weekly quota",
+                "60% left",
+                "Fable weekly quota",
+                "45% left",
+            )
+            .forEach { compose.onNodeWithText(it).assertIsDisplayed() }
         compose.onAllNodesWithText("Resets", substring = true).assertCountEquals(3)
-        compose.onNodeWithText("Updated today at", substring = true).assertIsDisplayed()
 
         val shortBar =
             compose.onNodeWithContentDescription("5-hour quota").getUnclippedBoundsInRoot()
@@ -308,6 +313,9 @@ class ModelProviderIconsTest {
             compose.onNodeWithContentDescription("Fable weekly quota").getUnclippedBoundsInRoot()
         val fableLabel = compose.onNodeWithText("Fable weekly quota").getUnclippedBoundsInRoot()
 
+        val updated = compose.onNodeWithText("Updated today at", substring = true)
+        updated.assertIsDisplayed()
+        assertTrue(updated.getUnclippedBoundsInRoot().top >= fableBar.bottom)
         assertTrue(shortBar.right <= weeklyBar.left)
         assertTrue(fableLabel.top >= shortBar.bottom)
         assertTrue(fableLabel.top >= weeklyBar.bottom)
@@ -367,6 +375,7 @@ class ModelProviderIconsTest {
         }
         stackedLabels.zipWithNext().forEach { (prev, next) -> assertTrue(prev.bottom <= next.top) }
         labels.forEach { compose.onNodeWithText(it).performScrollTo().assertIsDisplayed() }
+        compose.onNodeWithText("30% left").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -381,9 +390,9 @@ class ModelProviderIconsTest {
             )
         setQuotaAccounts { state.value }
 
-        compose.onNodeWithText("80%").assertIsDisplayed()
-        compose.onNodeWithText("60%").assertIsDisplayed()
-        compose.onAllNodesWithText("0%").assertCountEquals(1)
+        compose.onNodeWithText("80% left").assertIsDisplayed()
+        compose.onNodeWithText("60% left").assertIsDisplayed()
+        compose.onAllNodesWithText("0% left").assertCountEquals(1)
 
         compose.runOnIdle {
             state.value =
@@ -393,9 +402,9 @@ class ModelProviderIconsTest {
                     modelWindows = listOf(modelWindow("fable", "Fable", 45.0)),
                 )
         }
-        compose.onAllNodesWithText("0%").assertCountEquals(3)
-        compose.onNodeWithText("80%").assertDoesNotExist()
-        compose.onNodeWithText("55%").assertDoesNotExist()
+        compose.onAllNodesWithText("0% left").assertCountEquals(3)
+        compose.onNodeWithText("80% left").assertDoesNotExist()
+        compose.onNodeWithText("55% left").assertDoesNotExist()
     }
 
     @Test

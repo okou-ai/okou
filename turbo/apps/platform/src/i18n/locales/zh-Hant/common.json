@@ -5470,7 +5470,8 @@
         "usage": "{{provider}}用量",
         "usageRemaining": "{{provider}}{{window}}剩餘用量",
         "usageUnavailable": "暫無用量資料",
-        "weeklyLimit": "每週額度"
+        "weeklyLimit": "每週額度",
+        "weeklyUsageUnavailable": "暫無每週額度資料"
       },
       "switchAccount": "切換帳號",
       "userFallback": "使用者"

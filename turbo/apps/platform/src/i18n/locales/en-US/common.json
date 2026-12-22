@@ -5499,7 +5499,8 @@
         "usage": "{{provider}} usage",
         "usageRemaining": "{{provider}} {{window}} remaining",
         "usageUnavailable": "Usage unavailable",
-        "weeklyLimit": "Weekly limit"
+        "weeklyLimit": "Weekly limit",
+        "weeklyUsageUnavailable": "Weekly usage unavailable"
       },
       "switchAccount": "Switch account",
       "userFallback": "User"

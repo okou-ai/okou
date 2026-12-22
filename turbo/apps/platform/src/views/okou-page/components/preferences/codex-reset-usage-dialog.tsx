@@ -102,7 +102,7 @@ export function CodexResetCreditsButton({
             aria-label={label}
             aria-disabled={resetDisabled || undefined}
             className={cn(
-              "ml-auto h-7 min-w-0 gap-1.5 rounded-md px-1 text-xs tabular-nums",
+              "h-auto min-h-7 max-w-full gap-1.5 rounded-md px-1 text-xs whitespace-normal tabular-nums wrap-anywhere pointer-coarse:min-h-11",
               resetDisabled &&
                 "cursor-default opacity-50 hover:bg-transparent active:bg-transparent",
             )}
@@ -113,7 +113,7 @@ export function CodexResetCreditsButton({
             }}
           >
             <RotateCcw size={14} className="shrink-0" aria-hidden />
-            <span className="truncate">{displayLabel}</span>
+            <span>{displayLabel}</span>
           </Button>
         }
       />

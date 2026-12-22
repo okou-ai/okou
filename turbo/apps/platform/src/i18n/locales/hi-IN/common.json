@@ -5499,7 +5499,8 @@
         "usage": "{{provider}} उपयोग",
         "usageRemaining": "{{provider}} {{window}} शेष",
         "usageUnavailable": "उपयोग की जानकारी उपलब्ध नहीं है",
-        "weeklyLimit": "साप्ताहिक सीमा"
+        "weeklyLimit": "साप्ताहिक सीमा",
+        "weeklyUsageUnavailable": "साप्ताहिक उपयोग उपलब्ध नहीं है"
       },
       "switchAccount": "खाता स्थानांतरित करें",
       "userFallback": "उपयोगकर्ता"

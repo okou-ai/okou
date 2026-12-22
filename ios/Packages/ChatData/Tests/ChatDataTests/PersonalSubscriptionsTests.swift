@@ -75,6 +75,37 @@ final class PersonalSubscriptionsTests: XCTestCase {
     XCTAssertEqual(empty.limitingUsage?.kind, .weekly)
   }
 
+  func testCodexObservationAndCreditExpiryStayDistinctInSettingsAndResetDetails() async throws {
+    let subscription = """
+      {
+        "id":"\(accountID)",
+        "type":"codex-oauth-token",
+        "framework":"codex",
+        "createdAt":"2026-10-01T00:00:00Z",
+        "updatedAt":"2026-10-20T00:00:00Z",
+        "needsReconnect":false,
+        "lastRefreshErrorCode":null,
+        "subscriptionUsageCachedAt":"2026-10-19T22:10:00Z",
+        "subscriptionUsage":{
+          "fiveHour":{"usedPercent":28,"remainingPercent":72,"resetAt":null,"windowSeconds":18000},
+          "weekly":null
+        },
+        "subscriptionResetSupported":true,
+        "subscriptionResetCredits":3,
+        "subscriptionResetCreditsNextExpiresAt":"2026-10-25T00:00:00Z"
+      }
+      """
+    let list = try await loadSubscriptions(payload: "{\"subscriptions\":[\(subscription)]}")
+    let detail = try await loadSubscription(id: accountID, payload: subscription)
+    for account in [try XCTUnwrap(list.first), try XCTUnwrap(detail)] {
+      XCTAssertEqual(account.displayUsageWindows.map(\.kind), [.fiveHour])
+      XCTAssertEqual(account.subscriptionUsageCachedAt?.formatted(.iso8601), "2026-10-19T22:10:00Z")
+      XCTAssertEqual(account.subscriptionResetCredits, 3)
+      XCTAssertEqual(
+        account.subscriptionResetCreditsNextExpiresAt?.formatted(.iso8601), "2026-10-25T00:00:00Z")
+    }
+  }
+
   func testDecodesModelWindowsAndPreservesDisplayOrderAcrossListAndDetail() async throws {
     let subscriptionJSON = """
       {

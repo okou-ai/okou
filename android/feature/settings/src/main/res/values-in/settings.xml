@@ -76,6 +76,7 @@
     <string name="settings_weekly_quota">Kuota mingguan</string>
     <string name="settings_model_weekly_quota">Kuota mingguan %1$s</string>
     <string name="settings_quota_unavailable">Kuota untuk sementara tidak tersedia</string>
+    <string name="settings_quota_remaining">Tersisa %1$s</string>
     <string name="settings_quota_updated_today">Diperbarui hari ini pukul %1$s</string>
     <string name="settings_quota_updated">Diperbarui %1$s pukul %2$s</string>
     <string name="settings_quota_resets_today">Direset hari ini pukul %1$s</string>

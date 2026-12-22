@@ -5470,7 +5470,8 @@
         "usage": "Penggunaan {{provider}}",
         "usageRemaining": "Sisa {{provider}} {{window}}",
         "usageUnavailable": "Data penggunaan tidak tersedia",
-        "weeklyLimit": "Batas mingguan"
+        "weeklyLimit": "Batas mingguan",
+        "weeklyUsageUnavailable": "Penggunaan mingguan tidak tersedia"
       },
       "switchAccount": "Ganti akun",
       "userFallback": "Pengguna"

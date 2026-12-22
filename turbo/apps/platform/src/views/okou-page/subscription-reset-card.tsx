@@ -33,12 +33,12 @@ import { detach, Reason } from "../../signals/utils.ts";
 import { ChatCard } from "./components/chat-card.tsx";
 import {
   formatAccountUsageReset,
+  SubscriptionResetCreditExpiry,
   SubscriptionUsageRings,
   SubscriptionUsageUpdatedAt,
 } from "./components/preferences/subscription-usage-rings.tsx";
 import { ConnectorEntryStatus } from "./components/settings/connector-entry-card.tsx";
 import { ProviderIcon } from "./components/settings/provider-icons.tsx";
-import { formatCodexResetCreditExpiry } from "./subscription-usage-format.ts";
 
 export function SubscriptionResetCard({
   signals,
@@ -390,15 +390,6 @@ function SubscriptionResetDetails({
 }) {
   const { t } = useTranslation();
   const credits = useResetCreditLabel(account);
-  const dateFormat = useGet(zonedDateTimeFormat$);
-  const numberFormat = useGet(numberFormat$);
-  const expiry =
-    resetSupported(account) && (account.subscriptionResetCredits ?? 0) > 0
-      ? formatCodexResetCreditExpiry(
-          account.subscriptionResetCreditsNextExpiresAt,
-          numberFormat,
-        )
-      : null;
   const identity =
     nonBlank(account.accountEmail) ?? nonBlank(account.workspaceName);
   return (
@@ -410,15 +401,8 @@ function SubscriptionResetDetails({
         timestamp={account.subscriptionUsageCachedAt}
       />
       {resetSupported(account) ? <div>{credits}</div> : null}
-      {expiry ? (
-        <div className="text-muted-foreground">
-          {t(
-            ($) => {
-              return $.chat.subscriptionReset.expiresAt;
-            },
-            { time: dateFormat.format(expiry.date) },
-          )}
-        </div>
+      {resetSupported(account) ? (
+        <SubscriptionResetCreditExpiry account={account} />
       ) : null}
       {notice ? <div role="status">{notice}</div> : null}
       {resetSupported(account) ? (
