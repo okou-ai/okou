@@ -744,32 +744,42 @@ class BankingActionModelTest {
             assertEquals(0, server.requestCount)
         }
 
+        val cases =
+            listOf(
+                BankingGrantDuration.VALUE_1H to "1h",
+                BankingGrantDuration.VALUE_24H to "24h",
+                BankingGrantDuration.VALUE_7D to "7d",
+                BankingGrantDuration.VALUE_30D to "30d",
+            )
         val granted = bankingStatusFixture(granted = true)
         val revoked =
             granted.copy(grant = granted.grant!!.copy(status = BankingGrantStatus.REVOKED))
         var reverifyCalls = 0
         withBankingService(
-            jsonResponse(granted.toWireJson()),
-            jsonResponse(revoked.toWireJson()),
+            *(Array(cases.size) { jsonResponse(granted.toWireJson()) } +
+                jsonResponse(revoked.toWireJson())),
             reverify = { reverifyCalls++ },
         ) { server, service ->
-            assertEquals(0, server.requestCount)
-            val result =
-                service.save(listOf(BANK_ACCOUNT), BankingGrantDuration.VALUE_7D, BANK_REASON)
-            assertEquals(granted, result)
-            assertEquals(1, reverifyCalls)
-            val recorded = server.assertAuthorizedRequest("POST", "/api/banking/workspace/grant")
-            val body = Json.parseToJsonElement(recorded.body.readUtf8()).jsonObject
-            assertEquals(
-                listOf(BANK_ACCOUNT),
-                body.getValue("accountIds").jsonArray.map { it.jsonPrimitive.content },
-            )
-            assertEquals("7d", body.getValue("duration").jsonPrimitive.content)
-            assertEquals(BANK_REASON, body.getValue("purpose").jsonPrimitive.content)
+            for ((index, pair) in cases.withIndex()) {
+                val (duration, wire) = pair
+                assertEquals(index, server.requestCount)
+                val result = service.save(listOf(BANK_ACCOUNT), duration, BANK_REASON)
+                assertEquals(granted, result)
+                assertEquals(index + 1, reverifyCalls)
+                val recorded =
+                    server.assertAuthorizedRequest("POST", "/api/banking/workspace/grant")
+                val body = Json.parseToJsonElement(recorded.body.readUtf8()).jsonObject
+                assertEquals(
+                    listOf(BANK_ACCOUNT),
+                    body.getValue("accountIds").jsonArray.map { it.jsonPrimitive.content },
+                )
+                assertEquals(wire, body.getValue("duration").jsonPrimitive.content)
+                assertEquals(BANK_REASON, body.getValue("purpose").jsonPrimitive.content)
+            }
 
             val revokeResult = service.revoke()
             assertEquals(revoked, revokeResult)
-            assertEquals(1, reverifyCalls)
+            assertEquals(cases.size, reverifyCalls)
             val revokeReq =
                 server.assertAuthorizedRequest("POST", "/api/banking/workspace/grant/revoke")
             assertEquals("{}", revokeReq.body.readUtf8())

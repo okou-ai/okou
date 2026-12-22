@@ -74,7 +74,6 @@ import org.robolectric.shadows.ShadowDialog
 class SettingsSheetMotionTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
-    private val backScale = mutableFloatStateOf(1f)
     private val parentScroll = ScrollState(0)
     private val childScroll = ScrollState(0)
     private var open by mutableStateOf(true)
@@ -707,13 +706,14 @@ class SettingsSheetMotionTest {
                     keyboardHides++
                 }
             }
+        val scale = mutableFloatStateOf(1f)
         val snackbar = SnackbarHostState()
         val pageColors = listOf(Color.Red, Color.Blue, Color.Green)
         compose.setContent {
             OkouTheme(false) {
                 CompositionLocalProvider(
                     LocalLayoutDirection provides direction,
-                    LocalPlatformAnimationScale provides backScale,
+                    LocalPlatformAnimationScale provides scale,
                     LocalSoftwareKeyboardController provides keyboard,
                 ) {
                     if (open) {

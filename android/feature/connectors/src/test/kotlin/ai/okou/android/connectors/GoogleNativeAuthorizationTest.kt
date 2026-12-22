@@ -305,6 +305,20 @@ internal class NativeAuthorizationModelTest : ConnectorModelTestFixture() {
     }
 
     @Test
+    fun unavailableStravaStartsBrowserDirectlyWithoutNativeNegotiation() =
+        withStravaNativeModel { fixture, model ->
+            model.startAuthorization(null, "oauth", emptyMap(), allowNativeApp = false)
+            val pending = model.await {
+                it.action?.busy == false &&
+                    it.action.authorization is ConnectorAuthorization.Browser
+            }
+            val browserStep = pending.action?.authorization as ConnectorAuthorization.Browser
+            assertEquals(CONNECTOR_FALLBACK_OAUTH_ATTEMPT, browserStep.attemptId)
+            assertEquals(CONNECTOR_AUTHORIZATION_URL, browserStep.url.toString())
+            assertEquals(listOf("strava" to null), fixture.oauthStartNativeAuthorizations.toList())
+        }
+
+    @Test
     fun stravaNativeRejectsUntrustedUrlOrUnexpectedProviderPayload() {
         fun assertStartFails(configure: (ConnectorApiFixture) -> Unit) =
             withStravaNativeModel(configure = configure) { _, model ->

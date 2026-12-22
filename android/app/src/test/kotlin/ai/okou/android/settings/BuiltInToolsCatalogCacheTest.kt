@@ -419,7 +419,6 @@ internal class BuiltInToolsCatalogCacheTest : WorkspaceSettingsModelTestFixture(
                 advanceTimeBy(ContentReadFreshnessMillis)
             }
             assertNull(m.ui.record)
-            assertNull(m.ui.settingsCatalogRefreshFailure)
         }
     }
 

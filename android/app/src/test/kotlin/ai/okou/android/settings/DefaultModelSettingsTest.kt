@@ -1175,8 +1175,10 @@ internal class DefaultModelAccountRefreshTest : DefaultModelSettingsTestFixture(
         release.complete(Unit)
         runCurrent()
         assertNull(evicted.options)
+        assertNull(evicted.settingsCatalogRefreshFailure)
         assertNull(m.ui.pending)
         assertNull(m.ui.record)
+        assertNull(m.ui.settingsCatalogRefreshFailure)
         assertNull(store.load(api.identity).confirmed.selectedModel)
     }
 }

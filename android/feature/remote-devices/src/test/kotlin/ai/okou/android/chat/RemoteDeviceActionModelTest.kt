@@ -378,7 +378,7 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
             MockResponse()
                 .setResponseCode(200)
                 .setBody(
-                    """{"devices":[{"id":"$deviceId","displayName":"Build Mac","accessAllowed":true,"accessExpiresAt":null,"connections":[{"id":"$hostId","kind":"desktop","displayName":"Build Mac","lastSeenAt":"$expiry","supportsRemoteDesktop":true,"sshDependencyIds":[]}],"ownerAccess":true,"supportsResources":true,"unifiedAccess":true,"services":[{"service":"exec","action":"allow","expiresAt":"$expiry"}],"resourcePolicy":{"action":"ask","expiresAt":null}},{"id":"$legacyDeviceId","displayName":"Office Mac","sharedWithMe":true,"accessAllowed":false,"accessExpiresAt":null,"connections":[{"id":"$legacyDeviceId","kind":"desktop","displayName":"Office Mac","lastSeenAt":null,"sshDependencyIds":[]}]}]}""",
+                    """{"devices":[{"id":"$deviceId","displayName":"Build Mac","accessAllowed":true,"accessExpiresAt":null,"connections":[{"id":"$hostId","kind":"desktop","displayName":"Build Mac","lastSeenAt":"$expiry","supportsRemoteDesktop":true,"sshDependencyIds":[]}],"ownerAccess":true,"supportsResources":true,"unifiedAccess":true,"services":[{"service":"exec","action":"allow","expiresAt":"$expiry"},{"service":"fs","action":"ask","expiresAt":null},{"service":"forward","action":"deny","expiresAt":null},{"service":"desktop","action":"ask","expiresAt":null}],"resourcePolicy":{"action":"ask","expiresAt":null}},{"id":"$legacyDeviceId","displayName":"Office Mac","sharedWithMe":true,"accessAllowed":false,"accessExpiresAt":null,"connections":[{"id":"$legacyDeviceId","kind":"desktop","displayName":"Office Mac","lastSeenAt":null,"sshDependencyIds":[]}]}]}""",
                 ),
         ) { server, api ->
             val directory = api.remoteDeviceDirectory()
@@ -391,6 +391,21 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
                         RemoteDevicePolicyService.EXEC,
                         RemoteDevicePolicyAction.ALLOW,
                         expiry,
+                    ),
+                    RemoteDeviceServicePolicy(
+                        RemoteDevicePolicyService.FS,
+                        RemoteDevicePolicyAction.ASK,
+                        null,
+                    ),
+                    RemoteDeviceServicePolicy(
+                        RemoteDevicePolicyService.FORWARD,
+                        RemoteDevicePolicyAction.DENY,
+                        null,
+                    ),
+                    RemoteDeviceServicePolicy(
+                        RemoteDevicePolicyService.DESKTOP,
+                        RemoteDevicePolicyAction.ASK,
+                        null,
                     ),
                 ),
                 desktop.services,
@@ -459,49 +474,64 @@ internal class RemoteDeviceActionModelTest : RemoteDeviceActionFixture() {
                     .copy(reason = "Build", callbackPrompt = "Resume"),
                 actionId = "33333333-3333-4333-8333-333333333333",
             )
-        withApprovalService(*Array(3) { MockResponse().setResponseCode(204) }) { server, api ->
+        val targets =
+            listOf(
+                RemoteDeviceAccessTarget.CONTROL to "control",
+                RemoteDeviceAccessTarget.EXEC to "exec",
+                RemoteDeviceAccessTarget.FS to "fs",
+                RemoteDeviceAccessTarget.FORWARD to "forward",
+                RemoteDeviceAccessTarget.DESKTOP to "desktop",
+                RemoteDeviceAccessTarget.RESOURCES to "resources",
+                RemoteDeviceAccessTarget.MAC to "mac",
+            )
+        val durations = RemoteDeviceDuration.entries
+        withApprovalService(
+            *Array(targets.size + durations.size * 2) { MockResponse().setResponseCode(204) },
+        ) { server, api ->
             val servicePath = "/api/remote-devices/$deviceId/service-access"
-            api.approveRemoteDeviceService(
-                deviceId = deviceId,
-                target = RemoteDeviceAccessTarget.EXEC,
-                threadId = threadId,
-                duration = RemoteDeviceDuration.HOUR_1,
-            )
-            val defaultRecorded = server.assertAuthorizedRequest("PUT", servicePath)
-            val defaultBody = Json.parseToJsonElement(defaultRecorded.body.readUtf8()).jsonObject
-            assertEquals(setOf("service", "action", "threadId"), defaultBody.keys)
-            assertEquals("exec", defaultBody.getValue("service").jsonPrimitive.content)
-            assertEquals("approve", defaultBody.getValue("action").jsonPrimitive.content)
-            assertEquals(threadId, defaultBody.getValue("threadId").jsonPrimitive.content)
+            for ((target, wireValue) in targets) {
+                api.approveRemoteDeviceService(deviceId, target, threadId)
+                val recorded = server.assertAuthorizedRequest("PUT", servicePath)
+                val body = Json.parseToJsonElement(recorded.body.readUtf8()).jsonObject
+                assertEquals(setOf("service", "action", "threadId"), body.keys)
+                assertEquals(wireValue, body.getValue("service").jsonPrimitive.content)
+                assertEquals("approve", body.getValue("action").jsonPrimitive.content)
+                assertEquals(threadId, body.getValue("threadId").jsonPrimitive.content)
+            }
 
-            api.approveRemoteDeviceService(
-                deviceId = deviceId,
-                target = RemoteDeviceAccessTarget.CONTROL,
-                threadId = threadId,
-                duration = RemoteDeviceDuration.HOURS_24,
-            )
-            val customRecorded = server.assertAuthorizedRequest("PUT", servicePath)
-            val customBody = Json.parseToJsonElement(customRecorded.body.readUtf8()).jsonObject
-            assertEquals("control", customBody.getValue("service").jsonPrimitive.content)
-            assertEquals(
-                RemoteDeviceDuration.HOURS_24.wireValue,
-                customBody.getValue("expiresIn").jsonPrimitive.content,
-            )
+            for (duration in durations) {
+                api.approveRemoteDeviceService(
+                    deviceId = deviceId,
+                    target = RemoteDeviceAccessTarget.EXEC,
+                    threadId = threadId,
+                    duration = duration,
+                )
+                val singleRecorded = server.assertAuthorizedRequest("PUT", servicePath)
+                val singleBody = Json.parseToJsonElement(singleRecorded.body.readUtf8()).jsonObject
+                if (duration == RemoteDeviceDuration.HOUR_1) {
+                    assertNull(singleBody["expiresIn"])
+                } else {
+                    assertEquals(
+                        duration.wireValue,
+                        singleBody.getValue("expiresIn").jsonPrimitive.content,
+                    )
+                }
 
-            api.approveRemoteDeviceService(
-                deviceId = deviceId,
-                target = RemoteDeviceAccessTarget.CONTROL,
-                threadId = threadId,
-                duration = RemoteDeviceDuration.DAYS_7,
-                batch = batch,
-            )
-            val batchRecorded =
-                server.assertAuthorizedRequest("POST", "/api/remote-devices/batch-approval")
-            val batchBody = Json.parseToJsonElement(batchRecorded.body.readUtf8()).jsonObject
-            assertEquals(
-                RemoteDeviceDuration.DAYS_7.wireValue,
-                batchBody.getValue("expiresIn").jsonPrimitive.content,
-            )
+                api.approveRemoteDeviceService(
+                    deviceId = deviceId,
+                    target = RemoteDeviceAccessTarget.CONTROL,
+                    threadId = threadId,
+                    duration = duration,
+                    batch = batch,
+                )
+                val batchRecorded =
+                    server.assertAuthorizedRequest("POST", "/api/remote-devices/batch-approval")
+                val batchBody = Json.parseToJsonElement(batchRecorded.body.readUtf8()).jsonObject
+                assertEquals(
+                    duration.wireValue,
+                    batchBody.getValue("expiresIn").jsonPrimitive.content,
+                )
+            }
         }
     }
 
