@@ -41,11 +41,17 @@ Within one reply, leave `8dp` between adjacent cards and `12dp` between a
 card and text. Use the same spacing across saved workflow cards, Markdown
 content and artifact cards retained from collapsed work.
 
-Artifact, mail draft, and Cloud Browser preview cards share one container:
-`Surface`, `16dp` corners, `1dp` `OutlineVariant` border, `0dp` elevation,
-full reply width (capped at `480dp` when showing a screenshot or diagram
-frame), single clickable target with ripple and `2dp` focus outline.
+Artifact, mail draft, saved workflow and Cloud Browser preview cards share
+a `Surface` with `16dp` corners, a `1dp` `OutlineVariant` border and `0dp`
+elevation. Use the full reply width, capped at `480dp` for a screenshot or
+diagram frame. The open action has a ripple and a `2dp` focus outline.
 
+- **Open target:** When the entire card opens, all four corners of the
+  target follow the card. When a header opens above a workflow recap or a
+  [mail retry row](mail-review.md#gmail-read-timeouts), round only the top
+  two corners of the target, ripple and focus outline to `16dp`. The lower
+  edge meets the body squarely. Keep the outer card rounded on all sides
+  and the body outside the open action.
 - **Header:** `>= 60dp` tall, `12dp` horizontal / `8dp` vertical padding, `8dp`
   gaps, `20dp` leading icon or `32 × 32dp` thumbnail (`8dp` corners on
   `SurfaceContainerHigh`), wrapping `bodyMedium` SemiBold (`600`) title, `2dp`
@@ -81,10 +87,17 @@ workflows, unidentified recaps and earlier runs intact.
   a new save replaces the first card in the reply. If a user taps
   an attachment as it moves below the reply, open the preview at the
   tapped item in the original gallery.
-- Show each connector once in a wrapping row of chips. Follow with numbered
-  steps, their connector badges and optional descriptions. Separate distinct
-  outputs with a divider and show each with a check mark. Wrap long labels and
-  descriptions at narrow widths and large font sizes.
+- Show each connector once in a wrapping row of read-only labels. Use the
+  public catalog name when already available, otherwise a readable name
+  such as `GitHub`. Use the same name on each step and in share previews
+  without loading the catalog for a recap.
+- Number steps in `bodyMedium` with `OnSurfaceVariant` text. Use `OnSurface`
+  for the workflow symbol and step titles, and `OnSurfaceVariant` for
+  optional `bodyMedium` descriptions. Follow the
+  [recap typography](../shared/foundations.md#registered-typography-exceptions)
+  and [read-only label colors](../shared/foundations.md#color-exceptions).
+  Separate distinct outputs with a divider and show each with a check mark.
+  Wrap long labels and descriptions at narrow widths and large font sizes.
 - Find and Copy use readable saved text, including steps and outputs. Keep
   diagrams and internal identifiers out of that text. Copy reply includes
   the cards and confirmation in order. Share reply includes these results
@@ -422,6 +435,9 @@ in chat before sending.`), and a primary filled `Choose file` button:
 
 ## Verification
 
+- Check that connector names agree across the summary and steps with and
+  without catalog data. Verify the entire lower edge of the header opens the
+  workflow, the body stays independent and keyboard focus follows the header.
 - Verify a saved workflow next to another workflow, an artifact card or a
   text confirmation. Check the card and toolbar gaps, text selection on a
   step, read-only share previews and the reading position when opening and
