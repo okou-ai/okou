@@ -82,6 +82,17 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     private fun terminalEvent(seq: Long, type: String) =
         historyEventWire(HISTORY_LAST_EVENT, seq, type = type, payload = "null")
 
+    private fun setSingleTurnHistory(
+        prompt: String,
+        terminalType: String = "run.completed",
+        promptId: String = "51385000-0000-4000-8000-000000000011",
+    ) {
+        app.fixture.setHistoryEvents(
+            CHAT_PERSONAL,
+            listOf(promptEvent(promptId, 1, prompt), terminalEvent(2, terminalType)),
+        )
+    }
+
     private fun actionButton(description: String) =
         node(hasContentDescription(description) and hasClickAction())
 
@@ -123,13 +134,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun aStoppedTailWithUsageKeepsStoppedRowCompactAboveReplyActions() {
         ConversationUsageApiFixture(app.fixture)
-        app.fixture.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(
-                promptEvent("51385000-0000-4000-8000-000000000011", 1, "Stop this run"),
-                terminalEvent(2, "run.cancelled"),
-            ),
-        )
+        setSingleTurnHistory("Stop this run", "run.cancelled")
         openPersonalChat()
         val stopped = tag("conversation_stopped").bounds()
         val actions = tag("conversation_reply_actions").bounds()
@@ -164,33 +169,26 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
 
         val reply = text(USAGE_REPLY).bounds()
         val actions = tag("conversation_reply_actions").bounds()
-        val copyButton = actionButton("Copy reply")
+        val iconButtons =
+            listOf("Copy reply", "Share reply", "Fork from here", "Good response", "Bad response")
+                .map(::actionButton)
         val copyGlyph =
             node(
                 hasContentDescription("Copy reply") and !hasClickAction(),
                 useUnmergedTree = true,
             )
-        val shareButton = actionButton("Share reply")
-        val forkButton = actionButton("Fork from here")
-        val up = actionButton("Good response")
-        val down = actionButton("Bad response")
         val usageButton = desc("Credit usage")
         val usageText = text("148", useUnmergedTree = true)
         val finishMark = tag("conversation_finish_mark").bounds()
 
         assertEquals(4f, (actions.top - reply.bottom).value, 1f)
         assertEquals(32.dp, actions.bottom - actions.top)
-        copyButton.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
-        shareButton.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
-        forkButton.assertTouchWidthIsEqualTo(48.dp).assertTouchHeightIsEqualTo(48.dp)
-        up.assertTouchHeightIsEqualTo(48.dp)
-        down.assertTouchHeightIsEqualTo(48.dp)
-        usageButton.assertTouchHeightIsEqualTo(48.dp)
+        iconButtons.take(3).forEach { it.assertTouchWidthIsEqualTo(48.dp) }
+        (iconButtons + usageButton).forEach { it.assertTouchHeightIsEqualTo(48.dp) }
 
-        val copyButtonBounds = copyButton.bounds()
+        val iconBounds = iconButtons.map { it.bounds() }
+        val copyButtonBounds = iconBounds[0]
         val copyGlyphBounds = copyGlyph.bounds()
-        val shareButtonBounds = shareButton.bounds()
-        val forkButtonBounds = forkButton.bounds()
         val usageButtonBounds = usageButton.bounds()
         val usageTextBounds = usageText.bounds()
 
@@ -209,13 +207,10 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
             (copyButtonBounds.top + copyButtonBounds.bottom).value / 2f,
             1f,
         )
-        assertEquals(32f, (shareButtonBounds.left - copyButtonBounds.left).value, 1f)
-        assertEquals(32f, (forkButtonBounds.left - shareButtonBounds.left).value, 1f)
-        val upBounds = up.bounds()
-        val downBounds = down.bounds()
-        assertEquals(32f, (upBounds.left - forkButtonBounds.left).value, 1f)
-        assertEquals(32f, (downBounds.left - upBounds.left).value, 1f)
-        assertEquals(0f, (usageButtonBounds.left - downBounds.right).value, 1f)
+        iconBounds.zipWithNext { left, right ->
+            assertEquals(32f, (right.left - left.left).value, 1f)
+        }
+        assertEquals(0f, (usageButtonBounds.left - iconBounds.last().right).value, 1f)
         assertEquals(32f, (usageButtonBounds.bottom - usageButtonBounds.top).value, 1f)
         assertEquals(
             (actions.top + actions.bottom).value / 2f,
@@ -230,14 +225,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun standaloneCreditUsageAlignsWithFailureCardAndKeepsCompactEndClearance() {
         ConversationUsageApiFixture(app.fixture)
-        val longPrompt = (1..24).joinToString("\\n") { "Checklist line $it" }
-        app.fixture.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(
-                promptEvent("51385000-0000-4000-8000-000000000011", 1, longPrompt),
-                terminalEvent(2, "run.failed"),
-            ),
-        )
+        setSingleTurnHistory((1..24).joinToString("\\n") { "Checklist line $it" }, "run.failed")
         openPersonalChat()
 
         val viewport = tag("conversation").bounds()
@@ -259,14 +247,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun failureCardWithoutReplyActionsKeepsTwentyDpEndClearance() {
         ConversationUsageApiFixture(app.fixture, emptyRuns = true)
-        val longPrompt = (1..24).joinToString("\\n") { "Checklist line $it" }
-        app.fixture.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(
-                promptEvent("51385000-0000-4000-8000-000000000011", 1, longPrompt),
-                terminalEvent(2, "run.failed"),
-            ),
-        )
+        setSingleTurnHistory((1..24).joinToString("\\n") { "Checklist line $it" }, "run.failed")
         openPersonalChat(waitFor = "This run couldn’t finish")
         waitGone(hasTestTag("conversation_reply_actions"), 8_000)
 
@@ -282,13 +263,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     fun textlessCompletedTurnShowsCreditUsageAboveFinishMark() {
         ConversationUsageApiFixture(app.fixture)
         val promptId = "51385000-0000-4000-8000-000000000021"
-        app.fixture.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(
-                promptEvent(promptId, 1, "Complete without reply"),
-                terminalEvent(2, "run.completed"),
-            ),
-        )
+        setSingleTurnHistory("Complete without reply", promptId = promptId)
         openPersonalChat()
 
         val prompt = tag("message_$promptId").bounds()
@@ -306,12 +281,9 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     @Test
     fun textlessCompletedTurnHidesActionBarWhenUsageResolvesEmpty() {
         ConversationUsageApiFixture(app.fixture, emptyRuns = true)
-        app.fixture.setHistoryEvents(
-            CHAT_PERSONAL,
-            listOf(
-                promptEvent("51385000-0000-4000-8000-000000000031", 1, "Silent run with no usage"),
-                terminalEvent(2, "run.completed"),
-            ),
+        setSingleTurnHistory(
+            "Silent run with no usage",
+            promptId = "51385000-0000-4000-8000-000000000031",
         )
         openPersonalChat(waitFor = "Silent run with no usage")
         assertHiddenActionBar()
@@ -400,13 +372,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
                             .plusSeconds(seq.toLong())
                             .toString(),
                 )
-            } +
-                historyEventWire(
-                    id = HISTORY_LAST_EVENT,
-                    seq = 21L,
-                    type = "run.completed",
-                    payload = "null",
-                )
+            } + terminalEvent(21L, "run.completed")
         app.fixture.setHistoryEvents(CHAT_PERSONAL, rows)
         app.responseGate.countDown()
         awaitListAndNames()
@@ -557,12 +523,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
                         seq = 1L,
                         payload = """{"content":"${body.replace("\n", "\\n")}"}""",
                     ),
-                    historyEventWire(
-                        id = HISTORY_LAST_EVENT,
-                        seq = 2L,
-                        type = "run.completed",
-                        payload = "null",
-                    ),
+                    terminalEvent(2L, "run.completed"),
                 ),
             )
             app.responseGate.countDown()
@@ -640,21 +601,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     private fun archivePersonalChatFromInbox(): SemanticsNodeInteraction {
-        val events = app.fixture.rowEventTail()
-        var seq = 24L
-        app.fixture.commandResponse = { request ->
-            val kind =
-                when (request.requestUrl?.encodedPath) {
-                    "/api/chat-threads/$CHAT_PERSONAL/archive" -> "archived"
-                    "/api/chat-threads/$CHAT_PERSONAL/unarchive" -> "unarchived"
-                    else -> null
-                }
-            kind?.let {
-                val nextSeq = seq++
-                events.add(nextSeq to request.rowEvent(nextSeq, CHAT_PERSONAL, it))
-                httpStatusResponse(204)
-            }
-        }
+        app.fixture.installArchiveCommands()
         app.responseGate.countDown()
         awaitListAndNames()
         tag("chat_$CHAT_PERSONAL").performTouchInput { longClick() }
@@ -682,44 +629,36 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
         sourceTitle: String,
         hideRelated: AtomicBoolean,
     ) {
-        val events = app.fixture.events
-        app.fixture.events = { request ->
-            if (request.requestUrl?.queryParameter("sinceSeqId") != null) events(request)
-            else
-                jsonResponse(
-                    """{"events":[${chatEventWire(title = sourceTitle)},${chatEventWire(
-                        id = "77777777-7777-4777-8777-777777777777",
-                        seq = 23,
-                        thread = CHAT_IN_PROJECT,
-                        title = RELATED_TITLE,
-                    )}],"hasMore":false}""",
+        app.fixture.setInitialEvents(
+            listOf(
+                chatEventWire(title = sourceTitle),
+                chatEventWire(
+                    id = "77777777-7777-4777-8777-777777777777",
+                    seq = 23,
+                    thread = CHAT_IN_PROJECT,
+                    title = RELATED_TITLE,
+                ),
+            ),
+        )
+        app.fixture.setEmptyCatchUp()
+        app.fixture.interceptThreadHistory { request, _ ->
+            val launch =
+                historyEventWire(
+                    id = HISTORY_RUN,
+                    seq = 1,
+                    type = "input.automation",
+                    payload =
+                        """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowId":"$WORKFLOW_RELEASE","workflowName":"$WORKFLOW_TITLE"}]}}""",
                 )
+            val rows =
+                if ((request.requestUrl?.queryParameter("sinceSeqId")?.toLong() ?: 0L) == 0L)
+                    "$launch,${historyEventWire(type = "run.completed", payload = "null")}"
+                else ""
+            jsonResponse(
+                """{"rows":[$rows],"cursor":{"lastEventId":"$HISTORY_LAST_EVENT","lastSeqId":37},"hasMore":false}""",
+            )
         }
-        val beforeHistory = app.fixture.historyRows
-        app.fixture.historyCatchUp = { jsonResponse("""{"events":{},"notFoundThreads":[]}""") }
-        app.fixture.historyRows = { request ->
-            val url = checkNotNull(request.requestUrl)
-            if (url.pathSegments[2] != CHAT_PERSONAL) beforeHistory(request)
-            else {
-                val launch =
-                    historyEventWire(
-                        id = HISTORY_RUN,
-                        seq = 1,
-                        type = "input.automation",
-                        payload =
-                            """{"userMessage":{"version":1,"parts":[{"type":"automation","workflowId":"$WORKFLOW_RELEASE","workflowName":"$WORKFLOW_TITLE"}]}}""",
-                    )
-                val rows =
-                    if ((url.queryParameter("sinceSeqId")?.toLong() ?: 0L) == 0L)
-                        "$launch,${historyEventWire(type = "run.completed", payload = "null")}"
-                    else ""
-                jsonResponse(
-                    """{"rows":[$rows],"cursor":{"lastEventId":"$HISTORY_LAST_EVENT","lastSeqId":37},"hasMore":false}""",
-                )
-            }
-        }
-        val beforeCommand = app.fixture.commandResponse
-        app.fixture.commandResponse = { request ->
+        interceptCommands { request, respond ->
             when (request.requestUrl?.encodedPath) {
                 "/api/chat-threads/$CHAT_PERSONAL/relations/children" ->
                     jsonResponse("""{"items":[]}""")
@@ -729,7 +668,7 @@ internal class ConversationUsageRootTest : ArtifactCatalogRootTestFixture() {
                         else
                             """{"items":[{"threadId":"$CHAT_IN_PROJECT","title":"$RELATED_TITLE","status":"idle","sentCount":1,"receivedCount":1,"lastMessageAt":"2026-01-02T00:00:00Z"}]}""",
                     )
-                else -> beforeCommand(request)
+                else -> respond(request)
             }
         }
     }

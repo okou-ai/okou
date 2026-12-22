@@ -3,6 +3,7 @@ package ai.okou.android.push
 import ai.okou.android.api.ApiFailure
 import ai.okou.android.auth.AuthenticationState
 import ai.okou.android.auth.NativeSession
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -62,6 +63,19 @@ class AndroidPushRegistrarTest {
             unregistered += session to request
             unregisterAction(session, request)
         }
+
+        fun holdRegister(
+            afterRelease: () -> Unit = {},
+        ): Pair<CompletableDeferred<Unit>, CompletableDeferred<Unit>> {
+            val entered = CompletableDeferred<Unit>()
+            val release = CompletableDeferred<Unit>()
+            registerAction = { _, _ ->
+                entered.complete(Unit)
+                release.await()
+                afterRelease()
+            }
+            return entered to release
+        }
     }
 
     @Test
@@ -120,7 +134,6 @@ class AndroidPushRegistrarTest {
                 auth = auth,
                 service = service,
                 installId = "install-1",
-                fileName = "push-registrar.preferences_pb",
                 ensureChannel = { channelCalls++ },
             )
 
@@ -161,7 +174,6 @@ class AndroidPushRegistrarTest {
             createRegistrar(
                 service = service,
                 installId = "install-2",
-                fileName = "push-disabled.preferences_pb",
                 applicationId = PushApplicationId.AI_OKOU_ANDROID,
                 notificationsEnabled = { enabled },
                 tokenProvider =
@@ -226,7 +238,6 @@ class AndroidPushRegistrarTest {
             createRegistrar(
                 service = service,
                 installId = "install-3",
-                fileName = "push-nongms.preferences_pb",
                 applicationId = PushApplicationId.AI_OKOU_ANDROID,
                 tokenProvider = { PushTokenResult.Unavailable },
             )
@@ -246,7 +257,6 @@ class AndroidPushRegistrarTest {
             createRegistrar(
                 service = service,
                 installId = "install-4",
-                fileName = "push-409.preferences_pb",
                 notificationsEnabled = { enabled },
                 tokenProvider = { PushTokenResult.Available("token-${++providerCalls}") },
             )
@@ -293,7 +303,6 @@ class AndroidPushRegistrarTest {
                 auth = auth,
                 service = service,
                 installId = "install-auth",
-                fileName = "push-auth-errors.preferences_pb",
                 tokenProvider = { PushTokenResult.Available("token") },
                 diagnostics = diagnostics,
             )
@@ -308,13 +317,7 @@ class AndroidPushRegistrarTest {
                 diagnostics.snapshots.first().registration?.outcome,
             )
 
-            val started = CompletableDeferred<Unit>()
-            val release = CompletableDeferred<Unit>()
-            service.registerAction = { _, _ ->
-                started.complete(Unit)
-                release.await()
-                throw failure
-            }
+            val (started, release) = service.holdRegister { throw failure }
             val registration = launch { registrar.syncNow() }
             started.await()
             auth.state.value = AuthenticationState(initialized = true)
@@ -330,18 +333,12 @@ class AndroidPushRegistrarTest {
     fun queuedSyncDoesNotConfirmBindingAfterSessionSignsOut() = runTest {
         val auth = defaultAuth()
         val service = RecordingPushService()
-        val registerStarted = CompletableDeferred<Unit>()
-        val releaseRegister = CompletableDeferred<Unit>()
-        service.registerAction = { _, _ ->
-            registerStarted.complete(Unit)
-            releaseRegister.await()
-        }
+        val (registerStarted, releaseRegister) = service.holdRegister()
         val (store, registrar) =
             createRegistrar(
                 auth = auth,
                 service = service,
                 installId = "install-race",
-                fileName = "push-race.preferences_pb",
                 tokenProvider = { PushTokenResult.Available("tok-race") },
             )
 
@@ -360,17 +357,11 @@ class AndroidPushRegistrarTest {
     fun onForegroundCoalescesInFlightRegistrationWithoutCancellingOrDoublePosting() = runTest {
         val service = RecordingPushService()
         var enabled = true
-        val postEntered = CompletableDeferred<Unit>()
-        val releasePost = CompletableDeferred<Unit>()
-        service.registerAction = { _, _ ->
-            postEntered.complete(Unit)
-            releasePost.await()
-        }
+        val (postEntered, releasePost) = service.holdRegister()
         val (_, registrar) =
             createRegistrar(
                 service = service,
                 installId = "install-coalesce",
-                fileName = "push-coalesce.preferences_pb",
                 notificationsEnabled = { enabled },
                 tokenProvider = { PushTokenResult.Available("tok-1") },
             )
@@ -391,12 +382,7 @@ class AndroidPushRegistrarTest {
 
         // If OS notifications were revoked while a rotated-token POST was in flight, the coalesced
         // foreground pass reconciles to DELETE once the in-flight POST completes.
-        val secondEntered = CompletableDeferred<Unit>()
-        val releaseSecond = CompletableDeferred<Unit>()
-        service.registerAction = { _, _ ->
-            secondEntered.complete(Unit)
-            releaseSecond.await()
-        }
+        val (secondEntered, releaseSecond) = service.holdRegister()
         val rotateJob = launch { registrar.onNewToken("tok-2") }
         secondEntered.await()
         enabled = false
@@ -417,7 +403,6 @@ class AndroidPushRegistrarTest {
             val service = RecordingPushService()
             val storeFile = temporary.newFolder().resolve("push-nongms-13.preferences_pb")
             withChildScope { scope ->
-                val store = AndroidPushStore.create(scope, { "install-nongms" }) { storeFile }
                 val nonGmsProvider =
                     object : PushTokenProvider {
                         override suspend fun isAvailable(): Boolean = false
@@ -425,12 +410,12 @@ class AndroidPushRegistrarTest {
                         override suspend fun fetchToken(): PushTokenResult =
                             PushTokenResult.Unavailable
                     }
-                val registrar =
-                    testPushRegistrar(
-                        authentication = defaultAuth(),
-                        store = store,
-                        scope = scope,
+                val (store, registrar) =
+                    createRegistrar(
                         service = service,
+                        installId = "install-nongms",
+                        storeFile = storeFile,
+                        scope = scope,
                         tokenProvider = nonGmsProvider,
                         applicationId = PushApplicationId.AI_OKOU_ANDROID,
                         notificationsEnabled = { false },
@@ -553,7 +538,8 @@ class AndroidPushRegistrarTest {
         auth: FakePushAuthentication = defaultAuth(),
         service: AndroidPushService = RecordingPushService(),
         installId: String = "install-1",
-        fileName: String = "push.preferences_pb",
+        storeFile: File = temporary.newFolder().resolve("push.preferences_pb"),
+        scope: CoroutineScope = backgroundScope,
         tokenProvider: PushTokenProvider = PushTokenProvider {
             PushTokenResult.Available("token-1")
         },
@@ -562,13 +548,12 @@ class AndroidPushRegistrarTest {
         ensureChannel: () -> Unit = {},
         diagnostics: PushDiagnostics? = null,
     ): Pair<AndroidPushStore, AndroidPushRegistrar> {
-        val storeFile = temporary.newFolder().resolve(fileName)
-        val store = AndroidPushStore.create(backgroundScope, { installId }) { storeFile }
+        val store = AndroidPushStore.create(scope, { installId }) { storeFile }
         val registrar =
             testPushRegistrar(
                 authentication = auth,
                 store = store,
-                scope = backgroundScope,
+                scope = scope,
                 service = service,
                 tokenProvider = tokenProvider,
                 applicationId = applicationId,

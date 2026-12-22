@@ -175,8 +175,10 @@ class ImageViewerAnimatedTest {
     }
 
     private fun setViewerContent(
-        sourceFile: PinnedDiskFile,
+        source: () -> MediaImageSource,
         description: String,
+        width: () -> Dp = { 320.dp },
+        height: Dp = 240.dp,
         active: () -> Boolean = { true },
         animationScale: () -> Float = { 1f },
         maxLifecycle: (() -> Lifecycle.State)? = null,
@@ -186,12 +188,12 @@ class ImageViewerAnimatedTest {
             MaterialTheme {
                 CompositionLocalProvider(LocalPlatformAnimationScale provides motionScale) {
                     val page: @Composable () -> Unit = {
-                        Surface(Modifier.size(320.dp, 240.dp)) {
+                        Surface(Modifier.size(width(), height)) {
                             val zoom = rememberZoomState().also { capturedZoom = it }
                             val viewer = remember { ArtifactImageViewerState() }
                             val isActive = active()
                             ImageViewerPage(
-                                source = MediaImageSource(sourceFile = sourceFile),
+                                source = source(),
                                 description = description,
                                 zoom = if (isActive) zoom else null,
                                 viewer = if (isActive) viewer else null,
@@ -200,15 +202,82 @@ class ImageViewerAnimatedTest {
                             )
                         }
                     }
-                    if (maxLifecycle != null) {
+                    if (maxLifecycle != null)
                         ScopedEntryLifecycleOwner(maxLifecycle(), content = page)
-                    } else {
-                        page()
-                    }
+                    else page()
                 }
             }
         }
         return { capturedZoom }
+    }
+
+    private fun setViewerContent(
+        sourceFile: PinnedDiskFile,
+        description: String,
+        active: () -> Boolean = { true },
+        animationScale: () -> Float = { 1f },
+        maxLifecycle: (() -> Lifecycle.State)? = null,
+    ) =
+        setViewerContent(
+            source = { MediaImageSource(sourceFile = sourceFile) },
+            description = description,
+            active = active,
+            animationScale = animationScale,
+            maxLifecycle = maxLifecycle,
+        )
+
+    private fun AnimatedDecoderRecorder.assertStaticDecode() {
+        assertTrue(requests.isNotEmpty())
+        assertTrue(requests.all { !it })
+        assertTrue(animatables.isEmpty())
+    }
+
+    private fun AnimatedDecoderRecorder.awaitPlaying(detail: String): FakeAnimatableDrawable {
+        awaitCondition(this, detail) { animatables.lastOrNull()?.isRunning == true }
+        compose.waitForIdle()
+        return animatables.last().also { assertTrue(it.isRunning) }
+    }
+
+    private fun AnimatedDecoderRecorder.awaitFrameZeroCached(
+        cacheKey: String,
+        detail: String,
+    ): Pair<MemoryCache, MemoryCache.Key> {
+        val memoryCache = checkNotNull(mediaTestContext().imageLoader.memoryCache)
+        val frameZeroKey = MemoryCache.Key(cacheKey, mapOf("viewport" to "320x240", "frame" to "0"))
+        awaitCondition(this, detail) { memoryCache[frameZeroKey] != null }
+        compose.waitForIdle()
+        assertStaticDecode()
+        return memoryCache to frameZeroKey
+    }
+
+    private fun applyAndIdle(update: () -> Unit) {
+        compose.runOnIdle(update)
+        compose.waitForIdle()
+    }
+
+    private fun stepSnapshot(advanceMillis: Long? = null, update: () -> Unit) {
+        compose.runOnIdle { Snapshot.withMutableSnapshot(update) }
+        if (advanceMillis != null) compose.mainClock.advanceTimeBy(advanceMillis)
+        else compose.mainClock.advanceTimeByFrame()
+    }
+
+    private fun assertUnclippedText(label: String, checkLineWidth: Boolean = false) {
+        val text = compose.onNodeWithText(label, useUnmergedTree = true)
+        val layouts = mutableListOf<TextLayoutResult>()
+        text.assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
+            assertTrue(it(layouts))
+        }
+        val layout = layouts.single()
+        val bounds = text.fetchSemanticsNode().boundsInRoot
+        assertFalse("$label overflowed vertically", layout.didOverflowHeight)
+        assertEquals("$label was clipped", layout.size.height.toFloat(), bounds.height, 1f)
+        for (line in 0 until layout.lineCount) {
+            assertFalse("$label was ellipsized", layout.isLineEllipsized(line))
+            if (checkLineWidth) {
+                val width = layout.getLineRight(line) - layout.getLineLeft(line)
+                assertTrue("$label needs $width px in $bounds", width <= bounds.width + 1f)
+            }
+        }
     }
 
     @Test
@@ -219,26 +288,19 @@ class ImageViewerAnimatedTest {
                 pinnedFile("active.gif", AnimatedImageTestFixtures.animatedGif, "active-gif")
             val zoom =
                 setViewerContent(
-                    sourceFile = sourceFile,
-                    description = "Animated clip",
+                    sourceFile,
+                    "Animated clip",
                     maxLifecycle = { maxLifecycle.value },
                 )
-
-            awaitCondition(recorder, "Expected active animated image to start playing") {
-                recorder.animatables.lastOrNull()?.isRunning == true
-            }
-            compose.waitForIdle()
-            val animatable = recorder.animatables.last()
+            val animatable =
+                recorder.awaitPlaying("Expected active animated image to start playing")
             assertTrue(recorder.requests.contains(true))
-            assertTrue(animatable.isRunning)
             assertNull(zoom().subsampling.subsamplingImage)
 
-            compose.runOnIdle { maxLifecycle.value = Lifecycle.State.STARTED }
-            compose.waitForIdle()
+            applyAndIdle { maxLifecycle.value = Lifecycle.State.STARTED }
             assertFalse(animatable.isRunning)
 
-            compose.runOnIdle { maxLifecycle.value = Lifecycle.State.RESUMED }
-            compose.waitForIdle()
+            applyAndIdle { maxLifecycle.value = Lifecycle.State.RESUMED }
             assertTrue(animatable.isRunning)
         }
 
@@ -254,31 +316,18 @@ class ImageViewerAnimatedTest {
                 animationScale = { viewerScale.floatValue },
             )
 
-        val memoryCache = checkNotNull(mediaTestContext().imageLoader.memoryCache)
-        val frameZeroKey =
-            MemoryCache.Key("reduced-webp", mapOf("viewport" to "320x240", "frame" to "0"))
-        awaitCondition(recorder, "Expected reduced-motion animated WebP to cache frame 0") {
-            memoryCache[frameZeroKey] != null
-        }
-        compose.waitForIdle()
-        assertTrue(recorder.requests.isNotEmpty())
-        assertTrue(recorder.requests.all { !it })
-        assertTrue(recorder.animatables.isEmpty())
+        recorder.awaitFrameZeroCached(
+            "reduced-webp",
+            "Expected reduced-motion animated WebP to cache frame 0",
+        )
         assertNull(zoom().subsampling.subsamplingImage)
 
         // Enabling viewer scale while normal motion is active starts playback.
-        compose.runOnIdle { viewerScale.floatValue = 1f }
-        compose.waitForIdle()
-        awaitCondition(recorder, "Expected animated playback after enabling viewer scale") {
-            recorder.animatables.lastOrNull()?.isRunning == true
-        }
-        compose.waitForIdle()
-        val animatable = recorder.animatables.last()
-        assertTrue(animatable.isRunning)
+        applyAndIdle { viewerScale.floatValue = 1f }
+        val animatable = recorder.awaitPlaying("Expected animated playback after enabling scale")
 
         // Flipping system reduced motion stops playback and holds static frame 0.
-        compose.runOnIdle { motionScale.floatValue = 0f }
-        compose.waitForIdle()
+        applyAndIdle { motionScale.floatValue = 0f }
         awaitCondition(recorder, "Expected animation to stop under system reduced motion") {
             !animatable.isRunning
         }
@@ -294,47 +343,31 @@ class ImageViewerAnimatedTest {
             val cacheKey = "adjacent-animated-gif"
             val sourceFile =
                 pinnedFile("adjacent.gif", AnimatedImageTestFixtures.animatedGif, cacheKey)
-            setViewerContent(
-                sourceFile = sourceFile,
-                description = "Gallery GIF",
-                active = { active.value },
-            )
+            setViewerContent(sourceFile, "Gallery GIF", active = { active.value })
 
-            val memoryCache = checkNotNull(mediaTestContext().imageLoader.memoryCache)
-            val frameZeroKey =
-                MemoryCache.Key(cacheKey, mapOf("viewport" to "320x240", "frame" to "0"))
-            awaitCondition(recorder, "Expected adjacent animated GIF to cache frame 0") {
-                memoryCache[frameZeroKey] != null
-            }
-            compose.waitForIdle()
-            assertTrue(recorder.requests.isNotEmpty())
-            assertTrue(recorder.requests.all { !it })
-            assertTrue(recorder.animatables.isEmpty())
+            val (memoryCache, frameZeroKey) =
+                recorder.awaitFrameZeroCached(
+                    cacheKey,
+                    "Expected adjacent animated GIF to cache frame 0",
+                )
             assertNull(memoryCache[MemoryCache.Key(cacheKey, mapOf("viewport" to "320x240"))])
             assertNotNull(memoryCache[frameZeroKey])
 
-            compose.runOnIdle { active.value = true }
-            compose.waitForIdle()
-            awaitCondition(recorder, "Expected animated playback when page becomes active") {
-                recorder.animatables.lastOrNull()?.isRunning == true
-            }
-            compose.waitForIdle()
+            applyAndIdle { active.value = true }
+            recorder.awaitPlaying("Expected animated playback when page becomes active")
             assertTrue(recorder.requests.contains(true))
-            assertTrue(recorder.animatables.last().isRunning)
         }
 
     @Test
     fun staticPngDecodesStaticallyAndEnablesZoomSubsampling() = withRecordedDecodes { recorder ->
         val sourceFile = pinnedFile("static.png", AnimatedImageTestFixtures.staticPng, "static-png")
-        val zoom = setViewerContent(sourceFile = sourceFile, description = "Static photo")
+        val zoom = setViewerContent(sourceFile, "Static photo")
 
         awaitCondition(recorder, "Expected static PNG to configure zoom subsampling") {
             zoom().subsampling.subsamplingImage != null
         }
         compose.waitForIdle()
-        assertTrue(recorder.requests.isNotEmpty())
-        assertTrue(recorder.requests.all { !it })
-        assertTrue(recorder.animatables.isEmpty())
+        recorder.assertStaticDecode()
         assertNotNull(zoom().subsampling.subsamplingImage)
     }
 
@@ -349,16 +382,7 @@ class ImageViewerAnimatedTest {
         }
 
         compose.onNodeWithText("GIF").assertDoesNotExist()
-        val text = compose.onNodeWithText("GIF", useUnmergedTree = true)
-        val layouts = mutableListOf<TextLayoutResult>()
-        text.assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-            assertTrue(it(layouts))
-        }
-        val layout = layouts.single()
-        val bounds = text.fetchSemanticsNode().boundsInRoot
-        assertFalse("GIF overflowed vertically", layout.didOverflowHeight)
-        assertEquals("GIF was clipped", layout.size.height.toFloat(), bounds.height, 1f)
-        assertFalse("GIF was ellipsized", layout.isLineEllipsized(0))
+        assertUnclippedText("GIF")
     }
 
     private fun customActions() =
@@ -377,30 +401,17 @@ class ImageViewerAnimatedTest {
         height: Dp = 160.dp,
         fallbackBitmap: () -> Bitmap? = { null },
     ): ZoomState {
-        lateinit var zoom: ZoomState
-        compose.setContent {
-            MaterialTheme {
-                CompositionLocalProvider(LocalPlatformAnimationScale provides motionScale) {
-                    Surface(Modifier.size(width(), height)) {
-                        zoom = rememberZoomState()
-                        ImageViewerPage(
-                            source =
-                                MediaImageSource(
-                                    fallbackBitmap = fallbackBitmap(),
-                                    thumbnail = thumbnail,
-                                ),
-                            description = "Photo",
-                            zoom = zoom,
-                            viewer = remember { ArtifactImageViewerState() },
-                            modifier = Modifier,
-                            animationScale = 1f,
-                        )
-                    }
-                }
-            }
-        }
+        val zoom =
+            setViewerContent(
+                source = {
+                    MediaImageSource(fallbackBitmap = fallbackBitmap(), thumbnail = thumbnail)
+                },
+                description = "Photo",
+                width = width,
+                height = height,
+            )
         compose.waitForIdle()
-        return zoom
+        return zoom()
     }
 
     private inline fun withManualClock(block: () -> Unit) {
@@ -427,9 +438,7 @@ class ImageViewerAnimatedTest {
         withManualClock {
             compose.runOnIdle { assertTrue(zoomIn.action()) }
             assertFalse(zoom.zoomable.isZoomed)
-
-            compose.runOnIdle { Snapshot.withMutableSnapshot { originalBitmap.value = original } }
-            compose.mainClock.advanceTimeByFrame()
+            stepSnapshot { originalBitmap.value = original }
         }
         compose.waitForIdle()
 
@@ -454,17 +463,14 @@ class ImageViewerAnimatedTest {
             )
 
         val zoomIn = customAction("Zoom in")
-        compose.runOnIdle { assertTrue(zoomIn.action()) }
-        compose.waitForIdle()
+        applyAndIdle { assertTrue(zoomIn.action()) }
         assertTrue(zoom.zoomable.isZoomed)
         val fitImage = customAction("Fit image")
 
         withManualClock {
             compose.runOnIdle { assertTrue(fitImage.action()) }
             assertTrue(zoom.zoomable.isZoomed)
-
-            compose.runOnIdle { Snapshot.withMutableSnapshot { viewportWidth.value = 320.dp } }
-            compose.mainClock.advanceTimeByFrame()
+            stepSnapshot { viewportWidth.value = 320.dp }
         }
         compose.waitForIdle()
 
@@ -502,25 +508,12 @@ class ImageViewerAnimatedTest {
             )
         // Only the container should speak. The visual label is in the unmerged tree.
         compose.onNodeWithText(label).assertDoesNotExist()
-        val text = compose.onNodeWithText(label, useUnmergedTree = true)
         if (visible) {
-            val layouts = mutableListOf<TextLayoutResult>()
-            text.assertIsDisplayed().performSemanticsAction(SemanticsActions.GetTextLayoutResult) {
-                assertTrue(it(layouts))
-            }
             // String semantics rebuild the paragraph at the maximum allowed width.
             // Compare each centered line's actual span with the visible node instead.
-            val layout = layouts.single()
-            val bounds = text.fetchSemanticsNode().boundsInRoot
-            assertFalse("$label overflowed vertically", layout.didOverflowHeight)
-            assertEquals("$label was clipped", layout.size.height.toFloat(), bounds.height, 1f)
-            for (line in 0 until layout.lineCount) {
-                assertFalse("$label was ellipsized", layout.isLineEllipsized(line))
-                val width = layout.getLineRight(line) - layout.getLineLeft(line)
-                assertTrue("$label needs $width px in $bounds", width <= bounds.width + 1f)
-            }
+            assertUnclippedText(label, checkLineWidth = true)
         } else {
-            text.assertDoesNotExist()
+            compose.onNodeWithText(label, useUnmergedTree = true).assertDoesNotExist()
         }
     }
 
@@ -571,13 +564,11 @@ class ImageViewerAnimatedTest {
             compose.mainClock.advanceTimeBy(352)
             assertLoading("Loading image…", visible = false)
             assertPulses()
-            compose.runOnIdle { Snapshot.withMutableSnapshot { open.value = false } }
-            compose.mainClock.advanceTimeByFrame()
+            stepSnapshot { open.value = false }
             skeleton.assertDoesNotExist()
 
             setScale(0f)
-            compose.runOnIdle { Snapshot.withMutableSnapshot { open.value = true } }
-            compose.mainClock.advanceTimeBy(352)
+            stepSnapshot(352) { open.value = true }
             assertLoading("Loading image…", visible = true)
             assertStatic()
         }
@@ -606,8 +597,7 @@ class ImageViewerAnimatedTest {
             compose.onNodeWithText(label, useUnmergedTree = true).assertDoesNotExist()
             compose.onNodeWithContentDescription(label).assertDoesNotExist()
 
-            compose.runOnIdle { Snapshot.withMutableSnapshot { active.value = true } }
-            compose.mainClock.advanceTimeBy(352)
+            stepSnapshot(352) { active.value = true }
             assertLoading(label, visible = false)
             assertPulses()
 
@@ -616,13 +606,11 @@ class ImageViewerAnimatedTest {
             compose.mainClock.advanceTimeByFrame()
             assertLoading(label, visible = true)
             assertStatic()
-            compose.runOnIdle { Snapshot.withMutableSnapshot { active.value = false } }
-            compose.mainClock.advanceTimeByFrame()
+            stepSnapshot { active.value = false }
             skeleton.assertIsDisplayed()
             compose.onNodeWithText(label, useUnmergedTree = true).assertDoesNotExist()
             compose.onNodeWithContentDescription(label).assertDoesNotExist()
-            compose.runOnIdle { Snapshot.withMutableSnapshot { active.value = true } }
-            compose.mainClock.advanceTimeBy(352)
+            stepSnapshot(352) { active.value = true }
             assertLoading(label, visible = true)
         }
 

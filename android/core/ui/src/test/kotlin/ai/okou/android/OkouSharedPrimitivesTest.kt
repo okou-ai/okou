@@ -61,7 +61,10 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -82,54 +85,50 @@ class OkouSharedPrimitivesTest {
     fun okouSegmentedItemAppliesPaddingSemanticsAndDisabledState() {
         var clicks = 0
         val selected = mutableStateOf(false)
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Surface {
-                    Column {
-                        OkouSegmentedItem(
-                            position = SegmentedRowPosition(0, 3),
-                            onClick = { clicks++ },
-                            modifier = Modifier.testTag("padded_first"),
-                        ) {
-                            Text("First")
-                        }
-                        OkouSegmentedItem(
-                            position = SegmentedRowPosition(1, 3),
-                            modifier = Modifier.testTag("padded_readonly"),
-                        ) {
-                            Text("Read-only")
-                        }
-                        OkouSegmentedItem(
-                            position = SegmentedRowPosition(2, 3),
-                            onClick = {},
-                            selected = selected.value,
-                            modifier = Modifier.testTag("selectable_row"),
-                        ) {
-                            Text("Selectable")
-                        }
-                        OkouSegmentedItem(
-                            position = SegmentedRowPosition(0, 1),
-                            applyRowPadding = false,
-                            modifier = Modifier.testTag("unpadded_readonly"),
-                        ) {
-                            Text("Container padded")
-                        }
-                        OkouSegmentedItem(
-                            position = SegmentedRowPosition(0, 1),
-                            onClick = {},
-                            enabled = false,
-                            modifier = Modifier.testTag("disabled_row"),
-                        ) {
-                            Text("Disabled")
-                        }
-                    }
+        renderThemed {
+            Column {
+                OkouSegmentedItem(
+                    position = SegmentedRowPosition(0, 3),
+                    onClick = { clicks++ },
+                    modifier = Modifier.testTag("padded_first"),
+                ) {
+                    Text("First")
+                }
+                OkouSegmentedItem(
+                    position = SegmentedRowPosition(1, 3),
+                    modifier = Modifier.testTag("padded_readonly"),
+                ) {
+                    Text("Read-only")
+                }
+                OkouSegmentedItem(
+                    position = SegmentedRowPosition(2, 3),
+                    onClick = {},
+                    selected = selected.value,
+                    modifier = Modifier.testTag("selectable_row"),
+                ) {
+                    Text("Selectable")
+                }
+                OkouSegmentedItem(
+                    position = SegmentedRowPosition(0, 1),
+                    applyRowPadding = false,
+                    modifier = Modifier.testTag("unpadded_readonly"),
+                ) {
+                    Text("Container padded")
+                }
+                OkouSegmentedItem(
+                    position = SegmentedRowPosition(0, 1),
+                    onClick = {},
+                    enabled = false,
+                    modifier = Modifier.testTag("disabled_row"),
+                ) {
+                    Text("Disabled")
                 }
             }
         }
 
-        val first = compose.onNodeWithTag("padded_first")
-        val second = compose.onNodeWithTag("padded_readonly")
-        val unpadded = compose.onNodeWithTag("unpadded_readonly")
+        val first = tag("padded_first")
+        val second = tag("padded_readonly")
+        val unpadded = tag("unpadded_readonly")
 
         first.performClick()
         assertEquals(1, clicks)
@@ -145,12 +144,12 @@ class OkouSharedPrimitivesTest {
         assertEquals(ListItemDefaults.SegmentedGap, secondBounds.top - firstBounds.bottom)
         assertEquals(0.dp, unpaddedBounds.left)
 
-        val selectable = compose.onNodeWithTag("selectable_row")
+        val selectable = tag("selectable_row")
         selectable.assertIsNotSelected()
         compose.runOnIdle { selected.value = true }
         selectable.assertIsSelected()
 
-        compose.onNodeWithTag("disabled_row").assertIsNotEnabled()
+        tag("disabled_row").assertIsNotEnabled()
     }
 
     @Test
@@ -159,58 +158,48 @@ class OkouSharedPrimitivesTest {
         val older = PaneReadNotice(1, UiR.string.browser_unavailable)
         val newer = PaneReadNotice(2, UiR.string.chat_rename_save_failed)
         val notices = mutableStateOf(listOf(newer, older))
-        compose.setContent {
-            OkouTheme(dark = false) {
-                PaneReadFeedbackHost(
-                    notices = notices.value,
-                    announcements = announcements,
-                    surfaceModifier = Modifier.testTag("shared_read_feedback"),
-                )
-            }
+        renderThemed(surfaceColor = null) {
+            PaneReadFeedbackHost(
+                notices = notices.value,
+                announcements = announcements,
+                surfaceModifier = Modifier.testTag("shared_read_feedback"),
+            )
         }
 
         val firstText = compose.activity.getString(older.message)
         val secondText = compose.activity.getString(newer.message)
-        compose.onNodeWithTag("shared_read_feedback").assertIsDisplayed()
-        compose.onNodeWithText(firstText).assertIsDisplayed()
-        compose.onNodeWithText(secondText).assertDoesNotExist()
+        tag("shared_read_feedback").assertIsDisplayed()
+        text(firstText).assertIsDisplayed()
+        text(secondText).assertDoesNotExist()
 
         compose.mainClock.advanceTimeBy(5_300)
-        compose.onNodeWithText(secondText).assertIsDisplayed()
+        text(secondText).assertIsDisplayed()
 
         compose.runOnIdle { notices.value = emptyList() }
-        compose.onNodeWithText(secondText).assertDoesNotExist()
+        text(secondText).assertDoesNotExist()
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun okouSkeletonPrimitivesUseSurfaceContainerHighAndReserveLineHeight() {
         val expected = defaultColors.surfaceContainerHigh
-        compose.setContent {
-            OkouTheme(dark = false) {
-                val measurer = rememberTextMeasurer()
-                Surface {
-                    Column {
-                        OkouSkeletonBlock(Modifier.width(120.dp).height(16.dp).testTag("block"))
-                        Box(Modifier.width(200.dp).testTag("line_slot")) {
-                            OkouSkeletonLine(MaterialTheme.typography.headlineSmall.lineHeight)
-                        }
-                        Box(Modifier.width(200.dp).testTag("measured_slot")) {
-                            OkouMeasuredSkeletonLine(0.5f, measurer)
-                        }
-                    }
+        renderThemed {
+            val measurer = rememberTextMeasurer()
+            Column {
+                OkouSkeletonBlock(Modifier.width(120.dp).height(16.dp).testTag("block"))
+                Box(Modifier.width(200.dp).testTag("line_slot")) {
+                    OkouSkeletonLine(MaterialTheme.typography.headlineSmall.lineHeight)
+                }
+                Box(Modifier.width(200.dp).testTag("measured_slot")) {
+                    OkouMeasuredSkeletonLine(0.5f, measurer)
                 }
             }
         }
 
-        val pixels = compose.onNodeWithTag("block").captureToImage().toPixelMap()
+        val pixels = tag("block").captureToImage().toPixelMap()
         assertEquals(expected, pixels[pixels.width / 2, pixels.height / 2])
-
-        val slotBounds = compose.onNodeWithTag("line_slot").getUnclippedBoundsInRoot()
-        assertTrue(slotBounds.bottom - slotBounds.top >= 30.dp)
-
-        val measuredBounds = compose.onNodeWithTag("measured_slot").getUnclippedBoundsInRoot()
-        assertTrue(measuredBounds.bottom - measuredBounds.top >= 14.dp)
+        assertTrue(tag("line_slot").getUnclippedBoundsInRoot().height >= 30.dp)
+        assertTrue(tag("measured_slot").getUnclippedBoundsInRoot().height >= 14.dp)
     }
 
     @Test
@@ -218,31 +207,24 @@ class OkouSharedPrimitivesTest {
     fun okouLinearProgressIndicatorReducedMotionHasDefaultHeightAndDrawsIndicator() {
         var expectedTrack = Color.Unspecified
         var expectedIndicator = Color.Unspecified
-        compose.setContent {
-            OkouTheme(dark = false) {
-                expectedTrack = ProgressIndicatorDefaults.linearTrackColor
-                expectedIndicator = ProgressIndicatorDefaults.linearColor
-                Surface {
-                    Column(Modifier.width(200.dp)) {
-                        OkouLinearProgressIndicator(
-                            Modifier.fillMaxWidth().testTag("default_bar"),
-                            reducedMotion = true,
-                        )
-                        OkouLinearProgressIndicator(
-                            Modifier.fillMaxWidth().height(2.dp).testTag("thin_bar"),
-                            reducedMotion = true,
-                        )
-                    }
-                }
+        renderThemed {
+            expectedTrack = ProgressIndicatorDefaults.linearTrackColor
+            expectedIndicator = ProgressIndicatorDefaults.linearColor
+            Column(Modifier.width(200.dp)) {
+                OkouLinearProgressIndicator(
+                    Modifier.fillMaxWidth().testTag("default_bar"),
+                    reducedMotion = true,
+                )
+                OkouLinearProgressIndicator(
+                    Modifier.fillMaxWidth().height(2.dp).testTag("thin_bar"),
+                    reducedMotion = true,
+                )
             }
         }
 
-        val defaultBar = compose.onNodeWithTag("default_bar")
-        val defaultBounds = defaultBar.getUnclippedBoundsInRoot()
-        assertEquals(4.dp, defaultBounds.bottom - defaultBounds.top)
-
-        val thinBounds = compose.onNodeWithTag("thin_bar").getUnclippedBoundsInRoot()
-        assertEquals(2.dp, thinBounds.bottom - thinBounds.top)
+        val defaultBar = tag("default_bar")
+        assertEquals(4.dp, defaultBar.getUnclippedBoundsInRoot().height)
+        assertEquals(2.dp, tag("thin_bar").getUnclippedBoundsInRoot().height)
 
         val pixels = defaultBar.captureToImage().toPixelMap()
         val midY = pixels.height / 2
@@ -255,9 +237,9 @@ class OkouSharedPrimitivesTest {
     fun okouFilterChipPairsFocusOutlineWithSelectionAndReservesMultiSelectSlot() {
         val multiSelected = mutableStateOf(false)
         var multiClicks = 0
-        renderKeyboardContent(acceptAllRequests = false) {
+        renderThemed(keyboard = true, acceptAllRequests = false) {
             Column {
-                Box(Modifier.padding(4.dp).testTag("unselected_chip_host")) {
+                FocusHost("unselected_chip_host") {
                     OkouFilterChip(
                         selected = false,
                         onClick = {},
@@ -265,7 +247,7 @@ class OkouSharedPrimitivesTest {
                         modifier = Modifier.testTag("single_chip"),
                     )
                 }
-                Box(Modifier.padding(4.dp).testTag("selected_chip_host")) {
+                FocusHost("selected_chip_host") {
                     OkouFilterChip(
                         selected = true,
                         onClick = {},
@@ -293,41 +275,28 @@ class OkouSharedPrimitivesTest {
             }
         }
 
-        val singleChip = compose.onNodeWithTag("single_chip")
+        assertDrawsFocusOutline("single_chip", "unselected_chip_host", defaultColors.onSurface)
         assertDrawsFocusOutline(
-            target = singleChip,
-            captureNode = compose.onNodeWithTag("unselected_chip_host"),
-            color = defaultColors.onSurface,
-            message = "Unselected OkouFilterChip should draw an onSurface keyboard focus outline",
-        )
-        assertDrawsFocusOutline(
-            target = compose.onNodeWithTag("selected_chip"),
-            captureNode = compose.onNodeWithTag("selected_chip_host"),
-            color = defaultColors.onSecondaryContainer,
-            message =
-                "Selected OkouFilterChip should draw an onSecondaryContainer keyboard focus outline",
+            "selected_chip",
+            "selected_chip_host",
+            defaultColors.onSecondaryContainer,
         )
 
-        val singleBounds = singleChip.getUnclippedBoundsInRoot()
-        val multiChip = compose.onNodeWithTag("multi_chip")
+        val singleBounds = tag("single_chip").getUnclippedBoundsInRoot()
+        val multiChip = tag("multi_chip")
         multiChip.assertIsNotSelected()
         val multiUnselectedBounds = multiChip.getUnclippedBoundsInRoot()
         assertTrue(
             "multiSelect OkouFilterChip should reserve leading icon space while unselected",
-            multiUnselectedBounds.right - multiUnselectedBounds.left >
-                singleBounds.right - singleBounds.left,
+            multiUnselectedBounds.width > singleBounds.width,
         )
 
         multiChip.performClick()
         assertEquals(1, multiClicks)
         multiChip.assertIsSelected()
-        val multiSelectedBounds = multiChip.getUnclippedBoundsInRoot()
-        assertEquals(
-            multiUnselectedBounds.right - multiUnselectedBounds.left,
-            multiSelectedBounds.right - multiSelectedBounds.left,
-        )
+        assertEquals(multiUnselectedBounds.width, multiChip.getUnclippedBoundsInRoot().width)
 
-        compose.onNodeWithTag("disabled_chip").assertIsNotEnabled()
+        tag("disabled_chip").assertIsNotEnabled()
     }
 
     @Test
@@ -336,9 +305,9 @@ class OkouSharedPrimitivesTest {
         val pending = mutableStateOf(false)
         val announcePending = mutableStateOf(true)
         var primaryClicks = 0
-        renderKeyboardContent {
+        renderThemed(keyboard = true) {
             Column(Modifier.padding(12.dp)) {
-                Box(Modifier.padding(4.dp).testTag("primary_action_host")) {
+                FocusHost("primary_action_host") {
                     OkouActionButton(
                         label = if (pending.value) "Saving…" else "Save",
                         onClick = { primaryClicks++ },
@@ -350,7 +319,7 @@ class OkouSharedPrimitivesTest {
                         announcePending = announcePending.value,
                     )
                 }
-                Box(Modifier.padding(4.dp).testTag("outline_action_host")) {
+                FocusHost("outline_action_host") {
                     OkouActionButton(
                         label = "Retry",
                         onClick = {},
@@ -358,7 +327,7 @@ class OkouSharedPrimitivesTest {
                         treatment = OkouActionTreatment.Outline,
                     )
                 }
-                Box(Modifier.padding(4.dp).testTag("text_action_host")) {
+                FocusHost("text_action_host") {
                     OkouActionButton(
                         label = "Cancel",
                         onClick = {},
@@ -366,142 +335,6 @@ class OkouSharedPrimitivesTest {
                         treatment = OkouActionTreatment.Text,
                     )
                 }
-            }
-        }
-
-        assertPillFocusOutline(
-            host = compose.onNodeWithTag("outline_action_host"),
-            button = compose.onNodeWithTag("outline_action_btn"),
-            color = defaultColors.onSurface,
-            label = "Outline OkouActionButton",
-        )
-        assertDrawsFocusOutline(
-            target = compose.onNodeWithTag("text_action_btn"),
-            captureNode = compose.onNodeWithTag("text_action_host"),
-            color = defaultColors.onSurface,
-            message = "Text OkouActionButton should draw an onSurface keyboard focus outline",
-        )
-
-        val primaryHost = compose.onNodeWithTag("primary_action_host")
-        val primaryButton = compose.onNodeWithTag("primary_action_btn")
-        val enabledPrimaryBitmap =
-            assertPillFocusOutline(
-                host = primaryHost,
-                button = primaryButton,
-                color = defaultColors.onPrimary,
-                label = "Enabled Primary OkouActionButton",
-            )
-
-        primaryButton.performSemanticsAction(SemanticsActions.OnClick)
-        compose.runOnIdle {
-            assertEquals(1, primaryClicks)
-            pending.value = true
-        }
-        assertPendingFocusAndNoRipples(
-            host = primaryHost,
-            button = primaryButton,
-            clicks = { primaryClicks },
-        )
-        compose.runOnIdle { announcePending.value = false }
-        assertFalse(
-            "Pending Primary OkouActionButton with announcePending=false should omit live region",
-            SemanticsProperties.LiveRegion in primaryButton.fetchSemanticsNode().config,
-        )
-        compose.runOnIdle { pending.value = false }
-        primaryButton.assertIsEnabled().assertIsFocused()
-        assertTrue(
-            "Returning from pending to enabled should restore the onPrimary focus outline",
-            enabledPrimaryBitmap.sameAs(primaryHost.captureToImage().asAndroidBitmap()),
-        )
-    }
-
-    @Test
-    fun okouConfirmationDialogOmitsCancelButtonWhenDismissLabelIsNull() {
-        var confirmed = 0
-        compose.setContent {
-            OkouTheme(dark = false) {
-                OkouConfirmationDialog(
-                    title = "Update Mac Studio",
-                    confirm = "Close",
-                    dismissLabel = null,
-                    onDismiss = {},
-                    onConfirm = { confirmed++ },
-                ) {
-                    Text("This computer must be online to update remotely.")
-                }
-            }
-        }
-        compose.waitForIdle()
-
-        compose.onNodeWithText("Update Mac Studio").assertIsDisplayed()
-        compose.onNodeWithText("Cancel").assertDoesNotExist()
-        compose.onNodeWithText("Close").assertIsDisplayed().performClick()
-        assertEquals(1, confirmed)
-    }
-
-    @Test
-    fun okouFieldCheckboxAndRadioRenderStatesSupportingTextAndDisabledStyle() {
-        val checked = mutableStateOf(false)
-        val selected = mutableStateOf(0)
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Surface {
-                    Column {
-                        OkouFieldRadio(
-                            label = "Only me",
-                            selected = selected.value == 0,
-                            enabled = true,
-                            modifier = Modifier.testTag("field_radio_0"),
-                        ) {
-                            selected.value = 0
-                        }
-                        OkouFieldRadio(
-                            label = "Whole organization",
-                            selected = selected.value == 1,
-                            enabled = true,
-                            modifier = Modifier.testTag("field_radio_1"),
-                        ) {
-                            selected.value = 1
-                        }
-                        OkouFieldCheckbox(
-                            label = "Alice",
-                            checked = checked.value,
-                            enabled = true,
-                            supportingText = "alice@okou.ai",
-                            modifier = Modifier.testTag("field_checkbox_enabled"),
-                        ) {
-                            checked.value = it
-                        }
-                        OkouFieldCheckbox(
-                            label = "Disabled member",
-                            checked = false,
-                            enabled = false,
-                            supportingText = "disabled@okou.ai",
-                            modifier = Modifier.testTag("field_checkbox_disabled"),
-                        ) {}
-                    }
-                }
-            }
-        }
-        compose.waitForIdle()
-
-        compose.onNodeWithTag("field_radio_0").assertIsSelected()
-        compose.onNodeWithTag("field_radio_1").assertIsNotSelected().performClick()
-        compose.onNodeWithTag("field_radio_1").assertIsSelected()
-        compose.onNodeWithTag("field_radio_0").assertIsNotSelected()
-
-        compose.onNodeWithText("alice@okou.ai").assertIsDisplayed()
-        compose.onNodeWithTag("field_checkbox_enabled").assertIsOff().performClick()
-        compose.onNodeWithTag("field_checkbox_enabled").assertIsOn()
-
-        compose.onNodeWithTag("field_checkbox_disabled").assertIsNotEnabled()
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun okouActionButtonAtFullTouchHeightKeepsTwoDpVerticalFocusInset() {
-        renderKeyboardContent {
-            Box(Modifier.padding(8.dp)) {
                 OkouActionButton(
                     label = "Continue",
                     onClick = {},
@@ -514,36 +347,143 @@ class OkouSharedPrimitivesTest {
             }
         }
 
-        val button = compose.onNodeWithTag("full_height_primary_btn")
-        val before = button.captureToImage().toPixelMap()
+        assertPillFocusOutline("outline_action_host", "outline_action_btn", defaultColors.onSurface)
+        assertDrawsFocusOutline("text_action_btn", "text_action_host", defaultColors.onSurface)
+
+        val primaryHost = tag("primary_action_host")
+        val primaryButton = tag("primary_action_btn")
+        val enabledPrimaryBitmap =
+            assertPillFocusOutline(
+                "primary_action_host",
+                "primary_action_btn",
+                defaultColors.onPrimary,
+            )
+
+        primaryButton.performSemanticsAction(SemanticsActions.OnClick)
+        compose.runOnIdle {
+            assertEquals(1, primaryClicks)
+            pending.value = true
+        }
+        assertPendingFocusAndNoRipples(primaryHost, primaryButton) { primaryClicks }
+        compose.runOnIdle { announcePending.value = false }
+        assertFalse(
+            "Pending Primary OkouActionButton with announcePending=false should omit live region",
+            SemanticsProperties.LiveRegion in primaryButton.fetchSemanticsNode().config,
+        )
+        compose.runOnIdle { pending.value = false }
+        primaryButton.assertIsEnabled().assertIsFocused()
+        assertTrue(
+            "Returning from pending to enabled should restore the onPrimary focus outline",
+            enabledPrimaryBitmap.sameAs(primaryHost.captureToImage().asAndroidBitmap()),
+        )
+
+        val fullHeightButton = tag("full_height_primary_btn")
+        val beforeFullHeight = fullHeightButton.captureToImage().toPixelMap()
         val topBandPx = with(compose.density) { 4.dp.roundToPx() }
-        button.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
-        val after = button.captureToImage().toPixelMap()
+        fullHeightButton.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        val afterFullHeight = fullHeightButton.captureToImage().toPixelMap()
         assertTrue(
             "48dp-tall Primary OkouActionButton should draw its onPrimary focus outline within the top/bottom 4dp pill edge",
-            hasColorPixels(after, defaultColors.onPrimary.toArgb(), before, topBandPx),
+            hasColorPixels(
+                afterFullHeight,
+                defaultColors.onPrimary.toArgb(),
+                beforeFullHeight,
+                topBandPx,
+            ),
         )
+    }
+
+    @Test
+    fun okouConfirmationDialogOmitsCancelButtonWhenDismissLabelIsNull() {
+        var confirmed = 0
+        renderThemed(surfaceColor = null) {
+            OkouConfirmationDialog(
+                title = "Update Mac Studio",
+                confirm = "Close",
+                dismissLabel = null,
+                onDismiss = {},
+                onConfirm = { confirmed++ },
+            ) {
+                Text("This computer must be online to update remotely.")
+            }
+        }
+        compose.waitForIdle()
+
+        text("Update Mac Studio").assertIsDisplayed()
+        text("Cancel").assertDoesNotExist()
+        text("Close").assertIsDisplayed().performClick()
+        assertEquals(1, confirmed)
+    }
+
+    @Test
+    fun okouFieldCheckboxAndRadioRenderStatesSupportingTextAndDisabledStyle() {
+        val checked = mutableStateOf(false)
+        val selected = mutableStateOf(0)
+        renderThemed {
+            Column {
+                OkouFieldRadio(
+                    label = "Only me",
+                    selected = selected.value == 0,
+                    enabled = true,
+                    modifier = Modifier.testTag("field_radio_0"),
+                ) {
+                    selected.value = 0
+                }
+                OkouFieldRadio(
+                    label = "Whole organization",
+                    selected = selected.value == 1,
+                    enabled = true,
+                    modifier = Modifier.testTag("field_radio_1"),
+                ) {
+                    selected.value = 1
+                }
+                OkouFieldCheckbox(
+                    label = "Alice",
+                    checked = checked.value,
+                    enabled = true,
+                    supportingText = "alice@okou.ai",
+                    modifier = Modifier.testTag("field_checkbox_enabled"),
+                ) {
+                    checked.value = it
+                }
+                OkouFieldCheckbox(
+                    label = "Disabled member",
+                    checked = false,
+                    enabled = false,
+                    supportingText = "disabled@okou.ai",
+                    modifier = Modifier.testTag("field_checkbox_disabled"),
+                ) {}
+            }
+        }
+        compose.waitForIdle()
+
+        tag("field_radio_0").assertIsSelected()
+        tag("field_radio_1").assertIsNotSelected().performClick()
+        tag("field_radio_1").assertIsSelected()
+        tag("field_radio_0").assertIsNotSelected()
+
+        text("alice@okou.ai").assertIsDisplayed()
+        tag("field_checkbox_enabled").assertIsOff().performClick()
+        tag("field_checkbox_enabled").assertIsOn()
+
+        tag("field_checkbox_disabled").assertIsNotEnabled()
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun settingsRowClickableClipsPressRippleToRoundedCorners() {
-        compose.setContent {
-            OkouTheme(dark = false) {
-                Surface(color = MaterialTheme.colorScheme.background) {
-                    Box(Modifier.padding(8.dp)) {
-                        SettingsRow(
-                            title = "Attachment.pdf",
-                            leading = {},
-                            modifier = Modifier.testTag("clipped_settings_row"),
-                            onClick = {},
-                        )
-                    }
-                }
+        renderThemed(surfaceColor = defaultColors.background) {
+            Box(Modifier.padding(8.dp)) {
+                SettingsRow(
+                    title = "Attachment.pdf",
+                    leading = {},
+                    modifier = Modifier.testTag("clipped_settings_row"),
+                    onClick = {},
+                )
             }
         }
 
-        val row = compose.onNodeWithTag("clipped_settings_row")
+        val row = tag("clipped_settings_row")
         val before = row.captureToImage().toPixelMap()
         val topLeftBefore = before[0, 0].toArgb()
         val topCenterBefore = before[before.width / 2, 2].toArgb()
@@ -568,8 +508,8 @@ class OkouSharedPrimitivesTest {
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun okouThemeDrawsDefaultKeyboardFocusOutlineForPlainMaterialButton() {
-        renderKeyboardContent {
-            Box(Modifier.padding(8.dp).testTag("plain_icon_button_host")) {
+        renderThemed(keyboard = true) {
+            FocusHost("plain_icon_button_host", padding = 8.dp) {
                 IconButton(onClick = {}, modifier = Modifier.testTag("plain_icon_button")) {
                     Icon(painterResource(UiR.drawable.okou_ic_add), contentDescription = "Add")
                 }
@@ -577,62 +517,74 @@ class OkouSharedPrimitivesTest {
         }
 
         assertDrawsFocusOutline(
-            target = compose.onNodeWithTag("plain_icon_button"),
-            captureNode = compose.onNodeWithTag("plain_icon_button_host"),
-            color = defaultColors.onSurface,
-            message =
-                "OkouTheme should draw a default onSurface keyboard focus outline on plain Material buttons",
+            "plain_icon_button",
+            "plain_icon_button_host",
+            defaultColors.onSurface,
         )
     }
 
-    private fun renderKeyboardContent(
+    private fun tag(value: String, unmerged: Boolean = false) =
+        compose.onNodeWithTag(value, useUnmergedTree = unmerged)
+
+    private fun text(value: String, unmerged: Boolean = false) =
+        compose.onNodeWithText(value, useUnmergedTree = unmerged)
+
+    private fun renderThemed(
+        keyboard: Boolean = false,
         acceptAllRequests: Boolean = true,
+        surfaceColor: Color? = Color.Unspecified,
         content: @Composable () -> Unit,
     ) {
-        val keyboard = keyboardInputModeManager(acceptAllRequests = acceptAllRequests)
+        val mode = if (keyboard) keyboardInputModeManager(acceptAllRequests) else null
         compose.setContent {
-            CompositionLocalProvider(LocalInputModeManager provides keyboard) {
-                OkouTheme(dark = false) { Surface(content = content) }
+            CompositionLocalProvider(
+                LocalInputModeManager provides (mode ?: LocalInputModeManager.current),
+            ) {
+                OkouTheme(dark = false) {
+                    when (surfaceColor) {
+                        null -> content()
+                        Color.Unspecified -> Surface(content = content)
+                        else -> Surface(color = surfaceColor, content = content)
+                    }
+                }
             }
         }
     }
 
-    private fun assertDrawsFocusOutline(
-        target: SemanticsNodeInteraction,
-        captureNode: SemanticsNodeInteraction,
-        color: Color,
-        message: String,
-    ) {
+    @Composable
+    private fun FocusHost(tag: String, padding: Dp = 4.dp, content: @Composable () -> Unit) {
+        Box(Modifier.padding(padding).testTag(tag)) { content() }
+    }
+
+    private fun assertDrawsFocusOutline(targetTag: String, captureTag: String, color: Color) {
+        val captureNode = tag(captureTag)
         val before = captureNode.captureToImage().toPixelMap()
-        target.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+        tag(targetTag).performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         assertTrue(
-            message,
+            "$targetTag should draw $color keyboard focus outline",
             hasColorPixels(captureNode.captureToImage().toPixelMap(), color.toArgb(), before),
         )
     }
 
-    private fun assertPillFocusOutline(
-        host: SemanticsNodeInteraction,
-        button: SemanticsNodeInteraction,
-        color: Color,
-        label: String,
-    ): Bitmap {
+    private fun assertPillFocusOutline(hostTag: String, buttonTag: String, color: Color): Bitmap {
+        val host = tag(hostTag)
+        val button = tag(buttonTag)
         val expectedTouchMarginPx = with(compose.density) { 4.dp.roundToPx() }
         val hostBefore = host.captureToImage().toPixelMap()
         val buttonBefore = button.captureToImage().toPixelMap()
         val touchMarginPx = (hostBefore.height - buttonBefore.height) / 2
         assertTrue(
-            "$label host (${hostBefore.height}px) should wrap the centered 40dp pill (${buttonBefore.height}px) with a 4dp touch margin",
+            "$buttonTag host (${hostBefore.height}px) should wrap the centered 40dp pill (${buttonBefore.height}px) with a 4dp touch margin",
             touchMarginPx >= expectedTouchMarginPx,
         )
         button.performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
         val hostImage = host.captureToImage()
         assertTrue(
-            "$label should draw a keyboard focus outline",
+            "$buttonTag should draw a keyboard focus outline",
             hasColorPixels(button.captureToImage().toPixelMap(), color.toArgb(), buttonBefore),
         )
         assertFalse(
-            "$label focus outline must stay inside its centered 40dp pill",
+            "$buttonTag focus outline must stay inside its centered 40dp pill",
             hasColorPixels(hostImage.toPixelMap(), color.toArgb(), hostBefore, touchMarginPx),
         )
         return hostImage.asAndroidBitmap()
@@ -695,13 +647,15 @@ class OkouSharedPrimitivesTest {
     private val defaultColors = resolvePalette(OkouColorPalette.DEFAULT, dark = false)
     private val rowSurface = defaultColors.surfaceContainerLow
     private val disabledContent = defaultColors.onSurface.copy(alpha = 0.38f)
+    private val disabledOnRow = disabledContent.compositeOver(rowSurface)
+    private val disabledOnSelected = disabledContent.compositeOver(defaultColors.secondaryContainer)
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun disabledSettingsRowCompositesEverySlotOnceInBothLayouts() {
         val stacked = mutableStateOf(false)
         var clicks = 0
-        renderRowSurface {
+        renderThemed(surfaceColor = rowSurface) {
             SettingsRow(
                 "Image model",
                 leading = { ColorSlot("leading") },
@@ -714,20 +668,17 @@ class OkouSharedPrimitivesTest {
                 valueBelowTitle = stacked.value,
             )
         }
-        val row = compose.onNodeWithTag("row").assertIsNotEnabled()
+        val row = tag("row").assertIsNotEnabled()
         row.performTouchInput { click() }
         assertEquals(0, clicks)
         for (valueBelowTitle in listOf(false, true)) {
             compose.runOnIdle { stacked.value = valueBelowTitle }
-            assertTextColor(
-                disabledContent,
-                "Image model",
-                "Confirmed model",
-                "Image generation is off",
+            assertDisabledSlots(
+                disabledOnRow,
+                listOf("Image model", "Confirmed model", "Image generation is off"),
+                listOf("leading", "value icon"),
+                row,
             )
-            assertSlotColor("leading", disabledContent.compositeOver(rowSurface))
-            assertSlotColor("value icon", disabledContent.compositeOver(rowSurface))
-            assertTrailingColor(row, disabledContent.compositeOver(rowSurface))
         }
     }
 
@@ -735,7 +686,7 @@ class OkouSharedPrimitivesTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun disabledSwitchRowUsesTheSameContentColorAndKeepsItsConfirmedState() {
         val checked = mutableStateOf<Boolean?>(true)
-        renderRowSurface {
+        renderThemed(surfaceColor = rowSurface) {
             SettingsSwitchRow(
                 "Image generation",
                 leading = { ColorSlot("switch icon") },
@@ -744,14 +695,13 @@ class OkouSharedPrimitivesTest {
                 supportingText = "Tool availability",
             )
         }
-        val row = compose.onNodeWithText("Image generation")
+        val row = text("Image generation")
+        val texts = listOf("Image generation", "Tool availability")
         row.assertIsNotEnabled().assertIsOn()
-        assertTextColor(disabledContent, "Image generation", "Tool availability")
-        assertSlotColor("switch icon", disabledContent.compositeOver(rowSurface))
+        assertDisabledSlots(disabledOnRow, texts, listOf("switch icon"))
         compose.runOnIdle { checked.value = null }
         row.assertIsNotEnabled().assertHasNoClickAction()
-        assertTextColor(disabledContent, "Image generation", "Tool availability")
-        assertSlotColor("switch icon", disabledContent.compositeOver(rowSurface))
+        assertDisabledSlots(disabledOnRow, texts, listOf("switch icon"))
     }
 
     @Test
@@ -760,7 +710,7 @@ class OkouSharedPrimitivesTest {
         val selected = mutableStateOf(false)
         val enabled = mutableStateOf(true)
         var clicks = 0
-        renderRowSurface {
+        renderThemed(surfaceColor = rowSurface) {
             SettingsRadioRow(
                 "Model option",
                 selected = selected.value,
@@ -771,38 +721,36 @@ class OkouSharedPrimitivesTest {
                 onClick = { clicks++ },
             )
         }
-        val row = compose.onNodeWithTag("radio").assertIsEnabled().assertIsNotSelected()
+        val row = tag("radio").assertIsEnabled().assertIsNotSelected()
         assertSlotColor("radio icon", defaultColors.onSurfaceVariant)
 
         compose.runOnIdle { selected.value = true }
         row.assertIsEnabled().assertIsSelected()
         assertSlotColor("radio icon", defaultColors.onSecondaryContainer)
 
+        val texts = listOf("Model option", "Restricted for this plan")
         compose.runOnIdle { enabled.value = false }
         row.assertIsNotEnabled().assertIsSelected()
         row.performTouchInput { click() }
         assertEquals(0, clicks)
-        assertTextColor(disabledContent, "Model option", "Restricted for this plan")
-        assertSlotColor(
-            "radio icon",
-            disabledContent.compositeOver(defaultColors.secondaryContainer),
+        assertDisabledSlots(
+            disabledOnSelected,
+            texts,
+            listOf("radio icon"),
+            row,
+            defaultColors.secondaryContainer,
         )
-        assertTrailingColor(row, disabledContent.compositeOver(defaultColors.secondaryContainer))
-        assertRowSurface(row, defaultColors.secondaryContainer)
 
         compose.runOnIdle { selected.value = false }
         row.assertIsNotEnabled().assertIsNotSelected()
-        assertTextColor(disabledContent, "Model option", "Restricted for this plan")
-        assertSlotColor("radio icon", disabledContent.compositeOver(rowSurface))
-        assertTrailingColor(row, disabledContent.compositeOver(rowSurface))
-        assertRowSurface(row, rowSurface)
+        assertDisabledSlots(disabledOnRow, texts, listOf("radio icon"), row, rowSurface)
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun choiceUsesTheSelectedColorsWhenEnabledAndDimsEverySlotWhenDisabled() {
         val enabled = mutableStateOf(true)
-        renderRowSurface {
+        renderThemed(surfaceColor = rowSurface) {
             Column {
                 SettingsChoiceRow(
                     "Current setting",
@@ -822,24 +770,25 @@ class OkouSharedPrimitivesTest {
                 )
             }
         }
-        val row = compose.onNodeWithTag("check").assertIsSelected().assertIsEnabled()
+        val row = tag("check").assertIsSelected().assertIsEnabled()
         assertTextColor(defaultColors.onSecondaryContainer, "Current setting", "Details")
         assertTrailingColor(row, defaultColors.onSecondaryContainer)
         assertRowSurface(row, defaultColors.secondaryContainer)
         compose.runOnIdle { enabled.value = false }
         row.assertIsSelected().assertIsNotEnabled()
-        assertTextColor(disabledContent, "Current setting", "Details", "Custom indicator")
-        val expected = disabledContent.compositeOver(defaultColors.secondaryContainer)
-        assertTrailingColor(row, expected)
-        assertSlotColor("check icon", expected)
-        assertSlotColor("custom mark", expected)
-        assertRowSurface(row, defaultColors.secondaryContainer)
+        assertDisabledSlots(
+            disabledOnSelected,
+            listOf("Current setting", "Details", "Custom indicator"),
+            listOf("check icon", "custom mark"),
+            row,
+            defaultColors.secondaryContainer,
+        )
     }
 
     @Test
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun settingsSectionLeadingSlotUsesOnSurfaceVariantAndMergesIntoOneHeading() {
-        renderRowSurface {
+        renderThemed(surfaceColor = rowSurface) {
             SettingsSection("ChatGPT", leading = { ColorSlot("section icon") }) {
                 Text("Account row")
             }
@@ -852,9 +801,18 @@ class OkouSharedPrimitivesTest {
         compose.onAllNodes(isHeading()).assertCountEquals(1)
     }
 
-    private fun renderRowSurface(content: @Composable () -> Unit) {
-        compose.setContent {
-            OkouTheme(dark = false) { Surface(color = rowSurface, content = content) }
+    private fun assertDisabledSlots(
+        composited: Color,
+        texts: List<String>,
+        slots: List<String>,
+        row: SemanticsNodeInteraction? = null,
+        surface: Color? = null,
+    ) {
+        assertTextColor(disabledContent, *texts.toTypedArray())
+        slots.forEach { assertSlotColor(it, composited) }
+        if (row != null) {
+            assertTrailingColor(row, composited)
+            if (surface != null) assertRowSurface(row, surface)
         }
     }
 
@@ -864,20 +822,19 @@ class OkouSharedPrimitivesTest {
     }
 
     private fun assertTextColor(expected: Color, vararg texts: String) {
-        for (text in texts) {
+        for (value in texts) {
             val layouts = mutableListOf<TextLayoutResult>()
-            compose.onNodeWithText(text, useUnmergedTree = true).performSemanticsAction(
+            text(value, unmerged = true).performSemanticsAction(
                 SemanticsActions.GetTextLayoutResult,
             ) {
                 assertTrue(it(layouts))
             }
-            assertEquals(text, expected, layouts.single().layoutInput.style.color)
+            assertEquals(value, expected, layouts.single().layoutInput.style.color)
         }
     }
 
     private fun assertSlotColor(tag: String, expected: Color) {
-        val pixels =
-            compose.onNodeWithTag(tag, useUnmergedTree = true).captureToImage().toPixelMap()
+        val pixels = tag(tag, unmerged = true).captureToImage().toPixelMap()
         assertTrue(tag, matchesColor(pixels[pixels.width / 2, pixels.height / 2], expected))
     }
 
