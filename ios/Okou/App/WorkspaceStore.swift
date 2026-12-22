@@ -754,11 +754,11 @@ extension WorkspaceStore {
 }
 
 extension WorkspaceStore {
-  func refreshDraft(_ id: String) {
+  func refreshDraft(_ id: String, version: DraftVersion?) {
     if id == "new" {
-      newComposer.remoteDraftChanged()
+      newComposer.remoteDraftChanged(version)
     } else {
-      conversations[id]?.composer.remoteDraftChanged()
+      conversations[id]?.composer.remoteDraftChanged(version)
     }
   }
 
