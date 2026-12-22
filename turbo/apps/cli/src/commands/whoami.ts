@@ -272,7 +272,7 @@ export const whoamiCommand = new Command()
   .addHelpText(
     "after",
     `
-Shows your authenticated user, workspace, Chat and Run, plus effective capabilities.
+Shows your authenticated user, workspace, Chat and Run, plus conditional Run permissions.
 Use --permissions for connector enablement, fine-grained permissions and original expiry.
 Accounts admitted to this Run remain authoritative; missing details grant nothing.
 Switching accounts does not reset permissions. Inspect saved personal Instructions

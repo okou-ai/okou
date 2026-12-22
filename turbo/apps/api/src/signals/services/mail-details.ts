@@ -1,5 +1,6 @@
 import type {
   MailAttachment,
+  MailDraft,
   MailInlineImage,
 } from "@okouai/api-contracts/contracts/mail";
 
@@ -16,6 +17,11 @@ export interface MailDetails {
   readonly replyTo?: string;
   readonly inReplyTo?: string;
   readonly references: readonly string[];
+  readonly gmailReview?: MailDraft["gmailReview"];
+  readonly gmailAttachmentMetadata?: Extract<
+    MailDraft,
+    { provider: "gmail" }
+  >["gmailAttachmentMetadata"];
   readonly attachments: readonly MailAttachment[];
 }
 

@@ -167,7 +167,7 @@ const replies$ = command(async ({ get, set }, signal: AbortSignal) => {
 const discordReadAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "discord:read",
+  agentAccess: true,
 } as const;
 
 export const integrationsDiscordReadRoutes: readonly RouteEntry[] = [

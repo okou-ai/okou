@@ -12,16 +12,10 @@ import {
   updateMorningBriefPreference$,
 } from "../services/morning-brief-preference.service";
 
-const morningBriefPreferenceReadAuth = {
+const morningBriefPreferenceAuth = {
   requireOrganization: true,
   missingOrganizationStatus: 401,
-  requiredCapability: "suggestion:read",
-} as const;
-
-const morningBriefPreferenceWriteAuth = {
-  requireOrganization: true,
-  missingOrganizationStatus: 401,
-  requiredCapability: "suggestion:write",
+  agentAccess: true,
 } as const;
 
 function preferenceConflict(message: string) {
@@ -101,21 +95,21 @@ export const morningBriefPreferenceRoutes: readonly RouteEntry[] = [
   {
     route: morningBriefPreferenceContract.retry,
     handler: authRoute(
-      morningBriefPreferenceWriteAuth,
+      morningBriefPreferenceAuth,
       retryMorningBriefPreferenceInner$,
     ),
   },
   {
     route: morningBriefPreferenceContract.get,
     handler: authRoute(
-      morningBriefPreferenceReadAuth,
+      morningBriefPreferenceAuth,
       getMorningBriefPreferenceInner$,
     ),
   },
   {
     route: morningBriefPreferenceContract.update,
     handler: authRoute(
-      morningBriefPreferenceWriteAuth,
+      morningBriefPreferenceAuth,
       updateMorningBriefPreferenceInner$,
     ),
   },

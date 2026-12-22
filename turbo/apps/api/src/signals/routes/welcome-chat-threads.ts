@@ -48,7 +48,7 @@ export const welcomeChatThreadRoutes: readonly RouteEntry[] = [
     route: welcomeChatThreadsContract.create,
     handler: authRoute(
       {
-        requiredCapability: "chat-thread:write",
+        agentAccess: true,
         requireOrganization: true,
         missingOrganizationStatus: 401,
       },

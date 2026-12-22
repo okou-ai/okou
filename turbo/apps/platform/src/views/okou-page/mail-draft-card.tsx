@@ -196,7 +196,19 @@ function MailDraftCardContent({
                 ? t(($) => {
                     return $.chat.mail.needReconnect;
                   })
-                : statusLabel(draft.status)}
+                : draft.gmailReview === "trashed"
+                  ? t(($) => {
+                      return $.chat.mail.gmailTrashed;
+                    })
+                  : draft.gmailReview === "trashing"
+                    ? t(($) => {
+                        return $.chat.mail.batch.unknown;
+                      })
+                    : draft.gmailReview === "approval"
+                      ? t(($) => {
+                          return $.chat.mail.gmailRead;
+                        })
+                      : statusLabel(draft.status)}
         </MailDraftStatusBadge>
         {!deleted ? <ChevronRight size={16} className="" /> : null}
       </span>
@@ -217,14 +229,23 @@ function DeletedMailDraftCard({
   return (
     <div
       aria-disabled="true"
-      aria-label={t(
-        ($) => {
-          return $.chat.mail.deletedEmail;
-        },
-        {
-          subject,
-        },
-      )}
+      aria-label={
+        draft.gmailReview === "trashed"
+          ? [
+              t(($) => {
+                return $.chat.mail.gmailTrashed;
+              }),
+              subject,
+            ].join(" · ")
+          : t(
+              ($) => {
+                return $.chat.mail.deletedEmail;
+              },
+              {
+                subject,
+              },
+            )
+      }
       data-mail-draft-card
       data-mail-draft-status="deleted"
       className="flex h-full w-full cursor-default items-center gap-3 rounded-[var(--okou-chat-card-radius)] border border-border/60 bg-card px-4 py-3 opacity-70"

@@ -33,6 +33,80 @@ class GmailReviewedSendTest {
     }
 
     @Test
+    fun oneTimeReadEnablesReviewAndDecliningTrashKeepsTheDraft() = mailTest {
+        enable()
+        val pending =
+            reviewed.copy(gmailReview = GmailReviewState.APPROVAL, detailAvailable = false)
+        fixture[firstMailId] = pending
+        val ready = reviewed.copy(gmailReview = GmailReviewState.READY)
+        fixture.onReviewed = { id, message, answer ->
+            assertEquals("revision-1", message)
+            when (answer) {
+                null -> gmailPrompt()
+                GmailAnswer("first", "ALLOW_ONCE") -> {
+                    fixture[id] = ready
+                    GmailSendResult.Updated(ready)
+                }
+                GmailAnswer("first", "DENY_ONCE") -> GmailSendResult.Declined
+                else -> error("Unexpected answer")
+            }
+        }
+        activateReviewing(firstMailId)
+        idle { model.requestRead(firstMailId, pending) }
+        val read = model.gmailReviews.value.getValue(firstMailId)
+        idle { model.chooseGmail(read, read.approval.allow) }
+        assertTrue(entryOf(firstMailId).canDelete)
+        idle { model.delete(firstMailId, ready) }
+        val trash = model.gmailReviews.value.getValue(firstMailId)
+        idle { model.chooseGmail(trash, trash.approval.deny) }
+        assertTrue(entryOf(firstMailId).canDelete)
+        assertEquals(
+            listOf(GmailAction.Read, GmailAction.Read, GmailAction.Trash, GmailAction.Trash),
+            fixture.reviewActions,
+        )
+        assertTrue(fixture.deletes.isEmpty())
+        assertTrue(fixture.sends.isEmpty())
+    }
+
+    @Test
+    fun batchTrashCountsOnlyConfirmedMovesAndStopsWhenClosed() = mailTest {
+        enable()
+        val ready = reviewed.copy(gmailReview = GmailReviewState.READY)
+        fixture[firstMailId] = ready
+        fixture[secondMailId] = ready.copy(gmailMessageId = "revision-2")
+        fixture.onReviewed = { id, _, answer ->
+            if (answer == null) gmailPrompt(id)
+            else {
+                val moved =
+                    fixture[id].copy(
+                        status = MailDraftStatus.DELETED,
+                        gmailReview = GmailReviewState.TRASHED,
+                        detailAvailable = false,
+                    )
+                fixture[id] = moved
+                GmailSendResult.Updated(moved)
+            }
+        }
+        activateWithBatch(firstMailId, secondMailId, reviewingBatch = true)
+        idle {
+            model.discardBatch(
+                mailBatchId,
+                fixture.drafts.keys.toList(),
+                fixture.drafts.mapValues { it.value.toReviewDraft() },
+            )
+        }
+        val first = model.gmailReviews.value.getValue(firstMailId)
+        idle { model.chooseGmail(first, first.approval.allow) }
+        assertTrue(secondMailId in model.gmailReviews.value)
+        idle { model.closeBatchReview(mailBatchId) }
+        assertTrue(model.gmailReviews.value.isEmpty())
+        assertEquals(GmailReviewState.TRASHED, fixture[firstMailId].gmailReview)
+        assertEquals(MailDraftStatus.DRAFT, fixture[secondMailId].status)
+        assertEquals(List(3) { GmailAction.Trash }, fixture.reviewActions)
+        assertTrue(fixture.deletes.isEmpty())
+    }
+
+    @Test
     fun onlyCurrentChallengeCanResumeOriginalRevisionAndPartsSurvive() = mailTest {
         enable()
         val answers = mutableListOf<GmailAnswer?>()

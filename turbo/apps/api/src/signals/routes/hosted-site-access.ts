@@ -132,7 +132,7 @@ const download$ = command(async ({ get, set }, signal: AbortSignal) => {
 });
 
 const ownerAuth = {
-  requiredCapability: "host:write",
+  agentAccess: true,
   requireOrganization: true,
   missingOrganizationStatus: 401,
 } as const;
@@ -238,7 +238,7 @@ export const hostedSiteAccessRoutes: readonly RouteEntry[] = [
   },
   {
     route: hostContract.sitePreview,
-    handler: authRoute({ requiredCapability: "host:read" }, preview$),
+    handler: authRoute({ agentAccess: true }, preview$),
   },
   { route: hostContract.authorizeSiteSession, handler: authorizeSession$ },
   { route: hostContract.exchangeSiteSession, handler: exchangeSession$ },

@@ -60,8 +60,9 @@ single-select `FilterChip` opening the maintainer choice panel).
   overflow menu; confirm with the workspace name explaining it clears member
   and shared workspace overrides regardless of active search/filter (without
   turning every switch off; do not invent per-item reset or scope badges).
-  Require confirmation before turning debug access off, exiting cleanly to
-  Settings Overview once confirmed disabled.
+  Before turning off debug access, explain that Developer options will
+  disappear from Settings and cannot be turned back on in the app. Ask for
+  confirmation and return to Settings Overview once access is disabled.
 
 ## Verification
 

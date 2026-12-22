@@ -7,7 +7,6 @@ import { createArtifactPresentation } from "../shared/artifact-return";
 import {
   applyArtifactVisibility,
   createArtifactVisibilityOption,
-  prepareArtifactVisibility,
   type ArtifactVisibility,
 } from "../shared/artifact-visibility";
 
@@ -21,13 +20,10 @@ interface UploadFileOptions {
 }
 
 async function uploadNewFile(options: UploadFileOptions) {
-  const requirePrivateArtifact = await prepareArtifactVisibility(
-    options.visibility,
-  );
   const uploaded = await uploadWebFile(options.file, {
     contentType: options.contentType,
     purpose: "artifact",
-    requirePrivateArtifact,
+    requirePrivateArtifact: options.visibility ? true : undefined,
   });
   return applyArtifactVisibility(
     uploaded,
@@ -72,11 +68,10 @@ Notes:
   - This delivers a file; it does not publish a static site or user-openable HTML artifact view. Use okou host for that
   - Upload when the user needs the file itself or no hosted, email, cloud-document, or other destination already provides access
   - Avoid duplicate delivery unless the channels serve distinct needs (for example, a live view plus its source file)
-  - Authenticates via OKOU_TOKEN (requires file:write capability)
+  - Authenticates via OKOU_TOKEN
   - Persist the returned stable URL in chat messages
   - Private file URLs require the owner's authentication; they do not grant public access
   - Uploads default to only-me; --visibility org or public explicitly shares the completed file
-  - Explicit --visibility is checked before uploading
   - Use okou web download-file <id> to retrieve a private file
   - Max file size: ${MAX_SINGLE_PUT_UPLOAD_LABEL} (single PUT)
   - Markdown, TXT, CSV and TSV files use UTF-8 unless --content-type declares a charset

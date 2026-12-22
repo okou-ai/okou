@@ -5178,8 +5178,15 @@
     {
       "idx": 1818,
       "version": "7",
-      "when": 1797920948791,
-      "tag": "1818_workflow_cron_occurrence",
+      "when": 1797922566160,
+      "tag": "1818_pause_stranded_recurring_schedules",
+      "breakpoints": true
+    },
+    {
+      "idx": 1819,
+      "version": "7",
+      "when": 1797922699855,
+      "tag": "1819_workflow_cron_occurrence",
       "breakpoints": true
     }
   ]

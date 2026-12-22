@@ -531,7 +531,14 @@ private struct MailDraftBatchRow: View {
       OkouApprovalDetailRow(title: "Subject", value: subject)
       OkouApprovalDetailRow(title: "Status", value: status(summary))
       if let draft = item.draft {
+        if draft.gmailReview == .approval {
+          Button(String(localized: "Review access", table: "MailBatch")) {
+            Task { await card.requestRead(draft, batchID: store.action.batchID) }
+          }
+          .disabled(commandsDisabled || item.attempt.isWorking)
+        }
         if draft.detailAvailable {
+          GmailAttachmentNotice(draft: draft)
           Text(verbatim: draft.body)
             .font(.okou(.body))
             .textSelection(.enabled)
@@ -556,9 +563,21 @@ private struct MailDraftBatchRow: View {
       }
       if summary.status == .draft, summary.detailAvailable {
         HStack(spacing: OkouSpace.sm) {
-          Button("Discard", role: .destructive) { confirmation = .discard(item.id) }
-            .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true))
-            .disabled(commandsDisabled || !item.isDiscardable)
+          Button(
+            summary.gmailReview == .ready
+              ? String(localized: "Move to Trash", table: "MailBatch")
+              : String(localized: "Discard"),
+            role: .destructive
+          ) {
+            if summary.gmailReview == .ready {
+              let target = MailSendTarget(id: item.id, summary: summary, draft: item.draft)
+              Task { await store.discard(id: item.id, reviewed: target) }
+            } else {
+              confirmation = .discard(item.id)
+            }
+          }
+          .buttonStyle(OkouButtonStyle(isPrimary: false, isCompact: true))
+          .disabled(commandsDisabled || !item.isDiscardable)
           Button("Send") {
             if let target = item.sendTarget { confirmation = .send([target]) }
           }
@@ -580,10 +599,12 @@ private struct MailDraftBatchRow: View {
 
   private func providerLink(_ draft: ChatMailDraft) -> URL? {
     if draft.provider == "outlook" { return draft.outlookWebLink }
+    if draft.gmailReview != nil { return draft.gmailURL }
     return URL(string: "https://mail.google.com/mail/u/0/#drafts")
   }
 
   private func status(_ summary: ChatMailReviewDraft) -> String {
+    if let status = summary.gmailReview?.reviewNotice { return status }
     if item.attempt.requiresReadback { return String(localized: "Check draft status") }
     if summary.hasBounces { return String(localized: "Bounced") }
     return switch summary.status {

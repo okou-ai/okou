@@ -2,25 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { http, HttpResponse } from "msw";
 import chalk from "chalk";
 import { server } from "../../mocks/server";
+import { capturedRunToken } from "../../test/fixtures/captured-run-token";
 import { creditCommand } from "../credit";
-
-function buildOkouToken(capabilities: readonly string[]): string {
-  const header = Buffer.from(JSON.stringify({ alg: "HS256" })).toString(
-    "base64url",
-  );
-  const body = Buffer.from(
-    JSON.stringify({
-      userId: "user-credit",
-      runId: "run-credit",
-      orgId: "org-credit",
-      scope: "okou",
-      capabilities,
-      iat: 1000,
-      exp: 2000,
-    }),
-  ).toString("base64url");
-  return `vm0_sandbox_${header}.${body}.test-signature`;
-}
 
 function stubBillingStatus(
   overrides: {
@@ -64,7 +47,7 @@ describe("okou credit command", () => {
   beforeEach(() => {
     chalk.level = 0;
     vi.stubEnv("OKOU_API_BACKEND_URL", "http://localhost:3000");
-    vi.stubEnv("OKOU_TOKEN", "test-token");
+    vi.stubEnv("OKOU_TOKEN", capturedRunToken());
     server.use(stubBillingStatus());
   });
 
@@ -208,52 +191,6 @@ describe("okou credit command", () => {
       const errorOutput = mockConsoleError.mock.calls.flat().join("\n");
       expect(errorOutput).toContain(
         "--auto-recharge-threshold and --auto-recharge-amount require --auto-recharge",
-      );
-      expect(mockExit).toHaveBeenCalledWith(1);
-    } finally {
-      mockConsoleError.mockRestore();
-      mockExit.mockRestore();
-    }
-  });
-
-  it("rejects okou-token credit status without billing:read", async () => {
-    const mockExit = vi.spyOn(process, "exit").mockImplementation(() => {
-      return undefined as never;
-    });
-    const mockConsoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
-    vi.stubEnv("OKOU_TOKEN", buildOkouToken(["billing:write"]));
-
-    try {
-      await creditCommand.parseAsync(["node", "cli"]);
-
-      const errorOutput = mockConsoleError.mock.calls.flat().join("\n");
-      expect(errorOutput).toContain(
-        "checking credit status requires billing:read capability",
-      );
-      expect(mockExit).toHaveBeenCalledWith(1);
-    } finally {
-      mockConsoleError.mockRestore();
-      mockExit.mockRestore();
-    }
-  });
-
-  it("rejects okou-token credit checkout without billing:write", async () => {
-    const mockExit = vi.spyOn(process, "exit").mockImplementation(() => {
-      return undefined as never;
-    });
-    const mockConsoleError = vi
-      .spyOn(console, "error")
-      .mockImplementation(() => {});
-    vi.stubEnv("OKOU_TOKEN", buildOkouToken(["billing:read"]));
-
-    try {
-      await creditCommand.parseAsync(["node", "cli", "20000"]);
-
-      const errorOutput = mockConsoleError.mock.calls.flat().join("\n");
-      expect(errorOutput).toContain(
-        "buying credits requires billing:write capability",
       );
       expect(mockExit).toHaveBeenCalledWith(1);
     } finally {

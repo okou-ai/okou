@@ -111,15 +111,15 @@ const consume$ = command(async ({ get, set }, signal: AbortSignal) => {
       )
     : body.response;
 });
-const readAuth = {
+const sessionOrAgentAuth = {
   accept: ["session", "agent"],
   requireOrganization: true,
-  requiredCapability: "suggestion:read",
+  agentAccess: true,
 } as const;
-const writeAuth = {
+const agentAuth = {
   accept: ["agent"],
   requireOrganization: true,
-  requiredCapability: "suggestion:write",
+  agentAccess: true,
 } as const;
 const sourcesAccess$ = command(async ({ get, set }, signal: AbortSignal) => {
   const auth = get(organizationAuthContext$);
@@ -146,7 +146,7 @@ export const feedRoutes: readonly RouteEntry[] = [
   {
     route: feedContract.sources,
     handler: authRoute(
-      readAuth,
+      sessionOrAgentAuth,
       command(async ({ get, set }, signal: AbortSignal) => {
         set(setResHeader$, "Cache-Control", "no-store");
         const owner = await set(sourcesAccess$, signal);
@@ -162,7 +162,7 @@ export const feedRoutes: readonly RouteEntry[] = [
   {
     route: feedContract.updateSources,
     handler: authRoute(
-      { ...readAuth, requiredCapability: "suggestion:write" },
+      sessionOrAgentAuth,
       command(async ({ get, set }, signal: AbortSignal) => {
         const owner = await set(sourcesAccess$, signal);
         if ("status" in owner) {
@@ -253,7 +253,7 @@ export const feedRoutes: readonly RouteEntry[] = [
   {
     route: feedContract.manage,
     handler: authRoute(
-      { ...readAuth, accept: ["agent"] },
+      agentAuth,
       command(async ({ get, set }, signal: AbortSignal) => {
         set(setResHeader$, "Cache-Control", "no-store");
         const owner = await set(suggestionAccess$, signal);
@@ -293,12 +293,12 @@ export const feedRoutes: readonly RouteEntry[] = [
   },
   {
     route: feedContract.list,
-    handler: authRoute(readAuth, list$),
+    handler: authRoute(sessionOrAgentAuth, list$),
     responseTransforms: feedListArtifactTransforms,
   },
-  { route: feedContract.create, handler: authRoute(writeAuth, create$) },
-  { route: feedContract.update, handler: authRoute(writeAuth, update$) },
-  { route: feedContract.remove, handler: authRoute(writeAuth, remove$) },
+  { route: feedContract.create, handler: authRoute(agentAuth, create$) },
+  { route: feedContract.update, handler: authRoute(agentAuth, update$) },
+  { route: feedContract.remove, handler: authRoute(agentAuth, remove$) },
   {
     route: feedContract.consume,
     responseTransforms: feedConsumeArtifactTransforms,

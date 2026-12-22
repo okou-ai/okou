@@ -247,7 +247,7 @@
     <string name="settings_feature_switches_reset_body">Hapus pengaturan khusus Anda dan pengaturan bersama di %1$s. Default server akan berlaku. Opsi developer mungkin disembunyikan.</string>
     <string name="settings_feature_switches_debug_off_title">Nonaktifkan opsi developer?</string>
     <string name="settings_feature_switches_debug_off">Nonaktifkan</string>
-    <string name="settings_feature_switches_debug_off_body">Opsi developer akan ditutup dan disembunyikan. Aktifkan kembali sakelar _debug di Web Lab jika tersedia.</string>
+    <string name="settings_feature_switches_debug_off_body">Opsi pengembang akan disembunyikan dari Setelan. Anda tidak dapat mengaktifkannya kembali dari aplikasi.</string>
     <string name="settings_feature_switches_empty">Tidak ada sakelar fitur yang cocok</string>
     <string name="settings_feature_switches_refreshing">Memperbarui sakelar fitur</string>
     <string name="settings_feature_switches_save_failed">Perubahan sakelar fitur tidak dapat dikonfirmasi.</string>

@@ -251,7 +251,7 @@
     <string name="settings_feature_switches_reset_body">Effacer vos réglages et les réglages partagés de %1$s. Les valeurs du serveur seront appliquées. Les options pour les développeurs pourraient être masquées.</string>
     <string name="settings_feature_switches_debug_off_title">Désactiver les options pour les développeurs ?</string>
     <string name="settings_feature_switches_debug_off">Désactiver</string>
-    <string name="settings_feature_switches_debug_off_body">Les options pour les développeurs seront fermées et masquées. Vous pourrez réactiver le commutateur _debug dans Web Lab si disponible.</string>
+    <string name="settings_feature_switches_debug_off_body">Les options pour les développeurs seront masquées dans les paramètres. Vous ne pourrez pas les réactiver depuis l’application.</string>
     <string name="settings_feature_switches_empty">Aucune fonctionnalité correspondante</string>
     <string name="settings_feature_switches_refreshing">Actualisation des fonctionnalités</string>
     <string name="settings_feature_switches_save_failed">Impossible de confirmer les modifications des options de fonctionnalités.</string>

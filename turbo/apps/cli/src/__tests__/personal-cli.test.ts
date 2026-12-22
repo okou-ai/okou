@@ -11,13 +11,7 @@ function token() {
       runId: "captured-run",
       userId: "member-a",
       orgId: "org-a",
-      capabilities: [
-        "instructions:read",
-        "instructions:write",
-        "chat-thread:read",
-        "chat-thread:write",
-        "connector:read",
-      ],
+      capabilities: [],
     }),
   ).toString("base64url")}.signature`;
 }

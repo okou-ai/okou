@@ -1525,6 +1525,120 @@ test("desktop paste sends UTF-8 on the active desktop clipboard stream and press
   ).toHaveLength(8);
 });
 
+function pasteText(display: HTMLElement, text: string) {
+  fireEvent.paste(display, {
+    clipboardData: {
+      files: [],
+      getData: () => {
+        return text;
+      },
+    },
+  });
+}
+
+function pressReturn(display: HTMLElement) {
+  const enter = { code: "Enter", key: "Enter" };
+  fireEvent.keyDown(display, enter);
+  fireEvent.keyUp(display, enter);
+}
+
+function keyPackets(inputs: Buffer[]) {
+  return inputs.filter((packet) => {
+    return packet[0] === 2;
+  });
+}
+
+test.each(["rejection", "click", "overflow"])(
+  "a desktop paste interrupted by %s releases Command and drops the queued Return",
+  async (interruption) => {
+    const { display, inputs, send, receive } = await desktopWithClipboard();
+    await send(
+      clipPacket(3, Buffer.concat([Buffer.alloc(8), Buffer.from("ready.txt")])),
+    );
+    await screen.findByText("ready.txt");
+    const command = { code: "MetaLeft", key: "Meta" };
+    fireEvent.keyDown(display, command);
+    pasteText(display, "new");
+    fireEvent.keyUp(display, command);
+    pressReturn(display);
+    if (interruption === "overflow") {
+      for (let i = 0; i < 70; i++) {
+        fireEvent.keyDown(display, { code: "KeyA", key: "a" });
+        fireEvent.keyUp(display, { code: "KeyA", key: "a" });
+      }
+      pressReturn(display);
+    }
+    await expect(receive()).resolves.toStrictEqual(Buffer.of(1, 0, 0, 0, 3));
+    await expect(receive()).resolves.toStrictEqual(Buffer.from("new"));
+    await screen.findByText(/Transferring/);
+
+    if (interruption === "click") {
+      mockPointerTarget(display);
+      const pointer = {
+        isPrimary: true,
+        pointerId: 1,
+        pointerType: "mouse",
+        clientX: 2,
+        clientY: 3,
+      };
+      fireEvent.pointerDown(display, { ...pointer, buttons: 1 });
+      fireEvent.pointerUp(display, { ...pointer, buttons: 0 });
+      await send(clipPacket(6, Buffer.of(0, 0, 0, 42)));
+    } else {
+      await send(clipPacket(7));
+      await screen.findByText("Clipboard transfer failed");
+    }
+    await waitFor(() => {
+      expect(screen.queryByText(/Transferring/)).not.toBeInTheDocument();
+    });
+
+    // A fresh key pair marks the end of all earlier input on the screen stream.
+    fireEvent.keyDown(display, { code: "KeyX", key: "x" });
+    fireEvent.keyUp(display, { code: "KeyX", key: "x" });
+    await waitFor(() => {
+      expect(keyPackets(inputs)).toStrictEqual([
+        Buffer.of(2, 1, 0, 0, 255, 235),
+        Buffer.of(2, 0, 0, 0, 255, 235),
+        Buffer.of(2, 1, 0, 0, 0, 120),
+        Buffer.of(2, 0, 0, 0, 0, 120),
+      ]);
+    });
+  },
+);
+
+test("each desktop paste holds its own Return until the host commits it", async () => {
+  const { display, inputs, send, receive } = await desktopWithClipboard();
+  await send(
+    clipPacket(3, Buffer.concat([Buffer.alloc(8), Buffer.from("ready.txt")])),
+  );
+  await screen.findByText("ready.txt");
+  pasteText(display, "first");
+  pressReturn(display);
+  pasteText(display, "second");
+  pressReturn(display);
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(1, 0, 0, 0, 5));
+  await expect(receive()).resolves.toStrictEqual(Buffer.from("first"));
+  await send(clipPacket(6, Buffer.of(0, 0, 0, 42)));
+  await expect(receive()).resolves.toStrictEqual(Buffer.of(1, 0, 0, 0, 6));
+  await expect(receive()).resolves.toStrictEqual(Buffer.from("second"));
+  await send(clipPacket(7));
+  await screen.findByText("Clipboard transfer failed");
+  fireEvent.keyDown(display, { code: "KeyX", key: "x" });
+  fireEvent.keyUp(display, { code: "KeyX", key: "x" });
+  await waitFor(() => {
+    expect(keyPackets(inputs)).toStrictEqual([
+      Buffer.of(2, 1, 0, 0, 255, 235),
+      Buffer.of(2, 1, 0, 0, 0, 118),
+      Buffer.of(2, 0, 0, 0, 0, 118),
+      Buffer.of(2, 0, 0, 0, 255, 235),
+      Buffer.of(2, 1, 0, 0, 255, 13),
+      Buffer.of(2, 0, 0, 0, 255, 13),
+      Buffer.of(2, 1, 0, 0, 0, 120),
+      Buffer.of(2, 0, 0, 0, 0, 120),
+    ]);
+  });
+});
+
 test("desktop only fetches the offered file on request and clears the offer in view-only mode", async () => {
   const browser = context.mocks.browser.blobDownload();
   const { send, receive } = await desktopWithClipboard();

@@ -32,6 +32,13 @@
         <item quantity="many">%d altri indirizzi respinti</item>
         <item quantity="other">%d altri indirizzi respinti</item>
     </plurals>
+    <string name="mail_review_gmail_attachments">Apri Gmail per vedere o scaricare gli allegati.</string>
+    <string name="mail_review_gmail_read">Verifica accesso</string>
+    <string name="mail_review_gmail_read_required">Google richiede la tua approvazione per mostrare questa email.</string>
+    <string name="mail_review_gmail_trash">Sposta nel cestino</string>
+    <string name="mail_review_gmail_trash_description">Google chiederà conferma prima di spostare ogni bozza di Gmail nel cestino. Le altre bozze selezionate verranno eliminate.</string>
+    <string name="mail_review_gmail_trash_unknown">Controlla in Gmail se la bozza è nel cestino. Non riprovare.</string>
+    <string name="mail_review_gmail_trashed">Spostata nel cestino</string>
     <string name="mail_review_deleted">Eliminata</string>
     <string name="mail_review_unavailable">Bozza non disponibile</string>
     <string name="mail_review_read_failed">Impossibile caricare questa bozza.</string>

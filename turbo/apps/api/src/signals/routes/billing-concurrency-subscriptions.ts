@@ -25,7 +25,7 @@ import {
 } from "./billing-clerk-rate-limit";
 
 const concurrencySubscriptionRouteOptions = {
-  requiredCapability: "billing:write",
+  agentAccess: true,
   adminMessage: "Only org admins can manage cloud computer subscriptions",
 } as const;
 

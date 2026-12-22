@@ -1092,7 +1092,7 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
     )
     .option(
       "--service <target>",
-      "With --thread-id use svc:agent:context for read-only Context or svc:agent for a custom publisher. Requires chat-event:write.",
+      "With --thread-id use svc:agent:context for read-only Context or svc:agent for a custom publisher.",
     )
     .option(
       "--connection-id <id>",
@@ -1132,8 +1132,6 @@ Jobs write to /tmp/okou-remote/<connection-id>/<job-id>/{stdout,stderr,status.js
           if (!uuid().safeParse(options.threadId).success)
             throw new Error("Expected a Thread UUID for --thread-id.");
           assertCapability("sandbox-node:publish", "Thread pipe");
-          if (options.service)
-            assertCapability("chat-event:write", "Thread pipe");
           const peer = await openThreadTunnel(
             options.threadId.toLowerCase(),
             options.service ?? "svc:network",

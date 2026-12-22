@@ -66,7 +66,7 @@ const getSubscriptionTokensInner$ = command(
 const authenticatedGetSubscriptionTokens$ = authRoute(
   {
     accept: ["session", "agent"],
-    requiredCapability: "subscription-usage:read",
+    agentAccess: "subscription-usage:read",
     requireOrganization: true,
     missingOrganizationStatus: 401,
   },

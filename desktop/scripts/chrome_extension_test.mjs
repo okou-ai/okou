@@ -153,6 +153,73 @@ async function chromeId(variant) {
     .replace(/./g, (digit) => "abcdefghijklmnop"[parseInt(digit, 16)]);
 }
 
+async function verifySnapshotTransfer(send, tree) {
+  const snapshot = (params) =>
+    send("cdp", "a", { method: "Accessibility.getFullAXTree", params });
+  const read = (snapshotId, offset) =>
+    send("cdp", "a", {
+      method: "Okou.readSnapshotChunk",
+      params: { snapshotId, offset },
+    });
+  const optIn = { okouSnapshotChunks: true };
+  const size = (value) => Buffer.byteLength(JSON.stringify(value));
+  const node = { name: { value: "网球".repeat(200) } };
+  const tail = { name: { value: "" } };
+  const expected = { nodes: [tail] };
+  // Fill the entire native message, including its request UUID, to the byte.
+  const space =
+    1000000 - size({ id: randomUUID(), body: { result: expected } });
+  const rowSize = size(node) + 1;
+  tail.name.value = "x".repeat(space % rowSize);
+  expected.nodes.push(...Array(Math.floor(space / rowSize)).fill(node));
+  tree.nodes = expected.nodes.map((item) => ({
+    ...item,
+    value: { value: "private" },
+  }));
+  assert.deepEqual(JSON.parse(JSON.stringify(await snapshot(optIn))), {
+    result: expected,
+  });
+  tail.name.value += "x";
+  assert.equal(
+    (await snapshot({})).error,
+    "Response exceeds the Chrome message limit",
+  );
+
+  const first = await snapshot(optIn);
+  assert.equal(first.offset, 0);
+  assert.equal(first.total, size(expected));
+  assert.equal(first.done, false);
+  assert.equal((await read(first.snapshotId, 1)).error, "SNAPSHOT_INVALID");
+  const blocks = [];
+  let part = first;
+  let received = 0;
+  for (;;) {
+    assert.equal(part.snapshotId, first.snapshotId);
+    assert.equal(part.offset, received);
+    assert.ok(size({ id: randomUUID(), body: part }) <= 1000000);
+    const block = Buffer.from(part.chunk, "base64");
+    blocks.push(block);
+    received += block.length;
+    if (part.done) break;
+    assert.equal(block.length, 384 * 1024);
+    part = await read(first.snapshotId, received);
+  }
+  assert.deepEqual(JSON.parse(Buffer.concat(blocks).toString()), expected);
+  assert.equal(
+    (await read(first.snapshotId, received)).error,
+    "SNAPSHOT_EXPIRED",
+  );
+
+  const stale = await snapshot(optIn);
+  chrome.tabs.onUpdated.emit(1, { status: "loading" });
+  assert.equal(
+    (await read(stale.snapshotId, 384 * 1024)).error,
+    "SNAPSHOT_EXPIRED",
+  );
+  tree.nodes = Array(14000).fill(node);
+  assert.equal((await snapshot(optIn)).error, "SNAPSHOT_TOO_LARGE");
+}
+
 for (const [variant, host] of [
   ["production", "ai.okou.chrome"],
   ["development", "ai.okou.chrome.dev"],
@@ -187,6 +254,7 @@ for (const [variant, host] of [
       port.onMessage.emit({ id, kind, binding, ...body });
       return p.promise;
     };
+    const tree = { nodes: [] };
     const largeImage = Buffer.alloc(1100000, 23);
     const rules = [];
     let siteAccess = true;
@@ -272,6 +340,7 @@ for (const [variant, host] of [
         onEvent: event(),
         async sendCommand({ tabId }, method) {
           assert.equal(tabId, 1);
+          if (method === "Accessibility.getFullAXTree") return tree;
           if (method === "Page.captureScreenshot")
             return { data: largeImage.toString("base64") };
           assert.ok(["Page.enable", "Log.enable"].includes(method));
@@ -308,6 +377,10 @@ for (const [variant, host] of [
     assert.equal((await send("tabs")).tabs[0].picked, false);
     assert.ok((await send("bind", "b", { tab })).error);
     assert.deepEqual(detached, []);
+    await t.test(
+      "oversized snapshots keep their tab and document binding",
+      () => verifySnapshotTransfer(send, tree),
+    );
     chrome.tabs.onActivated.emit({ tabId: 1 });
     assert.equal(
       (await send("cdp", "a", { method: "Runtime.enable" })).closed,

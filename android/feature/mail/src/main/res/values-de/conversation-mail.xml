@@ -29,6 +29,13 @@
         <item quantity="one">%d weitere unzustellbare Adresse</item>
         <item quantity="other">%d weitere unzustellbare Adressen</item>
     </plurals>
+    <string name="mail_review_gmail_attachments">Öffne Gmail, um Anhänge zu prüfen oder herunterzuladen.</string>
+    <string name="mail_review_gmail_read">Zugriff prüfen</string>
+    <string name="mail_review_gmail_read_required">Google benötigt deine Zustimmung, um diese E-Mail anzuzeigen.</string>
+    <string name="mail_review_gmail_trash">In den Papierkorb</string>
+    <string name="mail_review_gmail_trash_description">Google fragt vor dem Verschieben jedes Gmail-Entwurfs in den Papierkorb nach. Andere ausgewählte Entwürfe werden gelöscht.</string>
+    <string name="mail_review_gmail_trash_unknown">Prüfe in Gmail, ob der Entwurf im Papierkorb ist. Nicht erneut versuchen.</string>
+    <string name="mail_review_gmail_trashed">In den Papierkorb verschoben</string>
     <string name="mail_review_deleted">Gelöscht</string>
     <string name="mail_review_unavailable">E-Mail-Entwurf nicht verfügbar</string>
     <string name="mail_review_read_failed">Dieser Entwurf konnte nicht geladen werden.</string>

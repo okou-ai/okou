@@ -247,7 +247,7 @@
     <string name="settings_feature_switches_reset_body">清除你在 %1$s 的个人覆盖配置及工作区共享覆盖配置，应用服务端默认值。开发者选项可能会被隐藏。</string>
     <string name="settings_feature_switches_debug_off_title">关闭开发者选项？</string>
     <string name="settings_feature_switches_debug_off">关闭</string>
-    <string name="settings_feature_switches_debug_off_body">这会关闭开发者选项并隐藏入口。如可使用 Web Lab，可在那里重新开启 _debug 开关。</string>
+    <string name="settings_feature_switches_debug_off_body">关闭后，设置中的开发者选项入口将被隐藏，且无法在应用内重新开启。</string>
     <string name="settings_feature_switches_empty">没有匹配的功能开关</string>
     <string name="settings_feature_switches_refreshing">正在刷新功能开关</string>
     <string name="settings_feature_switches_save_failed">未能确认功能开关设置是否保存。</string>

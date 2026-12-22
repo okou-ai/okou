@@ -251,7 +251,7 @@
     <string name="settings_feature_switches_reset_body">Cancella le tue impostazioni e quelle condivise di %1$s. Verranno applicati i valori del server. Le opzioni sviluppatore potrebbero essere nascoste.</string>
     <string name="settings_feature_switches_debug_off_title">Disattivare le opzioni sviluppatore?</string>
     <string name="settings_feature_switches_debug_off">Disattiva</string>
-    <string name="settings_feature_switches_debug_off_body">Le opzioni sviluppatore verranno chiuse e nascoste. Puoi riattivare il selettore _debug in Web Lab, se disponibile.</string>
+    <string name="settings_feature_switches_debug_off_body">Le opzioni sviluppatore verranno nascoste nelle Impostazioni. Non potrai riattivarle dall’app.</string>
     <string name="settings_feature_switches_empty">Nessuna funzionalità corrispondente</string>
     <string name="settings_feature_switches_refreshing">Aggiornamento delle funzionalità</string>
     <string name="settings_feature_switches_save_failed">Impossibile confermare le modifiche agli interruttori delle funzionalità.</string>

@@ -39,6 +39,7 @@ final class MailDraftBatchHTTPFixture: Sendable {
     var readStatus = 200
     var sendResult = "sent"
     var gmailMessageID: String?
+    var gmailReview: String?
     var approvals: [String] = []
     var sendErrorOnce: Int?
     var sendErrorCodeOnce: String?
@@ -127,6 +128,8 @@ final class MailDraftBatchHTTPFixture: Sendable {
           let id = Self.allIDs.first(where: {
             path == Self.path($0) || path == Self.path($0) + "/send"
               || path == Self.path($0) + "/send-reviewed"
+              || path == Self.path($0) + "/trash-reviewed"
+              || path == Self.path($0) + "/read-reviewed"
           }), var draft = value.drafts[id]
         else { throw URLError(.unsupportedURL) }
         if matchesChatRequest(request, method: "GET", path: Self.path(id)) {
@@ -136,8 +139,14 @@ final class MailDraftBatchHTTPFixture: Sendable {
             : Self.failure(
               draft.readStatus, code: draft.readStatus == 409 ? "GMAIL_DRAFT_READ_TIMEOUT" : nil)
         }
-        let reviewed = matchesChatRequest(
-          request, method: "POST", path: Self.path(id) + "/send-reviewed")
+        let trash = matchesChatRequest(
+          request, method: "POST", path: Self.path(id) + "/trash-reviewed")
+        let read = matchesChatRequest(
+          request, method: "POST", path: Self.path(id) + "/read-reviewed")
+        let reviewed =
+          trash || read
+          || matchesChatRequest(
+            request, method: "POST", path: Self.path(id) + "/send-reviewed")
         if reviewed || matchesChatRequest(request, method: "POST", path: Self.path(id) + "/send") {
           value.requests.append(request)
           if reviewed {
@@ -158,7 +167,14 @@ final class MailDraftBatchHTTPFixture: Sendable {
             value.drafts[id] = draft
             return Self.failure(status, code: code)
           }
-          draft.status = draft.sendResult
+          if trash {
+            draft.status = "deleted"
+            draft.gmailReview = "trashed"
+          } else if read {
+            draft.gmailReview = "ready"
+          } else {
+            draft.status = draft.sendResult
+          }
           value.drafts[id] = draft
           return Self.response(id: id, draft: draft)
         }
@@ -381,6 +397,10 @@ final class MailDraftBatchHTTPFixture: Sendable {
       mail["outlookConversationId"] = "thread-" + id
       mail["outlookWebLink"] = "https://outlook.office.com/mail/deeplink/compose/" + id
     } else {
+      if let review = draft.gmailReview {
+        mail["gmailReview"] = review
+        mail["detailAvailable"] = review == "ready"
+      }
       mail["gmailDraftId"] = "provider-" + id
       mail["gmailMessageId"] = draft.gmailMessageID ?? "message-" + id
       mail["gmailThreadId"] = "thread-" + id

@@ -342,7 +342,7 @@ test(
 );
 
 test(
-  "integrations-slack-message-005 denies a real sandbox credential without Slack write capability",
+  "integrations-slack-message-005 denies a real sandbox credential",
   { timeout: TEST_WITH_TRIPLE_RUN_LEGACY_TIMEOUT_DO_NOT_INCREASE },
   async () => {
     const sender = await slackSender();
@@ -352,7 +352,9 @@ test(
       403,
     );
     expect(denied.body).toMatchObject({
-      error: { message: expect.stringContaining("slack:write") },
+      error: {
+        message: expect.stringContaining("not available for sandbox tokens"),
+      },
     });
     expect(context.mocks.slack.chat.postMessage).not.toHaveBeenCalled();
   },
