@@ -261,13 +261,7 @@ private struct WorkspaceRootView: View {
     .modifier(WorkspaceFeedbackAnnouncement(store: store))
     .modifier(ChatLinkNavigation(store: store, didOpen: closeSidebar))
     .background { ChatThreadRenameDialog(list: store.list).frame(width: 0, height: 0) }
-    .task {
-      await lifecycle.start()
-      if !Task.isCancelled { await openPendingNotification() }
-    }
-    .task(id: notifications.pendingDestination) {
-      await openPendingNotification()
-    }
+    .task { await lifecycle.start() }
     .onChange(of: scenePhase, initial: true) { _, phase in widgets.setPhase(phase) }
     .background {
       WorkspaceWidgetUpdates(
@@ -370,12 +364,6 @@ private struct WorkspaceRootView: View {
     NewChatTagline.text(
       index: taglineIndex,
       name: authentication.firstName?.trimmingCharacters(in: .whitespacesAndNewlines))
-  }
-
-  private func openPendingNotification() async {
-    if await lifecycle.openPendingNotification(), !Task.isCancelled {
-      closeSidebar()
-    }
   }
 
   private func closeSidebar() {
