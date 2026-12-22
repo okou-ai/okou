@@ -73,7 +73,10 @@ final class ShareChatStore {
     editor = ComposerEditor(graph: graph)
     sync = ChatSync(client: client)
     commands = ChatCommands(client: client, sync: sync)
+    var document = ChatDraftDocument()
+    if let url = selection.webURL { document.replaceText(url.absoluteString + "\n") }
     initialContent = Content(
+      document: document,
       files: selection.files.map {
         ComposerAttachment(
           id: $0.id,

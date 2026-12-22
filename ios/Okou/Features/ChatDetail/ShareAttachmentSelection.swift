@@ -13,10 +13,18 @@ final class ShareAttachmentSelection: Sendable {
     var filename: String { url.lastPathComponent }
   }
 
+  let webURL: URL?
   let files: [File]
-  private let directory: URL
+  private let directory: URL?
+
+  private init(webURL: URL) {
+    self.webURL = webURL
+    files = []
+    directory = nil
+  }
 
   private init(files: [File], directory: URL) {
+    webURL = nil
     self.files = files
     self.directory = directory
   }
@@ -24,6 +32,24 @@ final class ShareAttachmentSelection: Sendable {
   @MainActor
   static func load(_ providers: [NSItemProvider]) async throws -> ShareAttachmentSelection {
     guard (1...10).contains(providers.count) else { throw SelectionError.unsupported }
+    // A browser can offer the same link as both a URL and text. Read the URL once,
+    // before considering file representations, and never stage a browser's caption.
+    let links = providers.filter {
+      $0.hasItemConformingToTypeIdentifier(UTType.url.identifier)
+        && !$0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+    }
+    if let link = links.first {
+      guard links.count == 1,
+        providers.allSatisfy({ provider in
+          provider === link
+            || provider.registeredTypeIdentifiers.allSatisfy {
+              UTType($0)?.conforms(to: .plainText) == true
+            }
+        })
+      else { throw SelectionError.unsupported }
+      return try await loadWebLink(link)
+    }
+
     let inbox = ShareInbox(
       root: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString))
     let directory = try inbox.stage()
@@ -79,12 +105,46 @@ final class ShareAttachmentSelection: Sendable {
     }
   }
 
-  deinit { try? FileManager.default.removeItem(at: directory) }
+  @MainActor
+  private static func loadWebLink(_ provider: NSItemProvider) async throws
+    -> ShareAttachmentSelection
+  {
+    try Task.checkCancellation()
+    let progress = Progress(totalUnitCount: 1)
+    let url: URL = try await withTaskCancellationHandler {
+      try await withCheckedThrowingContinuation { continuation in
+        let load = provider.loadObject(ofClass: URL.self) { @Sendable url, error in
+          if let error {
+            continuation.resume(throwing: error)
+          } else if let url {
+            continuation.resume(returning: url)
+          } else {
+            continuation.resume(throwing: SelectionError.unsupported)
+          }
+        }
+        progress.addChild(load, withPendingUnitCount: 1)
+        if progress.isCancelled { load.cancel() }
+      }
+    } onCancel: {
+      progress.cancel()
+    }
+    try Task.checkCancellation()
+    guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+      url.host()?.isEmpty == false, url.user == nil, url.password == nil
+    else { throw SelectionError.unsupported }
+    return ShareAttachmentSelection(webURL: url)
+  }
+
+  deinit {
+    if let directory { try? FileManager.default.removeItem(at: directory) }
+  }
 
   enum SelectionError: LocalizedError {
     case unsupported
     var errorDescription: String? {
-      String(localized: "Choose up to 10 files of 512 MB or less each.", table: "ShareChat")
+      String(
+        localized: "Choose one web link or up to 10 files of 512 MB or less each.",
+        table: "ShareChat")
     }
   }
 }
