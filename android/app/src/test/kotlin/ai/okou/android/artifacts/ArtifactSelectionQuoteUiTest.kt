@@ -10,6 +10,7 @@ import ai.okou.android.OkouTheme
 import ai.okou.android.TestOkouApplication
 import ai.okou.android.chat.ArtifactMarkdownDocument
 import ai.okou.android.chat.CURRENT_COMPOSER_JOURNAL_FORMAT
+import ai.okou.android.chat.ChatArtifactActions
 import ai.okou.android.chat.ChatAttachmentReference
 import ai.okou.android.chat.ChatComposerModel
 import ai.okou.android.chat.ComposerCommit
@@ -22,7 +23,11 @@ import ai.okou.android.chat.ComposerState
 import ai.okou.android.chat.ComposerSync
 import ai.okou.android.chat.ComposerTarget
 import ai.okou.android.chat.ConfirmedChat
+import ai.okou.android.chat.ConversationCodeActions
+import ai.okou.android.chat.ConversationCodeTarget
 import ai.okou.android.chat.ConversationLink
+import ai.okou.android.chat.ConversationLinkActions
+import ai.okou.android.chat.ConversationMermaidRenderer
 import ai.okou.android.chat.ConversationTextContextMenuKeys
 import ai.okou.android.chat.EditableComposerDraft
 import ai.okou.android.chat.LocalFileViewer
@@ -36,6 +41,8 @@ import ai.okou.android.state.ArtifactPageState
 import ai.okou.android.state.rememberArtifactPageState
 import ai.okou.android.textLayoutResult
 import ai.okou.android.withViewModelStore
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.IntentFilter
@@ -56,14 +63,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -153,6 +168,7 @@ internal class ArtifactSelectionQuoteUiTest {
     private fun PreviewSurface(
         preview: ArtifactPreviewState,
         textSelectionModifier: (@Composable (SelectionState) -> Modifier)?,
+        documentActions: ArtifactDocumentActions? = null,
     ) {
         ArtifactPreview(
             source = ViewerMediaSource.Artifact(preview, model = null),
@@ -164,6 +180,7 @@ internal class ArtifactSelectionQuoteUiTest {
             onSource = {},
             chrome = ViewerPageChrome(),
             onBrowserLaunchFailure = null,
+            documentActions = documentActions,
             textSelectionModifier = textSelectionModifier,
         )
     }
@@ -171,10 +188,55 @@ internal class ArtifactSelectionQuoteUiTest {
     private fun renderArtifactPreview(
         preview: () -> ArtifactPreviewState,
         target: @Composable () -> ArtifactQuoteTarget? = { null },
+        documentActions: ArtifactDocumentActions? = null,
         onAccepted: () -> Unit = {},
     ): CapturingToolbarProvider = renderWithContextMenu {
-        PreviewSurface(preview(), rememberArtifactTextSelectionModifier(target(), onAccepted))
+        PreviewSurface(
+            preview(),
+            rememberArtifactTextSelectionModifier(target(), onAccepted),
+            documentActions = documentActions,
+        )
     }
+
+    private fun resetClipboard() {
+        compose.runOnIdle {
+            checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
+                .setPrimaryClip(ClipData.newPlainText("test", "__clipboard_sentinel__"))
+        }
+    }
+
+    private fun clipboardText(): String? = compose.runOnIdle {
+        checkNotNull(compose.activity.getSystemService(ClipboardManager::class.java))
+            .primaryClip
+            ?.getItemAt(0)
+            ?.text
+            ?.toString()
+    }
+
+    private fun awaitClipboardUpdate(): String {
+        var copied: String? = null
+        await {
+            copied = clipboardText()?.takeUnless { it == "__clipboard_sentinel__" }
+            copied != null
+        }
+        return checkNotNull(copied)
+    }
+
+    private fun markdownDocumentActions(
+        onOpenFullCode: (ConversationCodeTarget) -> Unit = {},
+    ): ArtifactDocumentActions =
+        ArtifactDocumentActions(
+            media = ChatArtifactActions(open = { _, _ -> }, restoreKey = null, restored = {}),
+            links = ConversationLinkActions(open = { _, _ -> }, restoreKey = null, restored = {}),
+            code =
+                ConversationCodeActions(
+                    open = { target, _ -> onOpenFullCode(target) },
+                    returning = null,
+                    restored = {},
+                    feedback = {},
+                    mermaid = ConversationMermaidRenderer(compose.activity),
+                ),
+        )
 
     private fun awaitSyntaxHighlight(text: String) {
         val node = compose.onNodeWithText(text, substring = true)
@@ -1179,5 +1241,227 @@ internal class ArtifactSelectionQuoteUiTest {
             assertEquals(0, modifierAccepted)
             assertEquals(0, pdfAccepted)
         }
+    }
+
+    @Test
+    fun markdownArtifactPreviewExcludesCodeMermaidAndTableControlsFromCopyAndQuote() {
+        val kotlinSource = (1..16).joinToString("\n", postfix = "\n") { "const val step$it = $it" }
+        val validMermaid = "flowchart LR\n  AlphaNode[Plan] --> BetaNode[Ship]\n"
+        val invalidMermaid = "journey\n section Release\n  Check 1: 5: Team\n"
+        val markdown =
+            listOf(
+                    "Document intro.",
+                    "```kt\n$kotlinSource```",
+                    "```mermaid\n$validMermaid```",
+                    "```mermaid\n$invalidMermaid```",
+                    "| Column | Status |\n| --- | --- |\n| Build | Green |",
+                    "Document outro.",
+                )
+                .joinToString("\n\n")
+        val quoted = mutableListOf<ComposerFeedbackSelection>()
+        val openedFullCode = mutableListOf<ConversationCodeTarget>()
+        val source =
+            ComposerFeedbackSource.Artifact(
+                fileId = "file-md-controls",
+                filenameSnapshot = "architecture.md",
+                artifactId = "art-md-controls",
+            )
+        val target =
+            ArtifactQuoteTarget(source = source) { selection, beforeNavigate ->
+                quoted += selection
+                beforeNavigate()
+                true
+            }
+        val preview =
+            artifactPreview(
+                id = "art-md-controls",
+                filename = "architecture.md",
+                fileId = "file-md-controls",
+                content =
+                    ArtifactContent.Text(
+                        text = markdown,
+                        markdown = ArtifactMarkdownDocument(markdown),
+                    ),
+                contentType = "text/markdown",
+            )
+        val actions = markdownDocumentActions { openedFullCode += it }
+        val provider =
+            renderArtifactPreview({ preview }, target = { target }, documentActions = actions)
+
+        await { compose.onAllNodes(hasText("Show source")).fetchSemanticsNodes().isNotEmpty() }
+        await {
+            compose
+                .onAllNodes(hasText("Couldn’t render this diagram"))
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+
+        val forbiddenLabels =
+            listOf(
+                "Kotlin",
+                "Mermaid",
+                "Table",
+                "Show source",
+                "Hide source",
+                "Couldn’t render this diagram",
+                "Showing 12 / 16 lines",
+                "View full code",
+            )
+
+        fun assertCleanText(text: String) {
+            assertTrue("Expected intro prose in: $text", text.contains("Document intro."))
+            assertTrue("Expected table header Column in: $text", text.contains("Column"))
+            assertTrue("Expected table header Status in: $text", text.contains("Status"))
+            assertTrue("Expected table cell Build in: $text", text.contains("Build"))
+            assertTrue("Expected table cell Green in: $text", text.contains("Green"))
+            assertTrue("Expected outro prose in: $text", text.contains("Document outro."))
+            for (label in forbiddenLabels) {
+                assertFalse("Control label '$label' leaked into: $text", text.contains(label))
+            }
+        }
+
+        fun selectAllMenu(): List<TextContextMenuItem> {
+            compose.onNodeWithText("Document intro.").performScrollTo().performTouchInput {
+                longClick()
+            }
+            await { provider.dataProvider != null }
+            val selectAll =
+                readMenuItems(provider).single {
+                    it.key == ConversationTextContextMenuKeys.SelectAll
+                }
+            val session = FakeSession()
+            compose.runOnIdle { selectAll.onClick.invoke(session) }
+            compose.waitForIdle()
+            assertNotNull(provider.dataProvider)
+            return readMenuItems(provider)
+        }
+
+        for (controlText in
+            listOf(
+                "Kotlin",
+                "Table",
+                "Couldn’t render this diagram",
+                "Showing 12 / 16 lines",
+            )) {
+            compose.onNodeWithText(controlText).performScrollTo().performTouchInput { longClick() }
+            compose.waitForIdle()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertNull("Expected no selection toolbar on '$controlText'", provider.dataProvider)
+        }
+        compose.onAllNodesWithText("Mermaid")[0].performScrollTo().performTouchInput { longClick() }
+        compose.waitForIdle()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertNull("Expected no selection toolbar on 'Mermaid'", provider.dataProvider)
+
+        // Before expanding Mermaid source: Select all -> Copy and Quote stay clean.
+        resetClipboard()
+        invokeMenuItem(provider, selectAllMenu().single { it.key == TextContextMenuKeys.CopyKey })
+        assertCleanText(awaitClipboardUpdate())
+
+        invokeMenuItem(
+            provider,
+            selectAllMenu().single { it.key == ConversationTextContextMenuKeys.Quote },
+        )
+        assertCleanText(quoted.last().quote)
+
+        // Expand Mermaid source: Hide source stays excluded and expanded source stays copyable.
+        compose.onNodeWithText("Show source").performScrollTo().performClick()
+        await { compose.onAllNodes(hasText("Hide source")).fetchSemanticsNodes().isNotEmpty() }
+
+        resetClipboard()
+        invokeMenuItem(provider, selectAllMenu().single { it.key == TextContextMenuKeys.CopyKey })
+        assertCleanText(awaitClipboardUpdate())
+
+        invokeMenuItem(
+            provider,
+            selectAllMenu().single { it.key == ConversationTextContextMenuKeys.Quote },
+        )
+        assertCleanText(quoted.last().quote)
+
+        resetClipboard()
+        compose
+            .onNode(
+                hasTestTag("conversation_code_source") and
+                    hasText("flowchart LR", substring = true),
+            )
+            .performScrollTo()
+            .performTouchInput { longClick(Offset(16.dp.toPx(), 10.dp.toPx())) }
+        await { provider.dataProvider != null }
+        invokeMenuItem(
+            provider,
+            readMenuItems(provider).single { it.key == TextContextMenuKeys.CopyKey },
+        )
+        assertTrue(validMermaid.contains(awaitClipboardUpdate()))
+
+        // Dedicated card actions continue to work.
+        resetClipboard()
+        compose.onAllNodesWithContentDescription("Copy code")[0].performScrollTo().performClick()
+        assertEquals(kotlinSource, awaitClipboardUpdate())
+
+        resetClipboard()
+        compose.onNodeWithContentDescription("Copy table").performScrollTo().performClick()
+        assertEquals("Column\tStatus\nBuild\tGreen", awaitClipboardUpdate())
+
+        compose.onNodeWithText("View full code").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertEquals(1, openedFullCode.size)
+
+        compose.onNodeWithText("Hide source").performScrollTo().performClick()
+        await { compose.onAllNodes(hasText("Show source")).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    @Test
+    fun markdownArtifactPreviewWithoutQuoteTargetPreservesCleanCopyWithoutQuote() {
+        val markdown =
+            listOf(
+                    "Read-only intro.",
+                    "```kt\nconst val value = 1\n```",
+                    "| Key | Value |\n| --- | --- |\n| Mode | Readonly |",
+                )
+                .joinToString("\n\n")
+        val preview =
+            artifactPreview(
+                id = "art-md-no-quote",
+                filename = "readonly.md",
+                fileId = "file-md-no-quote",
+                content =
+                    ArtifactContent.Text(
+                        text = markdown,
+                        markdown = ArtifactMarkdownDocument(markdown),
+                    ),
+                contentType = "text/markdown",
+            )
+        val provider =
+            renderArtifactPreview(
+                { preview },
+                target = { null },
+                documentActions = markdownDocumentActions(),
+            )
+        compose.onNodeWithText("Read-only intro.").performScrollTo().performTouchInput {
+            longClick()
+        }
+        await { provider.dataProvider != null }
+        val items = readMenuItems(provider)
+        assertTrue(items.any { it.key == TextContextMenuKeys.CopyKey })
+        assertTrue(items.any { it.key == TextContextMenuKeys.SelectAllKey })
+        assertFalse(items.any { it.key == ConversationTextContextMenuKeys.Quote })
+
+        val session = FakeSession()
+        compose.runOnIdle {
+            items.single { it.key == TextContextMenuKeys.SelectAllKey }.onClick.invoke(session)
+        }
+        compose.waitForIdle()
+        assertNotNull(provider.dataProvider)
+        resetClipboard()
+        invokeMenuItem(
+            provider,
+            readMenuItems(provider).single { it.key == TextContextMenuKeys.CopyKey },
+        )
+        val copied = awaitClipboardUpdate()
+        assertTrue(copied.contains("Read-only intro."))
+        assertTrue(copied.contains("Key"))
+        assertTrue(copied.contains("Readonly"))
+        assertFalse(copied.contains("Kotlin"))
+        assertFalse(copied.contains("Table"))
     }
 }
