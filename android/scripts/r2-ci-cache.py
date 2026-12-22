@@ -241,7 +241,11 @@ class R2Client:
                     raise ValueError("object exceeds maximum size")
                 if status == 200 and declared is not None and len(data) != declared:
                     raise http.client.IncompleteRead(data, max(0, declared - len(data)))
-                reusable = resp.isclosed() and not resp.will_close
+                reusable = (
+                    resp.isclosed()
+                    and not resp.will_close
+                    and (declared is None or len(data) == declared)
+                )
                 return status, resp_headers, data
             except (http.client.HTTPException, OSError) as exc:
                 last_error = exc
@@ -722,19 +726,26 @@ def start_gradle_proxy(control_file: Path) -> int:
         print("::warning::Android R2 Gradle build cache proxy failed health check")
         return 0
 
+    exported = False
+    try:
+        print(f"::add-mask::{token}")
+        remote_url = f"http://127.0.0.1:{port}/{token}/"
+        github_env = os.environ.get("GITHUB_ENV")
+        if github_env:
+            with open(github_env, "a", encoding="utf-8") as env_file:
+                print(f"OKOU_GRADLE_REMOTE_CACHE_URL={remote_url}", file=env_file)
+                print("OKOU_GRADLE_REMOTE_CACHE_PUSH=true", file=env_file)
+        github_output = os.environ.get("GITHUB_OUTPUT")
+        if github_output:
+            with open(github_output, "a", encoding="utf-8") as out_file:
+                print("started=true", file=out_file)
+        exported = True
+    finally:
+        if not exported:
+            _terminate_proc(proc)
+            control_file.unlink(missing_ok=True)
     # Mark the intentionally detached daemon handled so Popen.__del__ emits no ResourceWarning.
     proc.returncode = 0
-    print(f"::add-mask::{token}")
-    remote_url = f"http://127.0.0.1:{port}/{token}/"
-    github_env = os.environ.get("GITHUB_ENV")
-    if github_env:
-        with open(github_env, "a", encoding="utf-8") as env_file:
-            print(f"OKOU_GRADLE_REMOTE_CACHE_URL={remote_url}", file=env_file)
-            print("OKOU_GRADLE_REMOTE_CACHE_PUSH=true", file=env_file)
-    github_output = os.environ.get("GITHUB_OUTPUT")
-    if github_output:
-        with open(github_output, "a", encoding="utf-8") as out_file:
-            print("started=true", file=out_file)
     print("Android R2 Gradle build cache: proxy started")
     return 0
 

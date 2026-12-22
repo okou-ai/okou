@@ -391,22 +391,75 @@ assert 'OKOU_ANDROID_CI_BUILD_CACHE' in root_build_gradle
 assert '!name.startsWith("lintAnalyze")' in root_build_gradle
 assert 'outputs.doNotCacheIf(' in root_build_gradle
 
+expected_gradle_steps = {
+    'build': (
+        'Verify dependency discovery with shallow history',
+        'Run source checks and module tests',
+    ),
+    'lint': ('Run Debug lint',),
+    'build-test': ('Run Debug JVM test shard',),
+    'instrumentation': ('Run Debug device test shard',),
+    'release-smoke': ('Smoke-test the optimized Release APK',),
+}
 for name in validation_jobs:
     steps = android[name]['steps']
     reader, = (s for s in steps if s.get('id') == 'gradle-r2')
     proxy, = (s for s in steps if s.get('id') == 'r2-gradle-cache')
     report, = (s for s in steps if s.get('name') == 'Report R2 Gradle build cache statistics')
-    assert steps.index(reader) < steps.index(proxy) < steps.index(report)
+    assert report is steps[-1], (name, steps[-1])
+    assert not proxy.get('continue-on-error', False), name
+    for gradle_step_name in expected_gradle_steps[name]:
+        gradle_step, = (s for s in steps if s.get('name') == gradle_step_name)
+        assert steps.index(reader) < steps.index(proxy) < steps.index(gradle_step) < steps.index(report), (
+            name, gradle_step_name,
+        )
     assert proxy['env'] == credentials
-    assert 'github.event.pull_request.head.repo.full_name == github.repository' in proxy['if']
-    assert "github.actor != 'dependabot[bot]'" in proxy['if']
-    assert "github.event.pull_request.user.login != 'dependabot[bot]'" in proxy['if']
+    proxy_cond = (
+        proxy['if']
+        .replace('&&', 'and')
+        .replace('||', 'or')
+        .replace('github.event.pull_request.head.repo.full_name', 'head_repo')
+        .replace('github.event.pull_request.user.login', 'pr_user')
+        .replace('github.event_name', 'event_name')
+        .replace('github.actor', 'actor')
+        .replace('github.repository', 'repo')
+    )
+    for event_name, actor, pr_user, head_repo, allowed in [
+        ('pull_request', 'alice', 'alice', 'okou-ai/okou', True),
+        ('pull_request', 'alice', 'alice', 'fork/okou', False),
+        ('pull_request', 'dependabot[bot]', 'dependabot[bot]', 'okou-ai/okou', False),
+        ('pull_request', 'alice', 'dependabot[bot]', 'okou-ai/okou', False),
+        ('pull_request', 'dependabot[bot]', 'alice', 'okou-ai/okou', False),
+        ('pull_request', 'alice', 'alice', '', False),
+        ('merge_group', 'github-merge-queue[bot]', '', '', True),
+        ('merge_group', 'dependabot[bot]', '', '', False),
+        ('push', 'alice', '', '', True),
+        ('push', 'dependabot[bot]', '', '', False),
+        ('workflow_dispatch', 'alice', '', '', True),
+        ('workflow_dispatch', 'dependabot[bot]', '', '', False),
+    ]:
+        assert eval(
+            proxy_cond,
+            {'__builtins__': {}},
+            {
+                'event_name': event_name,
+                'actor': actor,
+                'pr_user': pr_user,
+                'head_repo': head_repo,
+                'repo': 'okou-ai/okou',
+            },
+        ) is allowed, (name, event_name, actor, pr_user, head_repo)
     assert proxy['run'] == 'python3 -I android/scripts/r2-ci-cache.py start-gradle-proxy'
     assert report['if'] == "always() && steps.r2-gradle-cache.outputs.started == 'true'"
     assert report['run'] == 'python3 -I android/scripts/r2-ci-cache.py stop-gradle-proxy'
     assert 'env' not in report and 'secrets.' not in str(report)
 
-for non_cache_consumer in (avd_job, gmd_avd_job, capture_job, job, manual_job):
+for non_cache_consumer in (
+    *[android[j] for j in android if j not in validation_jobs],
+    capture_job,
+    job,
+    manual_job,
+):
     assert 'r2-ci-cache.py' not in str(non_cache_consumer)
     assert 'OKOU_GRADLE_REMOTE_CACHE_URL' not in str(non_cache_consumer)
 
@@ -710,6 +763,8 @@ for call, consumer, sha in [
 
 native_workflow = json.loads(subprocess.check_output(
     ['yq', '-o=json', '.', str(root / '.github/workflows/android-node.yml')], text=True))
+assert 'r2-ci-cache.py' not in str(native_workflow)
+assert 'OKOU_GRADLE_REMOTE_CACHE_URL' not in str(native_workflow)
 assert set(native_workflow['on']) == {'workflow_call'}
 assert native_workflow['permissions'] == {'contents': 'read'}
 node = native_workflow['jobs']['build']
