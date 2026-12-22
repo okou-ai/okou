@@ -4196,7 +4196,8 @@ function createCrashedPageReload(
       // Never use a crash or a reload to erase unconfirmed original input effects.
       await set(get(links$).waitRetirement$, targetId, signal);
       current();
-      await set(directory.assertMember$, targetId, signal);
+      const membership = { targetId, onChange: "recheck" } as const;
+      await set(directory.assertMember$, membership, signal);
       current();
       let sessionId: string | null = null;
       using _attachment = {
@@ -4220,7 +4221,7 @@ function createCrashedPageReload(
         "The browser returned an invalid recovery session.",
       );
       current();
-      await set(directory.assertMember$, targetId, signal);
+      await set(directory.assertMember$, membership, signal);
       current();
       // This is the user's explicit Reload, issued once. Reattachment alone
       // cannot revive a retained crashed renderer, and must not replay navigation.

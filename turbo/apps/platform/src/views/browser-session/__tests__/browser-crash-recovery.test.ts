@@ -344,6 +344,54 @@ test("browser-page-crash-022 Closing Other while Reload waits for input keeps th
   expect(pending.reloads()).toHaveLength(1);
   expect(pending.reports).toMatchObject([crashReport]);
 });
+async function closeDuringReloadCheck(phase: "before" | "after") {
+  const { reports } = context.mocks.sentry();
+  const cdp = await twoTabs();
+  cdp.crash(first, "both");
+  await screen.findByText("Browser view unavailable");
+  let check = cdp.holdNextMembership(first);
+  click(reload());
+  await check.received;
+  if (phase === "after") {
+    const next = cdp.holdNextMembership(first);
+    await check.release();
+    await next.received;
+    check = next;
+  }
+  await closeOtherTab();
+  expect(reload()).toBeDisabled();
+  return { cdp, check, reports };
+}
+test.each([
+  ["024", "before"],
+  ["025", "after"],
+] as const)(
+  "browser-page-crash-%s Closing Other during the window check %s attachment preserves a single Reload",
+  async (_id, phase) => {
+    const { cdp, check, reports } = await closeDuringReloadCheck(phase);
+    await check.release();
+    await expectStreamingAt(crashedTabUrl);
+    expect(
+      cdp.requests.filter((request) => {
+        return request.method === "Page.reload";
+      }),
+    ).toHaveLength(1);
+    expect(reports).toMatchObject([crashReport]);
+  },
+);
+test("browser-page-crash-026 Reload cannot use a stale window check when the new check fails", async () => {
+  const { cdp, check, reports } = await closeDuringReloadCheck("after");
+  const fresh = cdp.holdNextMembership(first);
+  await check.release();
+  await fresh.received;
+  await fresh.releaseFailure();
+  await screen.findByText(/The browser action could not be completed/);
+  expect(tabCrashAddressInput()).toBeDisabled();
+  expect(cdp.requests).not.toContainEqual(
+    expect.objectContaining({ method: "Page.reload" }),
+  );
+  expect(reports).toMatchObject([crashReport]);
+});
 test("browser-page-crash-023 Closing Other after the browser reloads Example keeps its delayed reply valid", async () => {
   const { reports } = context.mocks.sentry();
   const cdp = await twoTabs();
