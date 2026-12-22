@@ -218,6 +218,7 @@ import {
   gmailTextFieldLabel,
   parseWorkflowCronFields,
   workflowAutomationMatchSummary,
+  workflowOccurrenceLabel,
   workflowEventTitle,
   WorkflowSelect,
   isGithubWorkflowAutomation,
@@ -5732,7 +5733,9 @@ function AutomationRowStats({
       <AutomationRunStat
         icon={<History size={14} />}
         label={i18n.t(($) => {
-          return $.workflows.automations.schedule.last;
+          return automation.kind === "schedule" && automation.lastOccurrence
+            ? $.chat.automations.lastRun
+            : $.workflows.automations.schedule.last;
         })}
         timestamp={automation.lastRunAt}
         format={runFormat}
@@ -5751,6 +5754,41 @@ function AutomationRowStats({
         <div aria-hidden="true" />
       )}
     </>
+  );
+}
+
+function AutomationLastTrigger({
+  automation,
+}: {
+  readonly automation: WorkflowAutomationSummary;
+}) {
+  const format = useLastResolved(displayMediumDateTimeFormat$);
+  if (!format || automation.kind !== "schedule" || !automation.lastOccurrence) {
+    return null;
+  }
+  const { triggeredAt, status } = automation.lastOccurrence;
+  const warning =
+    status === "insufficient_credits" ||
+    status === "rejected" ||
+    status === "failed";
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground sm:col-span-full">
+      <span>
+        {i18n.t(($) => {
+          return $.workflows.automations.schedule.lastTrigger;
+        })}
+      </span>
+      <time dateTime={triggeredAt}>{format.format(new Date(triggeredAt))}</time>
+      <span
+        className={cn(
+          "inline-flex items-center gap-1.5 font-medium",
+          warning && "text-amber-700 dark:text-amber-400",
+        )}
+      >
+        {warning ? <AlertTriangle size={14} aria-hidden="true" /> : null}
+        {workflowOccurrenceLabel(status)}
+      </span>
+    </div>
   );
 }
 
@@ -5918,6 +5956,7 @@ function AutomationRow({
         ) : (
           <div aria-hidden="true" />
         )}
+        <AutomationLastTrigger automation={automation} />
         {calendarAutomation ? (
           <GoogleCalendarAutomationWarning
             automation={calendarAutomation}

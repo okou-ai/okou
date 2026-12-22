@@ -1,9 +1,22 @@
 import chalk from "chalk";
 import type { ChatThreadServiceTier } from "@okouai/api-contracts/contracts/chat-threads";
-import type { GmailNewMessageEventConfig } from "@okouai/api-contracts/contracts/workflows";
+import type {
+  GmailNewMessageEventConfig,
+  WorkflowScheduleOccurrence,
+} from "@okouai/api-contracts/contracts/workflows";
 import type { WorkflowAutomationSummary } from "../../../lib/api/domains/workflows";
 import { formatRelativeTime } from "../../../lib/domain/relative-time";
 import { formatDurationSeconds } from "../../shared/duration";
+
+const occurrenceLabels: Record<WorkflowScheduleOccurrence["status"], string> = {
+  cancelled: "Cancelled",
+  completed: "Completed",
+  failed: "Run failed",
+  insufficient_credits: "Skipped due to insufficient credits",
+  queued: "Queued",
+  rejected: "Did not start",
+  running: "Running",
+};
 
 type GmailMatchRules = NonNullable<GmailNewMessageEventConfig["match"]>;
 type GmailTextMatcher = NonNullable<GmailMatchRules["from"]>;
@@ -718,6 +731,22 @@ function printGithubPullRequestDetails(
   );
 }
 
+function printAutomationRunTimes(automation: WorkflowAutomationSummary) {
+  console.log(
+    `${"Next run:".padEnd(14)}${formatRunTimestamp(automation.nextRunAt)}`,
+  );
+  console.log(
+    `${"Last run:".padEnd(14)}${formatRunTimestamp(automation.lastRunAt)}`,
+  );
+  if (automation.kind === "schedule" && automation.lastOccurrence) {
+    const { triggeredAt, status } = automation.lastOccurrence;
+    console.log(
+      `${"Last trigger:".padEnd(14)}${formatRunTimestamp(triggeredAt)} · ${occurrenceLabels[status]}`,
+    );
+  }
+  printRunTimeGuidance(automation.nextRunAt ?? automation.lastRunAt);
+}
+
 export function printWorkflowAutomationDetails(
   automation: WorkflowAutomationSummary,
   options: WorkflowAutomationDetailsOptions = {},
@@ -808,12 +837,6 @@ export function printWorkflowAutomationDetails(
     `${"Chat thread:".padEnd(14)}${automation.chatThreadId ?? chalk.dim("-")}`,
   );
   printWorkflowAutomationThreadModel(options.threadModel);
-  console.log(
-    `${"Next run:".padEnd(14)}${formatRunTimestamp(automation.nextRunAt)}`,
-  );
-  console.log(
-    `${"Last run:".padEnd(14)}${formatRunTimestamp(automation.lastRunAt)}`,
-  );
-  printRunTimeGuidance(automation.nextRunAt ?? automation.lastRunAt);
+  printAutomationRunTimes(automation);
   printManagementCommands(automation, options);
 }

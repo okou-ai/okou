@@ -1353,7 +1353,8 @@ export function createThreadClaimRunObjects(
         apiStartTime: head.apiStartTime,
         autonomyBudget: autonomyBudget.autonomyBudget,
         recordLastRunId: material.recordLastRunId,
-        recordLastRunAt: material.recordLastRunAt,
+        recordLastRunAt:
+          material.recordLastRunAt || target.automation.scheduleType === "cron",
       };
     },
   );

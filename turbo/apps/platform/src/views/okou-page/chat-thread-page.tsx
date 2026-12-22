@@ -292,6 +292,7 @@ import {
   readOnceSchedule,
   gmailMatcherDefaultValue,
   workflowAutomationMatchSummary,
+  workflowOccurrenceLabel,
 } from "../workflows-page/workflow-shared.tsx";
 import {
   WorkflowAutomationCard,
@@ -1566,6 +1567,15 @@ function headerWorkflowAutomationRows(
     },
   ];
   if (automation.kind === "schedule") {
+    if (automation.lastOccurrence) {
+      const { triggeredAt, status } = automation.lastOccurrence;
+      rows.push({
+        label: i18n.t(($) => {
+          return $.workflows.automations.schedule.lastTrigger;
+        }),
+        value: `${formatHeaderWorkflowAutomationRun(triggeredAt, formats.dateTime)} · ${workflowOccurrenceLabel(status)}`,
+      });
+    }
     rows.push({
       label: i18n.t(($) => {
         return $.chat.automations.nextRun;

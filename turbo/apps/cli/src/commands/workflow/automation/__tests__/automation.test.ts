@@ -1942,6 +1942,10 @@ describe("okou workflow automation commands", () => {
           ...cronAutomation,
           nextRunAt: "2026-09-09T07:00:00Z",
           lastRunAt: "2026-01-09T07:00:00.123Z",
+          lastOccurrence: {
+            status: "insufficient_credits",
+            triggeredAt: "2026-09-08T07:00:00Z",
+          },
         };
         server.use(
           http.get("http://localhost:3000/api/workflow-automations/:id", () => {
@@ -1963,6 +1967,9 @@ describe("okou workflow automation commands", () => {
 
         const output = mockConsoleLog.mock.calls.flat().join("\n");
         expect(output).toContain(`Next run:     ${nextRun}`);
+        expect(output).toContain(
+          `Last trigger: ${nextRun.replace("09-09", "09-08")} · Skipped due to insufficient credits`,
+        );
         expect(output).toContain(`Last run:     ${lastRun}`);
         expect(output).toContain("Automation:   0 9 * * * (UTC)");
         expect(output).toContain(

@@ -22,7 +22,7 @@ import type {
   WorkflowSourceAdmissionPlan,
 } from "./workflow-input-queue.service";
 
-import { workflowLoopHasCredits } from "./workflow-loop-credit";
+import { workflowScheduleHasCredits } from "./workflow-schedule-credit";
 import { consumeRecurringWorkflowScheduleCtes } from "./workflow-schedule-queue.service";
 
 export const workflowInputCommitRowSchema = object({
@@ -179,9 +179,9 @@ export function workflowInputCommitSql(args: {
       ...consumeRecurringWorkflowScheduleCtes(
         binding,
         claim,
-        binding.automation.scheduleType === "loop" &&
-          isAutoSelectedModel(plan.row.modelSelection?.selectedModel)
-          ? sql`${accepted} AND ${workflowLoopHasCredits(currentTime)}`
+        plan.row.id,
+        isAutoSelectedModel(plan.row.modelSelection?.selectedModel)
+          ? sql`${accepted} AND ${workflowScheduleHasCredits(currentTime)}`
           : accepted,
       ),
     );
