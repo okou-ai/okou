@@ -119,13 +119,17 @@ function batchWrite(
       )`,
     }),
   });
+  // Check the policy before locking hosts or grants, in the same order as a
+  // tightening. A disallowed duration leaves the nonempty batch with no targets.
   // Both branches depend on the same locked request. A missing host, changed
   // generation, revoked share or denial prevents claiming even one permission.
   // If a denial is inserted concurrently, the NOT NULL constraint on action
   // aborts the entire statement instead of overwriting the denial.
   return sql`
-    WITH targets(id, generation, service) AS (VALUES ${sql.join(rows, sql`, `)}),
-    owned AS MATERIALIZED (
+    WITH targets(id, generation, service) AS MATERIALIZED (
+      SELECT * FROM (VALUES ${sql.join(rows, sql`, `)}) AS requested
+      WHERE ${computerGrantAllowed(owner.orgId, "allow", hours)}
+    ), owned AS MATERIALIZED (
       SELECT ${hosts.id} AS id, ${hosts.displayName} AS display_name
       FROM ${hosts}
       WHERE ${ownedConnection(owner)}
@@ -163,7 +167,6 @@ function batchWrite(
         AND (SELECT count(*) FROM devices) = ${devices.length}
         AND NOT EXISTS (SELECT 1 FROM policies WHERE action = 'deny')
         AND NOT EXISTS (SELECT 1 FROM member_policies WHERE action = 'deny')
-        AND ${computerGrantAllowed(owner.orgId, "allow", hours)}
       RETURNING id
     ), owner_changes AS (
       INSERT INTO ${grants} (connection_id, service, action, expires_at)
