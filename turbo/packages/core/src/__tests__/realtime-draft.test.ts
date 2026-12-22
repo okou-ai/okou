@@ -242,6 +242,41 @@ it("keeps an edit on its original quote when one identical source replaces anoth
   expect(content).toStrictEqual(draft(updated, added));
 });
 
+it("keeps the edited note when a new quote replaces a neighbor with the same resource", () => {
+  const first = { ...quote, note: [{ ...prefix, text: "First " }, artifact] };
+  const empty = { ...quote, note: [] };
+  const { content } = concurrent(
+    draft(first, quote),
+    draft({ ...quote, note: [...quote.note, edit] }, empty),
+    draft(first, { ...quote, note: [prefix] }),
+  );
+  expect(content).toStrictEqual(
+    draft({ ...quote, note: [{ ...prefix, text: prefix.text + "!" }] }, empty),
+  );
+});
+
+it("keeps a removal when editing inside the surviving note with the same resource", () => {
+  const first = { ...quote, note: [{ ...prefix, text: "See " }, artifact] };
+  const typed = { ...prefix, text: "See this 👋 " };
+  const { content } = concurrent(
+    draft(first, quote),
+    draft({ ...quote, note: [typed, artifact] }),
+    draft(first, { ...quote, note: [prefix] }),
+  );
+  expect(content).toStrictEqual(draft({ ...quote, note: [typed] }));
+});
+
+it("keeps concurrent typing in the first note when clearing it and filling the next one", () => {
+  const empty = { ...quote, note: [] };
+  const filled = { ...quote, note: [edit] };
+  const { content } = concurrent(
+    draft(quote, empty),
+    draft(empty, filled),
+    draft({ ...quote, note: [...quote.note, edit] }, empty),
+  );
+  expect(content).toStrictEqual(draft(filled, filled));
+});
+
 it("keeps both positions when clearing a note makes it identical to its neighbor", () => {
   const empty = { ...quote, note: [] };
   const { content } = concurrent(
@@ -283,18 +318,21 @@ it("keeps a reference inserted into the surviving text note while a neighbor is 
   expect(content).toStrictEqual(draft({ ...second, note: [artifact, typed] }));
 });
 
-it("does not move a binding when typing the beginning of a neighboring note", () => {
-  const empty = { ...quote, note: [] };
-  const first = { ...quote, note: [{ ...prefix, text: "S" }] };
-  const second = { ...quote, note: [prefix] };
-  const bound = { ...quote, note: [prefix, artifact] };
-  const { content } = concurrent(
-    draft(empty, second),
-    draft(first, second),
-    draft(empty, bound),
-  );
-  expect(content).toStrictEqual(draft(first, bound));
-});
+it.each(["S", prefix.text, prefix.text + "!"])(
+  "keeps a binding on the unchanged note when typing %s next to it",
+  (text) => {
+    const empty = { ...quote, note: [] };
+    const first = { ...quote, note: [{ ...prefix, text }] };
+    const second = { ...quote, note: [prefix] };
+    const bound = { ...quote, note: [prefix, artifact] };
+    const { content } = concurrent(
+      draft(empty, second),
+      draft(first, second),
+      draft(empty, bound),
+    );
+    expect(content).toStrictEqual(draft(first, bound));
+  },
+);
 
 it("edits a note independently of adding a different quote", () => {
   const another = { ...quote, quote: "A different source" };

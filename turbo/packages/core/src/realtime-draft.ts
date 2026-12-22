@@ -161,12 +161,19 @@ class Sequence {
   }
 }
 
-function* matched<T>(
-  base: T[],
-  next: T[],
-  comparator: (a: T, b: T) => boolean,
-): Generator<[T, T]> {
-  const diff = diffArrays(base, next, { maxEditLength: 512, comparator });
+const MAX_EDIT_LENGTH = 512;
+
+function* matchedAnchors(
+  base: Sequence,
+  next: Sequence,
+): Generator<[Anchor, Anchor]> {
+  alignRepeatedQuotes(base, next);
+  const diff = diffArrays(base.anchors, next.anchors, {
+    maxEditLength: MAX_EDIT_LENGTH,
+    comparator: (a, b) => {
+      return a.key === b.key && a.index >= (b.earliest ?? 0);
+    },
+  });
   let cursor = 0;
   for (const edit of diff ?? []) {
     if (edit.added) continue;
@@ -175,56 +182,102 @@ function* matched<T>(
       continue;
     }
     for (const item of edit.value) {
-      const previous = base[cursor++];
+      const previous = base.anchors[cursor++];
       if (!previous) throw new Error("Missing draft anchor");
       yield [previous, item];
     }
   }
 }
 
-// An unchanged note or retained resource identifies a specific occurrence
-// only when it belongs to one quote of this passage in each snapshot.
-function noteIndex(group: Occurrence[]) {
+// Only content unique to one occurrence in each snapshot can identify
+// that quote. When clearing one note and filling another, the empty value
+// can move without either quote being removed.
+function noteIndex(group: Occurrence[], matchEmpty: boolean) {
   const unique = new Map<string, Anchor | undefined>();
-  const text: { value: string; anchor: Anchor }[] = [];
   function register(key: string, anchor: Anchor) {
     if (!unique.has(key)) unique.set(key, anchor);
     else if (unique.get(key) !== anchor) unique.set(key, undefined);
   }
-  for (const { anchor, quote, value } of group) {
-    register(value, anchor);
+  const notes = group.map(({ anchor, quote, value }) => {
+    if (matchEmpty || quote.note.length) register(value, anchor);
+    let text = "";
     for (const part of quote.note) {
-      if (part.type === "text") text.push({ value: part.text, anchor });
+      if (part.type === "text") text += part.text;
       else register(partKey(part), anchor);
     }
+    return { anchor, text };
+  });
+  return { unique, notes };
+}
+
+// Typing can split a text run or add text on both sides of a reference.
+// Require all the original text to survive in order.
+function retainsText(edited: string, original: string) {
+  if (edited.length === original.length) return edited === original;
+  let start = 0;
+  for (const char of original) {
+    const index = edited.indexOf(char, start);
+    if (index < 0) return false;
+    start = index + char.length;
   }
-  return { unique, text };
+  return true;
+}
+
+type Note = { anchor: Anchor; text: string };
+
+// Both editors append quotes. The i-th original can move earlier only
+// through deletions within the anchor diff budget.
+function textSurvivor(
+  original: string,
+  notes: Note[],
+  start: number,
+  end: number,
+) {
+  let survivor: number | undefined;
+  for (let j = Math.max(start, end - MAX_EDIT_LENGTH); j <= end; j++) {
+    const note = notes[j];
+    if (!note) break;
+    if (original.length > note.text.length || !retainsText(note.text, original))
+      continue;
+    if (survivor !== undefined) return undefined;
+    survivor = j;
+  }
+  return survivor;
 }
 
 function alignRepeatedQuotes(base: Sequence, next: Sequence) {
   for (const [key, before] of base.quotes) {
     const after = next.quotes.get(key);
     if (!after || before.length === 1) continue;
-    const old = noteIndex(before);
-    const updated = noteIndex(after);
+    const fewer = after.length < before.length;
+    const old = noteIndex(before, fewer);
+    const updated = noteIndex(after, fewer);
+    const identified = new Set<Anchor>();
     for (const [value, anchor] of updated.unique) {
       const previous = old.unique.get(value);
-      if (anchor && previous) anchor.earliest ??= previous.index;
+      if (anchor && previous && anchor.earliest === undefined) {
+        anchor.earliest = previous.index;
+        identified.add(previous);
+      }
     }
-    // When a quote disappeared, a whole surviving text run can distinguish
-    // its neighbor even after typing at either end. Do not match on a keystroke.
-    if (after.length < before.length) {
-      const sharedText = matched(old.text, updated.text, (a, b) => {
-        return b.value.includes(a.value);
-      });
-      for (const [previous, current] of sharedText)
-        current.anchor.earliest ??= previous.anchor.index;
+
+    // Several notes can reference the same resource. Use the longest
+    // retained text with a single possible destination.
+    const matches = new Map<number, Note>();
+    let first = 0;
+    for (const [i, note] of old.notes.entries()) {
+      if (!note.text || identified.has(note.anchor)) continue;
+      const position = textSurvivor(note.text, updated.notes, first, i);
+      if (position === undefined) continue;
+      // The next original can be a better match here, but cannot move earlier.
+      first = position;
+      if (note.text.length > (matches.get(position)?.text.length ?? 0))
+        matches.set(position, note);
     }
-    // Both editors append new quotes. Once we find a survivor, later
-    // occurrences cannot belong to any of its deleted predecessors.
     let start = 0;
-    for (const { anchor } of after) {
-      anchor.earliest = Math.max(start, anchor.earliest ?? 0);
+    for (const [i, { anchor }] of after.entries()) {
+      const position = anchor.earliest ?? matches.get(i)?.anchor.index;
+      anchor.earliest = Math.max(start, position ?? 0);
       start = anchor.earliest + 1;
     }
   }
@@ -260,7 +313,9 @@ function changes(base: Sequence, next: Sequence, doc: Y.Doc) {
     }
     const old = base.tokens.slice(index, end);
     const updated = next.tokens.slice(from, to);
-    const delta = diffArrays(old, updated, { maxEditLength: 512 }) ?? [
+    const delta = diffArrays(old, updated, {
+      maxEditLength: MAX_EDIT_LENGTH,
+    }) ?? [
       { removed: true, added: false, value: old },
       { added: true, removed: false, value: updated },
     ];
@@ -284,11 +339,7 @@ function changes(base: Sequence, next: Sequence, doc: Y.Doc) {
       } else index += edit.value.length;
     }
   }
-  alignRepeatedQuotes(base, next);
-  const anchors = matched(base.anchors, next.anchors, (a, b) => {
-    return a.key === b.key && a.index >= (b.earliest ?? 0);
-  });
-  for (const [previous, anchor] of anchors) {
+  for (const [previous, anchor] of matchedAnchors(base, next)) {
     gap(previous.index, anchor.index);
     if (
       previous.editor &&
