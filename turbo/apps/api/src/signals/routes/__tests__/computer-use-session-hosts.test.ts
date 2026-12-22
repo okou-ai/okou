@@ -937,11 +937,14 @@ describe("Native Computer Use session authentication", () => {
     );
   });
 
-  it("preserves phone identity and quota on reconnect and supports stop and unlink after rollback", async () => {
+  it("preserves phone identity and quota across installed and v3 routes and supports stop and unlink after rollback", async () => {
     setupOkouRelayEnv();
     const { owner, oauthHeaders } = standaloneOwner();
     await androidRollout(owner, true);
     const host = sessionHosts();
+    const v3 = setupApp({ context, routes: nodeTunnelRoutes })(
+      deviceNodeContract,
+    );
     const api = createComputerUseBddApi(context);
     const devices = setupApp({ context, routes: remoteDevicesRoutes })(
       remoteDevicesContract,
@@ -966,7 +969,7 @@ describe("Native Computer Use session authentication", () => {
       [403],
     );
     expect(full.body.error.code).toBe("COMPUTER_LIMIT_REACHED");
-    const second = await accept(host.register({ headers, body }), [200]);
+    const second = await accept(v3.register({ headers, body }), [200]);
     expect(second.body).toMatchObject({
       hostId,
       connectionGeneration: first.body.connectionGeneration + 1,
@@ -1018,7 +1021,11 @@ describe("Native Computer Use session authentication", () => {
       [426],
     );
     expect(old.body.error.code).toBe("ANDROID_UPDATE_REQUIRED");
+    const v3State = { ...body, hostId, ...generation };
+    const oldV3 = await accept(v3.state({ headers, body: v3State }), [426]);
+    expect(oldV3.body.error.code).toBe("ANDROID_UPDATE_REQUIRED");
     await androidRollout(owner, false);
+    await accept(v3.state({ headers, body: v3State }), [403]);
     await accept(
       host.state({ headers, params, body: { ...body, ...generation } }),
       [403],
@@ -1031,6 +1038,10 @@ describe("Native Computer Use session authentication", () => {
     await accept(host.v3Access({ headers, params, body: generation }), [409]);
     await accept(
       host.realtimeToken({ headers, params, body: generation }),
+      [409],
+    );
+    await accept(
+      v3.realtimeToken({ headers, body: { hostId, ...generation } }),
       [409],
     );
     await accept(host.stop({ headers, params, body: generation }), [200]);

@@ -34,6 +34,7 @@ import { HTTPException } from "hono/http-exception";
 import { command } from "ccstate";
 import { uuid } from "zod";
 import { and, or, desc, eq, isNull, sql } from "drizzle-orm";
+import { QueryBuilder } from "drizzle-orm/pg-core";
 import type { ComputerUseHost } from "@okouai/api-contracts/contracts/computer-use";
 import { activeAgentRuns } from "@okouai/db/schema/active-agent-run";
 import { chatThreads } from "@okouai/db/runtime/chat-thread";
@@ -60,7 +61,7 @@ import {
   clerkReadUnavailable,
   verifyClerkComputerUseMembership,
 } from "../external/clerk";
-import { db$, writeDb$, type Db } from "../external/db";
+import { db$, writeDb$ } from "../external/db";
 import {
   computerUseHostPresence,
   type HostAvailability,
@@ -528,9 +529,10 @@ type RegisterInstallationParams = (
   readonly verifiedIrohTransport?: ComputerUseIrohTransport | null;
 };
 
-function computerPlan(db: Db, orgId: string) {
-  return db.$with("computer_plan").as(
-    db
+function computerPlan(orgId: string) {
+  const query = new QueryBuilder();
+  return query.$with("computer_plan").as(
+    query
       .select({
         maxHosts:
           sql`COALESCE(${orgPlanEntitlements.computerLimit}, ${ORG_PLAN_ENTITLEMENT_TIER_VALUES["limited-free-1"].computerLimit}::int)`
@@ -561,7 +563,7 @@ const registerInstallation$ = command(
       id: hosts.id,
       connectionGeneration: hosts.connectionGeneration,
     };
-    const plan = computerPlan(db, params.orgId);
+    const plan = computerPlan(params.orgId);
     const active = db.$with("active_hosts").as(
       db
         .select({
