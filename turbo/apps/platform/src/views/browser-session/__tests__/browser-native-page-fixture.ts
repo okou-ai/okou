@@ -82,14 +82,20 @@ export function arrangeNativePage(
   };
 }
 
-export const crashReport = Object.freeze({
-  context: {
-    contexts: {
-      browser_viewer: { kind: "target-crashed" },
-      browser_recovery: { phase: "acquisition", outcome: "terminal" },
+export function terminalReport(kind: string, phase: string) {
+  return {
+    context: {
+      contexts: {
+        browser_viewer: { kind },
+        browser_recovery: { phase, outcome: "terminal" },
+      },
     },
-  },
-});
+  };
+}
+
+export const crashReport = Object.freeze(
+  terminalReport("target-crashed", "acquisition"),
+);
 
 export async function expectStreamingAt(address: string) {
   await waitFor(() => {

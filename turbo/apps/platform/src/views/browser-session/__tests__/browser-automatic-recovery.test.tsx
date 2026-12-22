@@ -9,6 +9,7 @@ import {
   arrangeNativePage,
   crashReport,
   expectStreamingAt,
+  terminalReport,
 } from "./browser-native-page-fixture.ts";
 
 const context = testContext();
@@ -456,21 +457,75 @@ test("browser-automatic-recovery-077 A crash survives a background endpoint chan
   await expectStreamingAt(primary.url);
   expect(live.errors.reports).toMatchObject([crashReport, crashReport]);
 });
-test("browser-automatic-recovery-078 A replacement endpoint that selects a different crashed tab reports each tab once", async () => {
+async function crashedSibling() {
   const live = await online();
   click(pageTab(sibling.title));
   await expectStreamingAt(sibling.url);
   live.cdp.crash(sibling.targetId, "session");
   await screen.findByText("Reload", { selector: "button" });
   expect(live.errors.reports).toMatchObject([crashReport]);
-
-  live.cdp.crash(primary.targetId, "none");
+  return live;
+}
+async function replaceEndpoint(live: Live) {
   const descriptor = refresh(live, "replacement");
   await descriptor.arrived;
   await descriptor.release();
+}
+test("browser-automatic-recovery-078 A replacement endpoint that selects a different crashed tab reports each tab once", async () => {
+  const live = await crashedSibling();
+  live.cdp.crash(primary.targetId, "none");
+  await replaceEndpoint(live);
   await waitFor(() => {
     expect(pageTab(primary.title)).toHaveAttribute("aria-selected", "true");
   });
+  click(await screen.findByText("Reload", { selector: "button" }));
+  await expectStreamingAt(primary.url);
+  expect(live.errors.reports).toMatchObject([crashReport, crashReport]);
+});
+async function reconnectFromError(message: string) {
+  const reconnect = await screen.findByText("Reconnect", {
+    selector: "button",
+  });
+  expect(screen.getByRole("status")).toHaveTextContent(message);
+  click(reconnect);
+  await expectStreamingAt(primary.url);
+}
+test("browser-automatic-recovery-079 A crash on Other does not hide a missing browser capability on the new endpoint", async () => {
+  const live = await crashedSibling();
+  live.cdp.failNext("Page.enable", "Unavailable page domain", -32_601);
+  await replaceEndpoint(live);
+  await reconnectFromError("The browser does not support this operation.");
+  expect(live.errors.reports).toMatchObject([
+    crashReport,
+    terminalReport("unsupported-capability", "acquisition"),
+  ]);
+});
+test("browser-automatic-recovery-080 A failed first frame on Ledger replaces the crash on Other", async () => {
+  const live = await crashedSibling();
+  const image = live.cdp.holdTargetFrames(primary.targetId);
+  await replaceEndpoint(live);
+  await image.received;
+  image.release("!bad");
+  await reconnectFromError("The browser frame could not be decoded.");
+  expect(live.errors.reports).toMatchObject([
+    crashReport,
+    terminalReport("frame", "accepted-image"),
+  ]);
+});
+test("browser-automatic-recovery-081 Disconnecting after a crash shows the current error and waits for manual reconnect", async () => {
+  const live = await online();
+  live.cdp.crash(primary.targetId, "session");
+  await screen.findByText("Reload", { selector: "button" });
+  live.cdp.disconnect({ code: 1006 });
+  await screen.findByText("Browser disconnected");
+  expect(screen.getByRole("status")).not.toHaveTextContent(
+    "Browser view unavailable",
+  );
+  const reconnect = screen.getByText("Reconnect", { selector: "button" });
+  expect(reconnect).toBeEnabled();
+  expect(live.errors.reports).toMatchObject([crashReport]);
+
+  click(reconnect);
   click(await screen.findByText("Reload", { selector: "button" }));
   await expectStreamingAt(primary.url);
   expect(live.errors.reports).toMatchObject([crashReport, crashReport]);

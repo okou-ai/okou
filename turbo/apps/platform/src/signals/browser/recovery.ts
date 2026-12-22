@@ -145,7 +145,6 @@ interface RecoveryPorts {
 
 type RecoveryMode = "connection" | "image";
 interface Failure {
-  readonly view: RecoveryView;
   readonly owner: object;
   readonly error: ViewerError;
   readonly mode: RecoveryMode | null;
@@ -200,7 +199,6 @@ function failure(view: RecoveryView): Failure | null {
     return null;
   }
   return {
-    view,
     owner: image?.owner ?? error,
     error,
     mode: !error.transient
@@ -272,22 +270,16 @@ function attemptError(
     : diagnostic(result.reason);
 }
 
-function sameFailureOwner(
-  left: RecoveryFence | null,
-  right: RecoveryView,
+function sameTerminalFailure(
+  previous: RecoveryFence | null,
+  view: RecoveryView,
 ): boolean {
-  if (
-    left?.nodes !== right.nodes ||
-    !compatibleBinding(left.binding, right.binding)
-  ) {
+  if (!previous || previous.crashAttempt !== view.crashAttempt) {
     return false;
   }
-  // Only a crash on this tab during the same acquisition can suppress a
-  // crash report. Other failures still share the original retry budget.
-  return right.crashAttempt
-    ? left.crashAttempt === right.crashAttempt &&
-        left.targetId === right.targetId
-    : left.intent === right.intent;
+  return view.crashAttempt
+    ? previous.targetId === view.targetId
+    : previous.intent === view.intent;
 }
 
 function createRecoveryState() {
@@ -589,37 +581,50 @@ function createRecoveryObservation(
     signal.throwIfAborted();
     const view = get(ports.view$);
     const active = get(graph.active$);
-    if (
-      active &&
-      (view.paused ||
+    if (active) {
+      if (
+        view.paused ||
         active.intent !== view.intent ||
         active.nodes !== view.nodes ||
-        !compatibleBinding(active.binding, view.binding))
-    ) {
-      set(ports.reset$);
+        !compatibleBinding(active.binding, view.binding)
+      ) {
+        set(ports.reset$);
+      }
+      return;
     }
-    const current = failure(view);
-    if (!active && view.usable && get(graph.stopped$)) {
+    const stopped = get(graph.stopped$);
+    if (view.usable && stopped) {
       set(graph.stopped$, null);
       set(graph.result$, Promise.resolve({ status: "restored" }));
+      return;
     }
+    const current = failure(view);
     if (
-      !active &&
-      !view.paused &&
-      current &&
-      current.owner !== view.intent.retiredFailure &&
-      !sameFailureOwner(get(graph.stopped$), current.view)
+      view.paused ||
+      !current ||
+      current.owner === view.intent.retiredFailure
     ) {
-      if (current.mode) {
+      return;
+    }
+    const previous =
+      stopped?.nodes === view.nodes &&
+      compatibleBinding(stopped.binding, view.binding)
+        ? stopped
+        : null;
+    if (current.mode) {
+      if (previous?.intent !== view.intent) {
         set(start$, current.mode, true, signal);
-      } else {
-        set(graph.stopped$, current.view);
-        set(
-          graph.result$,
-          Promise.resolve({ status: "terminal", error: current.error }),
-        );
-        reportFailure({ status: "terminal", error: current.error });
+      } else if (previous.crashAttempt) {
+        // Show the current failure without renewing a spent retry budget.
+        set(graph.result$, null);
       }
+    } else if (!sameTerminalFailure(previous, view)) {
+      set(graph.stopped$, view);
+      set(
+        graph.result$,
+        Promise.resolve({ status: "terminal", error: current.error }),
+      );
+      reportFailure({ status: "terminal", error: current.error });
     }
   });
 }
