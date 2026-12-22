@@ -74,8 +74,7 @@ class BankingAccountRefreshTest : BankingActionCardFixture() {
             requestFocus("Second checking")
             pushStatus(api) {
                 it.copy(
-                    connection =
-                        it.connection!!.copy(accounts = it.connection!!.accounts.reversed()),
+                    connection = it.connection.copy(accounts = it.connection.accounts.reversed()),
                 )
             }
             compose.waitUntil(5_000) {

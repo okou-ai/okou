@@ -665,8 +665,13 @@ internal class DeveloperOptionsSettingsModelTest : WorkspaceSettingsModelTestFix
                             onUpdate?.invoke(api, switches, release)
                                 ?: api.service.updateFeatureSwitches(switches)
 
-                        override suspend fun resetFeatureSwitches() =
-                            onReset?.invoke(api) ?: api.service.resetFeatureSwitches()
+                        override suspend fun resetFeatureSwitches() {
+                            if (onReset != null) {
+                                onReset(api)
+                            } else {
+                                api.service.resetFeatureSwitches()
+                            }
+                        }
                     }
                 }
             val model =

@@ -308,8 +308,8 @@ internal class RecoveryResetOverlayTest : ComposeRuleFixture {
     @Test
     fun confirmedResetShowsNewerMessageNoticeAfterForegroundHistoryRefreshes() {
         withLatchGate { enteredReset, releaseReset ->
-            withMountedHarness(setup = { it.reset = gatedReset(enteredReset, releaseReset) }) {
-                harness ->
+            val reset = gatedReset(enteredReset, releaseReset)
+            withMountedHarness(setup = { it.reset = { reset() } }) { harness ->
                 openAndConfirmReset()
 
                 waitIdle { enteredReset.count == 0L }
@@ -389,8 +389,8 @@ internal class RecoveryResetOverlayTest : ComposeRuleFixture {
     @Test
     fun initialRecoveryResetRetainsKeyboardFocusWhileResetting() = compose.withKeyboardInput {
         withLatchGate { enteredReset, releaseReset ->
-            withMountedHarness(setup = { it.reset = gatedReset(enteredReset, releaseReset) }) {
-                harness ->
+            val reset = gatedReset(enteredReset, releaseReset)
+            withMountedHarness(setup = { it.reset = { reset() } }) { harness ->
                 focusAndClick(panelResetButton)
                 clickNode(dialogConfirmButton)
 

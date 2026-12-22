@@ -167,7 +167,7 @@ class ArtifactPreviewFindBarTest {
         )
 
     @Composable
-    private fun testViewerToolbar(
+    private fun TestViewerToolbar(
         onFind: (() -> Unit)?,
         wide: Boolean = false,
         expanded: Boolean = false,
@@ -281,7 +281,7 @@ class ArtifactPreviewFindBarTest {
                             expanded = fullWindow,
                             wideDetailInset = true,
                         ) { onFind ->
-                            testViewerToolbar(
+                            TestViewerToolbar(
                                 onFind = onFind,
                                 wide = true,
                                 expanded = fullWindow,
@@ -336,7 +336,7 @@ class ArtifactPreviewFindBarTest {
             renderTextFindPreview(
                 pageKey = "plain-1",
                 text = "alpha one alpha two alpha",
-                toolbar = { onFind -> testViewerToolbar(onFind = onFind) },
+                toolbar = { onFind -> TestViewerToolbar(onFind = onFind) },
             )
 
         openFindAndType(controller, barTag = "artifact_find_bar_single_row")

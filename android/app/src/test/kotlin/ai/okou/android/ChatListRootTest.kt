@@ -1021,6 +1021,10 @@ internal abstract class ChatListRootTestFixture : MainActivityComposeFixture {
     protected fun refreshWorkspaceChats() {
         compose.runOnIdle { sessionReady().chats.refresh() }
     }
+
+    protected fun invalidatePersonalHistory() {
+        compose.runOnIdle { sessionReady().chats.history.invalidate(CHAT_PERSONAL) }
+    }
 }
 
 private class RequestGate {
@@ -1046,7 +1050,7 @@ private class RequestGate {
     val isStarted: Boolean
         get() = started.count == 0L
 
-    inline fun <T> holdWhile(block: () -> T): T = releaseLatchesResult(release, block)
+    inline fun <T> holdWhile(block: () -> T): T = releaseLatchesResult(release) { block() }
 }
 
 private inline fun withGate(block: (RequestGate) -> Unit) =
@@ -1175,10 +1179,6 @@ private fun ChatListRootTestFixture.waitList(
 
 private fun ChatListRootTestFixture.hasNodeCount(matcher: SemanticsMatcher, count: Int) =
     compose.onAllNodes(matcher).fetchSemanticsNodes().size == count
-
-private fun ChatListRootTestFixture.invalidatePersonalHistory() {
-    compose.runOnIdle { sessionReady().chats.history.invalidate(CHAT_PERSONAL) }
-}
 
 private fun ChatListRootTestFixture.invalidateRealtime(changes: ChatChanges) {
     (chatApp.realtimeService as TestRealtimeService).invalidate(changes)

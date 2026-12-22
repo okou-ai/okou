@@ -100,7 +100,14 @@ class ArtifactSqlitePreviewTest {
         schemaObject: SqliteSchemaObject,
         canExport: Boolean = true,
         initiallyExpanded: Boolean = false,
-    ) = SqliteTableOverlay("artifact-1", file, schemaObject, canExport, initiallyExpanded)
+    ) =
+        SqliteTableOverlay(
+            "artifact-1",
+            file,
+            schemaObject,
+            canExport,
+            initiallyExpanded = initiallyExpanded,
+        )
 
     private fun renderOverview(
         index: SqliteDatabaseIndex,

@@ -654,7 +654,7 @@ class McpElicitationCodecTest {
         assertTrue(message.eligibleForConversationShare(transcript))
         assertFalse(message.hasIncompleteSharePreview())
 
-        fun find(keyword: String) =
+        suspend fun find(keyword: String) =
             conversationFindResults(
                 messages = transcript.messages,
                 rows = listOf(row),
