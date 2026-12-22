@@ -41,6 +41,17 @@ class HtmlPreviewTextTest {
     }
 
     @Test
+    fun commentsKeepBlockAmountsSeparateAndInlineDigitsTogether() {
+        val html = "<div>120</div><!-- tax --><span>0</span><!-- cents -->.50"
+        val markdown = "~~~html-preview\n$html\n~~~"
+        val blocks = markdownBlocks(markdown, showCode = true, htmlPreview = true)
+
+        assertEquals("120 0.50", copy(markdown))
+        assertEquals("120 0.50", blocks.markdownFindPassages().single().text)
+        assertEquals("$html\n", blocks.codeAt("0")?.source?.text)
+    }
+
+    @Test
     fun textlessPreviewsDoNotLeaveQuoteOrListMarkersInTheCopy() {
         val image = "<img src=\"data:image/png;base64,dGVzdA==\">"
         val quote = "> ~~~html-preview\n> $image\n> ~~~"

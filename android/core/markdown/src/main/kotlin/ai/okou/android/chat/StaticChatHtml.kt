@@ -33,7 +33,10 @@ internal fun htmlPreviewText(source: String): String? {
             if (summary != null) details.appendChild(summary)
         }
     }
-    body.select("title, style, datalist, [hidden], [popover], dialog:not([open])").remove()
+    // Jsoup looks at the next sibling to separate blocks from inline text. Comments obscure it.
+    body
+        .selectNodes("title, style, datalist, [hidden], [popover], dialog:not([open]), ::comment")
+        .remove()
     body.replaceChartsWithLabels(source.length, targets, svgVisibility)
     return body.text()
 }
