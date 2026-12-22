@@ -404,6 +404,30 @@ test("browser-automatic-recovery-072 Retry live image restores the local stream 
   expect(live.cdp.connections()).toBe(1);
   expect(live.errors.reports).toStrictEqual(reported);
 });
+test("browser-automatic-recovery-082 A tab crash during the final retry delay takes precedence over the earlier frame failure at the deadline", async () => {
+  const live = await online();
+  const image = await nextImage(live, 2);
+  live.time(179_000);
+  const stop = live.cdp.holdNext("Page.stopScreencast");
+  image.release("!invalid");
+  await act(async () => {
+    await stop.release();
+  });
+  live.cdp.crash(primary.targetId, "session");
+  const reload = await screen.findByText("Reload", { selector: "button" });
+  expect(reload).toBeDisabled();
+
+  live.time(180_001);
+  await waitFor(() => {
+    expect(reload).toBeEnabled();
+  });
+  expect(screen.getByRole("status")).not.toHaveTextContent(
+    "The browser frame could not be decoded.",
+  );
+  click(reload);
+  await expectStreamingAt(primary.url);
+  expect(live.errors.reports).toMatchObject([crashReport]);
+});
 test("browser-automatic-recovery-076 Releasing Retry live image after a crash leaves Reload waiting for a new click", async () => {
   const live = await online();
   const reported = await exhaust(live);

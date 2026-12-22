@@ -419,7 +419,15 @@ function createRecoveryExecution(ports: RecoveryPorts, graph: RecoveryState) {
           if (monotonicNow() < deadline) {
             return false;
           }
-          finishRecovery(completion, { status: "exhausted", error: lastError });
+          // A crash can arrive during backoff or descriptor revalidation.
+          // Report the crash that release$ will mark as handled.
+          const error = get(ports.view$).snapshot.error;
+          finishRecovery(
+            completion,
+            error?.kind === "target-crashed"
+              ? { status: "terminal", error }
+              : { status: "exhausted", error: lastError },
+          );
           set(ports.reset$);
           return true;
         },
