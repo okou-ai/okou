@@ -12,7 +12,7 @@ import {
 
 const WORKFLOW_TASK_SOURCE_NAMESPACE = "a2fc9d37-2b91-4ed2-a981-5c4b108ac6f1";
 
-export function workflowTaskSourceEventId(
+function workflowTaskSourceEventId(
   stage: "queued" | "run" | "completed",
   id: string,
 ) {
@@ -132,7 +132,28 @@ function linkedSource(
       AND previous.input->>'type' = ${args.stage === "run" ? "workflow.input-queued" : "workflow.run-created"}`;
 }
 
-export const workflowProgressKind = "refresh-workflow-progress";
+// A failed Run refreshes its creation fact again. Keep that terminal receipt
+// independent of the earlier admission receipt for the very same fact ID.
+const admissionKind = "refresh-workflow-admission";
+const terminalKind = "refresh-workflow-progress";
+export const workflowProgressKinds = [admissionKind, terminalKind] as const;
+
+function insertProgress(
+  kind: (typeof workflowProgressKinds)[number],
+  source: SQL,
+) {
+  return sql`INSERT INTO ${apiTasks} (kind, task_key)
+    SELECT ${kind}, source.id::text FROM (${source}) AS source
+    ON CONFLICT (kind, task_key) DO NOTHING RETURNING ${apiTasks.taskKey}`;
+}
+
+/** Only the facts actually returned by the guarded INSERT need a refresh. */
+export function workflowAdmissionProgressInsert(source: string) {
+  return insertProgress(
+    admissionKind,
+    sql`SELECT id FROM ${sql.identifier(source)}`,
+  );
+}
 
 /** Only linked Workflow Runs have a creator to notify. A failure refreshes
  * the original creation fact without manufacturing a completion fact. */
@@ -146,7 +167,5 @@ export function workflowProgressInsert(
     : sql`SELECT ${sourceId}::uuid AS id
         ${linkedSource({ ...args, stage: "completed", sourceId })}
         AND EXISTS (SELECT 1 FROM completion_terminal_runs)`;
-  return sql`INSERT INTO ${apiTasks} (kind, task_key)
-    SELECT ${workflowProgressKind}, source.id::text FROM (${source}) AS source
-    ON CONFLICT (kind, task_key) DO NOTHING`;
+  return insertProgress(terminalKind, source);
 }
