@@ -2,7 +2,7 @@
 set -euo pipefail
 scenario_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 # Use the normal managed runner with a Gradle init script scoped to this invocation.
-images=(directory.png actions.png delete.png favorites.png dark.png narrow.png wide-preview.png)
+images=(directory.png actions.png delete.png favorites.png dark.png narrow.png wide-preview.png wide-menu.png)
 scenario_dir=$(python3 android/scripts/capture.py validate "$scenario_dir" "${images[@]}")
 export ANDROID_HOME=${ANDROID_HOME:-${XDG_DATA_HOME:-$HOME/.local/share}/android-sdk}
 : "${OKOU_CAPTURE_RUN_ID:?Invoke the recipe through capture.py run}"

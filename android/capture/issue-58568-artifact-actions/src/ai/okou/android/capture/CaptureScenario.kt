@@ -94,6 +94,10 @@ class CaptureScenario {
                 nav.await(app.pkgText(fixtures.checklist.title)).click()
                 nav.await(app.pkgSelector().textContains("Check the release notes"))
                 capture("wide-preview.png")
+                desc(UiR.string.chat_more_actions).click()
+                nav.await(app.pkgText(ArtifactsR.string.artifact_unfavorite))
+                nav.await(app.pkgText(UiR.string.okou_action_delete))
+                capture("wide-menu.png")
             }
         }
 }
