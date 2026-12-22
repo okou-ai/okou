@@ -421,6 +421,31 @@ internal class PrimaryPredictiveBackRootTest : ArtifactCatalogRootTestFixture() 
     }
 
     @Test
+    fun sameChatAnchorInsideLinkedChainConsumesAnchorBeforeExposingOlderThread() {
+        openLinkedPeerChat(
+            peerContent = "[Jump inside peer](/chats/$CHAT_IN_PROJECT#run-$HISTORY_RUN)",
+            expectedPeerText = "Jump inside peer",
+            expectedPartial = true,
+        )
+        text("Jump inside peer", substring = true).performFirstLinkClick()
+
+        val conversation = tag("conversation").assertIsDisplayed()
+        val bounds = conversation.bounds()
+        val back = PredictiveBackGesture(compose)
+        val olderThread = text("Project update", substring = true, useUnmergedTree = true)
+        back.start()
+        assertEquals(bounds, conversation.bounds())
+        olderThread.assertDoesNotExist()
+        back.commit()
+        awaitText("Jump inside peer", partial = true)
+
+        back.assertSlides(conversation)
+        olderThread.assertExists()
+        back.commit()
+        awaitText("Project update", partial = true)
+    }
+
+    @Test
     fun recreatedLinkedChatStillPreviewsSourceConversationAndCommits() {
         openLinkedPeerChat()
 

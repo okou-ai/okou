@@ -2704,6 +2704,13 @@ internal class ArtifactCatalogRootTest : ArtifactCatalogRootTestFixture() {
         cancelSaveAfterLeavingPreview(fixture.checklist.title, "Back to artifacts")
         assertTrue(fixture.requestedDownloads.isEmpty())
     }
+
+    @Test
+    fun chatResourcesHandlesPickerCancellationAfterLeavingThePreview() {
+        val fixture = installAndOpen(openResources = true)
+        cancelSaveAfterLeavingPreview(fixture.checklist.title, "Back to chat resources")
+        assertTrue(fixture.requestedDownloads.isEmpty())
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)

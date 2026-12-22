@@ -73,6 +73,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import kotlin.time.TestTimeSource
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -676,75 +677,80 @@ class WorkspaceComputersModalsScreenTest {
         val cache = ChatCacheStore(app, temporary.newFolder(), Dispatchers.Unconfined)
         val owners = ViewModelStore()
         try {
-            val (chats, composer) =
-                compose.runOnUiThread {
-                    val provider =
-                        ViewModelProvider(
-                            owners,
-                            viewModelFactory {
-                                initializer {
-                                    val lease = owners.openChatCache(cache, identity)
-                                    ChatListModel(
-                                        chatService,
-                                        historyService = chatService,
-                                        warmingService = chatService,
-                                        cache = lease,
-                                        projectCache = lease,
-                                        historyCache = lease,
-                                        warmingCache = lease,
-                                        identity,
-                                        { true },
-                                        { throw it },
-                                        dispatcher = Dispatchers.Unconfined,
-                                    )
-                                }
-                                initializer {
-                                    ChatComposerModel(
-                                        TestChatComposerService(),
-                                        app.composerJournal,
-                                        identity,
-                                        { true },
-                                        {},
-                                        {},
-                                    )
-                                }
-                            },
+            try {
+                val (chats, composer) =
+                    compose.runOnUiThread {
+                        val provider =
+                            ViewModelProvider(
+                                owners,
+                                viewModelFactory {
+                                    initializer {
+                                        val lease = owners.openChatCache(cache, identity)
+                                        ChatListModel(
+                                            chatService,
+                                            historyService = chatService,
+                                            warmingService = chatService,
+                                            cache = lease,
+                                            projectCache = lease,
+                                            historyCache = lease,
+                                            warmingCache = lease,
+                                            identity,
+                                            { true },
+                                            { throw it },
+                                            dispatcher = Dispatchers.Unconfined,
+                                        )
+                                    }
+                                    initializer {
+                                        ChatComposerModel(
+                                            TestChatComposerService(),
+                                            app.composerJournal,
+                                            identity,
+                                            { true },
+                                            {},
+                                            {},
+                                        )
+                                    }
+                                },
+                            )
+                        val list =
+                            provider[ChatListModel::class.java].apply {
+                                activityForegroundChanged(true)
+                            }
+                        list to provider[ChatComposerModel::class.java]
+                    }
+                val computers = buildModel(StubDirectoryService())
+                val pendingAppEntry = mutableStateOf<WorkspaceAppEntry?>(null)
+                compose.setContent {
+                    OkouTheme(false) {
+                        OkouApp(
+                            models =
+                                OkouAppModels(
+                                    chats = chats,
+                                    composer = composer,
+                                    computers = computers,
+                                ),
+                            host = OkouAppHost(settingsContent = { _, _, _, _, _, _ -> }),
+                            config =
+                                OkouAppConfig(
+                                    sessionStage = SessionStage.Ready,
+                                    actionOrgId = identity.workspaceId,
+                                    actionUserId = identity.userId,
+                                    pendingAppEntry = pendingAppEntry.value,
+                                ),
                         )
-                    val list =
-                        provider[ChatListModel::class.java].apply {
-                            activityForegroundChanged(true)
-                        }
-                    list to provider[ChatComposerModel::class.java]
+                    }
                 }
-            val computers = buildModel(StubDirectoryService())
-            val pendingAppEntry = mutableStateOf<WorkspaceAppEntry?>(null)
-            compose.setContent {
-                OkouTheme(false) {
-                    OkouApp(
-                        models =
-                            OkouAppModels(
-                                chats = chats,
-                                composer = composer,
-                                computers = computers,
-                            ),
-                        host = OkouAppHost(settingsContent = { _, _, _, _, _, _ -> }),
-                        config =
-                            OkouAppConfig(
-                                sessionStage = SessionStage.Ready,
-                                actionOrgId = identity.workspaceId,
-                                actionUserId = identity.userId,
-                                pendingAppEntry = pendingAppEntry.value,
-                            ),
-                    )
+                compose.waitUntil(timeoutMillis = 5_000) {
+                    chats.uiState.value.threads.isNotEmpty() &&
+                        chats.uiState.value.indicators != null
                 }
+                compose.waitForIdle()
+                block(chats) { entry -> compose.runOnIdle { pendingAppEntry.value = entry } }
+            } finally {
+                compose.runOnUiThread { owners.clear() }
             }
-            compose.waitUntil(timeoutMillis = 5_000) {
-                chats.uiState.value.threads.isNotEmpty() && chats.uiState.value.indicators != null
-            }
-            compose.waitForIdle()
-            block(chats) { entry -> compose.runOnIdle { pendingAppEntry.value = entry } }
         } finally {
-            compose.runOnUiThread { owners.clear() }
+            runBlocking { cache.close() }
         }
     }
 

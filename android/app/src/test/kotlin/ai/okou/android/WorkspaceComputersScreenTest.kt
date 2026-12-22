@@ -176,22 +176,22 @@ internal fun ownedDevice() =
             ),
     )
 
-internal fun buildModel(
-    service: RemoteDeviceDirectoryService,
-    realtimeInvalidations: Flow<RemoteDeviceRealtimeInvalidation> = emptyFlow(),
-) =
-    RemoteDeviceDirectoryModel(
-        service = service,
-        authorized = { true },
-        realtimeInvalidations = realtimeInvalidations,
-        onSessionFailure = {},
-    )
-
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "en-rUS-w412dp-h900dp", application = TestOkouApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class WorkspaceComputersScreenTest {
     @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    private fun buildModel(
+        service: RemoteDeviceDirectoryService,
+        realtimeInvalidations: Flow<RemoteDeviceRealtimeInvalidation> = emptyFlow(),
+    ) =
+        RemoteDeviceDirectoryModel(
+            service = service,
+            authorized = { true },
+            realtimeInvalidations = realtimeInvalidations,
+            onSessionFailure = {},
+        )
 
     private fun sharedDevice() =
         ownedDevice()

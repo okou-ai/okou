@@ -273,6 +273,21 @@ internal class ConversationCodeRootTest : ArtifactCatalogRootTestFixture() {
     }
 
     @Test
+    fun indentedCodeOpensTheWholeBlockAndReturnsToTheCard() = compose.withKeyboardInput {
+        val source = (1..13).joinToString("\n") { "entry $it" }
+        startChat(settled(source.prependIndent("    ")))
+        awaitText("Showing 12 / 13 lines")
+        text("Code").assertIsDisplayed()
+        desc("Copy code").performClick()
+        assertClipboard(source)
+        text("View full code").focus().assertIsFocused().press(Key.Enter)
+        awaitText("Full code")
+        awaitText("entry 13", partial = true)
+        desc("Back").performClick()
+        waitExists(hasText("View full code") and isFocused(), 8_000)
+    }
+
+    @Test
     fun closingTheMermaidViewerRestoresItsReplyFocus() = compose.withKeyboardInput {
         startChat(settled("```mermaid\n${conversationMermaidExamples.getValue("state")}\n```"))
         val diagram = hasTestTag("conversation_mermaid_preview")
