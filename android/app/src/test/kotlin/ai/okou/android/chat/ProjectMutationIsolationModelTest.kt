@@ -472,11 +472,14 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
         withCatchUpModel(service, wallMillis = { wallNow }) { model ->
             model.refresh()
             runCurrent()
-            assertEquals(1_700_000_000_000L, model.cache.loadProjects()?.confirmedAt)
+            assertEquals(1_700_000_000_000L, workspaceCache.loadProjects()?.confirmedAt)
 
             wallNow = 1_700_000_123_000L
             model.warming.warmThread(CHAT_IN_PROJECT)
-            assertEquals(1_700_000_123_000L, model.cache.loadHistory(CHAT_IN_PROJECT)?.confirmedAt)
+            assertEquals(
+                1_700_000_123_000L,
+                workspaceCache.loadHistory(CHAT_IN_PROJECT)?.confirmedAt,
+            )
         }
     }
 
@@ -538,7 +541,7 @@ internal class ProjectMutationIsolationModelTest : ChatListModelTestFixture() {
             assertEquals("New title", model.confirmedChat.title)
             assertEquals(model.confirmedChat, model.uiState.value.threadsByRecency.single())
             assertNull(
-                replayChats(checkNotNull(model.cache.load()).checkpoint).single().selectedModel,
+                replayChats(checkNotNull(workspaceCache.load()).checkpoint).single().selectedModel,
             )
 
             val receipt = service.requests.single()

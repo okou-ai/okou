@@ -24,6 +24,7 @@ import ai.okou.android.chat.ChatComposerService
 import ai.okou.android.chat.ChatListModel
 import ai.okou.android.chat.ComposerJournalStore
 import ai.okou.android.chat.ServerDraftTarget
+import ai.okou.android.chat.openChatCache
 import ai.okou.android.chatEventWire
 import androidx.lifecycle.ViewModelStore
 import androidx.test.core.app.ApplicationProvider
@@ -250,12 +251,16 @@ class ForYouSingleShotReadRetryTest {
                     Unit
             }
         try {
+            val lease = store.openChatCache(cache, identity)
             val chats =
                 ChatListModel(
                         chatService,
                         historyService = chatService,
                         warmingService = chatService,
-                        cache,
+                        cache = lease,
+                        projectCache = lease,
+                        historyCache = lease,
+                        warmingCache = lease,
                         identity,
                         { true },
                         {},

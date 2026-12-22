@@ -138,11 +138,14 @@ internal abstract class ArtifactCatalogRootTestFixture : MainActivityComposeFixt
     internal val app
         get() = compose.activity.application as ChatListApplication
 
+    private val sessionModel
+        get() = ViewModelProvider(compose.activity)[SessionModel::class.java]
+
     internal val ready
-        get() =
-            checkNotNull(
-                ViewModelProvider(compose.activity)[SessionModel::class.java].uiState.value.ready,
-            )
+        get() = checkNotNull(sessionModel.uiState.value.ready)
+
+    internal val workspaceCache
+        get() = checkNotNull(sessionModel.workspaceCache)
 
     internal val artifactModel
         get() = ready.artifacts
@@ -1339,7 +1342,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         awaitText(firstReadError)
         assertInitialReadFeedback(firstReadError)
         text(fixture.summary.title).assertDoesNotExist()
-        val cache = ready.chats.cache
+        val cache = workspaceCache
         waitUntilMainIdle { runBlocking { cache.loadArtifactCatalog(CHAT_PERSONAL) == null } }
     }
 
@@ -1753,7 +1756,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
     fun staleChatResourcesRestoreWhileSyncingAndRefreshFailureKeepsRows() {
         val fixture = installAndOpen()
         val item = ArtifactItem(fixture.summary.id, fixture.summary.title, ArtifactKind.File, 1_000)
-        val cache = ready.chats.cache
+        val cache = workspaceCache
         val refreshing = desc("Syncing chat resources")
         val resource = text(item.title)
         val (resourceBounds, _) =
@@ -1870,7 +1873,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
                 System.currentTimeMillis() - ageMinutes * 60_000L,
             )
         runBlocking {
-            ready.chats.cache.saveArtifactCatalog(CHAT_PERSONAL, confirmed, appendedTo = null)
+            workspaceCache.saveArtifactCatalog(CHAT_PERSONAL, confirmed, appendedTo = null)
         }
     }
 
@@ -2061,7 +2064,7 @@ internal class ArtifactCatalogAccessRootTest : ArtifactCatalogRootTestFixture() 
         }
 
     private fun seedAutomationResources(workflowTitle: String) = runBlocking {
-        val store = ready.chats.cache
+        val store = workspaceCache
         val checkpoint =
             ConversationHistorySync(app.fixture.service).synchronize(CHAT_PERSONAL, null)
         val now = System.currentTimeMillis()

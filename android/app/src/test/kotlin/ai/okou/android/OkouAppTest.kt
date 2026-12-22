@@ -21,6 +21,7 @@ import ai.okou.android.chat.HistoryPage
 import ai.okou.android.chat.RunControlsModel
 import ai.okou.android.chat.RunOutputSignal
 import ai.okou.android.chat.WorkspaceNamePresentation
+import ai.okou.android.chat.openChatCache
 import ai.okou.android.feature.settings.R as SettingsR
 import ai.okou.android.feature.updates.R as UpdatesR
 import ai.okou.android.preferences.MemberPreferences
@@ -216,11 +217,15 @@ internal class OkouAppTest : ComposeRuleFixture {
                     owners,
                     viewModelFactory {
                         initializer {
+                            val lease = owners.openChatCache(app.chatCache, shellIdentity)
                             ChatListModel(
                                 chatService,
                                 historyService = chatService,
                                 warmingService = chatService,
-                                app.chatCache,
+                                cache = lease,
+                                projectCache = lease,
+                                historyCache = lease,
+                                warmingCache = lease,
                                 shellIdentity,
                                 { true },
                                 {},

@@ -2,6 +2,8 @@
 
 package ai.okou.android.auth
 
+import ai.okou.android.CHAT_DATE
+import ai.okou.android.CHAT_PERSONAL
 import ai.okou.android.CONNECTOR_AUTHORIZATION_URL
 import ai.okou.android.CONNECTOR_CALENDAR
 import ai.okou.android.CONNECTOR_CALENDAR_SECONDARY
@@ -19,15 +21,19 @@ import ai.okou.android.api.ApiFailure
 import ai.okou.android.api.RequiredUpdate
 import ai.okou.android.api.WorkspaceTokenProvider
 import ai.okou.android.api.generated.AcceptedInput
+import ai.okou.android.api.generated.ChatArchive
 import ai.okou.android.api.generated.Organization
 import ai.okou.android.api.generated.OrganizationRole
 import ai.okou.android.api.generated.SendRequest
 import ai.okou.android.api.generated.SendRequestVariant1
 import ai.okou.android.api.generated.SendRequestVariant4
 import ai.okou.android.chat.ApprovedRemoteDevice
+import ai.okou.android.chat.CachedUnread
 import ai.okou.android.chat.ChatCacheStore
 import ai.okou.android.chat.ChatChanges
+import ai.okou.android.chat.ChatCheckpoint
 import ai.okou.android.chat.ChatComposerService
+import ai.okou.android.chat.ChatCursor
 import ai.okou.android.chat.ChatListFilter
 import ai.okou.android.chat.CodexResetModel
 import ai.okou.android.chat.ComposerJournalStore
@@ -80,6 +86,7 @@ import ai.okou.android.settings.DefaultModelStore
 import ai.okou.android.settings.EnabledFeatureSwitches
 import ai.okou.android.settings.ModelUsageRange
 import ai.okou.android.testAuthenticationState
+import ai.okou.android.testConfirmedChat
 import ai.okou.android.testImageContext
 import ai.okou.android.testOrganization
 import ai.okou.android.testPreferences
@@ -241,7 +248,7 @@ abstract class SessionModelTestFixture {
         auth: TestAuthentication = TestAuthentication(),
         configure: (Resource) -> Unit = {},
         preparePreferences: suspend MemberPreferencesCache.(File) -> Unit = {},
-        prepareCache: (File) -> Unit = {},
+        prepareCache: suspend ChatCacheStore.(File) -> Unit = {},
         composerService: ChatComposerService = TestChatComposerService(),
         notificationTaps: NotificationTapInbox? = null,
         journalDirectory: File? = null,
@@ -294,7 +301,7 @@ abstract class SessionModelTestFixture {
                             }
                         }
                         try {
-                            prepareCache(cacheDirectory)
+                            cache.prepareCache(cacheDirectory)
                             preferencesCache.preparePreferences(preferencesDirectory)
                             val registrar = pushRegistrar()
                             val model =
@@ -1595,6 +1602,77 @@ class SessionEntryModelTest : SessionModelTestFixture() {
     }
 
     @Test
+    fun cachedStartupSharesTheLeaseThroughVerificationAndRetiresItOnSwitch() {
+        val verification = gate()
+        val auth = memberAuth().apply { refreshAction = { verification.await() } }
+        val unread = CachedUnread(1234, mapOf(CHAT_PERSONAL to CHAT_DATE))
+        val chat = testConfirmedChat()
+        check(
+            auth,
+            prepareCache = {
+                val identity =
+                    WorkspaceIdentity(
+                        "https://api.okou.ai/",
+                        "user-a",
+                        "previous-session",
+                        "org-a",
+                        scopeHash(listOf("org:member", "org:member", "known")),
+                    )
+                open(identity) { true }
+                    .use { lease ->
+                        val checkpoint =
+                            ChatCheckpoint(
+                                ChatArchive(listOf(chat)),
+                                ChatCursor(),
+                                emptyList(),
+                                ChatCursor(),
+                            )
+                        assertTrue(lease.save(checkpoint, 1234))
+                        assertTrue(lease.saveUnread(unread))
+                    }
+            },
+        ) { model, _ ->
+            runCurrent()
+            val cached = model.state.opening as OpeningWorkspace.Cached
+            val lease = checkNotNull(model.workspaceCache)
+            assertEquals(chat.id, cached.chats.uiState.value.threads.single().id)
+            assertEquals(unread, cached.chats.uiState.value.cachedUnread)
+
+            open(verification)
+            assertSame(cached.chats, model.readyWorkspace().chats)
+            assertSame(lease, model.workspaceCache)
+            assertNotNull(lease.load())
+
+            step { model.chooseWorkspace("org-b") }
+            assertEquals("org-b", model.readyWorkspaceId)
+            assertTrue(lease.retired)
+            val replacement = checkNotNull(model.workspaceCache)
+            assertTrue(
+                runCatching { lease.saveUnread(unread) }.exceptionOrNull() is CancellationException,
+            )
+            assertNotEquals(unread, replacement.loadUnread())
+        }
+    }
+
+    @Test
+    fun deniedVerificationReleasesTheCachedLeaseWithoutWaitingForAnotherWorkspace() {
+        val verification = gate()
+        val auth = memberAuth().apply { refreshAction = { verification.await() } }
+        check(auth) { model, resources ->
+            runCurrent()
+            val lease = checkNotNull(model.workspaceCache)
+            step { verification.completeExceptionally(httpError(403)) }
+            val _ = model.assertRetired(Stage.AccessRemoved)
+            assertTrue(resources.single().closed)
+            assertNull(model.workspaceCache)
+            assertTrue(lease.retired)
+            assertTrue(
+                runCatching { lease.loadUnread() }.exceptionOrNull() is CancellationException,
+            )
+        }
+    }
+
+    @Test
     fun existingChatDatabaseWarmsWhileAuthenticationIsPending() {
         lateinit var database: File
         fun schemaVersion(file: File): Long =
@@ -2251,6 +2329,7 @@ class SessionModelTest : SessionModelTestFixture() {
         ) { model, resources ->
             step { model.foregroundChanged(true) }
             val opened = model.state.opening as OpeningWorkspace.Authorized
+            val lease = checkNotNull(model.workspaceCache)
             assertEquals(Stage.Unavailable, model.stage)
             assertTrue(model.state.working)
             assertEquals(1, organizations)
@@ -2265,6 +2344,7 @@ class SessionModelTest : SessionModelTestFixture() {
             assertEquals(1, preferences)
             step { model.foregroundChanged(true) }
             assertSame(opened.chats, model.readyWorkspace().chats)
+            assertSame(lease, model.workspaceCache)
             assertEquals(2, organizations)
             assertEquals(2, preferences)
             assertFalse(resources.single().closed)

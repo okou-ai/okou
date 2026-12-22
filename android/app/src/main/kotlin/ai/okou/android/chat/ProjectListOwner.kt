@@ -119,7 +119,7 @@ internal fun isFreshProjectOperationId(id: String, wallMillis: Long): Boolean {
 /** Project synchronization and writes share the authorized workspace lifetime. */
 internal class ProjectListOwner(
     private val service: ChatListService,
-    private val cache: ChatCacheStore.Lease,
+    private val cache: ProjectListCache,
     private val scope: CoroutineScope,
     private val current: () -> Boolean,
     private val onFailure: (Exception) -> Unit,

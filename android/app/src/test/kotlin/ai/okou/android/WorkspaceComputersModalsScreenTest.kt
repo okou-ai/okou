@@ -21,6 +21,7 @@ import ai.okou.android.chat.RemoteDeviceResourcePolicy
 import ai.okou.android.chat.RemoteDeviceServicePolicy
 import ai.okou.android.chat.WorkspaceSearchType
 import ai.okou.android.chat.assertTextColor
+import ai.okou.android.chat.openChatCache
 import ai.okou.android.entry.AppEntryAction
 import ai.okou.android.entry.AppEntryInbox
 import ai.okou.android.entry.AppEntryRequest
@@ -739,11 +740,15 @@ class WorkspaceComputersModalsScreenTest {
                                 owners,
                                 viewModelFactory {
                                     initializer {
+                                        val lease = owners.openChatCache(cache, identity)
                                         ChatListModel(
                                             chatService,
                                             historyService = chatService,
                                             warmingService = chatService,
-                                            cache,
+                                            cache = lease,
+                                            projectCache = lease,
+                                            historyCache = lease,
+                                            warmingCache = lease,
                                             identity,
                                             { true },
                                             { throw it },
@@ -910,11 +915,15 @@ class WorkspaceComputersModalsScreenTest {
                                 owners,
                                 viewModelFactory {
                                     initializer {
+                                        val lease = owners.openChatCache(cache, identity)
                                         ChatListModel(
                                             chatService,
                                             historyService = chatService,
                                             warmingService = chatService,
-                                            cache,
+                                            cache = lease,
+                                            projectCache = lease,
+                                            historyCache = lease,
+                                            warmingCache = lease,
                                             identity,
                                             { true },
                                             { throw it },
