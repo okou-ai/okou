@@ -82,7 +82,7 @@ internal class CachedCjkMarkdownParsers(
         val checkLabels = parseNotes && source.mayHaveFootnoteInLabel()
         val spans =
             when {
-                mathTableEscapes || checkLabels -> IncludeSourceSpans.BLOCKS_AND_INLINES
+                mathTableEscapes -> IncludeSourceSpans.BLOCKS_AND_INLINES
                 parseMath && includeSourceSpans == IncludeSourceSpans.NONE ->
                     IncludeSourceSpans.BLOCKS
                 else -> includeSourceSpans

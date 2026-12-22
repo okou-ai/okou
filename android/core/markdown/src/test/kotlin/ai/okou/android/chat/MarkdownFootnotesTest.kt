@@ -84,6 +84,23 @@ class MarkdownFootnotesTest {
     }
 
     @Test
+    fun multilineAndTableLabelsShareCopyAndSearchPositions() {
+        val source =
+            "[Line\r\n二💡[^a]](https://example.org)\r\n\r\n" +
+                "| column |\r\n| --- |\r\n| x\\|y [说明[^a]](https://example.net) |\r\n\r\n[^a]: Note"
+        val copy =
+            "Line 二💡 (https://example.org)[1]\n\ncolumn\nx|y 说明 (https://example.net)[1]\n\n────────\n1. Note"
+        for (document in
+            listOf(parseHistoryMarkdownDocument(source), parseSearchMarkdown(source))) {
+            assertEquals(copy, document.markdownForCopy(MarkdownCopyHooks("Image")))
+        }
+        val start = source.indexOf("说明")
+        val excerpt = workspaceSearchMarkdownExcerpt(source, listOf(start until start + 2))
+        assertEquals("x|y 说明[1]", excerpt.text)
+        assertEquals("说明", excerpt.text.substring(excerpt.ranges.single()))
+    }
+
+    @Test
     fun multilineMathStopsAtTheFootnoteBoundary() {
         for ((opening, closing) in listOf("$$" to "$$", "\\[" to "\\]")) {
             val source =

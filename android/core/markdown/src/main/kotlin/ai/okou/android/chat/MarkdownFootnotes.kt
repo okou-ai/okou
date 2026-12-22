@@ -25,6 +25,8 @@ import org.commonmark.parser.SourceLines
 import org.commonmark.parser.beta.LinkInfo
 import org.commonmark.parser.beta.LinkProcessor
 import org.commonmark.parser.beta.LinkResult
+import org.commonmark.parser.beta.Position
+import org.commonmark.parser.beta.Scanner
 
 internal const val MarkdownFootnoteAnnotation = "markdown-footnote"
 
@@ -64,7 +66,7 @@ internal fun String.mayHaveFootnoteInLabel(): Boolean {
 // Let the extension match notes without consuming them, so CommonMark still parses
 // complete destinations and skips code and escapes. Only redo the affected inlines.
 internal class FootnoteInlineParser(private val context: InlineParserContext) : InlineParser {
-    private val references = mutableMapOf<Int, String>()
+    private val references = mutableMapOf<Position, String>()
     private val normal = InlineParserImpl(context)
     private val scan =
         parser(
@@ -72,8 +74,7 @@ internal class FootnoteInlineParser(private val context: InlineParserContext) : 
                 if (
                     context.customLinkProcessors.any { it.process(info, scanner, context) != null }
                 ) {
-                    val index = info.openingBracket().sourceSpans.first().inputIndex
-                    references[index] = info.text(scanner).removePrefix("^")
+                    references[info.afterTextBracket()] = info.text(scanner).removePrefix("^")
                 }
                 LinkResult.none()
             },
@@ -97,35 +98,38 @@ internal class FootnoteInlineParser(private val context: InlineParserContext) : 
         )
 
     private fun markedReference(info: LinkInfo): LinkResult? {
-        val index = info.marker()?.sourceSpans?.firstOrNull()?.inputIndex
-        val label = references[index] ?: return LinkResult.none()
+        val label = references[info.afterTextBracket()] ?: return LinkResult.none()
         return LinkResult.replaceWith(FootnoteReference(label), info.afterTextBracket())
             .includeMarker()
     }
 
     override fun parse(lines: SourceLines, block: Node) {
-        if (!lines.content.mayHaveFootnoteInLabel()) return normal.parse(lines, block)
+        if (lines.lines.none { "[^" in it.content }) return normal.parse(lines, block)
+        val source = lines.content
+        if (!source.mayHaveFootnoteInLabel()) return normal.parse(lines, block)
         references.clear()
         scan.parse(lines, block)
         if (references.isEmpty()) return
         while (block.firstChild != null) block.firstChild.unlink()
-        marked.parse(SourceLines.of(lines.lines.map(::markReferences)), block)
+        marked.parse(markReferences(lines, source), block)
     }
 
     // CommonMark allows marked links to nest. "<[a]" has the same width as "[^a]"
-    // and stops a bare URL. Work in inline coordinates even in escaped table cells.
-    private fun markReferences(line: SourceLine): SourceLine {
-        val span = line.sourceSpan ?: return line
-        val text = StringBuilder(line.content)
-        var offset = text.indexOf("[^")
-        while (offset >= 0) {
-            if (span.inputIndex + offset in references) {
-                text[offset] = '<'
-                text[offset + 1] = '['
-            }
-            offset = text.indexOf("[^", offset + 2)
+    // and stops a bare URL. Scanner positions are local to these inlines, so callers
+    // don't need to collect source spans for the whole document.
+    private fun markReferences(lines: SourceLines, source: String): SourceLines {
+        val scanner = Scanner.of(lines)
+        val text = StringBuilder(source)
+        for (i in source.indices) {
+            scanner.next()
+            if (source[i] != ']') continue
+            val label = references[scanner.position()] ?: continue
+            val start = i - label.length - 2
+            text[start] = '<'
+            text[start + 1] = '['
         }
-        return SourceLine.of(text, span)
+        val markedLines = text.lineSequence().iterator()
+        return SourceLines.of(lines.lines.map { SourceLine.of(markedLines.next(), it.sourceSpan) })
     }
 }
 
