@@ -500,9 +500,7 @@ class OptionsActionModelTest {
             val selection =
                 formatChatOptionsSelectionMessage(second.requestId, "Plan", "one", "Brief")
             val parts = part("additional_info", selection) + "," + part("text", "Plan\nBrief")
-            val transcript =
-                projectHistory(checkpoint(promptRow(id = second.requestId, parts = parts)))
-            history.value = uiStateWithTranscript(thread, transcript)
+            recordTranscript(promptRow(id = second.requestId, parts = parts))
             assertEquals(bothBrief, copy())
             assertEquals(listOf(thread to second.requestId), api.observations)
         }
@@ -518,8 +516,7 @@ class OptionsActionModelTest {
         // The transcript has received the prompt, but not yet its revocation.
         val selection = formatChatOptionsSelectionMessage(inline.requestId, "Plan", "two", "Long")
         val parts = part("additional_info", selection) + "," + part("text", "Plan\nLong")
-        val transcript = projectHistory(checkpoint(promptRow(id = inline.requestId, parts = parts)))
-        history.value = uiStateWithTranscript(thread, transcript)
+        recordTranscript(promptRow(id = inline.requestId, parts = parts))
         val visible = card(inline)
         assertEquals(FollowupState.Revoked, visible.followup)
         assertEquals("Brief", visible.selectedOption.label)

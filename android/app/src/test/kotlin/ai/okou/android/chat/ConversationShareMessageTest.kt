@@ -252,18 +252,15 @@ internal class ConversationShareMessageTest : ComposeRuleFixture {
                 textBlock("```okou-options\n$json\n```"),
             )
         val card = checkNotNull(parseOptionsFence(json, CHAT_PERSONAL, "reply/1", 0))
-        val text = OptionsText(CHAT_PERSONAL, mapOf(card.requestId to "two"))
+        val optionsText = OptionsText(CHAT_PERSONAL, mapOf(card.requestId to "two"))
         compose.setContent {
-            OkouTheme(dark = false) { ConversationShareMessage(reply, optionsText = text) }
+            OkouTheme(dark = false) { ConversationShareMessage(reply, optionsText = optionsText) }
         }
-        compose.onNodeWithText("Choose").assertIsDisplayed()
-        compose
-            .onNodeWithText("Plan\nLong\nHidden detail")
-            .assertIsDisplayed()
-            .assertHasNoClickAction()
-        compose.onNodeWithText("Brief", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("confirm", substring = true).assertDoesNotExist()
-        compose.onNodeWithTag("options-action-card").assertDoesNotExist()
+        text("Choose").assertIsDisplayed()
+        text("Plan\nLong\nHidden detail").assertIsDisplayed().assertHasNoClickAction()
+        text("Brief", substring = true).assertDoesNotExist()
+        text("confirm", substring = true).assertDoesNotExist()
+        tag("options-action-card").assertDoesNotExist()
     }
 
     @Test

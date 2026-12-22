@@ -120,7 +120,7 @@ internal class ConversationFeedbackOverlayTest : ConversationRouteTestFixture() 
                 }
             }
         }
-        val copy = compose.onNodeWithContentDescription("Copy reply")
+        val copy = desc("Copy reply")
         copy.performClick()
         compose.waitUntil(5_000) { compose.runOnIdle { clipboard.attempts == 1 } }
         fun clip() = runBlocking { clipboard.getClipEntry()?.clipData?.getItemAt(0)?.text }
